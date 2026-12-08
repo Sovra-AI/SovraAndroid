@@ -8,6 +8,15 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Chats and pages show up on mobile data.** Away from home the app reaches your computer
+  through a shared relay that slows a busy connection down, and the app was asking for the
+  whole window every couple of seconds, so the answers arrived too late and the app looked
+  connected but empty. The app now tells your computer which view it already has, and the
+  computer answers "nothing changed" in a few bytes. Needs a Sovra on the computer that
+  names its views; older ones work as before.
+
 ### Added
 
 - **The app follows your computer when it moves.** Each time the app connects, your computer

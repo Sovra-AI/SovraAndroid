@@ -46,6 +46,34 @@ class ClientTest {
     }
 
     @Test
+    fun asksOnlyForWhatChangedSinceTheViewItHolds() = runTest {
+        val desktop = FakeDesktop().apply { paired = true; namesViews = true }
+        val send = desktop.element("send", "Send", "Button")
+        val client = RemoteClient(desktop.transport(), desktopAddress)
+        val first = client.inspect()
+        assertEquals(0, desktop.unchangedReplies)
+        // Nothing moved: the computer says so, and the phone keeps the view it has.
+        val second = client.inspect()
+        assertEquals(1, desktop.unchangedReplies)
+        assertTrue(second is Outcome.Ok)
+        assertEquals(first, second)
+        // The window changed: the whole new view arrives.
+        desktop.element("stop", "Stop", "Button")
+        desktop.revision += 1
+        assertEquals(2, (client.inspect() as Outcome.Ok).value.elements.size)
+        assertEquals(1, desktop.unchangedReplies)
+        // A press still works against a view that was confirmed, not re-sent.
+        assertTrue(client.act(Intent.Click(send.ref())) is Outcome.Ok)
+        assertEquals(2, desktop.unchangedReplies)
+        // An older computer names no view and is asked the old way.
+        val older = FakeDesktop().apply { paired = true }
+        val plain = RemoteClient(older.transport(), desktopAddress)
+        plain.inspect()
+        assertTrue(plain.inspect() is Outcome.Ok)
+        assertEquals(0, older.unchangedReplies)
+    }
+
+    @Test
     fun usesUpAFreshCodeWhenAnAlreadyPairedPhoneScansItAgain() = runTest {
         val desktop = FakeDesktop().apply { paired = true }
         assertTrue(RemoteClient(desktop.transport(), null).pair(ticket, "Pixel") is Outcome.Ok)
