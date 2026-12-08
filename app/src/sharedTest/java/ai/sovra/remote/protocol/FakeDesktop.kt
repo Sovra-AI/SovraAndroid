@@ -28,6 +28,8 @@ class FakeDesktop {
     var enabled = true
     var paired = false
     var invitation: String? = SECRET
+    /** What Hello reports as the computer's current address; null is an older computer. */
+    var address: PeerAddress? = null
     val generation = nonce()
     val elements = mutableListOf<UiElement>()
     var revision = 1
@@ -135,6 +137,7 @@ class FakeDesktop {
                 return buildJsonObject {
                     put("status", "ready"); put("version", 1); put("generation", next.first); put("session", next.second)
                     put("max_request_bytes", 32768); put("max_response_bytes", 8388608)
+                    address?.let { put("address", it.toJson()) }
                 }
             }
             val current = session

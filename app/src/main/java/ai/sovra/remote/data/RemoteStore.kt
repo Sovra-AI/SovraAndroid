@@ -1,8 +1,9 @@
 /*
  * App-wide remote-control state. Owns one RemoteClient for the paired computer,
- * refreshes only while the remote screen is in the foreground (the desktop closes idle
- * connections after 5 s, and the contract forbids polling while suspended), and maps
- * each desktop error to its own recovery path.
+ * refreshes only while the remote screen is in the foreground (the desktop keeps an idle
+ * connection for 90 s, and the contract forbids polling while suspended), remembers where
+ * the computer says it is after every Hello, and maps each desktop error to its own
+ * recovery path.
  */
 package ai.sovra.remote.data
 
@@ -10,6 +11,7 @@ import ai.sovra.remote.protocol.ErrorCode
 import ai.sovra.remote.protocol.InspectResult
 import ai.sovra.remote.protocol.Intent
 import ai.sovra.remote.protocol.Outcome
+import ai.sovra.remote.protocol.PeerAddress
 import ai.sovra.remote.protocol.PhoneTransport
 import ai.sovra.remote.protocol.RemoteClient
 import ai.sovra.remote.protocol.Route
@@ -106,6 +108,18 @@ class RemoteStore(private val storage: Storage, private val factory: TransportFa
         return RemoteClient(transport, _state.value.desktop?.address).also { client = it }
     }
 
+    /**
+     * The computer moved (another network, another relay): remember where it is now, so
+     * the next launch dials it there with no lookup service. A failed save changes
+     * nothing; the address in use stays good for this run and the next Hello tries again.
+     */
+    private fun follow(address: PeerAddress?) {
+        val saved = _state.value.desktop ?: return
+        if (address == null || address == saved.address || address.device != saved.address.device) return
+        val desktop = saved.copy(address = address)
+        if (storage.saveDesktop(desktop)) _state.update { if (it.desktop == saved) it.copy(desktop = desktop) else it }
+    }
+
     private suspend fun resetClient() {
         val old = client
         client = null
@@ -185,6 +199,7 @@ class RemoteStore(private val storage: Storage, private val factory: TransportFa
                         detail = null, progress = null, route = remote.route,
                     )
                 }
+                follow(remote.address)
                 schedule(_state.value.preferences.refreshMs)
             }
             is Outcome.Failed -> {

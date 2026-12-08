@@ -26,7 +26,15 @@ class ProtocolTest {
 
     @Test
     fun decodesDesktopRepliesStrictly() {
-        assertTrue(decodeResponse(fixture("ready-response.json")) is RemoteResponse.Ready)
+        // The computer says where it is now; the phone saves it for the next dial.
+        assertEquals(
+            PeerAddress("02".repeat(32), "https://use1-1.relay.n0.iroh.link./", listOf("203.0.113.10:49152", "192.168.1.20:49152")),
+            (decodeResponse(fixture("ready-response.json")) as RemoteResponse.Ready).address,
+        )
+        // An older computer sends none, and a damaged one is dropped, not a failed Hello.
+        val ready = """{"status":"ready","version":1,"generation":"${"01".repeat(32)}","session":"${"03".repeat(32)}","max_request_bytes":1,"max_response_bytes":1"""
+        assertNull((decodeResponse("$ready}") as RemoteResponse.Ready).address)
+        assertNull((decodeResponse("""$ready,"address":{"device":"zz","relay":null,"addrs":[]}}""") as RemoteResponse.Ready).address)
         assertTrue(decodeResponse(fixture("error-response.json")) is RemoteResponse.Error)
         assertEquals(RemoteResponse.Paired, decodeResponse("""{"status":"paired"}"""))
         assertNull(decodeResponse("""{"status":"error","code":"made_up","message":"x"}"""))

@@ -10,6 +10,11 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ### Added
 
+- **The app follows your computer when it moves.** Each time the app connects, your computer
+  says where it is now (its relay and direct addresses) and the app remembers it, so after
+  the computer changes Wi-Fi or network the next connection goes straight there. Only the
+  computer you paired can move itself: an answer naming any other key is ignored. Needs a
+  computer running a Sovra that keeps phone access on; older ones work as before.
 - **Made for phones, simpler everywhere.** A bottom tab bar (Chat, Chats, Skills, More) with
   icons replaces the segmented tabs, and wide screens get a side rail and a column capped at
   640 wide. The top bar has the computer's name and status, a pencil for a new chat and a
