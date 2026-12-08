@@ -149,6 +149,11 @@ the harness into `app/src/sharedTest/resources/fixtures/code/`.
 - A narrow Sovra window shows one of the projects, the files, the open file and the
   conversation at a time. The phone brings forward the part it is showing
   (`showCodeConversation`, `showCodeFiles`, `showCodeProjects`).
+- The project's settings scroll above the conversation, and Sovra reports each as tall as
+  its content, so on paper they overlap and positions cannot say which is which.
+  `settingsElements` takes the controls inside the settings that the conversation and the
+  message box have not already been read as owning. An open picker reports its search box
+  but not its choices, so `chooseInCode` types the choice there and presses Enter.
 - A folder is opened by typing its path. Sovra's "Choose a folder…" opens a window on the
   computer that a phone cannot see, so the phone never presses it.
 - The phone follows the computer into Code: when Code appears while the Chat tab is open

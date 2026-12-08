@@ -19,7 +19,6 @@ import ai.sovra.remote.protocol.CodeDocument
 import ai.sovra.remote.protocol.CodeEntry
 import ai.sovra.remote.protocol.CodeFiles
 import ai.sovra.remote.protocol.CodeProjects
-import ai.sovra.remote.protocol.CodeQuestion
 import ai.sovra.remote.protocol.CodeScreen
 import ai.sovra.remote.protocol.CodeSetting
 import ai.sovra.remote.protocol.CodeStart
@@ -291,7 +290,7 @@ private fun Talk(store: RemoteStore, code: CodeScreen, busy: Boolean, live: Bool
 
     if (talk == null) {
         val start = code.start
-        if (start != null) Start(store, start, code.projects, busy, press, onProjects)
+        if (start != null) Start(store, start, busy, press, onProjects)
         else Elsewhere(
             // Someone at the computer opened its projects, files or a file over the conversation.
             what = when {
@@ -327,7 +326,7 @@ private fun Talk(store: RemoteStore, code: CodeScreen, busy: Boolean, live: Bool
                     Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Space.small),
                     verticalArrangement = Arrangement.spacedBy(Space.small, Alignment.CenterVertically),
                 ) {
-                    SText("What should the helper do?", style = Type.pageTitle)
+                    SText("What should the helper do?", Modifier.semantics { heading() }, style = Type.pageTitle)
                     SText("Say what to build or change in ${code.bar.project ?: "this project"}. The helper works on your computer and shows each step here.", tone = TextTone.Secondary)
                 }
             } else {
@@ -402,7 +401,7 @@ private fun stepIcon(step: CodeEntry.Step): ImageVector = when {
     else -> SovraIcons.Check
 }
 
-/** One step of the helper's work. Tapping it opens or closes its change or output on the computer. */
+/** One step of the helper's work. Tapping its row opens or closes its change or output on the computer. */
 @Composable
 private fun StepRow(step: CodeEntry.Step, busy: Boolean, press: (UiElement) -> Unit) {
     val p = LocalPalette.current
@@ -419,18 +418,17 @@ private fun StepRow(step: CodeEntry.Step, busy: Boolean, press: (UiElement) -> U
         false -> "Show what changed"
         null -> null
     }
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(p.surface)
-            .border(1.dp, if (step.waiting) p.warning else p.border, shape)
-            .then(if (opens) Modifier.clickable(enabled = !busy, role = Role.Button, onClickLabel = hint) { press(step.element) } else Modifier)
-            .semantics(mergeDescendants = true) { contentDescription = "${step.what}. ${step.state}${step.hint?.let { ", $it" }.orEmpty()}" }
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(Space.small),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.small)) {
+    Column(Modifier.fillMaxWidth().clip(shape).background(p.surface).border(1.dp, if (step.waiting) p.warning else p.border, shape)) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = Layout.control)
+                .then(if (opens) Modifier.clickable(enabled = !busy, role = Role.Button, onClickLabel = hint) { press(step.element) } else Modifier)
+                .semantics(mergeDescendants = true) { contentDescription = "${step.what}. ${step.state}${step.hint?.let { ", $it" }.orEmpty()}" }
+                .padding(horizontal = 12.dp, vertical = Space.snug),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Space.small),
+        ) {
             if (step.running) CircularProgressIndicator(Modifier.size(16.dp), color = tint, strokeWidth = 2.dp) else SIcon(stepIcon(step), null, tint = tint, size = 16.dp)
             SText(step.what, Modifier.weight(1f), style = Mono, maxLines = 2)
             val trailing = step.hint ?: step.state.takeIf { it != "Done" }
@@ -438,10 +436,14 @@ private fun StepRow(step: CodeEntry.Step, busy: Boolean, press: (UiElement) -> U
             if (opens) SIcon(SovraIcons.Chevron, null, Modifier.rotate(if (step.open == true) 90f else 0f), tint = p.mutedText, size = 14.dp)
         }
         // While it waits, its note, change and answers are pinned above the message box instead.
-        if (!step.waiting) {
-            step.note?.let { SText(it, style = Type.caption, tone = TextTone.Secondary) }
-            step.change?.let { ChangeView(it) }
-            step.output?.takeIf { it.isNotBlank() && step.change == null }?.let { Output(it) }
+        val change = step.change
+        val output = step.output?.takeIf { it.isNotBlank() && change == null }
+        if (!step.waiting && (step.note != null || change != null || output != null)) {
+            Column(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(Space.small)) {
+                step.note?.let { SText(it, style = Type.caption, tone = TextTone.Secondary) }
+                change?.let { ChangeView(it) }
+                output?.let { Output(it) }
+            }
         }
     }
 }
@@ -497,7 +499,7 @@ private fun Plan(items: List<PlanItem>) {
     val done = items.count { it.done }
     Card(subtle = true) {
         Row(
-            Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = if (open) "Hide the plan" else "Show the plan") { open = !open },
+            Modifier.fillMaxWidth().heightIn(min = Layout.control).clickable(role = Role.Button, onClickLabel = if (open) "Hide the plan" else "Show the plan") { open = !open },
             verticalAlignment = Alignment.CenterVertically,
         ) {
             SText("Plan", Modifier.weight(1f).semantics { heading() }, style = Type.label)
@@ -534,26 +536,40 @@ private fun Working(working: CodeWorking) {
     }
 }
 
-/** The step that waits for you: what it is, why it asks, the change, and the answers. */
+/**
+ * The step that waits for you: what it is, why it asks, the change, and the answers. What
+ * is asked scrolls when it is long (a big change, a short window, a phone on its side);
+ * the answers stay in view under it.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Asking(step: CodeEntry.Step, busy: Boolean, press: (UiElement) -> Unit) {
     val p = LocalPalette.current
     val shape = RoundedCornerShape(Radius.card)
+    // Never more than about half the screen, so the message box and Stop stay reachable.
+    val limit = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.5f).dp.coerceIn(150.dp, 380.dp)
+    val question = step.question
     Column(
-        Modifier.fillMaxWidth().heightIn(max = 360.dp).clip(shape).background(p.surface).border(1.5.dp, p.warning, shape).verticalScroll(rememberScrollState()).padding(12.dp),
+        Modifier.fillMaxWidth().heightIn(max = limit).clip(shape).background(p.surface).border(1.5.dp, p.warning, shape).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(Space.small),
     ) {
-        val question = step.question
-        if (question != null) {
-            Question(question, busy, press)
-        } else {
-            SText("The helper is waiting for your OK", Modifier.semantics { heading() }, style = Type.label, tone = TextTone.Warning)
-            SText(step.what, style = Mono)
-            step.note?.let { SText(it, style = Type.caption, tone = TextTone.Secondary) }
-            step.change?.let { ChangeView(it) }
-            step.output?.takeIf { it.isNotBlank() && step.change == null }?.let { Output(it) }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.small), verticalArrangement = Arrangement.spacedBy(Space.small)) {
+        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.small)) {
+            if (question != null) {
+                SText(question.heading ?: "The helper has a question", Modifier.semantics { heading() }, style = Type.label, tone = TextTone.Warning)
+                SText(question.text)
+            } else {
+                SText("The helper is waiting for your OK", Modifier.semantics { heading() }, style = Type.label, tone = TextTone.Warning)
+                SText(step.what, style = Mono)
+                step.note?.let { SText(it, style = Type.caption, tone = TextTone.Secondary) }
+                step.change?.let { ChangeView(it, tall = true) }
+                step.output?.takeIf { it.isNotBlank() && step.change == null }?.let { Output(it) }
+            }
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.small), verticalArrangement = Arrangement.spacedBy(Space.small)) {
+            if (question != null) {
+                question.options.forEach { option -> SButton(option.label, { press(option.element) }, enabled = !busy, hint = "Answer: ${option.label}") }
+                question.skip?.let { skip -> SButton("Skip", { press(skip) }, variant = ButtonVariant.Ghost, enabled = !busy, hint = "Skip this question") }
+            } else {
                 step.answers.forEach { answer ->
                     SButton(
                         answer.label, { press(answer.element) }, enabled = !busy,
@@ -568,17 +584,6 @@ private fun Asking(step: CodeEntry.Step, busy: Boolean, press: (UiElement) -> Un
             }
         }
     }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun Question(question: CodeQuestion, busy: Boolean, press: (UiElement) -> Unit) {
-    SText(question.heading ?: "The helper has a question", Modifier.semantics { heading() }, style = Type.label, tone = TextTone.Warning)
-    SText(question.text)
-    Column(verticalArrangement = Arrangement.spacedBy(Space.small)) {
-        question.options.forEach { option -> SButton(option.label, { press(option.element) }, Modifier.fillMaxWidth(), enabled = !busy, hint = "Answer: ${option.label}") }
-    }
-    question.skip?.let { skip -> SButton("Skip this question", { press(skip) }, compact = true, variant = ButtonVariant.Ghost, enabled = !busy) }
 }
 
 /** The message box, with what the helper may do, Undo and Run around it. */
@@ -746,7 +751,7 @@ private fun Settings(store: RemoteStore, page: SovraPage, busy: Boolean, press: 
 // ---------------------------------------------------------------------------------------
 
 @Composable
-private fun Start(store: RemoteStore, start: CodeStart, projects: CodeProjects?, busy: Boolean, press: (UiElement) -> Unit, onProjects: () -> Unit) {
+private fun Start(store: RemoteStore, start: CodeStart, busy: Boolean, press: (UiElement) -> Unit, onProjects: () -> Unit) {
     var folder by rememberSaveable { mutableStateOf("") }
     val open: () -> Unit = {
         val path = folder

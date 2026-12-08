@@ -48,7 +48,8 @@ internal fun linesToReveal(frame: UiElement, element: UiElement): Int {
     val b = element.bounds
     val below = b.y + b.height - (f.y + f.height)
     val above = f.y - b.y
-    fun lines(distance: Double) = (ceil(distance / LINE).toInt() + 1).coerceAtMost(100)
+    // Bounded before it becomes a whole number: a computer could report anything.
+    fun lines(distance: Double) = ceil(distance / LINE).coerceIn(0.0, 99.0).toInt() + 1
     return when {
         // Negative lines move down the page.
         above > 0.5 -> lines(above)
