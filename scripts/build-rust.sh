@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
 # Build the Iroh transport for Android and generate its Kotlin bindings.
-# The crate is SovraiOS's (one copy for both apps): a sibling checkout of SovraiOS
-# (or its older name, SovraReactNative), or RUST_CRATE=/path/to/modules/sovra-remote/rust.
+# One copy of the crate serves both apps. It is found in a sibling checkout named
+# sovra-remote-transport, SovraiOS or SovraReactNative, or set
+# RUST_CRATE=/path/to/modules/sovra-remote/rust.
 #   scripts/build-rust.sh            arm64-v8a (phones and Apple-silicon emulators)
 #   ABIS="arm64-v8a x86_64" scripts/build-rust.sh
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 crate="${RUST_CRATE:-}"
 if [ -z "$crate" ]; then
-  for sibling in SovraiOS SovraReactNative; do
+  for sibling in sovra-remote-transport SovraiOS SovraReactNative; do
     [ -f "$root/../$sibling/modules/sovra-remote/rust/Cargo.toml" ] && { crate="$root/../$sibling/modules/sovra-remote/rust"; break; }
   done
 fi

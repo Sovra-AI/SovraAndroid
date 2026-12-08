@@ -32,7 +32,7 @@ enum class Reach { Internet, Local, Relay }
 
 data class Preferences(
     val appearance: Appearance = Appearance.System,
-    /** Refresh cadence while the remote screen is open (ms). Must stay under 5 s. */
+    /** Refresh cadence while the remote screen is open (ms). The computer keeps an idle link 90 s. */
     val refreshMs: Long = 2000,
     /** Testing on one Wi-Fi only: no relays or Internet address lookup. */
     val localOnly: Boolean = false,

@@ -149,6 +149,12 @@ sealed interface RemoteResponse {
         val session: String,
         val maxRequestBytes: Int,
         val maxResponseBytes: Int,
+        /**
+         * Where the computer is right now (its key, relay and direct addresses). Older
+         * computers do not send it, and one that fails the pairing-code checks is dropped
+         * rather than failing Hello: it is a routing hint, never a credential.
+         */
+        val address: PeerAddress? = null,
     ) : RemoteResponse
 
     data class Result(val value: JsonElement) : RemoteResponse
@@ -174,7 +180,7 @@ fun decodeResponse(text: String): RemoteResponse? {
             val maxRequest = value.int("max_request_bytes")
             val maxResponse = value.int("max_response_bytes")
             if (version != null && isHex32(generation) && isHex32(session) && maxRequest != null && maxResponse != null) {
-                RemoteResponse.Ready(version, generation!!, session!!, maxRequest, maxResponse)
+                RemoteResponse.Ready(version, generation!!, session!!, maxRequest, maxResponse, parseAddress(value["address"]))
             } else null
         }
         "result" -> value["value"]?.let(RemoteResponse::Result)

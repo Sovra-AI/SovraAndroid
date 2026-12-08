@@ -64,12 +64,27 @@ fun sanitizePhoneName(name: String): String {
 
 private class Session(val connection: DesktopConnection, val generation: String, val nonce: String, var next: Int)
 
+/**
+ * The address to dial next time, given the one just dialled and the one the computer
+ * reported in its Hello reply. The key is pinned: a reply naming any other key is ignored,
+ * so only the paired computer can move itself. A reply with no relay keeps the saved one
+ * (the computer may be between relays for a moment), and the computer's own relay stays
+ * the hint when it runs one.
+ */
+fun followed(saved: PeerAddress, reported: PeerAddress?): PeerAddress {
+    if (reported == null || reported.device != saved.device) return saved
+    return PeerAddress(saved.device, reported.relay ?: saved.relay, reported.addrs)
+}
+
 class RemoteClient(private val transport: PhoneTransport, private var desktop: PeerAddress?) {
     private var session: Session? = null
     private val lock = Mutex()
     private var closed = false
 
     val connected: Boolean get() = session?.connection?.isClosed() == false
+
+    /** Where the computer was at the last Hello. Save it: the next dial starts from here. */
+    val address: PeerAddress? get() = desktop
 
     /** How the current session reaches the desktop, or null when not connected. */
     val route: Route? get() = if (connected) session?.connection?.route() else null
@@ -220,6 +235,7 @@ class RemoteClient(private val transport: PhoneTransport, private var desktop: P
         val response = exchange(connection, RemoteOperation.Hello)
         if (response is RemoteResponse.Ready && response.version == PROTOCOL_VERSION) {
             session = Session(connection, response.generation, response.session, 1)
+            desktop = followed(address, response.address)
             return ok(Unit)
         }
         connection.close()

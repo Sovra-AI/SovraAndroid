@@ -27,6 +27,25 @@ class ClientTest {
     }
 
     @Test
+    fun followsTheComputerToTheAddressItReportsAtHello() = runTest {
+        val moved = PeerAddress(DESKTOP, "https://relay.example/", listOf("203.0.113.10:49152"))
+        val desktop = FakeDesktop().apply { paired = true; address = moved }
+        val client = RemoteClient(desktop.transport(), desktopAddress)
+        assertEquals(desktopAddress, client.address)
+        assertTrue(client.inspect() is Outcome.Ok)
+        assertEquals(moved, client.address)
+        // Between relays for a moment: the saved relay stays, the direct addresses update.
+        assertEquals(
+            PeerAddress(DESKTOP, "https://relay.example/", emptyList()),
+            followed(moved, PeerAddress(DESKTOP, null, emptyList())),
+        )
+        // Only the paired computer can move itself: another key is never followed.
+        assertEquals(moved, followed(moved, PeerAddress("ee".repeat(32), "https://evil.example/", listOf("198.51.100.1:1"))))
+        // An older computer reports nothing.
+        assertEquals(moved, followed(moved, null))
+    }
+
+    @Test
     fun usesUpAFreshCodeWhenAnAlreadyPairedPhoneScansItAgain() = runTest {
         val desktop = FakeDesktop().apply { paired = true }
         assertTrue(RemoteClient(desktop.transport(), null).pair(ticket, "Pixel") is Outcome.Ok)

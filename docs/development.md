@@ -11,12 +11,12 @@ lives. Engineering rules for humans and coding agents are in [AGENTS.md](../AGEN
 | Android SDK and NDK | compileSdk 37; `scripts/build-rust.sh` uses `ANDROID_HOME` and the newest NDK unless `ANDROID_NDK_HOME` is set |
 | Rust through rustup | `rustup target add aarch64-linux-android x86_64-linux-android` |
 | `cargo-ndk` | `cargo install cargo-ndk` |
-| SovraiOS checkout | Holds the shared transport crate; point `RUST_CRATE` at its `modules/sovra-remote/rust`, or check it out next to this repo as `../SovraiOS` |
+| Transport checkout | Holds the shared transport crate; point `RUST_CRATE` at its `modules/sovra-remote/rust`, or check it out next to this repo as `../sovra-remote-transport` (or `../SovraiOS`) |
 
 ## Build and run
 
 ```sh
-# Finds ../SovraiOS (or ../SovraReactNative) by itself; otherwise set RUST_CRATE.
+# Finds ../sovra-remote-transport (or ../SovraiOS) by itself; otherwise set RUST_CRATE.
 scripts/build-rust.sh                           # arm64-v8a: phones and Apple-silicon emulators
 ABIS="arm64-v8a x86_64" scripts/build-rust.sh   # also Intel emulators
 ./gradlew :app:installDebug                     # id ai.sovra.remote.native
