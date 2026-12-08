@@ -96,6 +96,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /** Which part of Code the phone is showing. The conversation is home. */
@@ -104,6 +105,12 @@ enum class CodePane { Talk, Projects, Files, File, More }
 private data class Sent(val text: String, /** `updatedAt` when sending finished. */ val doneAt: Long?)
 
 private val Mono get() = Type.caption.copy(fontFamily = FontFamily.Monospace)
+
+/** Below this much height for the conversation, the pinned card and the box come first. */
+private val SHORT = 420.dp
+
+/** What the message box needs under a pinned card when height is short. */
+private val BOX_ROOM = 76.dp
 
 /** Far enough past the top of the last item to show its end. */
 private const val END = 1_000_000
@@ -319,6 +326,13 @@ private fun Talk(store: RemoteStore, code: CodeScreen, busy: Boolean, live: Bool
         }
     }
 
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+    // With little height (a phone on its side) what is pinned may take all of it but the
+    // message box, and the pills step aside: Stop and the box must stay on screen.
+    val short = maxHeight < SHORT
+    val waiting = talk.waiting
+    val pinned = waiting != null || talk.working != null
+    val limit = (if (short) maxHeight - BOX_ROOM else maxHeight * 0.55f).coerceIn(120.dp, 380.dp)
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
             if (talk.entries.isEmpty() && sent == null && talk.working == null && talk.plan.isEmpty()) {
@@ -335,13 +349,14 @@ private fun Talk(store: RemoteStore, code: CodeScreen, busy: Boolean, live: Bool
         }
         // What waits for you, or what the helper is doing now, is pinned here whatever the
         // conversation is scrolled to.
-        val waiting = talk.waiting
-        if (waiting != null) Asking(waiting, busy, press) else talk.working?.let { Working(it) }
+        if (waiting != null) Asking(waiting, busy, limit, press) else talk.working?.let { Working(it, compact = short) }
         MessageBox(
             draft = draft, onDraft = { draft = it }, composer = composer, run = code.bar.run, deploy = code.bar.deploy,
             live = live, busy = busy, canSend = live && !state.working && sent == null && draft.isNotBlank() && composer?.box != null,
             onSend = ::send, onStop = { store.launch { store.perform { stopCode(it) } } }, press = press,
+            pills = !(short && pinned),
         )
+    }
     }
 }
 
@@ -524,15 +539,16 @@ private fun Plan(items: List<PlanItem>) {
 
 /** What the helper is doing right now, so a long step is never a silent spinner. */
 @Composable
-private fun Working(working: CodeWorking) {
+private fun Working(working: CodeWorking, compact: Boolean = false) {
     val p = LocalPalette.current
     Card(subtle = true) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.small)) {
             CircularProgressIndicator(Modifier.size(16.dp), color = p.ring, strokeWidth = 2.dp)
-            SText(working.headline, Modifier.weight(1f), style = Type.label, maxLines = 2)
+            SText(working.headline, Modifier.weight(1f), style = Type.label, maxLines = if (compact) 1 else 2)
             working.elapsed?.let { SText(it, style = Type.caption, tone = TextTone.Secondary) }
         }
-        working.details.forEach { SText(it, style = Type.caption, tone = TextTone.Secondary, maxLines = 2) }
+        // With little height, the one line that says what it is doing is what matters.
+        if (!compact) working.details.forEach { SText(it, style = Type.caption, tone = TextTone.Secondary, maxLines = 2) }
     }
 }
 
@@ -543,11 +559,9 @@ private fun Working(working: CodeWorking) {
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Asking(step: CodeEntry.Step, busy: Boolean, press: (UiElement) -> Unit) {
+private fun Asking(step: CodeEntry.Step, busy: Boolean, limit: Dp, press: (UiElement) -> Unit) {
     val p = LocalPalette.current
     val shape = RoundedCornerShape(Radius.card)
-    // Never more than about half the screen, so the message box and Stop stay reachable.
-    val limit = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.5f).dp.coerceIn(150.dp, 380.dp)
     val question = step.question
     Column(
         Modifier.fillMaxWidth().heightIn(max = limit).clip(shape).background(p.surface).border(1.5.dp, p.warning, shape).padding(12.dp),
@@ -601,6 +615,8 @@ private fun MessageBox(
     onSend: () -> Unit,
     onStop: () -> Unit,
     press: (UiElement) -> Unit,
+    /** Whether there is room for the row of small actions above the box. */
+    pills: Boolean = true,
 ) {
     val p = LocalPalette.current
     var focused by remember { mutableStateOf(false) }
@@ -632,7 +648,7 @@ private fun MessageBox(
         }
     }
 
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.small), verticalArrangement = Arrangement.spacedBy(Space.compact)) {
+    if (pills) FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.small), verticalArrangement = Arrangement.spacedBy(Space.compact)) {
         if (mode != null) Pill(SovraIcons.Lock, mode.label, "How much the helper may do: ${mode.label}. Change it", !busy) { choosing = !choosing }
         composer?.undo?.let { undo -> Pill(SovraIcons.Undo, "Undo changes", "Put every file the last request changed back the way it was", !busy) { press(undo) } }
         run?.let { Pill(SovraIcons.Play, it.label, "${it.label} this project", !busy && it.element.disabled != true) { press(it.element) } }

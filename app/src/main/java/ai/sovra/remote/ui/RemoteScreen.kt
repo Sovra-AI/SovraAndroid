@@ -396,13 +396,18 @@ private fun BottomBar(tab: Tab, onSelect: (Tab) -> Unit) {
 private fun NavRail(tab: Tab, onSelect: (Tab) -> Unit, modifier: Modifier = Modifier) {
     val p = LocalPalette.current
     Row(modifier.fillMaxHeight().background(p.surface)) {
+        // Five tabs do not fit a phone on its side: the logo steps aside there, and the
+        // rail scrolls rather than cut a tab off.
+        val roomy = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp >= 480
         Column(
-            Modifier.fillMaxHeight().width(88.dp).padding(vertical = Space.medium),
-            verticalArrangement = Arrangement.spacedBy(Space.small),
+            Modifier.fillMaxHeight().width(88.dp).verticalScroll(rememberScrollState()).padding(vertical = if (roomy) Space.medium else Space.compact),
+            verticalArrangement = Arrangement.spacedBy(if (roomy) Space.small else Space.hair),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Logo(40.dp)
-            Box(Modifier.height(Space.small))
+            if (roomy) {
+                Logo(40.dp)
+                Box(Modifier.height(Space.small))
+            }
             Tab.entries.forEach { TabButton(it, it == tab, onSelect, Modifier.width(80.dp)) }
         }
         Box(Modifier.fillMaxHeight().width(1.dp).background(p.border))

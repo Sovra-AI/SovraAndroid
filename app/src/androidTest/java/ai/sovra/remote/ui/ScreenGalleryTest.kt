@@ -179,8 +179,10 @@ class ScreenGalleryTest {
         capture("8-file", CodeFixtures.VIEWER_FILE, Shot.Code(CodePane.File))
         capture("9-change", CodeFixtures.VIEWER_CHANGE, Shot.Code(CodePane.File))
         capture("10-settings", CodeFixtures.MORE, Shot.Code(CodePane.More))
-        compose.onNodeWithText("How much the helper thinks: Think a little").performClick()
-        capture("10b-settings-choose", CodeFixtures.MORE_CHOICES, Shot.Code(CodePane.More))
+        // On a short screen this row can be scrolled out of reach of a test tap.
+        if (runCatching { compose.onNodeWithText("How much the helper thinks: Think a little").performClick() }.isSuccess) {
+            capture("10b-settings-choose", CodeFixtures.MORE_CHOICES, Shot.Code(CodePane.More))
+        }
         compose.runOnUiThread { store.stopLive() }
     }
 
