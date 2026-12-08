@@ -16,6 +16,7 @@ import ai.sovra.remote.protocol.describe
 import ai.sovra.remote.protocol.findComposer
 import ai.sovra.remote.protocol.openChatPage
 import ai.sovra.remote.protocol.openPage
+import ai.sovra.remote.protocol.showsCode
 import ai.sovra.remote.protocol.pages
 import ai.sovra.remote.protocol.ref
 import ai.sovra.remote.protocol.tidyLabel
@@ -85,7 +86,9 @@ fun MorePanel(
     /** Code has a screen of its own on the phone. */
     onCode: () -> Unit = {},
 ) {
-    val onChatPage = remember(snapshot) { findComposer(snapshot) != null }
+    // Chat and Code have screens of their own: with either open on the computer, More lists
+    // what else there is instead of rebuilding that page.
+    val onChatPage = remember(snapshot) { findComposer(snapshot) != null || showsCode(snapshot) }
     val press: (UiElement) -> Unit = { store.launch { store.act(Intent.Click(it.ref())) } }
     if (onChatPage) {
         Directory(snapshot, disabled, onOpen = { page ->
