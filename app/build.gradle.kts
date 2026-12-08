@@ -43,8 +43,14 @@ android {
     buildFeatures { compose = true }
     // The in-memory desktop serves both the unit tests and the on-device screen gallery.
     sourceSets {
-        getByName("test") { kotlin.srcDir("src/sharedTest/java") }
-        getByName("androidTest") { kotlin.srcDir("src/sharedTest/java") }
+        getByName("test") {
+            kotlin.srcDir("src/sharedTest/java")
+            resources.srcDir("src/sharedTest/resources")
+        }
+        getByName("androidTest") {
+            kotlin.srcDir("src/sharedTest/java")
+            resources.srcDir("src/sharedTest/resources")
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

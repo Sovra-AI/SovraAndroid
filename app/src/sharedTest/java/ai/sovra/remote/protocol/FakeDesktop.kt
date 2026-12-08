@@ -59,6 +59,12 @@ class FakeDesktop {
         elements[elements.indexOf(old)] = new
     }
 
+    /** Show exactly what Sovra showed in a real observation. */
+    fun show(view: InspectResult) {
+        elements.clear()
+        elements += view.elements
+    }
+
     fun snapshot() = InspectResult(elements.toList(), elements.size, false, "dark", 100, "r$revision")
 
     fun transport(): PhoneTransport = object : PhoneTransport {
@@ -83,6 +89,7 @@ class FakeDesktop {
         put("disabled", element.disabled)
         element.checked?.let { put("checked", it) }
         element.selected?.let { put("selected", it) }
+        element.expanded?.let { put("expanded", it) }
         put("bounds", buildJsonObject {
             put("x", element.bounds.x); put("y", element.bounds.y); put("width", element.bounds.width); put("height", element.bounds.height)
         })

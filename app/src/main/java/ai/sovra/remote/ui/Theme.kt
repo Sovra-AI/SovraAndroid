@@ -61,6 +61,12 @@ data class Palette(
     /** 102° violet → indigo, the desktop's `button_primary`. */
     val primaryGradient: Brush = Brush.horizontalGradient(listOf(Brand.violet, Brand.indigoFill))
 
+    /** The lines of a change, the desktop's `DiffTokens`. */
+    val addedText: Color get() = if (dark) Color(0xFF86EFAC) else Color(0xFF15803D)
+    val removedText: Color get() = if (dark) Color(0xFFFCA5A5) else Color(0xFFB91C1C)
+    val addedBackground: Color get() = success.copy(alpha = if (dark) 0.16f else 0.12f)
+    val removedBackground: Color get() = danger.copy(alpha = if (dark) 0.16f else 0.10f)
+
     /** The camera screen is always dark, whatever the appearance. */
     val scannerBackground: Color get() = Color.Black
     val scannerText: Color get() = Color.White

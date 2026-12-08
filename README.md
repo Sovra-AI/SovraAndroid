@@ -35,6 +35,11 @@ same Wi-Fi or over mobile data, end-to-end encrypted.
 
 - **Chat:** read the conversation as bubbles with Sovra's formatting, write a message that
   is typed through Sovra's real chat box, pick `/` skills, and press **Stop**.
+- **Code:** follow Sovra's coding helper as it works in a project on your computer: what
+  you asked, what it wrote, and each step with the change or output behind it. Allow or
+  decline a step, answer its questions, send the next request, **Stop** it, **Undo
+  changes**, **Run** the project, read the files and what changed in them, and start in
+  one of your projects or a folder you name.
 - **Chats:** browse every chat in Sovra's sidebar, search, show older chats, or start a
   new one.
 - **Skills:** search Sovra's `/` skills; picking one starts a message with it.
@@ -45,7 +50,8 @@ same Wi-Fi or over mobile data, end-to-end encrypted.
 A short tour runs the first time the app opens; Settings → **Show the tour again** replays it.
 Phones get a bottom tab bar; tablets and wide windows get a side rail and a readable column.
 
-The app controls the Sovra window only, not your operating system, files, or shell. It
+The app controls the Sovra window only, not your operating system, files, or shell: on the
+Code tab it reads and presses what Sovra's own Code page shows. It
 matches the native iPhone and iPad app (SovraiOSNative, not yet public) screen for screen.
 
 ## Quick start

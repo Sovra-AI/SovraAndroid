@@ -6,12 +6,20 @@ import ai.sovra.remote.data.SavedDesktop
 import ai.sovra.remote.data.Storage
 import ai.sovra.remote.protocol.Bounds
 import ai.sovra.remote.protocol.CHAT_SEARCH_LABEL
+import ai.sovra.remote.protocol.CodeFixtures
 import ai.sovra.remote.protocol.FakeDesktop
 import ai.sovra.remote.protocol.NEW_CHAT_LABEL
 import ai.sovra.remote.protocol.UiElement
 import ai.sovra.remote.protocol.desktopAddress
 import android.graphics.Bitmap
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -92,6 +100,8 @@ private val MENU = listOf(
 
 private sealed interface Shot {
     data class Remote(val tab: Tab) : Shot
+    /** The Code tab opened on one of its parts. */
+    data class Code(val pane: CodePane) : Shot
     data object Settings : Shot
     data object Tour : Shot
     data object Pair : Shot
@@ -109,6 +119,70 @@ private sealed interface Shot {
 class ScreenGalleryTest {
     @get:Rule
     val compose = createComposeRule()
+
+    /**
+     * The Code tab in each state Sovra can show, from real observations of its Code page.
+     * `-e gallery code` runs only this.
+     */
+    @Test
+    fun capturesTheCodeTab() {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("gallery") in setOf("true", "code"))
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val out = File(context.getExternalFilesDir(null), "gallery").apply { mkdirs() }
+        val storage = Storage(context)
+        storage.saveDesktop(SavedDesktop(desktopAddress, "Studio Mac", System.currentTimeMillis()))
+        val desktop = FakeDesktop().apply {
+            paired = true
+            show(CodeFixtures.observed(CodeFixtures.START_REQUEST))
+        }
+        val store = runBlocking(Dispatchers.Main) { RemoteStore(storage) { desktop.transport() } }
+        var shot by mutableStateOf<Shot>(Shot.Remote(Tab.Code))
+        var appearance by mutableStateOf(Appearance.Light)
+        compose.setContent {
+            SovraTheme(appearance) {
+                key(shot, appearance) {
+                    when (val current = shot) {
+                        is Shot.Remote -> RemoteScreen(store, onSettings = {}, onUnpaired = {}, startTab = current.tab)
+                        is Shot.Code -> {
+                            val state by store.state.collectAsState()
+                            Box(Modifier.fillMaxSize().background(LocalPalette.current.canvas).safeDrawingPadding().padding(Space.medium)) {
+                                state.snapshot?.let { CodePanel(store, it, live = true, onScroll = { _, _ -> }, startPane = current.pane) }
+                            }
+                        }
+                        else -> Unit
+                    }
+                }
+            }
+        }
+        fun capture(name: String, fixture: String, next: Shot = Shot.Remote(Tab.Code), look: Appearance = Appearance.Light) {
+            runBlocking(Dispatchers.Main) { desktop.show(CodeFixtures.observed(fixture)) }
+            compose.runOnUiThread {
+                shot = next
+                appearance = look
+            }
+            Thread.sleep(1500)
+            runBlocking(Dispatchers.Main) { store.refresh() }
+            Thread.sleep(700)
+            compose.waitForIdle()
+            val image = compose.onRoot().captureToImage().asAndroidBitmap()
+            File(out, "android-code-$name.png").outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+        capture("1-start-request", CodeFixtures.START_REQUEST)
+        capture("2-working", CodeFixtures.WORKING)
+        capture("3-approval", CodeFixtures.APPROVAL)
+        capture("3b-approval-dark", CodeFixtures.APPROVAL, look = Appearance.Dark)
+        capture("4-question", CodeFixtures.QUESTION)
+        capture("5-done", CodeFixtures.DONE)
+        capture("5b-done-dark", CodeFixtures.DONE, look = Appearance.Dark)
+        capture("6-projects", CodeFixtures.PROJECTS, Shot.Code(CodePane.Projects))
+        capture("7-files", CodeFixtures.FILES, Shot.Code(CodePane.Files))
+        capture("8-file", CodeFixtures.VIEWER_FILE, Shot.Code(CodePane.File))
+        capture("9-change", CodeFixtures.VIEWER_CHANGE, Shot.Code(CodePane.File))
+        capture("10-settings", CodeFixtures.MORE, Shot.Code(CodePane.More))
+        compose.onNodeWithText("How much the helper thinks: Think a little").performClick()
+        capture("10b-settings-choose", CodeFixtures.MORE_CHOICES, Shot.Code(CodePane.More))
+        compose.runOnUiThread { store.stopLive() }
+    }
 
     @Test
     fun capturesEveryScreen() {
@@ -132,6 +206,12 @@ class ScreenGalleryTest {
                 key(shot, appearance) {
                     when (val current = shot) {
                         is Shot.Remote -> RemoteScreen(store, onSettings = {}, onUnpaired = {}, startTab = current.tab)
+                        is Shot.Code -> {
+                            val state by store.state.collectAsState()
+                            Box(Modifier.fillMaxSize().background(LocalPalette.current.canvas).safeDrawingPadding().padding(Space.medium)) {
+                                state.snapshot?.let { CodePanel(store, it, live = true, onScroll = { _, _ -> }, startPane = current.pane) }
+                            }
+                        }
                         Shot.Settings -> SettingsScreen(store, storage, onDone = {}, onForgotten = {}, onTour = {})
                         Shot.Tour -> OnboardingScreen {}
                         Shot.Pair -> PairScreen(store, PairingNames("Pixel 9"), onScan = {}, onPaired = {}, onTour = {})

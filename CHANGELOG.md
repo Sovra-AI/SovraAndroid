@@ -10,6 +10,31 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ### Added
 
+- **Code on your phone.** A new **Code** tab shows Sovra's coding helper working in a
+  project on your computer. Until now the phone showed nothing when Sovra was on Code, and
+  a request to build something sent from Chat seemed to vanish.
+  - The conversation: what you asked, what the helper wrote, and each step it took. Tap a
+    step to see what it changed or what a command printed. A plan and "what it is doing
+    now" stay at the bottom while it works.
+  - A step that needs your OK, or a question from the helper, is pinned above the message
+    box with the change and the answers (**Allow**, **Allow all edits**, **Decline**, or the
+    question's choices), wherever the conversation is scrolled.
+  - Send the next request, **Stop** the helper, **Undo changes**, **Run** the project, and
+    choose how much the helper may do without asking.
+  - **Files** lists the project's folders and what the helper changed; tap a file to read
+    it or to see the change. **Project settings** shows the model, language and the rest.
+  - Start somewhere: pick one of your projects, or type a folder's path. A request to
+    build something typed in Chat now takes you to Code to choose where it goes.
+  - Needs a computer running a Sovra that says what its Code page shows (SovraHarness
+    "Code can be seen and used from your phone").
+
+### Fixed
+
+- **A chat message is never typed into Code.** With a project open on the computer, the
+  Chat tab could mistake Code's message box, or an open file, for the chat box.
+- **The Chat tab no longer pulls the computer back to an empty chat** after a request moved
+  it to Code; the phone follows it there. Choosing the Chat tab yourself still opens the chat.
+
 - **The app follows your computer when it moves.** Each time the app connects, your computer
   says where it is now (its relay and direct addresses) and the app remembers it, so after
   the computer changes Wi-Fi or network the next connection goes straight there. Only the
