@@ -639,7 +639,9 @@ private fun MessageBox(
         if (modeButton != null && opening != open) press(modeButton)
     }
 
-    if (choosing && composer != null) {
+    // The list steps aside with the pills: with little height and something pinned, the
+    // message box and Stop keep the room. It is back when there is room again.
+    if (pills && choosing && composer != null) {
         Card {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 SText("How much may the helper do without asking?", Modifier.weight(1f).semantics { heading() }, style = Type.label)
