@@ -398,7 +398,9 @@ class CodeTest {
         assertEquals("Project settings", page.title)
         val actions = page.items.filterIsInstance<PageItem.Action>().map { it.element.label }
         // Everything in the settings, including what is further down than Sovra's window shows.
-        assertTrue(actions.toString(), actions.containsAll(listOf("Rename", "Archive", "Close More", "Copy draft", "Set up a model", "Instructions · 0", "Show thinking")))
+        assertTrue(actions.toString(), actions.containsAll(listOf("Rename", "Archive", "Copy draft", "Set up a model", "Instructions · 0", "Show thinking")))
+        // The phone's own Back closes the settings: Sovra's button for it is not offered twice.
+        assertFalse(actions.toString(), actions.contains("Close More"))
         // Nothing of the conversation drawn under the settings is taken for one of them.
         assertTrue(
             actions.toString(),

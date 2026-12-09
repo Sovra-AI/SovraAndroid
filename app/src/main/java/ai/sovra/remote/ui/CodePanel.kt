@@ -210,6 +210,13 @@ fun CodePanel(
                 CodePane.File -> Viewer(code.viewer, busy, press, onBack = { pane = CodePane.Files })
                 CodePane.More -> {
                     val group = code.more
+                    // If the settings close on the computer while they show here (someone
+                    // closed them there), go back to the conversation rather than wait for
+                    // them forever.
+                    var shown by remember { mutableStateOf(false) }
+                    LaunchedEffect(group == null) {
+                        if (group != null) shown = true else if (shown) pane = CodePane.Talk
+                    }
                     if (group == null) Waiting("Opening this project’s settings…", spinning = true)
                     else Settings(store, remember(snapshot) { codePanel(snapshot, group, "Project settings") }, busy, press, onScroll, leaveMore)
                 }

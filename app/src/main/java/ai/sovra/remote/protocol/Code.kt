@@ -28,6 +28,7 @@ private const val CHANGE_CUT = "More lines changed than are shown here."
 private const val WAITING_SENDS = "Choose the folder for this and the helper starts: “"
 private const val WAITING_DRAFT = "Open a project to continue: “"
 private const val ASKING = "Waiting for you"
+private const val CLOSE_SETTINGS_LABEL = "Close More"
 private const val MODE_BUTTON_SUFFIX = ". Choose how much the helper asks before it acts"
 /** Ends a name or text Sovra had to cut. */
 private const val CUT_MARK = '…'
@@ -605,7 +606,10 @@ internal fun settingsElements(snapshot: InspectResult, frame: UiElement): List<U
     return snapshot.elements.filter { element ->
         element !== frame && contains(frame, element) && element.bounds.width > 0 && element.bounds.height > 0 &&
             element.kind != ElementKind.Content && element.role !in CONVERSATION_ROLES &&
-            // An open picker's own search box is used through the phone's chooser, not listed.
-            element.label != PICKER_SEARCH_LABEL && !inConversation(element.label.orEmpty()) && element.target !in taken
+            // An open picker's own search box is used through the phone's chooser, not listed;
+            // and the phone's own Back closes the settings, so Sovra's button for that is not
+            // offered twice.
+            element.label != PICKER_SEARCH_LABEL && element.label != CLOSE_SETTINGS_LABEL &&
+            !inConversation(element.label.orEmpty()) && element.target !in taken
     }
 }
