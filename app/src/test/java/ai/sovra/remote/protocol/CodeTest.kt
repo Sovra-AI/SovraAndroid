@@ -15,8 +15,25 @@ private fun screen(name: String): CodeScreen = checkNotNull(codeScreen(observed(
 
 private const val REQUEST = "Build a website for our garden club"
 
+/** Where Sovra offers to save the project that request starts. */
+private const val SUGGESTED = "/Users/sam/Projects/website-garden-club"
+
 private fun box(target: String, label: String?, role: String?, x: Double, y: Double, width: Double, height: Double, visible: Boolean = true) =
     UiElement(target, label, role, visible, null, null, null, null, Bounds(x, y, width, height))
+
+/** Sovra's Start page asking where a new project should be saved, a folder already in its box. */
+private fun saving(): FakeDesktop {
+    val desktop = FakeDesktop()
+    desktop.elements += box("root", CODE_WORKSPACE, "Group", 256.0, 34.0, 1024.0, 760.0)
+    desktop.elements += box("start", CODE_START, "Group", 256.0, 87.0, 1024.0, 707.0)
+    desktop.elements += box("title", "Where should this be saved?", "Heading", 487.0, 150.0, 562.0, 43.0)
+    desktop.elements += box("waiting", "The helper starts on this as soon as you choose: “$REQUEST”", "Note", 487.0, 260.0, 562.0, 20.0)
+    desktop.elements += box("place", "The new project will be saved in $SUGGESTED", "Note", 563.0, 300.0, 410.0, 18.0)
+    desktop.elements += box("path", CODE_SAVE_FOLDER_LABEL, "TextInput", 563.0, 326.0, 410.0, 20.0)
+    desktop.elements += box("here", "Start here", "Button", 526.0, 380.0, 120.0, 36.0)
+    desktop.elements += box("pick", "Choose another folder…", "Button", 656.0, 380.0, 220.0, 36.0)
+    return desktop
+}
 
 class CodeTest {
     @Test
@@ -26,13 +43,32 @@ class CodeTest {
         assertEquals(REQUEST, start.request)
         assertTrue(start.sends)
         assertEquals("Keep working on Garden site", start.keepWorking?.label)
-        assertEquals(CODE_FOLDER_LABEL, start.folder?.label)
-        assertEquals("Choose a folder, or type a path to a new one, then tell the helper what you want.", start.hint)
+        // A request from chat starts a new project: Sovra asks where to save it, with a
+        // folder already in the box. What a box holds is not reported; Sovra says it.
+        assertEquals(CODE_SAVE_FOLDER_LABEL, start.folder?.label)
+        assertEquals(SUGGESTED, start.suggested)
+        assertEquals("Start here", start.startHere?.label)
+        assertEquals(
+            "Your new project gets a folder of its own. Keep the one below, type another place, or choose a folder. Nothing is made until you start.",
+            start.hint,
+        )
         assertNull(code.conversation)
         assertNull(code.composer)
         assertNull(code.bar.project)
         assertNotNull(code.bar.projects)
         assertNull(code.problem)
+    }
+
+    @Test
+    fun readsTheFolderSovraSuggestsEvenUnderTheEdgeOfASmallWindow() {
+        val start = checkNotNull(screen("code-start-small").start)
+        assertEquals(REQUEST, start.request)
+        assertTrue(start.sends)
+        assertEquals(SUGGESTED, start.suggested)
+        val here = checkNotNull(start.startHere)
+        // Not on the computer's screen: the page is scrolled to it before the press.
+        assertFalse(here.element.visible)
+        assertNotEquals(0, linesToReveal(start.frame, here.element))
     }
 
     @Test
@@ -341,6 +377,7 @@ class CodeTest {
     fun opensAFolderByTypingItsPathNeverByThePicker() = runTest {
         val desktop = FakeDesktop()
         desktop.elements += box("root", CODE_WORKSPACE, "Group", 256.0, 34.0, 1024.0, 760.0)
+        desktop.elements += box("start", CODE_START, "Group", 256.0, 87.0, 1024.0, 707.0)
         desktop.elements += box("title", "What do you want to build?", "Heading", 487.0, 203.0, 562.0, 43.0)
         desktop.elements += box("pick", "Choose a folder…", "Button", 526.0, 357.0, 191.0, 36.0)
         desktop.elements += box("path", CODE_FOLDER_LABEL, "TextInput", 563.0, 423.0, 410.0, 20.0)
@@ -349,6 +386,28 @@ class CodeTest {
         assertTrue(desktop.delivered.none { it.target == "pick" })
         assertEquals(Input("click", "path"), desktop.delivered.first())
         assertEquals(listOf(Input("type", text = "~/Projects/garden-club"), Input("key", key = "enter")), desktop.delivered.takeLast(2))
+    }
+
+    @Test
+    fun startsInTheFolderSovraSuggestsWithSovrasOwnButton() = runTest {
+        val desktop = saving()
+        val result = openCodeFolder(desktop.client(), SUGGESTED)
+        assertTrue(result.toString(), result is Outcome.Ok)
+        // One press: nothing is typed over a folder that is already there.
+        assertEquals(listOf(Input("click", "here")), desktop.delivered)
+    }
+
+    @Test
+    fun typesAnotherPlaceOverTheFolderSovraSuggests() = runTest {
+        val desktop = saving()
+        val result = openCodeFolder(desktop.client(), "~/Sites/garden")
+        assertTrue(result.toString(), result is Outcome.Ok)
+        assertTrue(desktop.delivered.none { it.target == "here" || it.target == "pick" })
+        assertEquals(Input("click", "path"), desktop.delivered.first())
+        assertEquals(
+            listOf(Input("key", key = "secondary-a"), Input("key", key = "backspace"), Input("type", text = "~/Sites/garden"), Input("key", key = "enter")),
+            desktop.delivered.takeLast(4),
+        )
     }
 
     @Test

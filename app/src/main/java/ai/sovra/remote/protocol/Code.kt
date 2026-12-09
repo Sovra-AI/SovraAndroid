@@ -12,6 +12,9 @@ const val CODE_WORKSPACE = "Code workspace"
 const val CODE_CONVERSATION = "Code conversation"
 const val CODE_BOX_LABEL = "Describe your next code change"
 const val CODE_FOLDER_LABEL = "Folder path, for example ~/Projects/my-app"
+/** The same box while the Start page asks where a new project should be saved. */
+const val CODE_SAVE_FOLDER_LABEL = "Folder for the new project"
+const val CODE_START = "Start a project"
 const val CODE_PROJECT_SEARCH_LABEL = "Find a Code session"
 const val CODE_FILE_SEARCH_LABEL = "Find a file by name"
 private const val PLAN = "Plan"
@@ -25,7 +28,10 @@ private const val GOAL = "Goal"
 private const val SEPARATOR = " · "
 private const val CHANGE_PREFIX = "Changes to "
 private const val CHANGE_CUT = "More lines changed than are shown here."
-private const val WAITING_SENDS = "Choose the folder for this and the helper starts: “"
+private const val WAITING_SENDS = "The helper starts on this as soon as you choose: “"
+private const val SAVE_PLACE_PREFIX = "The new project will be saved in "
+private const val START_HERE = "Start here"
+private val START_TITLES = setOf("What do you want to build?", "Where should this be saved?")
 private const val WAITING_DRAFT = "Open a project to continue: “"
 private const val ASKING = "Waiting for you"
 private const val CLOSE_SETTINGS_LABEL = "Close More"
@@ -211,15 +217,24 @@ data class CodeBar(
 
 /** Where a new piece of work begins: a request waiting for its project, or nothing yet. */
 data class CodeStart(
+    /** The page itself: it scrolls in a small Sovra window. */
+    val frame: UiElement,
     val hint: String?,
     /** The request typed in chat that is waiting for a project. */
     val request: String?,
-    /** Whether choosing a project sends it at once (otherwise it becomes a draft). */
+    /**
+     * Whether choosing a project sends it at once (otherwise it becomes a draft). Sovra
+     * then asks where the new project should be saved, with a folder already suggested.
+     */
     val sends: Boolean,
     /** `Keep working on <project>`: one press sends the request there. */
     val keepWorking: CodeAnswer?,
     /** The box a folder's path is typed into; Enter opens it. */
     val folder: UiElement?,
+    /** The folder that box holds while Sovra asks where to save: its suggestion, or what someone typed. */
+    val suggested: String?,
+    /** `Start here`: starts in the folder the box holds. */
+    val startHere: CodeAnswer?,
 )
 
 data class CodeProject(val title: String, val element: UiElement, val working: Boolean, val archived: Boolean, val open: Boolean, val remove: UiElement?)
@@ -428,18 +443,28 @@ private fun bar(inside: List<UiElement>): CodeBar {
 }
 
 private fun start(inside: List<UiElement>): CodeStart? {
-    val title = part(inside, "Heading", "What do you want to build?") ?: return null
-    val waiting = inside.firstOrNull { it.visible && it.role == "Note" && (it.label?.startsWith(WAITING_SENDS) == true || it.label?.startsWith(WAITING_DRAFT) == true) }
+    val frame = part(inside, "Group", CODE_START) ?: return null
+    // The page scrolls in a small Sovra window: what is under its edge is read too, and
+    // scrolled to before it is pressed.
+    val members = inside.filter { within(frame, it) }
+    val title = members.firstOrNull { it.role == "Heading" && it.label in START_TITLES } ?: return null
+    val waiting = members.firstOrNull { it.role == "Note" && (it.label?.startsWith(WAITING_SENDS) == true || it.label?.startsWith(WAITING_DRAFT) == true) }
     val request = waiting?.label?.let { it.substring(it.indexOf('“') + 1).removeSuffix("”").trim() }?.takeIf { it.isNotEmpty() }
-    val keep = inside.firstOrNull { it.visible && it.role == "Button" && it.label?.startsWith("Keep working on ") == true && it.disabled != true }
+    val keep = members.firstOrNull { it.role == "Button" && it.label?.startsWith("Keep working on ") == true && it.disabled != true }
     // The line under the title: the first plain text below it.
-    val hint = inside.filter { it.visible && it.role == null && !it.label.isNullOrBlank() && it.bounds.y > title.bounds.y }.minByOrNull { it.bounds.y }
+    val hint = members.filter { it.role == null && !it.label.isNullOrBlank() && it.bounds.y > title.bounds.y }.minByOrNull { it.bounds.y }
+    // What a box holds is not reported, so Sovra says the folder beside it.
+    val place = members.firstOrNull { it.role == "Note" && it.label?.startsWith(SAVE_PLACE_PREFIX) == true }
+    val here = members.firstOrNull { it.role == "Button" && it.label == START_HERE && it.disabled != true }
     return CodeStart(
+        frame = frame,
         hint = hint?.named(),
         request = request,
         sends = waiting?.label?.startsWith(WAITING_SENDS) == true,
         keepWorking = keep?.let { CodeAnswer(it.named(), it) },
-        folder = inside.firstOrNull { it.visible && it.label == CODE_FOLDER_LABEL && it.disabled != true },
+        folder = members.firstOrNull { (it.label == CODE_FOLDER_LABEL || it.label == CODE_SAVE_FOLDER_LABEL) && it.disabled != true },
+        suggested = place?.label?.removePrefix(SAVE_PLACE_PREFIX)?.trim()?.takeIf { it.isNotEmpty() },
+        startHere = here?.let { CodeAnswer(it.named(), it) },
     )
 }
 

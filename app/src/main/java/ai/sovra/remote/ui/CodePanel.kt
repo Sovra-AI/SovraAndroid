@@ -803,21 +803,64 @@ private fun Settings(store: RemoteStore, page: SovraPage, busy: Boolean, press: 
 @Composable
 private fun Start(store: RemoteStore, start: CodeStart, busy: Boolean, press: (UiElement) -> Unit, onProjects: () -> Unit) {
     var folder by rememberSaveable { mutableStateOf("") }
+    // What the box was last filled with from the computer: the folder Sovra suggests goes
+    // in until the person types a place of their own, and never over their typing.
+    var filled by rememberSaveable { mutableStateOf<String?>(null) }
+    // A request from chat starts a new project: Sovra asks where to save it first.
+    val saving = start.sends && start.folder != null
+    LaunchedEffect(start.suggested, saving) {
+        val offered = start.suggested.takeIf { saving }
+        if (offered != null && (folder.isBlank() || folder == filled)) {
+            folder = offered
+            filled = offered
+        }
+    }
     val open: () -> Unit = {
         val path = folder
-        if (path.isNotBlank()) store.launch { if (store.perform { openCodeFolder(it, path) }) folder = "" }
+        if (path.isNotBlank()) store.launch {
+            if (store.perform { openCodeFolder(it, path) }) {
+                folder = ""
+                filled = null
+            }
+        }
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Space.compact), verticalArrangement = Arrangement.spacedBy(Space.medium)) {
-        SText(if (start.request != null) "Where should the helper build this?" else "What do you want to build?", Modifier.semantics { heading() }, style = Type.pageTitle)
+        SText(
+            when {
+                saving -> "Where should this be saved?"
+                start.request != null -> "Where should the helper build this?"
+                else -> "What do you want to build?"
+            },
+            Modifier.semantics { heading() }, style = Type.pageTitle,
+        )
         start.request?.let { request ->
-            Card {
+            Card(Modifier.fillMaxWidth()) {
                 SText("Your request", style = Type.caption, tone = TextTone.Secondary)
                 SText(request)
                 SText(
-                    if (start.sends) "Choose a project and the helper starts on it straight away." else "Open a project and it will be waiting in the message box.",
+                    if (start.sends) "The helper starts on it as soon as you choose." else "Open a project and it will be waiting in the message box.",
                     style = Type.caption, tone = TextTone.Secondary,
                 )
             }
+        }
+        if (saving) {
+            // The first thing asked, as on the computer: the folder, one press to start.
+            Card {
+                SText("Folder for the new project", style = Type.label)
+                SText(
+                    "Your new project gets a folder of its own on your computer. Keep this one or type another place. Nothing is made until you start.",
+                    style = Type.caption, tone = TextTone.Secondary,
+                )
+                SearchBox(folder, { folder = it }, "~/Projects/my-app", onSearch = open, icon = SovraIcons.Folder, clearLabel = "Clear the folder")
+                // The box shows one line; the end of a path is the new folder's name.
+                if (folder.isNotBlank()) SText("It will be saved in ${folder.trim()}", style = Type.caption, tone = TextTone.Secondary)
+                SButton("Start here", open, Modifier.fillMaxWidth(), variant = ButtonVariant.Primary, enabled = !busy && folder.isNotBlank())
+            }
+            start.keepWorking?.let { keep ->
+                SButton(keep.label, { press(keep.element) }, Modifier.fillMaxWidth(), enabled = !busy)
+            }
+            SButton("Choose one of your projects", onProjects, Modifier.fillMaxWidth(), enabled = !busy)
+            return@Column
         }
         start.keepWorking?.let { keep ->
             SButton(keep.label, { press(keep.element) }, Modifier.fillMaxWidth(), variant = ButtonVariant.Primary, enabled = !busy)
@@ -830,7 +873,7 @@ private fun Start(store: RemoteStore, start: CodeStart, busy: Boolean, press: (U
             Card(subtle = true) {
                 SText("Or start in a folder", style = Type.label)
                 SText("Type where it is on your computer. A folder that does not exist yet is made for you.", style = Type.caption, tone = TextTone.Secondary)
-                SearchBox(folder, { folder = it }, "~/Projects/my-app", onSearch = open)
+                SearchBox(folder, { folder = it }, "~/Projects/my-app", onSearch = open, icon = SovraIcons.Folder, clearLabel = "Clear the folder")
                 SButton("Open this folder", open, Modifier.fillMaxWidth(), enabled = !busy && folder.isNotBlank())
             }
         }

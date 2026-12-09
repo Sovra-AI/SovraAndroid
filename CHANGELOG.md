@@ -36,7 +36,9 @@ Add entries under **Unreleased** as part of the change that introduces them.
     the choice (Sovra does not tell a phone what an open list offers).
   - With Code open on the computer, **More** lists Sovra's other pages as it does for Chat.
   - Start somewhere: pick one of your projects, or type a folder's path. A request to
-    build something typed in Chat now takes you to Code to choose where it goes.
+    build something typed in Chat now takes you to Code, which asks where the new project
+    should be saved: the folder Sovra suggests is already filled in, **Start here** starts
+    the helper in it, and you can type another place or keep working on the open project.
   - Needs a computer running a Sovra that says what its Code page shows (SovraHarness
     "Code can be seen and used from your phone").
 

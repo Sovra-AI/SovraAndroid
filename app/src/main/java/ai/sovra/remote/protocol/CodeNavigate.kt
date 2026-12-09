@@ -39,7 +39,7 @@ private fun frameOf(view: InspectResult, screen: CodeScreen, element: UiElement)
         val floor = screen.conversation?.area?.bounds?.y ?: (screen.root.bounds.y + screen.root.bounds.height)
         return more.copy(bounds = more.bounds.copy(height = (floor - more.bounds.y).coerceAtLeast(1.0)))
     }
-    return listOfNotNull(screen.conversation?.area, screen.files?.frame, screen.projects?.list, screen.viewer?.frame).firstOrNull { within(it, element) }
+    return listOfNotNull(screen.conversation?.area, screen.files?.frame, screen.projects?.list, screen.viewer?.frame, screen.start?.frame).firstOrNull { within(it, element) }
 }
 
 /** How many lines to scroll `frame` so `element` is wholly inside it; 0 when it already is. */
@@ -167,8 +167,10 @@ suspend fun openCodeProject(client: RemoteClient, title: String): Outcome<Unit> 
 
 /**
  * Open the folder at `path` as a project (Sovra makes a folder that does not exist yet).
- * A request waiting on the Start page goes to it. The folder is typed: Sovra's
- * "Choose a folder…" opens a window on the computer that a phone cannot see.
+ * A request waiting on the Start page goes to it. When the folder box already holds
+ * `path` (the folder Sovra suggested), Sovra's own "Start here" is pressed; otherwise
+ * the folder is typed over what the box holds. Never Sovra's "Choose a folder…": it
+ * opens a window on the computer that a phone cannot see.
  */
 suspend fun openCodeFolder(client: RemoteClient, path: String): Outcome<Unit> {
     val folder = path.replace("\u0000", "").trim()
@@ -176,9 +178,16 @@ suspend fun openCodeFolder(client: RemoteClient, path: String): Outcome<Unit> {
     var view = openCodePage(client).orStop { return it }
     repeat(3) {
         val screen = codeScreen(view) ?: return fail(ErrorCode.InvalidRequest, "Code is not showing on your computer.")
-        val box = screen.start?.folder
+        val start = screen.start
+        val here = start?.startHere
+        if (here != null && start.suggested == folder) return pressInCode(client, here.element.ref())
+        val box = start?.folder
         if (box != null) {
-            fill(client, box, folder).orStop { return it }
+            // In a small Sovra window the box can be under the page's edge: bring it in
+            // (this presses it, which is where the typing goes anyway).
+            pressInCode(client, box.ref()).orStop { return it }
+            val shown = (client.inspect().orStop { return it }).let(::codeScreen)?.start?.folder ?: return gone()
+            fill(client, shown, folder).orStop { return it }
             client.act(Intent.Key("enter")).orStop { return it }
             return ok(Unit)
         }
