@@ -215,6 +215,12 @@ data class InspectResult(
     val appearance: String,
     val interfaceScalePercent: Int,
     val revision: String,
+    /**
+     * The computer's name for everything in this view, words and positions included.
+     * Sent back with the next Inspect so an unchanged window costs a few bytes. Older
+     * computers send none.
+     */
+    val view: String? = null,
 )
 
 private fun bounds(value: JsonElement?): Bounds? {
@@ -248,7 +254,18 @@ fun parseInspect(value: JsonElement): InspectResult? {
         appearance = if (view.string("appearance") == "light") "light" else "dark",
         interfaceScalePercent = view.int("interface_scale_percent") ?: 100,
         revision = revision,
+        view = view.string("view")?.takeIf(::isViewName),
     )
+}
+
+/** A view name goes back to the computer in a request: keep it short and plain. */
+private fun isViewName(text: String) = text.isNotEmpty() && text.length <= 128 && text.all { it.code in 0x21..0x7E }
+
+/** The computer's short answer to an Inspect that named the view the phone holds. */
+fun isUnchanged(value: JsonElement, held: InspectResult): Boolean {
+    val reply = value as? JsonObject ?: return false
+    val view = held.view ?: return false
+    return reply.bool("unchanged") == true && reply.string("view") == view
 }
 
 fun parseScreenshot(value: JsonElement): String? = (value as? JsonObject)?.string("png")

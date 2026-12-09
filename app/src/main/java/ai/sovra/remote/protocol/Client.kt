@@ -78,6 +78,9 @@ fun followed(saved: PeerAddress, reported: PeerAddress?): PeerAddress {
 
 class RemoteClient(private val transport: PhoneTransport, private var desktop: PeerAddress?) {
     private var session: Session? = null
+
+    /** The last whole view the computer sent, kept while it keeps answering "unchanged". */
+    private var held: InspectResult? = null
     private val lock = Mutex()
     private var closed = false
 
@@ -182,9 +185,22 @@ class RemoteClient(private val transport: PhoneTransport, private var desktop: P
         }
     }
 
-    private suspend fun inspectLocked(): Outcome<InspectResult> = when (val response = controlLocked(UiRequest.Inspect, null)) {
+    /**
+     * Away from home every byte crosses a shared relay that slows a busy connection down,
+     * and this is asked every couple of seconds. So the computer is told which view the
+     * phone already holds and answers "unchanged" in a few bytes when nothing moved. A
+     * computer that predates this ignores the value and sends the whole view, as before.
+     */
+    private suspend fun inspectLocked(): Outcome<InspectResult> = when (val response = controlLocked(UiRequest.Inspect, held?.view)) {
         is Outcome.Failed -> response
-        is Outcome.Ok -> parseInspect(response.value)?.let(::ok) ?: fail(ErrorCode.InvalidRequest, "Your computer sent an unreadable view.")
+        is Outcome.Ok -> {
+            val kept = held?.takeIf { isUnchanged(response.value, it) }
+            if (kept != null) ok(kept)
+            else {
+                held = parseInspect(response.value)
+                held?.let(::ok) ?: fail(ErrorCode.InvalidRequest, "Your computer sent an unreadable view.")
+            }
+        }
     }
 
     private suspend fun controlLocked(request: UiRequest, revision: String?): Outcome<JsonElement> {

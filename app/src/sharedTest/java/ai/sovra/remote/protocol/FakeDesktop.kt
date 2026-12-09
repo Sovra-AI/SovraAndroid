@@ -30,6 +30,9 @@ class FakeDesktop {
     var invitation: String? = SECRET
     /** What Hello reports as the computer's current address; null is an older computer. */
     var address: PeerAddress? = null
+    /** A computer that names each view and answers "unchanged"; false is an older one. */
+    var namesViews = false
+    var unchangedReplies = 0
     val generation = nonce()
     val elements = mutableListOf<UiElement>()
     var revision = 1
@@ -157,11 +160,18 @@ class FakeDesktop {
             return when (action["action"]!!.jsonPrimitive.content) {
                 "inspect" -> buildJsonObject {
                     put("status", "result")
-                    put("value", buildJsonObject {
-                        put("elements", JsonArray(elements.map(::elementJson)))
-                        put("total", elements.size); put("truncated", false); put("appearance", "dark")
-                        put("interface_scale_percent", 100); put("revision", "r$revision")
-                    })
+                    val held = (op["revision"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+                    if (namesViews && held == "v$revision") {
+                        unchangedReplies += 1
+                        put("value", buildJsonObject { put("unchanged", true); put("view", "v$revision") })
+                    } else {
+                        put("value", buildJsonObject {
+                            put("elements", JsonArray(elements.map(::elementJson)))
+                            put("total", elements.size); put("truncated", false); put("appearance", "dark")
+                            put("interface_scale_percent", 100); put("revision", "r$revision")
+                            if (namesViews) put("view", "v$revision")
+                        })
+                    }
                 }
                 "screenshot" -> buildJsonObject { put("status", "result"); put("value", buildJsonObject { put("png", "iVBORw0KGgo=") }) }
                 else -> {
