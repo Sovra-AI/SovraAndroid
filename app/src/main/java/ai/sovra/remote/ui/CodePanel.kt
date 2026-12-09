@@ -621,35 +621,60 @@ private fun MessageBox(
     val p = LocalPalette.current
     var focused by remember { mutableStateOf(false) }
     var choosing by remember { mutableStateOf(false) }
-    val mode = composer?.modes?.firstOrNull { it.chosen }
+    val mode = composer?.mode
+    val modeButton = composer?.modeButton
+    // The choices are a list Sovra opens above its own message box: open it there to read
+    // them, and close it again if nothing is chosen.
+    val toggleModes: () -> Unit = {
+        val opening = !choosing
+        choosing = opening
+        val open = composer?.modes?.isNotEmpty() == true
+        if (modeButton != null && opening != open) press(modeButton)
+    }
 
     if (choosing && composer != null) {
         Card {
-            SText("How much may the helper do without asking?", Modifier.semantics { heading() }, style = Type.label)
-            composer.modes.forEach { choice ->
-                val shape = RoundedCornerShape(Radius.button)
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = Layout.control)
-                        .clip(shape)
-                        .background(if (choice.chosen) p.selection else Color.Transparent)
-                        .clickable(enabled = !busy, role = Role.RadioButton, onClickLabel = "Choose ${choice.label}") {
-                            choosing = false
-                            if (!choice.chosen) press(choice.element)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                SText("How much may the helper do without asking?", Modifier.weight(1f).semantics { heading() }, style = Type.label)
+                IconAction(SovraIcons.Close, "Close the choices", toggleModes, size = Layout.compactControl)
+            }
+            if (composer.modes.isEmpty()) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.small)) {
+                    CircularProgressIndicator(Modifier.size(16.dp), color = p.ring, strokeWidth = 2.dp)
+                    SText("Getting the choices from your computer…", style = Type.caption, tone = TextTone.Secondary)
+                }
+            }
+            Column(Modifier.heightIn(max = 260.dp).verticalScroll(rememberScrollState())) {
+                composer.modes.forEach { choice ->
+                    val shape = RoundedCornerShape(Radius.button)
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = Layout.control)
+                            .clip(shape)
+                            .background(if (choice.chosen) p.selection else Color.Transparent)
+                            .clickable(enabled = !busy, role = Role.RadioButton, onClickLabel = "Choose ${choice.label}") {
+                                // Pressing a choice closes the list on the computer too.
+                                choosing = false
+                                press(choice.element)
+                            }
+                            .padding(horizontal = 12.dp, vertical = Space.snug),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(Space.small),
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            SText(choice.label, style = Type.label)
+                            choice.meaning?.let { SText(it, style = Type.caption, tone = TextTone.Secondary) }
                         }
-                        .padding(horizontal = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    SText(choice.label, Modifier.weight(1f), style = Type.label)
-                    if (choice.chosen) SIcon(SovraIcons.Check, "Chosen", tint = p.link, size = 18.dp)
+                        if (choice.chosen) SIcon(SovraIcons.Check, "Chosen", tint = p.link, size = 18.dp)
+                    }
                 }
             }
         }
     }
 
     if (pills) FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.small), verticalArrangement = Arrangement.spacedBy(Space.compact)) {
-        if (mode != null) Pill(SovraIcons.Lock, mode.label, "How much the helper may do: ${mode.label}. Change it", !busy) { choosing = !choosing }
+        if (mode != null) Pill(SovraIcons.Lock, mode, "How much the helper may do: $mode. Change it", !busy, toggleModes)
         composer?.undo?.let { undo -> Pill(SovraIcons.Undo, "Undo changes", "Put every file the last request changed back the way it was", !busy) { press(undo) } }
         run?.let { Pill(SovraIcons.Play, it.label, "${it.label} this project", !busy && it.element.disabled != true) { press(it.element) } }
         deploy?.let { Pill(SovraIcons.Chip, "Deploy", it.label, !busy && it.element.disabled != true) { press(it.element) } }

@@ -83,8 +83,10 @@ class CodeTest {
         assertTrue(composer.working)
         assertEquals(CODE_BOX_LABEL, composer.box?.label)
         assertNull(composer.send)
-        assertEquals(listOf("Ask first", "Edits allowed", "Plan only", "Auto"), composer.modes.map { it.label })
-        assertEquals(listOf("Ask first"), composer.modes.filter { it.chosen }.map { it.label })
+        // One button names how much the helper asks; its choices are read when it is opened.
+        assertEquals("Ask first", composer.mode)
+        assertEquals("Ask first. Choose how much the helper asks before it acts", composer.modeButton?.label)
+        assertTrue(composer.modes.isEmpty())
         assertEquals("the chat model · Think a little", composer.setup?.label)
         assertEquals("Garden site", code.bar.project)
         assertEquals("Run", code.bar.run?.label)
@@ -374,6 +376,21 @@ class CodeTest {
     }
 
     @Test
+    fun readsTheChoicesOfHowMuchTheHelperAsksWhenTheirListIsOpen() {
+        val composer = checkNotNull(screen(CodeFixtures.MODES).composer)
+        assertEquals("Ask first", composer.mode)
+        assertEquals(listOf("Ask first", "Edits allowed", "Plan only", "Auto"), composer.modes.map { it.label })
+        assertEquals(listOf("Ask first"), composer.modes.filter { it.chosen }.map { it.label })
+        assertEquals("Every edit and every changing command asks you first.", composer.modes.first().meaning)
+        assertTrue(composer.modes.all { !it.meaning.isNullOrBlank() })
+        // The list is drawn over the conversation; none of it is read as part of it.
+        val talk = checkNotNull(screen(CodeFixtures.MODES).conversation)
+        assertTrue(talk.entries.filterIsInstance<CodeEntry.Step>().all { it.answers.isEmpty() && it.question == null })
+        assertEquals("the chat model · Think a little", composer.setup?.label)
+        assertEquals("Undo changes", composer.undo?.label)
+    }
+
+    @Test
     fun readsTheProjectsSettingsWithWhatEachIsSetTo() {
         val view = observed(CodeFixtures.MORE)
         val code = checkNotNull(codeScreen(view))
@@ -381,18 +398,20 @@ class CodeTest {
         assertEquals("Project settings", page.title)
         val actions = page.items.filterIsInstance<PageItem.Action>().map { it.element.label }
         // Everything in the settings, including what is further down than Sovra's window shows.
-        assertTrue(actions.toString(), actions.containsAll(listOf("Rename", "Archive", "Copy draft", "Set up a model", "Instructions · 0", "Show thinking")))
+        assertTrue(actions.toString(), actions.containsAll(listOf("Rename", "Archive", "Close More", "Copy draft", "Set up a model", "Instructions · 0", "Show thinking")))
         // Nothing of the conversation drawn under the settings is taken for one of them.
-        assertTrue(actions.toString(), actions.none { it in setOf("Save this answer to Saved work", "Undo changes", "Send", "Ask first", "Edits allowed", "Plan only", "Auto", "Edit src/app.js · Done") })
+        assertTrue(
+            actions.toString(),
+            actions.none { it in setOf("Save this answer to Saved work", "Undo changes", "Send", "Edit src/app.js · Done") || it?.endsWith("Choose how much the helper asks before it acts") == true || it?.contains(" · Think") == true },
+        )
         assertTrue(page.items.none { it is PageItem.Text && it.text.startsWith("Changes to ") })
         // A picker is something to press, and says what it is set to.
         val settings = page.items.filterIsInstance<PageItem.Action>().mapNotNull { codeSetting(it.element) }
         assertEquals(
             listOf(
-                "Code permission mode" to "Ask first",
                 "Code session model" to "Use the chat model",
-                "Language for new code" to "Let the helper decide",
                 "How much the helper thinks" to "Think a little",
+                "Language for new code" to "Let the helper decide",
             ),
             settings.map { it.name to it.value },
         )

@@ -28,6 +28,7 @@ private const val CHANGE_CUT = "More lines changed than are shown here."
 private const val WAITING_SENDS = "Choose the folder for this and the helper starts: “"
 private const val WAITING_DRAFT = "Open a project to continue: “"
 private const val ASKING = "Waiting for you"
+private const val MODE_BUTTON_SUFFIX = ". Choose how much the helper asks before it acts"
 /** Ends a name or text Sovra had to cut. */
 private const val CUT_MARK = '…'
 
@@ -173,8 +174,8 @@ data class CodeConversation(
     val waiting get() = entries.filterIsInstance<CodeEntry.Step>().lastOrNull { it.waiting }
 }
 
-/** One choice of how much the helper may do without asking. */
-data class CodeChoice(val label: String, val element: UiElement, val chosen: Boolean)
+/** One of a few choices, with whether it is the chosen one. */
+data class CodeChoice(val label: String, val element: UiElement, val chosen: Boolean, /** What it means, when Sovra says. */ val meaning: String? = null)
 
 /** The message box under the conversation and what sits around it. */
 data class CodeComposer(
@@ -182,6 +183,11 @@ data class CodeComposer(
     val send: UiElement?,
     val stop: UiElement?,
     val undo: UiElement?,
+    /** How much the helper asks before it acts, in Sovra's word: `Ask first`. */
+    val mode: String?,
+    /** The button that names it; pressing it opens or closes the list of choices. */
+    val modeButton: UiElement?,
+    /** The choices, while that list is open on the computer. */
     val modes: List<CodeChoice>,
     /** The model and how much it thinks; pressing it opens More. */
     val setup: UiElement?,
@@ -379,22 +385,26 @@ private fun conversation(area: UiElement, all: List<UiElement>): CodeConversatio
 
 private fun composer(inside: List<UiElement>, area: UiElement?): CodeComposer? {
     val box = inside.firstOrNull { it.visible && it.label == CODE_BOX_LABEL }
+    // One button names how much the helper asks; pressed, it opens the choices above the box,
+    // each named `<choice>: <what it means>`.
+    val modeButton = inside.firstOrNull { it.visible && it.role == "Button" && it.label?.endsWith(MODE_BUTTON_SUFFIX) == true }
     val group = part(inside, "RadioGroup", MODES)
     val modes = group?.let { frame ->
         inside.filter { it.visible && it.role == "Button" && contains(frame, it) && !it.label.isNullOrBlank() }
-            .sortedWith(readingOrder).map { CodeChoice(it.named(), it, it.checked == true) }
+            .sortedWith(readingOrder).map {
+                val name = it.named()
+                CodeChoice(name.substringBefore(": "), it, it.checked == true, name.substringAfter(": ", "").takeIf { meaning -> meaning.isNotEmpty() })
+            }
     }.orEmpty()
-    // The model and how much it thinks sits right above the choices, under the conversation.
-    val setup = group?.let { frame ->
-        inside.filter {
-            it.visible && it.role == "Button" && it.label?.contains(SEPARATOR) == true &&
-                it.bounds.y + it.bounds.height <= frame.bounds.y + 1 && (area == null || it.bounds.y >= area.bounds.y + area.bounds.height - 1)
-        }.maxByOrNull { it.bounds.y }
-    }
+    // The model and how much it thinks: the button under the conversation named `<model> · <thinking>`.
+    val setup = inside.filter {
+        it.visible && it.role == "Button" && it !== modeButton && it.label?.contains(SEPARATOR) == true &&
+            area != null && it.bounds.y >= area.bounds.y + area.bounds.height - 1 && modes.none { mode -> mode.element === it }
+    }.maxByOrNull { it.bounds.y }
     val send = button(inside, "Send")
     val stop = button(inside, "Stop")
     if (box == null && send == null && stop == null) return null
-    return CodeComposer(box, send, stop, button(inside, "Undo changes"), modes, setup)
+    return CodeComposer(box, send, stop, button(inside, "Undo changes"), modeButton?.label?.removeSuffix(MODE_BUTTON_SUFFIX), modeButton, modes, setup)
 }
 
 private fun bar(inside: List<UiElement>): CodeBar {
@@ -589,7 +599,7 @@ internal fun settingsElements(snapshot: InspectResult, frame: UiElement): List<U
         }
         screen?.composer?.let { composer ->
             composer.modes.forEach { add(it.element.target) }
-            listOfNotNull(composer.box, composer.send, composer.stop, composer.undo, composer.setup).forEach { add(it.target) }
+            listOfNotNull(composer.box, composer.send, composer.stop, composer.undo, composer.setup, composer.modeButton).forEach { add(it.target) }
         }
     }
     return snapshot.elements.filter { element ->

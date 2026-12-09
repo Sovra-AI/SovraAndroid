@@ -20,6 +20,7 @@ object CodeFixtures {
     const val VIEWER_FILE = "code-viewer-file"
     const val NARROW_CONVERSATION = "code-narrow-conversation"
     const val NARROW_FILES = "code-narrow-files"
+    const val MODES = "code-modes"
     const val MORE = "code-more"
     const val MORE_CHOICES = "code-more-choices"
 
