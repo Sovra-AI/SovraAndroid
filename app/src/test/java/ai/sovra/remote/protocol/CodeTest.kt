@@ -1,0 +1,599 @@
+package ai.sovra.remote.protocol
+
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+private fun observed(name: String): InspectResult = CodeFixtures.observed(name)
+
+private fun screen(name: String): CodeScreen = checkNotNull(codeScreen(observed(name))) { "$name does not show Code" }
+
+private const val REQUEST = "Build a website for our garden club"
+
+/** Where Sovra offers to save the project that request starts. */
+private const val SUGGESTED = "/Users/sam/Projects/website-garden-club"
+
+private fun box(target: String, label: String?, role: String?, x: Double, y: Double, width: Double, height: Double, visible: Boolean = true) =
+    UiElement(target, label, role, visible, null, null, null, null, Bounds(x, y, width, height))
+
+/** Sovra's Start page asking where a new project should be saved, a folder already in its box. */
+private fun saving(): FakeDesktop {
+    val desktop = FakeDesktop()
+    desktop.elements += box("root", CODE_WORKSPACE, "Group", 256.0, 34.0, 1024.0, 760.0)
+    desktop.elements += box("start", CODE_START, "Group", 256.0, 87.0, 1024.0, 707.0)
+    desktop.elements += box("title", "Where should this be saved?", "Heading", 487.0, 150.0, 562.0, 43.0)
+    desktop.elements += box("waiting", "The helper starts on this as soon as you choose: “$REQUEST”", "Note", 487.0, 260.0, 562.0, 20.0)
+    desktop.elements += box("place", "The new project will be saved in $SUGGESTED", "Note", 563.0, 300.0, 410.0, 18.0)
+    desktop.elements += box("path", CODE_SAVE_FOLDER_LABEL, "TextInput", 563.0, 326.0, 410.0, 20.0)
+    desktop.elements += box("here", "Start here", "Button", 526.0, 380.0, 120.0, 36.0)
+    desktop.elements += box("pick", "Choose another folder…", "Button", 656.0, 380.0, 220.0, 36.0)
+    return desktop
+}
+
+class CodeTest {
+    @Test
+    fun readsTheStartPageAndTheRequestWaitingOnIt() {
+        val code = screen("code-start-request")
+        val start = checkNotNull(code.start)
+        assertEquals(REQUEST, start.request)
+        assertTrue(start.sends)
+        assertEquals("Keep working on Garden site", start.keepWorking?.label)
+        // A request from chat starts a new project: Sovra asks where to save it, with a
+        // folder already in the box. What a box holds is not reported; Sovra says it.
+        assertEquals(CODE_SAVE_FOLDER_LABEL, start.folder?.label)
+        assertEquals(SUGGESTED, start.suggested)
+        assertEquals("Start here", start.startHere?.label)
+        assertEquals(
+            "Your new project gets a folder of its own. Keep the one below, type another place, or choose a folder. Nothing is made until you start.",
+            start.hint,
+        )
+        assertNull(code.conversation)
+        assertNull(code.composer)
+        assertNull(code.bar.project)
+        assertNotNull(code.bar.projects)
+        assertNull(code.problem)
+    }
+
+    @Test
+    fun readsTheFolderSovraSuggestsEvenUnderTheEdgeOfASmallWindow() {
+        val start = checkNotNull(screen("code-start-small").start)
+        assertEquals(REQUEST, start.request)
+        assertTrue(start.sends)
+        assertEquals(SUGGESTED, start.suggested)
+        val here = checkNotNull(start.startHere)
+        // Not on the computer's screen: the page is scrolled to it before the press.
+        assertFalse(here.element.visible)
+        assertNotEquals(0, linesToReveal(start.frame, here.element))
+    }
+
+    @Test
+    fun readsTheProjects() {
+        val projects = checkNotNull(screen("code-projects").projects)
+        assertEquals(listOf("Garden site", "Recipe box"), projects.rows.map { it.title })
+        assertTrue(projects.rows.none { it.archived || it.working })
+        assertTrue(projects.rows.first().open)
+        assertEquals("Remove Garden site from the list", projects.rows.first().remove?.label)
+        assertEquals(CODE_PROJECT_SEARCH_LABEL, projects.search?.label)
+        assertEquals(true, projects.recent?.chosen)
+        assertEquals(false, projects.archived?.chosen)
+        assertNotNull(projects.close)
+        // The Start page is still there beside the list in a wide window.
+        assertEquals(REQUEST, screen("code-projects").start?.request)
+    }
+
+    @Test
+    fun readsTheWholeConversationWhileTheHelperWorks() {
+        val code = screen("code-working")
+        val talk = checkNotNull(code.conversation)
+        // The request has scrolled out of Sovra's window and is still read, first.
+        assertEquals(CodeEntry.Request::class, talk.entries.first()::class)
+        assertEquals(REQUEST, (talk.entries.first() as CodeEntry.Request).text)
+        val reply = talk.entries[1] as CodeEntry.Reply
+        // A long reply arrives whole.
+        assertTrue(reply.text.startsWith("I'll set up the **garden club** site."))
+        assertTrue(reply.text.length > 2000)
+        assertFalse(reply.text.endsWith("…"))
+        val steps = talk.entries.filterIsInstance<CodeEntry.Step>()
+        assertEquals(listOf("Read package.json", "Run: npm install"), steps.map { it.what })
+        assertEquals(listOf("Done", "Running"), steps.map { it.state })
+        assertEquals("3 lines", steps[0].hint)
+        assertEquals(false, steps[0].open)
+        assertTrue(steps[0].canOpen)
+        assertTrue(steps[1].running)
+        assertEquals("added 12 packages\nauditing dependencies\nfound 0 vulnerabilities", steps[1].output)
+        assertNull(talk.waiting)
+        assertEquals(listOf("Read the project" to "Done", "Write the home page" to "Doing now", "Add the sign-up form" to "To do"), talk.plan.map { it.text to it.state })
+        val working = checkNotNull(talk.working)
+        assertEquals("Now: Run: npm install", working.headline)
+        assertNotNull(working.elapsed)
+        assertEquals(listOf("found 0 vulnerabilities", "Plan 1 of 3 done · 1 step done"), working.details)
+        // Nothing of the plan or the status is mistaken for a step or a note.
+        assertEquals(4, talk.entries.size)
+
+        val composer = checkNotNull(code.composer)
+        assertTrue(composer.working)
+        assertEquals(CODE_BOX_LABEL, composer.box?.label)
+        assertNull(composer.send)
+        // One button names how much the helper asks; its choices are read when it is opened.
+        assertEquals("Ask first", composer.mode)
+        assertEquals("Ask first. Choose how much the helper asks before it acts", composer.modeButton?.label)
+        assertTrue(composer.modes.isEmpty())
+        assertEquals("the chat model · Think a little", composer.setup?.label)
+        assertEquals("Garden site", code.bar.project)
+        assertEquals("Run", code.bar.run?.label)
+        assertEquals(true, code.bar.run?.element?.disabled)
+        assertNull(code.start)
+    }
+
+    @Test
+    fun readsAStepThatWaitsForAnAnswer() {
+        val talk = checkNotNull(screen("code-approval").conversation)
+        val step = checkNotNull(talk.waiting)
+        assertEquals("Edit src/app.js", step.what)
+        assertEquals("Waiting for you", step.state)
+        assertEquals("Your permission mode asks before this.", step.note)
+        assertEquals(listOf("Allow", "Always allow", "Allow all edits", "Decline"), step.answers.map { it.label })
+        // Declining with words of your own opens a box on the computer.
+        assertEquals("Tell it what to do instead", step.instead?.label)
+        assertNull(step.reply)
+        val change = checkNotNull(step.change)
+        assertEquals("src/app.js", change.path)
+        assertEquals(2, change.added)
+        assertEquals(2, change.removed)
+        assertTrue(change.lines.contains(ChangeLine('+', "const title = 'Garden club';")))
+        assertTrue(change.lines.contains(ChangeLine('−', "const title = 'Hello';")))
+        assertTrue(change.lines.contains(ChangeLine(' ', "export function greet() {")))
+        // Indentation inside a line survives.
+        assertTrue(change.lines.contains(ChangeLine('−', "  return title;")))
+        assertFalse(change.more)
+        // The steps before it did not pick up its note or its answers.
+        val earlier = talk.entries.filterIsInstance<CodeEntry.Step>().filter { it !== step }
+        assertTrue(earlier.all { it.answers.isEmpty() && it.note == null && it.change == null })
+        assertEquals("exit 0", earlier.last().hint)
+    }
+
+    @Test
+    fun readsAQuestionWithItsAnswers() {
+        val talk = checkNotNull(screen("code-question").conversation)
+        val step = checkNotNull(talk.waiting)
+        val question = checkNotNull(step.question)
+        assertEquals("Sign-ups", question.heading)
+        assertEquals("Where should sign-ups be kept?", question.text)
+        assertEquals(listOf("A file", "A database"), question.options.map { it.label })
+        assertEquals("Sign-ups: A file", question.options.first().element.label)
+        assertEquals("Skip", question.skip?.label)
+        // An answer in your own words is not one of the choices.
+        assertEquals("Type your own answer", question.own?.label)
+        assertNull(question.sendAnswers)
+        assertTrue(step.answers.isEmpty())
+        assertEquals("Now: Ask: Sign-ups", talk.working?.headline)
+    }
+
+    @Test
+    fun readsAFinishedTurnWithItsChangeOpen() {
+        val code = screen("code-done")
+        val talk = checkNotNull(code.conversation)
+        val edit = talk.entries.filterIsInstance<CodeEntry.Step>().first { it.what == "Edit src/app.js" }
+        assertEquals("Done", edit.state)
+        assertEquals(true, edit.open)
+        assertEquals("src/app.js", edit.change?.path)
+        assertFalse(edit.waiting)
+        // A finished request can be gone back to, from beside it.
+        val request = talk.entries.filterIsInstance<CodeEntry.Request>().last()
+        assertEquals("Go back to before this request", request.rewind?.label)
+        val notes = talk.entries.filterIsInstance<CodeEntry.Note>()
+        assertEquals(listOf("Older messages were summarised to make room.", "Changed 1 file · +2 −2"), notes.map { it.text })
+        assertTrue(notes.none { it.problem })
+        assertNull(talk.working)
+        assertNull(talk.waiting)
+        val composer = checkNotNull(code.composer)
+        assertFalse(composer.working)
+        assertEquals("Undo changes", composer.undo?.label)
+        assertEquals(true, composer.send?.disabled)
+        assertNotEquals(true, code.bar.run?.element?.disabled)
+    }
+
+    @Test
+    fun readsTheFilesAndWhatTheHelperChanged() {
+        val code = screen("code-files")
+        val files = checkNotNull(code.files)
+        assertEquals(listOf("src", "README.md", "package.json"), files.rows.map { it.name })
+        assertEquals(listOf(true, false, false), files.rows.map { it.folder })
+        assertTrue(files.rows.all { it.depth == 0 })
+        assertEquals("1 changed by the helper", files.changed?.label)
+        assertEquals(true, files.changed?.chosen)
+        assertEquals(listOf("app.js"), files.changes.map { it.label })
+        assertEquals(CODE_FILE_SEARCH_LABEL, files.search?.label)
+        // Nothing is open in the viewer yet, and the conversation is beside it.
+        assertEquals(true, code.viewer?.empty)
+        assertNotNull(code.conversation)
+    }
+
+    @Test
+    fun readsAnOpenFileAndTheChangeToIt() {
+        val changed = checkNotNull(screen("code-viewer-change").viewer)
+        assertEquals(listOf("app.js"), changed.tabs.map { it.label })
+        assertTrue(changed.tabs.single().chosen)
+        assertEquals("Close app.js", changed.closeTab?.label)
+        assertEquals("src/app.js", changed.change?.path)
+        assertNull(changed.document)
+        assertEquals("File", changed.switchBody?.label)
+
+        val file = checkNotNull(screen("code-viewer-file").viewer)
+        val document = checkNotNull(file.document)
+        assertEquals("src/app.js", document.path)
+        assertEquals("const title = 'Garden club';\nexport function greet() {\n  return `Welcome to \${title}`;\n}\n", document.text)
+        assertFalse(document.more)
+        assertNull(file.change)
+        assertEquals("Changes", file.switchBody?.label)
+        assertFalse(file.empty)
+    }
+
+    @Test
+    fun readsWhicheverPaneANarrowWindowShows() {
+        val talking = screen("code-narrow-conversation")
+        assertNull(talking.files)
+        assertNull(talking.viewer)
+        val entries = checkNotNull(talking.conversation).entries
+        assertEquals(listOf("Add a contact page", "The contact page is in `contact.html`.", "Write contact.html", "Changed 1 file · +1 −0"), entries.map {
+            when (it) {
+                is CodeEntry.Request -> it.text
+                is CodeEntry.Reply -> it.text
+                is CodeEntry.Step -> it.what
+                is CodeEntry.Note -> it.text
+            }
+        })
+        assertNotNull(talking.bar.files)
+
+        val files = screen("code-narrow-files")
+        assertNull(files.conversation)
+        assertNull(files.composer)
+        assertEquals(listOf("src", "README.md", "package.json"), checkNotNull(files.files).rows.map { it.name })
+        assertEquals("Close", files.files?.close?.label)
+        assertEquals("Garden site", files.bar.project)
+    }
+
+    @Test
+    fun codeIsNeverMistakenForTheChat() {
+        // Code's message box and an open file are multiline boxes; a chat message must not go there.
+        for (name in listOf("code-working", "code-viewer-file", "code-narrow-conversation", "code-start-request")) {
+            assertTrue(name, showsCode(observed(name)))
+            assertNull(name, findComposer(observed(name)))
+        }
+        val chat = InspectResult(listOf(box("composer", "Message Sovra", "MultilineTextInput", 300.0, 700.0, 600.0, 56.0)), 1, false, "dark", 100, "r1")
+        assertFalse(showsCode(chat))
+        assertNull(codeScreen(chat))
+        assertNotNull(findComposer(chat))
+    }
+
+    @Test
+    fun whatScrolledOutOfAFrameStillBelongsToIt() {
+        val frame = box("log", CODE_CONVERSATION, "Log", 865.0, 87.0, 415.0, 460.0)
+        // On screen inside the frame, and scrolled out above and below it.
+        assertTrue(within(frame, box("a", "x", "Article", 889.0, 100.0, 367.0, 40.0)))
+        assertTrue(within(frame, box("b", "x", "Comment", 928.0, -1436.0, 328.0, 39.0, visible = false)))
+        assertTrue(within(frame, box("c", "x", "ListItem", 906.0, 1722.0, 333.0, 18.0, visible = false)))
+        // On screen below the frame: the message box area, which scrolled-out content overlaps.
+        assertFalse(within(frame, box("d", "Ask first", "Button", 865.0, 584.0, 108.0, 36.0)))
+        assertFalse(within(frame, box("e", "x", "Button", 865.0, 548.0, 311.0, 36.0)))
+        // Not on screen yet inside the frame: clipped by some other scrolling part.
+        assertFalse(within(frame, box("f", "x", "Button", 900.0, 200.0, 80.0, 36.0, visible = false)))
+        // Another column.
+        assertFalse(within(frame, box("g", "Open README.md", "Button", 260.0, 198.0, 247.0, 36.0)))
+    }
+
+    @Test
+    fun readsAChangeLineByLine() {
+        val change = checkNotNull(parseChange("Changes to a/b.kt\n  fun main() {\n−     old()\n+     new()\n⋯ \n\nMore lines changed than are shown here."))
+        assertEquals("a/b.kt", change.path)
+        assertEquals(
+            listOf(ChangeLine(' ', "fun main() {"), ChangeLine('−', "    old()"), ChangeLine('+', "    new()"), ChangeLine('⋯', ""), ChangeLine(' ', "")),
+            change.lines,
+        )
+        assertTrue(change.more)
+        assertEquals(1, change.added)
+        assertEquals(1, change.removed)
+        // Text Sovra had to cut says so.
+        assertTrue(checkNotNull(parseChange("Changes to a.kt\n+ one\n+ tw…")).more)
+        assertFalse(checkNotNull(parseChange("Changes to a.kt\n+ one")).more)
+        assertNull(parseChange("Something else"))
+    }
+
+    @Test
+    fun scrollsAControlIntoTheWindowBeforePressingIt() = runTest {
+        val desktop = FakeDesktop()
+        desktop.elements += box("root", CODE_WORKSPACE, "Group", 256.0, 34.0, 1024.0, 760.0)
+        desktop.elements += box("log", CODE_CONVERSATION, "Log", 865.0, 87.0, 415.0, 460.0)
+        val hidden = box("allow", "Allow: Edit src/app.js", "Button", 906.0, 1907.0, 74.0, 36.0, visible = false)
+        desktop.elements += hidden
+        desktop.onDeliver = { input ->
+            // The conversation scrolls by what was asked; the button comes into the frame.
+            if (input.action == "scroll" && input.target == "log") {
+                val now = desktop.elements.first { it.target == "allow" }
+                val y = now.bounds.y + (input.lines ?: 0) * 20.0
+                desktop.replace(now, now.copy(visible = y >= 87.0 && y + 36.0 <= 547.0, bounds = now.bounds.copy(y = y)))
+            }
+        }
+        val result = pressInCode(desktop.client(), hidden.ref())
+        assertTrue(result.toString(), result is Outcome.Ok)
+        assertEquals("scroll", desktop.delivered.first().action)
+        assertTrue(desktop.delivered.first().lines!! < 0)
+        assertEquals(Input("click", "allow"), desktop.delivered.last())
+        // Only what was needed: scrolls, then one press.
+        assertEquals(1, desktop.delivered.count { it.action == "click" })
+    }
+
+    @Test
+    fun aControlPartlyUnderTheFrameEdgeIsBroughtWhollyIntoIt() {
+        val frame = box("log", CODE_CONVERSATION, "Log", 865.0, 87.0, 415.0, 460.0)
+        // Its lower half is under the message box: a press would land on that instead.
+        assertTrue(linesToReveal(frame, box("allow", "Allow", "Button", 906.0, 530.0, 74.0, 36.0)) < 0)
+        assertTrue(linesToReveal(frame, box("allow", "Allow", "Button", 906.0, 70.0, 74.0, 36.0)) > 0)
+        assertEquals(0, linesToReveal(frame, box("allow", "Allow", "Button", 906.0, 300.0, 74.0, 36.0)))
+        // Something taller than the frame is as shown as it can be once its top is inside.
+        assertEquals(0, linesToReveal(frame, box("change", "Changes to a", "Figure", 906.0, 100.0, 333.0, 900.0)))
+    }
+
+    @Test
+    fun sendsThroughCodesOwnMessageBox() = runTest {
+        val desktop = FakeDesktop()
+        desktop.elements += box("root", CODE_WORKSPACE, "Group", 256.0, 34.0, 1024.0, 760.0)
+        desktop.elements += box("log", CODE_CONVERSATION, "Log", 865.0, 87.0, 415.0, 460.0)
+        desktop.elements += box("draft", CODE_BOX_LABEL, "MultilineTextInput", 882.0, 677.0, 381.0, 56.0)
+        desktop.elements += box("send", "Send", "Button", 1174.0, 742.0, 90.0, 36.0)
+        val (result, partial) = sendCodeRequest(desktop.client(), "Add a contact page\nwith a map")
+        assertTrue(result.toString(), result is Outcome.Ok)
+        assertFalse(partial)
+        assertEquals(Input("click", "draft"), desktop.delivered.first())
+        assertEquals(
+            listOf(Input("type", text = "Add a contact page"), Input("key", key = "shift-enter"), Input("type", text = "with a map"), Input("key", key = "enter")),
+            desktop.delivered.takeLast(4),
+        )
+    }
+
+    @Test
+    fun opensCodeAndBringsTheConversationBackBeforeSending() = runTest {
+        val desktop = FakeDesktop()
+        desktop.element("nav-chat", "Chat", "Button", 122.0)
+        desktop.element("nav-code", "Code", "Button", 152.0)
+        desktop.onDeliver = { input ->
+            when (input.target) {
+                // Code opens on its files, as a narrow window does when they were left open.
+                "nav-code" -> {
+                    desktop.elements += box("root", CODE_WORKSPACE, "Group", 56.0, 34.0, 644.0, 540.0)
+                    desktop.elements += box("files", "Files", "Group", 56.0, 131.0, 644.0, 443.0)
+                    desktop.elements += box("close", "Close", "Button", 618.0, 139.0, 74.0, 36.0)
+                }
+                "close" -> {
+                    desktop.elements.removeAll { it.target == "files" || it.target == "close" }
+                    desktop.elements += box("log", CODE_CONVERSATION, "Log", 56.0, 131.0, 644.0, 236.0)
+                    desktop.elements += box("draft", CODE_BOX_LABEL, "MultilineTextInput", 73.0, 457.0, 610.0, 56.0)
+                }
+            }
+        }
+        val (result, _) = sendCodeRequest(desktop.client(), "Fix the header")
+        assertTrue(result.toString(), result is Outcome.Ok)
+        assertEquals(listOf("nav-code", "close", "draft"), desktop.delivered.filter { it.action == "click" }.map { it.target })
+        assertEquals(Input("key", key = "enter"), desktop.delivered.last())
+    }
+
+    @Test
+    fun opensAFolderByTypingItsPathNeverByThePicker() = runTest {
+        val desktop = FakeDesktop()
+        desktop.elements += box("root", CODE_WORKSPACE, "Group", 256.0, 34.0, 1024.0, 760.0)
+        desktop.elements += box("start", CODE_START, "Group", 256.0, 87.0, 1024.0, 707.0)
+        desktop.elements += box("title", "What do you want to build?", "Heading", 487.0, 203.0, 562.0, 43.0)
+        desktop.elements += box("pick", "Choose a folder…", "Button", 526.0, 357.0, 191.0, 36.0)
+        desktop.elements += box("path", CODE_FOLDER_LABEL, "TextInput", 563.0, 423.0, 410.0, 20.0)
+        val result = openCodeFolder(desktop.client(), " ~/Projects/garden-club ")
+        assertTrue(result.toString(), result is Outcome.Ok)
+        assertTrue(desktop.delivered.none { it.target == "pick" })
+        assertEquals(Input("click", "path"), desktop.delivered.first())
+        assertEquals(listOf(Input("type", text = "~/Projects/garden-club"), Input("key", key = "enter")), desktop.delivered.takeLast(2))
+    }
+
+    @Test
+    fun startsInTheFolderSovraSuggestsWithSovrasOwnButton() = runTest {
+        val desktop = saving()
+        val result = openCodeFolder(desktop.client(), SUGGESTED)
+        assertTrue(result.toString(), result is Outcome.Ok)
+        // One press: nothing is typed over a folder that is already there.
+        assertEquals(listOf(Input("click", "here")), desktop.delivered)
+    }
+
+    @Test
+    fun typesAnotherPlaceOverTheFolderSovraSuggests() = runTest {
+        val desktop = saving()
+        val result = openCodeFolder(desktop.client(), "~/Sites/garden")
+        assertTrue(result.toString(), result is Outcome.Ok)
+        assertTrue(desktop.delivered.none { it.target == "here" || it.target == "pick" })
+        assertEquals(Input("click", "path"), desktop.delivered.first())
+        assertEquals(
+            listOf(Input("key", key = "secondary-a"), Input("key", key = "backspace"), Input("type", text = "~/Sites/garden"), Input("key", key = "enter")),
+            desktop.delivered.takeLast(4),
+        )
+    }
+
+    @Test
+    fun answersAQuestionInYourOwnWordsThroughSovrasOwnBox() = runTest {
+        val desktop = FakeDesktop()
+        desktop.elements += box("root", CODE_WORKSPACE, "Group", 256.0, 34.0, 1024.0, 760.0)
+        desktop.elements += box("log", CODE_CONVERSATION, "Log", 256.0, 87.0, 1024.0, 600.0)
+        desktop.elements += box("step", "Ask: Sign-ups · Waiting for you", "ListItem", 300.0, 120.0, 900.0, 40.0)
+        desktop.elements += box("asked", "Sign-ups: Where should sign-ups be kept?", "Legend", 320.0, 170.0, 860.0, 20.0)
+        desktop.elements += box("file", "Sign-ups: A file", "Button", 320.0, 200.0, 80.0, 36.0)
+        desktop.elements += box("own", "Type your own answer", "Button", 410.0, 200.0, 180.0, 36.0)
+        desktop.elements += box("skip", "Skip", "Button", 600.0, 200.0, 60.0, 36.0)
+        desktop.onDeliver = { input ->
+            // Sovra opens its box under the card, named after the question.
+            if (input.action == "click" && input.target == "own" && desktop.elements.none { it.target == "reply" }) {
+                desktop.elements += box("reply", "Sign-ups", "TextInput", 320.0, 250.0, 600.0, 30.0)
+                desktop.elements += box("send", "Send", "Button", 930.0, 248.0, 70.0, 36.0)
+                desktop.elements += box("cancel", "Cancel", "Button", 1010.0, 248.0, 80.0, 36.0)
+            }
+        }
+        val step = checkNotNull(codeScreen((desktop.client().inspect() as Outcome.Ok).value)?.conversation?.waiting)
+        val own = checkNotNull(step.question?.own)
+        val result = replyInCode(desktop.client(), own.ref(), " In a spreadsheet ")
+        assertTrue(result.toString(), result is Outcome.Ok)
+        assertEquals(Input("click", "own"), desktop.delivered.first())
+        assertTrue(desktop.delivered.contains(Input("type", text = "In a spreadsheet")))
+        // Sent with the box's own Send, not the message box's, and never Cancel or a choice.
+        assertEquals(Input("click", "send"), desktop.delivered.last())
+        assertTrue(desktop.delivered.none { it.target in setOf("cancel", "file", "skip") })
+    }
+
+    @Test
+    fun theBoxOpenUnderACardIsReadAsItsReplyNotItsAnswers() = runTest {
+        val desktop = FakeDesktop()
+        desktop.elements += listOf(
+            box("root", CODE_WORKSPACE, "Group", 256.0, 34.0, 1024.0, 760.0),
+            box("log", CODE_CONVERSATION, "Log", 256.0, 87.0, 1024.0, 600.0),
+            box("step", "Edit src/app.js · Waiting for you", "ListItem", 300.0, 120.0, 900.0, 40.0),
+            box("allow", "Allow: Edit src/app.js", "Button", 320.0, 200.0, 80.0, 36.0),
+            box("always", "Always allow: Edit src/app.js", "Button", 410.0, 200.0, 120.0, 36.0),
+            box("decline", "Decline", "Button", 540.0, 200.0, 80.0, 36.0),
+            box("instead", "Tell it what to do instead", "Button", 630.0, 200.0, 200.0, 36.0),
+            box("reply", "What should the helper do instead?", "TextInput", 320.0, 250.0, 600.0, 30.0),
+            box("send", "Send", "Button", 930.0, 248.0, 70.0, 36.0),
+            box("cancel", "Cancel", "Button", 1010.0, 248.0, 80.0, 36.0),
+        )
+        val step = checkNotNull(codeScreen((desktop.client().inspect() as Outcome.Ok).value)?.conversation?.waiting)
+        assertEquals(listOf("Allow", "Always allow", "Decline"), step.answers.map { it.label })
+        assertEquals("instead", step.instead?.target)
+        assertEquals(listOf("reply", "send", "cancel"), listOfNotNull(step.reply?.box, step.reply?.send, step.reply?.cancel).map { it.target })
+    }
+
+    @Test
+    fun opensAProjectByNameAndSaysWhenItIsGone() = runTest {
+        val desktop = FakeDesktop()
+        desktop.elements += box("root", CODE_WORKSPACE, "Group", 256.0, 34.0, 1024.0, 760.0)
+        desktop.elements += box("projects", "Projects", "Button", 264.0, 42.0, 124.0, 36.0)
+        desktop.onDeliver = { input ->
+            when (input.target) {
+                "projects" -> {
+                    desktop.elements += box("list", "Projects", "List", 256.0, 87.0, 255.0, 707.0)
+                    desktop.elements += box("find", CODE_PROJECT_SEARCH_LABEL, "TextInput", 283.0, 162.0, 201.0, 20.0)
+                    desktop.elements += box("garden", "Resume Garden site", "Button", 306.0, 248.0, 189.0, 49.0)
+                }
+                "garden" -> desktop.elements += box("log", CODE_CONVERSATION, "Log", 865.0, 87.0, 415.0, 460.0)
+            }
+        }
+        val client = desktop.client()
+        assertTrue(openCodeProject(client, "Garden site") is Outcome.Ok)
+        assertEquals(listOf("projects", "garden"), desktop.delivered.filter { it.action == "click" }.map { it.target })
+        val missing = openCodeProject(client, "Old shop")
+        assertTrue(missing is Outcome.Failed)
+        // It looked for it with the list's own search before giving up.
+        assertTrue(desktop.delivered.contains(Input("type", text = "Old shop")))
+    }
+
+    @Test
+    fun readsTheChoicesOfHowMuchTheHelperAsksWhenTheirListIsOpen() {
+        val composer = checkNotNull(screen(CodeFixtures.MODES).composer)
+        assertEquals("Ask first", composer.mode)
+        assertEquals(listOf("Ask first", "Edits allowed", "Plan only", "Auto"), composer.modes.map { it.label })
+        assertEquals(listOf("Ask first"), composer.modes.filter { it.chosen }.map { it.label })
+        assertEquals("Every edit and every changing command asks you first.", composer.modes.first().meaning)
+        assertTrue(composer.modes.all { !it.meaning.isNullOrBlank() })
+        // The list is drawn over the conversation; none of it is read as part of it.
+        val talk = checkNotNull(screen(CodeFixtures.MODES).conversation)
+        assertTrue(talk.entries.filterIsInstance<CodeEntry.Step>().all { it.answers.isEmpty() && it.question == null })
+        assertEquals("the chat model · Think a little", composer.setup?.label)
+        assertEquals("Undo changes", composer.undo?.label)
+    }
+
+    @Test
+    fun readsTheProjectsSettingsWithWhatEachIsSetTo() {
+        val view = observed(CodeFixtures.MORE)
+        val code = checkNotNull(codeScreen(view))
+        val page = codePanel(view, checkNotNull(code.more), "Project settings")
+        assertEquals("Project settings", page.title)
+        val actions = page.items.filterIsInstance<PageItem.Action>().map { it.element.label }
+        // Everything in the settings, including what is further down than Sovra's window shows.
+        assertTrue(actions.toString(), actions.containsAll(listOf("Rename", "Archive", "Copy draft", "Set up a model", "Instructions · 0", "Show thinking")))
+        // The phone's own Back closes the settings: Sovra's button for it is not offered twice.
+        assertFalse(actions.toString(), actions.contains("Close More"))
+        // Nothing of the conversation drawn under the settings is taken for one of them.
+        assertTrue(
+            actions.toString(),
+            actions.none { it in setOf("Save this answer to Saved work", "Undo changes", "Send", "Edit src/app.js · Done") || it?.endsWith("Choose how much the helper asks before it acts") == true || it?.contains(" · Think") == true },
+        )
+        assertTrue(page.items.none { it is PageItem.Text && it.text.startsWith("Changes to ") })
+        // A picker is something to press, and says what it is set to.
+        val settings = page.items.filterIsInstance<PageItem.Action>().mapNotNull { codeSetting(it.element) }
+        assertEquals(
+            listOf(
+                "Who does the coding" to "Sovra",
+                "Code session model" to "Use the chat model",
+                "How much the helper thinks" to "Think a little",
+                "Language for new code" to "Let the helper decide",
+            ),
+            settings.map { it.name to it.value },
+        )
+        assertTrue(page.items.none { it is PageItem.Field })
+        // The conversation is still read while the settings are open above it.
+        assertNotNull(code.conversation)
+    }
+
+    @Test
+    fun anOpenPickerShowsItsSearchBoxOnlyToTheChooser() {
+        val view = observed(CodeFixtures.MORE_CHOICES)
+        val code = checkNotNull(codeScreen(view))
+        val page = codePanel(view, checkNotNull(code.more), "Project settings")
+        assertTrue(page.items.none { it is PageItem.Field })
+        val open = page.items.filterIsInstance<PageItem.Action>().mapNotNull { codeSetting(it.element) }.single { it.element.expanded == true }
+        assertEquals("How much the helper thinks", open.name)
+        assertTrue(view.elements.any { it.visible && it.label == PICKER_SEARCH_LABEL })
+    }
+
+    @Test
+    fun choosesFromAPickerByTypingIntoItsSearchBox() = runTest {
+        val desktop = FakeDesktop()
+        desktop.elements += box("root", CODE_WORKSPACE, "Group", 256.0, 34.0, 1024.0, 760.0)
+        desktop.elements += box("more", "More for this project", "Group", 889.0, 111.0, 367.0, 502.0)
+        desktop.elements += box("log", CODE_CONVERSATION, "Log", 865.0, 440.0, 415.0, 106.0)
+        val picker = box("thinking", "How much the helper thinks: Think a little", "ComboBox", 898.0, 392.0, 349.0, 36.0).copy(expanded = false)
+        desktop.elements += picker
+        desktop.onDeliver = { input ->
+            if (input.target == "thinking") {
+                desktop.replace(desktop.elements.first { it.target == "thinking" }, picker.copy(expanded = true))
+                desktop.elements += box("search", PICKER_SEARCH_LABEL, "TextInput", 926.0, 432.0, 313.0, 32.0)
+            }
+        }
+        val result = chooseInCode(desktop.client(), picker.ref(), " Think hard ")
+        assertTrue(result.toString(), result is Outcome.Ok)
+        assertEquals(
+            listOf(Input("click", "thinking"), Input("click", "search"), Input("type", text = "Think hard"), Input("key", key = "enter")),
+            desktop.delivered,
+        )
+    }
+
+    @Test
+    fun aSettingFurtherDownIsScrolledToBeforeItIsPressed() = runTest {
+        val desktop = FakeDesktop()
+        desktop.elements += box("root", CODE_WORKSPACE, "Group", 256.0, 34.0, 1024.0, 760.0)
+        desktop.elements += box("more", "More for this project", "Group", 889.0, 111.0, 367.0, 502.0)
+        desktop.elements += box("log", CODE_CONVERSATION, "Log", 865.0, 440.0, 415.0, 106.0)
+        // Below where the conversation begins: Sovra has it clipped.
+        val hidden = box("thinking-toggle", "Show thinking", "Button", 898.0, 568.0, 142.0, 36.0, visible = false)
+        desktop.elements += hidden
+        desktop.onDeliver = { input ->
+            if (input.action == "scroll" && input.target == "more") {
+                val now = desktop.elements.first { it.target == "thinking-toggle" }
+                val y = now.bounds.y + (input.lines ?: 0) * 20.0
+                desktop.replace(now, now.copy(visible = y + 36.0 <= 440.0, bounds = now.bounds.copy(y = y)))
+            }
+        }
+        val result = pressInCode(desktop.client(), hidden.ref())
+        assertTrue(result.toString(), result is Outcome.Ok)
+        assertEquals("scroll", desktop.delivered.first().action)
+        assertEquals("more", desktop.delivered.first().target)
+        assertEquals(Input("click", "thinking-toggle"), desktop.delivered.last())
+    }
+}

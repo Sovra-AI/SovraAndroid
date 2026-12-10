@@ -20,6 +20,7 @@ import ai.sovra.remote.protocol.decodeTicket
 import ai.sovra.remote.protocol.fail
 import ai.sovra.remote.protocol.loadSkills
 import ai.sovra.remote.protocol.sendChatMessage
+import ai.sovra.remote.protocol.sendCodeRequest
 import ai.sovra.remote.protocol.stopWork
 import kotlin.random.Random
 import kotlinx.coroutines.CoroutineScope
@@ -288,6 +289,20 @@ class RemoteStore(private val storage: Storage, private val factory: TransportFa
     }
 
     suspend fun stop(): Boolean = run { stopWork(it) } is Outcome.Ok
+
+    /** Send a request to the coding helper through Code's own message box. */
+    suspend fun sendCode(text: String): Boolean = scope.async {
+        val remote = runCatching { ensureClient() }.getOrNull() ?: return@async false
+        _state.update { it.copy(working = true) }
+        val (result, partial) = try {
+            sendCodeRequest(remote, text)
+        } finally {
+            _state.update { it.copy(working = false) }
+        }
+        if (result is Outcome.Failed && phaseFor(result.code) == Phase.Connected) _state.update { it.copy(notice = Notice(if (partial) Tone.Warning else Tone.Danger, result.message)) }
+        scope.launch { refresh() }
+        result is Outcome.Ok
+    }.await()
 
     /** Read Sovra's skills from the computer unless already known (`force` re-reads). */
     suspend fun fetchSkills(force: Boolean = false): Boolean {

@@ -1,0 +1,296 @@
+/*
+ * Works Sovra's Code page on the computer the way a person would: opens it, brings the
+ * part that is wanted to the front, scrolls a control into the window before pressing it,
+ * and sends a request through the real message box. Every step is a real,
+ * revision-guarded press or keystroke; a failed step stops the flow and nothing is replayed.
+ */
+package ai.sovra.remote.protocol
+
+import kotlin.math.ceil
+
+/** How many times a flow looks again while the page settles or scrolls. */
+private const val MAX_STEPS = 12
+
+/** Roughly how far one scrolled line moves Sovra's page, in its own units. */
+private const val LINE = 20.0
+
+private inline fun <T> Outcome<T>.orStop(block: (Outcome.Failed) -> Nothing): T = when (this) {
+    is Outcome.Ok -> value
+    is Outcome.Failed -> block(this)
+}
+
+private fun gone() = fail(ErrorCode.StaleObservation, "That is no longer on your computer's screen. Look again.")
+
+/** Show Code on the computer if another page is open. */
+suspend fun openCodePage(client: RemoteClient): Outcome<InspectResult> {
+    val view = client.inspect().orStop { return it }
+    if (showsCode(view)) return ok(view)
+    val nav = findNavigation(view, "Code") ?: return fail(ErrorCode.InvalidRequest, "Code is not reachable from this screen on your computer.")
+    client.act(Intent.Click(nav.ref())).orStop { return it }
+    return client.inspect()
+}
+
+/** Which scrolling part of Code a control sits in, so it can be scrolled into the window. */
+private fun frameOf(view: InspectResult, screen: CodeScreen, element: UiElement): UiElement? {
+    // The project's settings scroll above the conversation. Sovra reports them as tall as
+    // their content, so what shows of them ends where the conversation begins.
+    val more = screen.more
+    if (more != null && settingsElements(view, more).any { it.target == element.target }) {
+        val floor = screen.conversation?.area?.bounds?.y ?: (screen.root.bounds.y + screen.root.bounds.height)
+        return more.copy(bounds = more.bounds.copy(height = (floor - more.bounds.y).coerceAtLeast(1.0)))
+    }
+    return listOfNotNull(screen.conversation?.area, screen.files?.frame, screen.projects?.list, screen.viewer?.frame, screen.start?.frame).firstOrNull { within(it, element) }
+}
+
+/** How many lines to scroll `frame` so `element` is wholly inside it; 0 when it already is. */
+internal fun linesToReveal(frame: UiElement, element: UiElement): Int {
+    val f = frame.bounds
+    val b = element.bounds
+    val below = b.y + b.height - (f.y + f.height)
+    val above = f.y - b.y
+    // Bounded before it becomes a whole number: a computer could report anything.
+    fun lines(distance: Double) = ceil(distance / LINE).coerceIn(0.0, 99.0).toInt() + 1
+    return when {
+        // Negative lines move down the page.
+        above > 0.5 -> lines(above)
+        // Taller than the frame: with its top inside, no more of it can be shown.
+        below > 0.5 && b.height < f.height -> -lines(below)
+        below > 0.5 && !element.visible -> -lines(b.y - f.y)
+        else -> 0
+    }
+}
+
+/**
+ * Press a control on the Code page. Sovra presses the middle of what shows of a control,
+ * so one that has scrolled partly out of its frame is brought wholly into it first:
+ * otherwise the press could land on whatever is drawn over the rest of it.
+ */
+suspend fun pressInCode(client: RemoteClient, element: ElementRef): Outcome<Unit> {
+    repeat(MAX_STEPS) {
+        val view = client.inspect().orStop { return it }
+        val target = resolveElement(element, view) ?: return gone()
+        if (target.disabled == true) return fail(ErrorCode.InvalidRequest, "That is not available on your computer right now.")
+        val frame = codeScreen(view)?.let { frameOf(view, it, target) }
+        val lines = frame?.let { linesToReveal(it, target) } ?: 0
+        if (lines == 0) {
+            if (!target.visible) return fail(ErrorCode.InvalidRequest, "That is hidden on your computer right now.")
+            client.act(Intent.Click(target.ref())).orStop { return it }
+            return ok(Unit)
+        }
+        client.act(Intent.Scroll(frame!!.ref(), lines)).orStop { return it }
+    }
+    return fail(ErrorCode.InvalidRequest, "Could not bring that into view on your computer.")
+}
+
+/**
+ * Bring the conversation (or the Start page) back when the projects, the files or an open
+ * file have taken its place, as they do in a narrow Sovra window.
+ */
+suspend fun showCodeConversation(client: RemoteClient): Outcome<InspectResult> {
+    var view = openCodePage(client).orStop { return it }
+    repeat(4) {
+        val screen = codeScreen(view) ?: return fail(ErrorCode.InvalidRequest, "Code is not showing on your computer.")
+        if (screen.conversation != null || (screen.start != null && screen.projects == null)) return ok(view)
+        val way = screen.projects?.close ?: screen.projects?.let { screen.bar.projects } ?: screen.viewer?.back ?: screen.files?.close ?: screen.files?.let { screen.bar.files }
+            ?: return ok(view)
+        client.act(Intent.Click(way.ref())).orStop { return it }
+        view = client.inspect().orStop { return it }
+    }
+    return ok(view)
+}
+
+/** Show the list of projects. */
+suspend fun showCodeProjects(client: RemoteClient): Outcome<InspectResult> {
+    val view = openCodePage(client).orStop { return it }
+    val screen = codeScreen(view) ?: return fail(ErrorCode.InvalidRequest, "Code is not showing on your computer.")
+    if (screen.projects != null) return ok(view)
+    val button = screen.bar.projects ?: return fail(ErrorCode.InvalidRequest, "Your projects are not reachable from this screen on your computer.")
+    client.act(Intent.Click(button.ref())).orStop { return it }
+    return client.inspect()
+}
+
+/** Show the open project's files. */
+suspend fun showCodeFiles(client: RemoteClient): Outcome<InspectResult> {
+    var view = openCodePage(client).orStop { return it }
+    repeat(3) {
+        val screen = codeScreen(view) ?: return fail(ErrorCode.InvalidRequest, "Code is not showing on your computer.")
+        if (screen.files != null) return ok(view)
+        // In a narrow window the projects list or an open file covers the files.
+        val way = screen.projects?.close ?: screen.projects?.let { screen.bar.projects } ?: screen.bar.files
+            ?: return fail(ErrorCode.InvalidRequest, "Open a project on your computer first.")
+        client.act(Intent.Click(way.ref())).orStop { return it }
+        view = client.inspect().orStop { return it }
+    }
+    return if (codeScreen(view)?.files != null) ok(view) else fail(ErrorCode.InvalidRequest, "The files did not open on your computer.")
+}
+
+/** Replace the text of a box on the computer (empty clears it). */
+private suspend fun fill(client: RemoteClient, box: UiElement, text: String): Outcome<Unit> {
+    // "secondary" is Cmd on macOS and Ctrl elsewhere (GPUI keystroke syntax).
+    for (step in listOf(Intent.Click(box.ref()), Intent.Key("secondary-a"), Intent.Key("backspace"))) {
+        client.act(step).orStop { return it }
+    }
+    for (step in planTyping(text.replace("\u0000", ""))) client.act(step).orStop { return it }
+    return ok(Unit)
+}
+
+/**
+ * Answer a waiting card in your own words: press `open` (Type your own answer, or Tell it
+ * what to do instead), which opens a box under the card on the computer, type `text` into
+ * it and send it with the box's own Send (Enter when Sovra shows none).
+ */
+suspend fun replyInCode(client: RemoteClient, open: ElementRef, text: String): Outcome<Unit> {
+    val words = text.replace("\u0000", "").trim()
+    if (words.isEmpty()) return fail(ErrorCode.InvalidRequest, "Write your answer first.")
+    pressInCode(client, open).orStop { return it }
+    var reply: CodeReply? = null
+    repeat(5) {
+        reply = codeScreen(client.inspect().orStop { return it })?.conversation?.waiting?.reply
+        if (reply != null) return@repeat
+    }
+    val box = reply?.box ?: return fail(ErrorCode.InvalidRequest, "The answer box did not open on your computer.")
+    pressInCode(client, box.ref()).orStop { return it }
+    val shown = codeScreen(client.inspect().orStop { return it })?.conversation?.waiting?.reply ?: return gone()
+    fill(client, shown.box, words).orStop { return it }
+    val send = codeScreen(client.inspect().orStop { return it })?.conversation?.waiting?.reply?.send
+    if (send != null) return pressInCode(client, send.ref())
+    client.act(Intent.Key("enter")).orStop { return it }
+    return ok(Unit)
+}
+
+/** Replace what is in one of Code's boxes (a search box): empty shows everything again. */
+suspend fun fillCodeBox(client: RemoteClient, box: ElementRef, text: String): Outcome<Unit> {
+    val view = client.inspect().orStop { return it }
+    val target = resolveElement(box, view) ?: return gone()
+    return fill(client, target, text)
+}
+
+/** Open a project by its name; one the list has not drawn is found with the list's search. */
+suspend fun openCodeProject(client: RemoteClient, title: String): Outcome<Unit> {
+    var searched = false
+    repeat(MAX_STEPS) {
+        val view = showCodeProjects(client).orStop { return it }
+        val projects = codeScreen(view)?.projects ?: return fail(ErrorCode.InvalidRequest, "Your projects are not showing on your computer.")
+        val row = projects.rows.firstOrNull { it.title == title }
+        if (row != null) {
+            pressInCode(client, row.element.ref()).orStop { return it }
+            if (searched) {
+                // Show every project again next time; the one chosen stays open.
+                (client.inspect() as? Outcome.Ok)?.value?.let(::codeScreen)?.projects?.search?.let { fill(client, it, "") }
+            }
+            showCodeConversation(client).orStop { return it }
+            return ok(Unit)
+        }
+        if (searched) return fail(ErrorCode.InvalidRequest, "Could not find that project on your computer. It may have been removed.")
+        val box = projects.search ?: return fail(ErrorCode.InvalidRequest, "Could not find that project on your computer.")
+        fill(client, box, title).orStop { return it }
+        searched = true
+    }
+    return fail(ErrorCode.InvalidRequest, "Could not find that project on your computer.")
+}
+
+/**
+ * Open the folder at `path` as a project (Sovra makes a folder that does not exist yet).
+ * A request waiting on the Start page goes to it. When the folder box already holds
+ * `path` (the folder Sovra suggested), Sovra's own "Start here" is pressed; otherwise
+ * the folder is typed over what the box holds. Never Sovra's "Choose a folder…": it
+ * opens a window on the computer that a phone cannot see.
+ */
+suspend fun openCodeFolder(client: RemoteClient, path: String): Outcome<Unit> {
+    val folder = path.replace("\u0000", "").trim()
+    if (folder.isEmpty()) return fail(ErrorCode.InvalidRequest, "Write where the folder is first.")
+    var view = openCodePage(client).orStop { return it }
+    repeat(3) {
+        val screen = codeScreen(view) ?: return fail(ErrorCode.InvalidRequest, "Code is not showing on your computer.")
+        val start = screen.start
+        val here = start?.startHere
+        if (here != null && start.suggested == folder) return pressInCode(client, here.element.ref())
+        val box = start?.folder
+        if (box != null) {
+            // In a small Sovra window the box can be under the page's edge: bring it in
+            // (this presses it, which is where the typing goes anyway).
+            pressInCode(client, box.ref()).orStop { return it }
+            val shown = (client.inspect().orStop { return it }).let(::codeScreen)?.start?.folder ?: return gone()
+            fill(client, shown, folder).orStop { return it }
+            client.act(Intent.Key("enter")).orStop { return it }
+            return ok(Unit)
+        }
+        // A project is open: its Start page is behind New.
+        val way = screen.bar.newProject ?: screen.projects?.startNew ?: screen.bar.projects
+            ?: return fail(ErrorCode.InvalidRequest, "The Start page is not reachable on your computer.")
+        client.act(Intent.Click(way.ref())).orStop { return it }
+        view = client.inspect().orStop { return it }
+    }
+    return fail(ErrorCode.InvalidRequest, "The Start page did not open on your computer.")
+}
+
+/**
+ * Send a request through Code's real message box: bring the conversation to the front,
+ * focus the box, clear it, type, press Enter. `partial` on failure says some text may
+ * already be in the box on the computer.
+ */
+suspend fun sendCodeRequest(client: RemoteClient, text: String): Pair<Outcome<Unit>, Boolean> {
+    val message = text.replace("\u0000", "")
+    if (message.isBlank()) return fail(ErrorCode.InvalidRequest, "Write what you want first.") to false
+    val page = showCodeConversation(client)
+    if (page is Outcome.Failed) return page to false
+    val box = codeScreen((page as Outcome.Ok).value)?.composer?.box
+        ?: return fail(ErrorCode.InvalidRequest, "Open a project first: there is no message box on your computer yet.") to false
+    // The phone's text is the whole request: clear anything left in the box there first.
+    for (step in listOf(Intent.Click(box.ref()), Intent.Key("secondary-a"), Intent.Key("backspace"))) {
+        val result = client.act(step)
+        if (result is Outcome.Failed) return result to false
+    }
+    var typedAny = false
+    for (step in planTyping(bareCommand(message))) {
+        val result = client.act(step)
+        if (result is Outcome.Failed) return result to (typedAny || result.code == ErrorCode.OutcomeUnknown)
+        typedAny = true
+    }
+    val sent = client.act(Intent.Key("enter"))
+    if (sent is Outcome.Failed) {
+        return fail(sent.code, "Your text is in the message box on your computer but may not be sent: ${sent.message}") to true
+    }
+    return ok(Unit) to false
+}
+
+/** The search box Sovra shows inside a picker that is open. */
+const val PICKER_SEARCH_LABEL = "Search..."
+
+/**
+ * Choose from one of the project's pickers (model, language, how much the helper thinks).
+ * Sovra reports an open picker's search box but not its choices, so the choice is typed
+ * there and Enter takes the match. The picker then says what it is set to.
+ */
+suspend fun chooseInCode(client: RemoteClient, picker: ElementRef, choice: String): Outcome<Unit> {
+    val text = choice.replace("\u0000", "").trim()
+    if (text.isEmpty()) return fail(ErrorCode.InvalidRequest, "Write the choice first.")
+    var view = client.inspect().orStop { return it }
+    val target = resolveElement(picker, view) ?: return gone()
+    if (target.expanded != true) {
+        pressInCode(client, target.ref()).orStop { return it }
+        view = client.inspect().orStop { return it }
+    }
+    val search = view.elements.firstOrNull { it.visible && it.label == PICKER_SEARCH_LABEL }
+        ?: return fail(ErrorCode.InvalidRequest, "The list of choices did not open on your computer.")
+    client.act(Intent.Click(search.ref())).orStop { return it }
+    for (step in planTyping(text)) client.act(step).orStop { return it }
+    client.act(Intent.Key("enter")).orStop { return it }
+    return ok(Unit)
+}
+
+/** Close a picker that was opened and not used. */
+suspend fun closePickerInCode(client: RemoteClient): Outcome<Unit> {
+    val view = client.inspect().orStop { return it }
+    if (view.elements.none { it.visible && it.label == PICKER_SEARCH_LABEL }) return ok(Unit)
+    client.act(Intent.Key("escape")).orStop { return it }
+    return ok(Unit)
+}
+
+/** Press Code's own Stop while the helper works. */
+suspend fun stopCode(client: RemoteClient): Outcome<Unit> {
+    val view = client.inspect().orStop { return it }
+    val stop = codeScreen(view)?.composer?.stop ?: return fail(ErrorCode.InvalidRequest, "The helper is not working on your computer right now.")
+    client.act(Intent.Click(stop.ref())).orStop { return it }
+    return ok(Unit)
+}

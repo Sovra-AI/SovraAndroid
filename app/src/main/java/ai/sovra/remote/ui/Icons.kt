@@ -31,6 +31,11 @@ private fun icon(name: String, stroke: String, fill: String? = null): ImageVecto
 
 object SovraIcons {
     val Chat = icon("Chat", "M7 5h10a3 3 0 0 1 3 3v6a3 3 0 0 1-3 3h-5l-4.5 3.5V17H7a3 3 0 0 1-3-3V8a3 3 0 0 1 3-3z")
+    val Code = icon("Code", "M9 8l-4 4 4 4M15 8l4 4-4 4M13 6l-2 12")
+    val Folder = icon("Folder", "M4 7a1 1 0 0 1 1-1h4l2 2h8a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z")
+    val Play = icon("Play", "M8 5.5v13l10-6.5z")
+    val Undo = icon("Undo", "M9 7L5 11l4 4M5 11h9a5 5 0 0 1 0 10h-3")
+    val Alert = icon("Alert", "M12 4l9 16H3zM12 10v4M12 17h.01")
     val Chats = icon("Chats", "M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01")
     val Skills = icon("Skills", "M11 4l1.8 6.2L19 12l-6.2 1.8L11 20l-1.8-6.2L3 12l6.2-1.8zM19 3v4M17 5h4")
     val More = icon("More", "M6 5h3a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM15 5h3a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-3a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM6 14h3a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1zM15 14h3a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-3a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1z")

@@ -129,7 +129,38 @@ Inspect snapshot: each element's label, role, state and bounds.
     twice on the page or in one card shows once. A page's first heading or text that repeats
     its name is dropped; a page that does not name itself takes the name of what was opened.
 
-Phones get a bottom tab bar (Chat, Chats, Skills, More) that steps aside while typing. Wider
+### Code
+
+The **Code** tab is a screen of its own, read by `codeScreen` (`protocol/Code.kt`) from the
+roles and names Sovra gives its Code page (SovraHarness `docs/remote-control.md`, "Code on a
+phone"). It is tested against real observations of that page, one per state, copied from
+the harness into `app/src/sharedTest/resources/fixtures/code/`.
+
+- Sovra reports where an element would be without clipping, so what has scrolled out of a
+  part of the page overlaps whatever is drawn above or below it. `within` decides what
+  belongs to a scrolling part: what is on screen and overlaps its frame, and what is not on
+  screen but sits in its column wholly above or below the frame. That is how the whole
+  conversation is read, not only what the computer's window shows.
+- A step is everything after it that is not further left than it: its note, change, output,
+  answers and question. The plan and "what it is doing now" are read by what they contain.
+- Presses go through `pressInCode` (`protocol/CodeNavigate.kt`). Sovra presses the middle
+  of what shows of a control, so one that has scrolled partly out of its frame is scrolled
+  wholly into it first; otherwise the press could land on what is drawn over the rest.
+- A narrow Sovra window shows one of the projects, the files, the open file and the
+  conversation at a time. The phone brings forward the part it is showing
+  (`showCodeConversation`, `showCodeFiles`, `showCodeProjects`).
+- The project's settings scroll above the conversation, and Sovra reports each as tall as
+  its content, so on paper they overlap and positions cannot say which is which.
+  `settingsElements` takes the controls inside the settings that the conversation and the
+  message box have not already been read as owning. An open picker reports its search box
+  but not its choices, so `chooseInCode` types the choice there and presses Enter.
+- A folder is opened by typing its path. Sovra's "Choose a folder…" opens a window on the
+  computer that a phone cannot see, so the phone never presses it.
+- The phone follows the computer into Code: when Code appears while the Chat tab is open
+  (a request to build something does that), the Code tab opens. Nothing on the Code page
+  counts as the chat box.
+
+Phones get a bottom tab bar (Chat, Code, Chats, Skills, More) that steps aside while typing. Wider
 windows get a side rail, and content keeps a readable width of at most 640 dp. A
 four-page tour runs on first launch, once more after pairing from a link on a fresh install,
 and again from Settings or the Pair screen.

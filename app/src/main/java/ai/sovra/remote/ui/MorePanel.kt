@@ -10,11 +10,13 @@ import ai.sovra.remote.data.RemoteStore
 import ai.sovra.remote.protocol.InspectResult
 import ai.sovra.remote.protocol.Intent
 import ai.sovra.remote.protocol.PageItem
+import ai.sovra.remote.protocol.SovraPage
 import ai.sovra.remote.protocol.UiElement
 import ai.sovra.remote.protocol.describe
 import ai.sovra.remote.protocol.findComposer
 import ai.sovra.remote.protocol.openChatPage
 import ai.sovra.remote.protocol.openPage
+import ai.sovra.remote.protocol.showsCode
 import ai.sovra.remote.protocol.pages
 import ai.sovra.remote.protocol.ref
 import ai.sovra.remote.protocol.tidyLabel
@@ -81,19 +83,24 @@ fun MorePanel(
     onScroll: (UiElement, Int) -> Unit,
     title: String? = null,
     onOpened: (String) -> Unit = {},
+    /** Code has a screen of its own on the phone. */
+    onCode: () -> Unit = {},
 ) {
-    val onChatPage = remember(snapshot) { findComposer(snapshot) != null }
+    // Chat and Code have screens of their own: with either open on the computer, More lists
+    // what else there is instead of rebuilding that page.
+    val onChatPage = remember(snapshot) { findComposer(snapshot) != null || showsCode(snapshot) }
     val press: (UiElement) -> Unit = { store.launch { store.act(Intent.Click(it.ref())) } }
     if (onChatPage) {
         Directory(snapshot, disabled, onOpen = { page ->
             val label = page.label?.trim().orEmpty()
-            if (label.lowercase() == "chat") onChat() else {
+            if (label.lowercase() == "chat") onChat() else if (label.lowercase() == "code") onCode() else {
                 onOpened(label)
                 press(page)
             }
         })
     } else {
-        PageView(store, snapshot, disabled, press, title, onBack = { store.launch { store.perform { openChatPage(it) } } }, onScroll)
+        val read = remember(snapshot) { openPage(snapshot) }
+        PageView(store, read, disabled, press, title, onBack = { store.launch { store.perform { openChatPage(it) } } }, onScroll)
     }
 }
 
@@ -122,19 +129,22 @@ private fun Directory(snapshot: InspectResult, disabled: Boolean, onOpen: (UiEle
     }
 }
 
-/** The open page, rebuilt from what Sovra shows: no pictures of the computer. */
+/**
+ * A page of Sovra, or one part of a page, rebuilt from what Sovra shows: no pictures of
+ * the computer. `read` is what the computer shows now.
+ */
 @Composable
-private fun PageView(
+internal fun PageView(
     store: RemoteStore,
-    snapshot: InspectResult,
+    read: SovraPage,
     disabled: Boolean,
     press: (UiElement) -> Unit,
     opened: String?,
     onBack: () -> Unit,
     onScroll: (UiElement, Int) -> Unit,
+    backLabel: String = "Back to everything in Sovra",
 ) {
     val p = LocalPalette.current
-    val read = remember(snapshot) { openPage(snapshot) }
     // A page that does not name itself often starts by repeating the name it was opened by.
     val page = remember(read, opened) {
         val first = read.items.firstOrNull()
@@ -153,7 +163,7 @@ private fun PageView(
 
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.compact)) {
-            IconAction(SovraIcons.Back, "Back to everything in Sovra", onBack, enabled = !disabled)
+            IconAction(SovraIcons.Back, backLabel, onBack, enabled = !disabled)
             SText(page.title ?: opened ?: "Sovra", Modifier.weight(1f).semantics { heading() }, style = Type.sectionTitle, maxLines = 1)
         }
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.small)) {

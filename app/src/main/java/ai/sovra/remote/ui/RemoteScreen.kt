@@ -24,6 +24,7 @@ import ai.sovra.remote.protocol.openChatPage
 import ai.sovra.remote.protocol.openConversation
 import ai.sovra.remote.protocol.ref
 import ai.sovra.remote.protocol.searchChats
+import ai.sovra.remote.protocol.showsCode
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -102,6 +103,7 @@ private fun recovery(phase: Phase): Pair<String, String>? = when (phase) {
 
 enum class Tab(val label: String, val icon: ImageVector) {
     Chat("Chat", SovraIcons.Chat),
+    Code("Code", SovraIcons.Code),
     Chats("Chats", SovraIcons.Chats),
     Skills("Skills", SovraIcons.Skills),
     More("More", SovraIcons.More),
@@ -157,11 +159,22 @@ fun RemoteScreen(store: RemoteStore, onSettings: () -> Unit, onUnpaired: () -> U
     val blocked = !live && (recovery(state.phase) != null || state.phase == Phase.Unreachable)
     val hasComposer = snapshot?.let { findComposer(it) != null } == true
 
+    // The phone follows the computer into Code. A request to build something, typed in
+    // Chat, opens Code on the computer; the Chat tab must then show Code, not pull the
+    // computer back to an empty chat. Choosing the Chat tab by hand still opens the chat.
+    val onCode = snapshot?.let { showsCode(it) } == true
+    var wasOnCode by remember { mutableStateOf(onCode) }
+    val follow = onCode && !wasOnCode && tab == Tab.Chat
+    LaunchedEffect(onCode) {
+        if (follow) tab = Tab.Code
+        wasOnCode = onCode
+    }
+
     // The Chat tab always shows Sovra's chat: bring it up on the computer when another page
     // is open. Once per visit, so a failure is reported instead of retried in a loop.
     var tried by remember { mutableStateOf(false) }
-    LaunchedEffect(tab, live, hasComposer, state.working) {
-        if (tab != Tab.Chat || hasComposer) {
+    LaunchedEffect(tab, live, hasComposer, state.working, follow) {
+        if (tab != Tab.Chat || hasComposer || follow) {
             tried = false
             return@LaunchedEffect
         }
@@ -271,6 +284,7 @@ fun RemoteScreen(store: RemoteStore, onSettings: () -> Unit, onUnpaired: () -> U
                                     },
                                     onScroll = scroll,
                                 )
+                                Tab.Code -> CodePanel(store = store, snapshot = snapshot, live = live, onScroll = scroll)
                                 Tab.Chats -> ChatsView(
                                     snapshot = snapshot,
                                     disabled = busy,
@@ -298,6 +312,7 @@ fun RemoteScreen(store: RemoteStore, onSettings: () -> Unit, onUnpaired: () -> U
                                     onScroll = scroll,
                                     title = pageTitle,
                                     onOpened = { pageTitle = it },
+                                    onCode = { tab = Tab.Code },
                                 )
                             }
                         }
@@ -381,13 +396,18 @@ private fun BottomBar(tab: Tab, onSelect: (Tab) -> Unit) {
 private fun NavRail(tab: Tab, onSelect: (Tab) -> Unit, modifier: Modifier = Modifier) {
     val p = LocalPalette.current
     Row(modifier.fillMaxHeight().background(p.surface)) {
+        // Five tabs do not fit a phone on its side: the logo steps aside there, and the
+        // rail scrolls rather than cut a tab off.
+        val roomy = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp >= 480
         Column(
-            Modifier.fillMaxHeight().width(88.dp).padding(vertical = Space.medium),
-            verticalArrangement = Arrangement.spacedBy(Space.small),
+            Modifier.fillMaxHeight().width(88.dp).verticalScroll(rememberScrollState()).padding(vertical = if (roomy) Space.medium else Space.compact),
+            verticalArrangement = Arrangement.spacedBy(if (roomy) Space.small else Space.hair),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Logo(40.dp)
-            Box(Modifier.height(Space.small))
+            if (roomy) {
+                Logo(40.dp)
+                Box(Modifier.height(Space.small))
+            }
             Tab.entries.forEach { TabButton(it, it == tab, onSelect, Modifier.width(80.dp)) }
         }
         Box(Modifier.fillMaxHeight().width(1.dp).background(p.border))

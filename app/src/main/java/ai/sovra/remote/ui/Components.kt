@@ -170,7 +170,16 @@ fun NoticeBanner(tone: Tone, text: String, onDismiss: (() -> Unit)? = null) {
 fun StatusDot(color: Color) = Box(Modifier.size(8.dp).clip(CircleShape).background(color))
 
 @Composable
-fun SearchBox(value: String, onChange: (String) -> Unit, placeholder: String, modifier: Modifier = Modifier, onSearch: (() -> Unit)? = null) {
+fun SearchBox(
+    value: String,
+    onChange: (String) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier,
+    onSearch: (() -> Unit)? = null,
+    /** What the box is for, when it is not a search (a folder's path). */
+    icon: androidx.compose.ui.graphics.vector.ImageVector = SovraIcons.Search,
+    clearLabel: String = "Clear search",
+) {
     val p = LocalPalette.current
     val shape = RoundedCornerShape(Radius.button)
     Row(
@@ -183,7 +192,7 @@ fun SearchBox(value: String, onChange: (String) -> Unit, placeholder: String, mo
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Space.small),
     ) {
-        SIcon(SovraIcons.Search, null, tint = p.mutedText, size = 18.dp)
+        SIcon(icon, null, tint = p.mutedText, size = 18.dp)
         Box(Modifier.weight(1f)) {
             if (value.isEmpty()) SText(placeholder, tone = TextTone.Muted, maxLines = 1)
             BasicTextField(
@@ -198,7 +207,7 @@ fun SearchBox(value: String, onChange: (String) -> Unit, placeholder: String, mo
         }
         if (value.isNotEmpty()) {
             Box(
-                Modifier.size(44.dp).clickable(onClickLabel = "Clear search", role = Role.Button) { onChange("") },
+                Modifier.size(44.dp).clickable(onClickLabel = clearLabel, role = Role.Button) { onChange("") },
                 contentAlignment = Alignment.Center,
             ) { SIcon(SovraIcons.Close, null, tint = p.secondaryText, size = 18.dp) }
         } else {

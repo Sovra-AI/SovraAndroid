@@ -66,9 +66,12 @@ private val NOT_COMPOSER = Regex("(search|filter|find)", RegexOption.IGNORE_CASE
 
 /**
  * The chat box. Sovra's composer is a multiline input labelled "Message Sovra"; prefer
- * multiline inputs, then composer-like labels. Any other box is never the chat box.
+ * multiline inputs, then composer-like labels. Any other box is never the chat box, and
+ * nothing on the Code page is: its message box talks to the coding helper in a project,
+ * and an open file there is a multiline box too.
  */
 fun findComposer(snapshot: InspectResult): UiElement? {
+    if (showsCode(snapshot)) return null
     val inputs = snapshot.elements.filter {
         it.visible && it.disabled != true && it.kind == ElementKind.Text && it.role != "SearchInput" &&
             !(it.label != null && NOT_COMPOSER.containsMatchIn(it.label))
@@ -212,6 +215,16 @@ fun openPage(snapshot: InspectResult): SovraPage {
         it.bounds.width > 0 && it.bounds.height > 0 && it.bounds.x >= sidebarEnd &&
             it.bounds.y >= WINDOW_BAR_HEIGHT && it.target !in shortcutTargets
     }
+    return pageOf(onPage, shortcuts.firstOrNull { it.selected == true }?.label?.trim())
+}
+
+/**
+ * Elements of one page, or of one part of a page, as phone items in reading order.
+ * `named` is what the phone already calls it; without one the first heading names it.
+ * With `pickers`, a box that offers a list of choices is something to press, not to
+ * type into: pressing it opens its choices on the computer.
+ */
+internal fun pageOf(onPage: List<UiElement>, named: String?, pickers: Boolean = false): SovraPage {
     val controls = onPage.filter { it.kind == ElementKind.Action || it.kind == ElementKind.Text }
     // Innermost unlabelled boxes holding a control and something else to read: the page's cards
     // (a teammate, a service…). Cards are read one by one: their text, then buttons, then
@@ -239,6 +252,7 @@ fun openPage(snapshot: InspectResult): SovraPage {
     for (element in ordered) {
         val label = element.label?.trim().orEmpty()
         val item: PageItem? = when {
+            pickers && element.role == "ComboBox" -> if (label.isEmpty()) null else PageItem.Action(element)
             element.kind == ElementKind.Text -> PageItem.Field(element)
             element.kind == ElementKind.Scroll -> null
             label.isEmpty() -> null
@@ -265,8 +279,7 @@ fun openPage(snapshot: InspectResult): SovraPage {
         }
     }
     val scroll = onPage.filter { it.kind == ElementKind.Scroll }.maxByOrNull { it.bounds.width * it.bounds.height }
-    val title = shortcuts.firstOrNull { it.selected == true }?.label?.trim()
-        ?: items.firstNotNullOfOrNull { (it as? PageItem.Heading)?.text }
+    val title = named ?: items.firstNotNullOfOrNull { (it as? PageItem.Heading)?.text }
     // The title is shown above the page; do not repeat it as the first heading.
     val first = items.firstOrNull()
     if (title != null && ((first as? PageItem.Heading)?.text == title || (first as? PageItem.Text)?.text == title)) items.removeAt(0)
