@@ -425,7 +425,7 @@ private fun RequestBubble(text: String, sending: Boolean = false, rewind: (() ->
     BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
         val room = maxWidth
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.compact)) {
-        if (rewind != null) IconAction(SovraIcons.Undo, "Go back to before this request", { asking = true }, size = Layout.compactControl)
+        if (rewind != null) IconAction(SovraIcons.Undo, "Go back to before this request", { asking = true })
         Box(
             Modifier
                 .widthIn(max = room * 0.86f)
