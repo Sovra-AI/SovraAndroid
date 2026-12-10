@@ -35,6 +35,9 @@ Add entries under **Unreleased** as part of the change that introduces them.
     each is set to; to change the model, the language or how much the helper thinks, type
     the choice (Sovra does not tell a phone what an open list offers).
   - With Code open on the computer, **More** lists Sovra's other pages as it does for Chat.
+  - The helper's OK card also offers **Always allow** and **Tell it what to do instead**, a
+    question can be answered in your own words, and any earlier request can be gone back
+    to (it asks first). **Who does the coding** shows in the project's settings.
   - Start somewhere: pick one of your projects, or type a folder's path. A request to
     build something typed in Chat now takes you to Code, which asks where the new project
     should be saved: the folder Sovra suggests is already filled in, **Start here** starts

@@ -134,6 +134,30 @@ private suspend fun fill(client: RemoteClient, box: UiElement, text: String): Ou
     return ok(Unit)
 }
 
+/**
+ * Answer a waiting card in your own words: press `open` (Type your own answer, or Tell it
+ * what to do instead), which opens a box under the card on the computer, type `text` into
+ * it and send it with the box's own Send (Enter when Sovra shows none).
+ */
+suspend fun replyInCode(client: RemoteClient, open: ElementRef, text: String): Outcome<Unit> {
+    val words = text.replace("\u0000", "").trim()
+    if (words.isEmpty()) return fail(ErrorCode.InvalidRequest, "Write your answer first.")
+    pressInCode(client, open).orStop { return it }
+    var reply: CodeReply? = null
+    repeat(5) {
+        reply = codeScreen(client.inspect().orStop { return it })?.conversation?.waiting?.reply
+        if (reply != null) return@repeat
+    }
+    val box = reply?.box ?: return fail(ErrorCode.InvalidRequest, "The answer box did not open on your computer.")
+    pressInCode(client, box.ref()).orStop { return it }
+    val shown = codeScreen(client.inspect().orStop { return it })?.conversation?.waiting?.reply ?: return gone()
+    fill(client, shown.box, words).orStop { return it }
+    val send = codeScreen(client.inspect().orStop { return it })?.conversation?.waiting?.reply?.send
+    if (send != null) return pressInCode(client, send.ref())
+    client.act(Intent.Key("enter")).orStop { return it }
+    return ok(Unit)
+}
+
 /** Replace what is in one of Code's boxes (a search box): empty shows everything again. */
 suspend fun fillCodeBox(client: RemoteClient, box: ElementRef, text: String): Outcome<Unit> {
     val view = client.inspect().orStop { return it }

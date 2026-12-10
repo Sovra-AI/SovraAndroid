@@ -40,6 +40,7 @@ import ai.sovra.remote.protocol.openCodePage
 import ai.sovra.remote.protocol.openCodeProject
 import ai.sovra.remote.protocol.pressInCode
 import ai.sovra.remote.protocol.ref
+import ai.sovra.remote.protocol.replyInCode
 import ai.sovra.remote.protocol.showCodeConversation
 import ai.sovra.remote.protocol.showCodeFiles
 import ai.sovra.remote.protocol.showCodeProjects
@@ -72,6 +73,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.Text
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -351,12 +355,16 @@ private fun Talk(store: RemoteStore, code: CodeScreen, busy: Boolean, live: Bool
                     SText("Say what to build or change in ${code.bar.project ?: "this project"}. The helper works on your computer and shows each step here.", tone = TextTone.Secondary)
                 }
             } else {
-                Conversation(talk, sent, code.partial, busy, press)
+                Conversation(talk, sent, code.partial, busy || talk.working != null, press)
             }
         }
         // What waits for you, or what the helper is doing now, is pinned here whatever the
         // conversation is scrolled to.
-        if (waiting != null) Asking(waiting, busy, limit, press) else talk.working?.let { Working(it, compact = short) }
+        if (waiting != null) {
+            Asking(waiting, busy, limit, press, reply = { open, words -> store.launch { store.perform { replyInCode(it, open.ref(), words) } } })
+        } else {
+            talk.working?.let { Working(it, compact = short) }
+        }
         MessageBox(
             draft = draft, onDraft = { draft = it }, composer = composer, run = code.bar.run, deploy = code.bar.deploy,
             live = live, busy = busy, canSend = live && !state.working && sent == null && draft.isNotBlank() && composer?.box != null,
@@ -389,7 +397,7 @@ private fun Conversation(talk: CodeConversation, sent: Sent?, partial: Boolean, 
         }
         items(talk.entries, key = { it.id }) { entry ->
             when (entry) {
-                is CodeEntry.Request -> RequestBubble(entry.text)
+                is CodeEntry.Request -> RequestBubble(entry.text, rewind = entry.rewind?.takeIf { !busy }?.let { button -> { press(button) } })
                 is CodeEntry.Reply -> Box(Modifier.semantics(mergeDescendants = true) { contentDescription = "The helper: ${entry.text}" }) { Markdown(entry.text) }
                 is CodeEntry.Step -> StepRow(entry, busy, press)
                 is CodeEntry.Note -> SText(entry.text, style = Type.caption, tone = if (entry.problem) TextTone.Danger else TextTone.Secondary)
@@ -401,18 +409,33 @@ private fun Conversation(talk: CodeConversation, sent: Sent?, partial: Boolean, 
 }
 
 @Composable
-private fun RequestBubble(text: String, sending: Boolean = false) {
+private fun RequestBubble(text: String, sending: Boolean = false, rewind: (() -> Unit)? = null) {
     val p = LocalPalette.current
+    var asking by remember { mutableStateOf(false) }
+    if (asking && rewind != null) {
+        // Going back puts files back on the computer: asked once more, in plain words.
+        AlertDialog(
+            onDismissRequest = { asking = false },
+            title = { Text("Go back to before this request?") },
+            text = { Text("The files and the conversation are put back as they were before “$text”.") },
+            confirmButton = { TextButton({ asking = false; rewind() }) { Text("Go back", color = p.danger) } },
+            dismissButton = { TextButton({ asking = false }) { Text("Cancel") } },
+        )
+    }
     BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+        val room = maxWidth
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.compact)) {
+        if (rewind != null) IconAction(SovraIcons.Undo, "Go back to before this request", { asking = true }, size = Layout.compactControl)
         Box(
             Modifier
-                .widthIn(max = maxWidth * 0.86f)
+                .widthIn(max = room * 0.86f)
                 .alpha(if (sending) 0.6f else 1f)
                 .clip(RoundedCornerShape(topStart = Radius.panel, topEnd = Radius.panel, bottomStart = Radius.panel, bottomEnd = Radius.small))
                 .background(p.userBubble)
                 .semantics(mergeDescendants = true) { contentDescription = if (sending) "Sending: $text" else "You: $text" }
                 .padding(horizontal = Space.medium, vertical = 10.dp),
         ) { SText(text) }
+        }
     }
 }
 
@@ -566,10 +589,22 @@ private fun Working(working: CodeWorking, compact: Boolean = false) {
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Asking(step: CodeEntry.Step, busy: Boolean, limit: Dp, press: (UiElement) -> Unit) {
+private fun Asking(step: CodeEntry.Step, busy: Boolean, limit: Dp, press: (UiElement) -> Unit, reply: (UiElement, String) -> Unit) {
     val p = LocalPalette.current
     val shape = RoundedCornerShape(Radius.card)
     val question = step.question
+    // Words of your own: the button that opens Sovra's box for them, and what is typed here.
+    var writing by remember(step.id) { mutableStateOf<UiElement?>(null) }
+    var words by remember(step.id) { mutableStateOf("") }
+    val send: () -> Unit = {
+        val open = writing
+        val text = words.trim()
+        if (open != null && text.isNotEmpty()) {
+            reply(open, text)
+            writing = null
+            words = ""
+        }
+    }
     Column(
         Modifier.fillMaxWidth().heightIn(max = limit).clip(shape).background(p.surface).border(1.5.dp, p.warning, shape).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(Space.small),
@@ -586,9 +621,22 @@ private fun Asking(step: CodeEntry.Step, busy: Boolean, limit: Dp, press: (UiEle
                 step.output?.takeIf { it.isNotBlank() && step.change == null }?.let { Output(it) }
             }
         }
+        if (writing != null) {
+            SearchBox(
+                words, { words = it }, if (question != null) "Your answer" else "What should the helper do instead?",
+                onSearch = send, icon = SovraIcons.Chat, clearLabel = "Clear what you wrote",
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(Space.small)) {
+                SButton("Send", send, variant = ButtonVariant.Primary, enabled = !busy && words.isNotBlank(), hint = "Send this to the helper")
+                SButton("Cancel", { writing = null; words = "" }, variant = ButtonVariant.Ghost)
+            }
+            return@Column
+        }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.small), verticalArrangement = Arrangement.spacedBy(Space.small)) {
             if (question != null) {
                 question.options.forEach { option -> SButton(option.label, { press(option.element) }, enabled = !busy, hint = "Answer: ${option.label}") }
+                question.sendAnswers?.let { all -> SButton("Send answers", { press(all) }, variant = ButtonVariant.Primary, enabled = !busy && all.disabled != true) }
+                question.own?.let { own -> SButton("Type your own answer", { writing = own }, variant = ButtonVariant.Ghost, enabled = !busy) }
                 question.skip?.let { skip -> SButton("Skip", { press(skip) }, variant = ButtonVariant.Ghost, enabled = !busy, hint = "Skip this question") }
             } else {
                 step.answers.forEach { answer ->
@@ -599,8 +647,14 @@ private fun Asking(step: CodeEntry.Step, busy: Boolean, limit: Dp, press: (UiEle
                             "Decline" -> ButtonVariant.Ghost
                             else -> ButtonVariant.Secondary
                         },
-                        hint = "${answer.label}: ${step.what}",
+                        hint = when (answer.label) {
+                            "Always allow" -> "Allow it, and don't ask again for this kind of step in this project"
+                            else -> "${answer.label}: ${step.what}"
+                        },
                     )
+                }
+                step.instead?.let { instead ->
+                    SButton("Tell it what to do instead", { writing = instead }, variant = ButtonVariant.Ghost, enabled = !busy, hint = "Decline, and say what the helper should do")
                 }
             }
         }

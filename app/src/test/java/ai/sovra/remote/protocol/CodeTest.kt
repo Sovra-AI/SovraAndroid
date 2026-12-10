@@ -137,7 +137,10 @@ class CodeTest {
         assertEquals("Edit src/app.js", step.what)
         assertEquals("Waiting for you", step.state)
         assertEquals("Your permission mode asks before this.", step.note)
-        assertEquals(listOf("Allow", "Allow all edits", "Decline"), step.answers.map { it.label })
+        assertEquals(listOf("Allow", "Always allow", "Allow all edits", "Decline"), step.answers.map { it.label })
+        // Declining with words of your own opens a box on the computer.
+        assertEquals("Tell it what to do instead", step.instead?.label)
+        assertNull(step.reply)
         val change = checkNotNull(step.change)
         assertEquals("src/app.js", change.path)
         assertEquals(2, change.added)
@@ -164,6 +167,9 @@ class CodeTest {
         assertEquals(listOf("A file", "A database"), question.options.map { it.label })
         assertEquals("Sign-ups: A file", question.options.first().element.label)
         assertEquals("Skip", question.skip?.label)
+        // An answer in your own words is not one of the choices.
+        assertEquals("Type your own answer", question.own?.label)
+        assertNull(question.sendAnswers)
         assertTrue(step.answers.isEmpty())
         assertEquals("Now: Ask: Sign-ups", talk.working?.headline)
     }
@@ -177,6 +183,9 @@ class CodeTest {
         assertEquals(true, edit.open)
         assertEquals("src/app.js", edit.change?.path)
         assertFalse(edit.waiting)
+        // A finished request can be gone back to, from beside it.
+        val request = talk.entries.filterIsInstance<CodeEntry.Request>().last()
+        assertEquals("Go back to before this request", request.rewind?.label)
         val notes = talk.entries.filterIsInstance<CodeEntry.Note>()
         assertEquals(listOf("Older messages were summarised to make room.", "Changed 1 file · +2 −2"), notes.map { it.text })
         assertTrue(notes.none { it.problem })
@@ -411,6 +420,56 @@ class CodeTest {
     }
 
     @Test
+    fun answersAQuestionInYourOwnWordsThroughSovrasOwnBox() = runTest {
+        val desktop = FakeDesktop()
+        desktop.elements += box("root", CODE_WORKSPACE, "Group", 256.0, 34.0, 1024.0, 760.0)
+        desktop.elements += box("log", CODE_CONVERSATION, "Log", 256.0, 87.0, 1024.0, 600.0)
+        desktop.elements += box("step", "Ask: Sign-ups · Waiting for you", "ListItem", 300.0, 120.0, 900.0, 40.0)
+        desktop.elements += box("asked", "Sign-ups: Where should sign-ups be kept?", "Legend", 320.0, 170.0, 860.0, 20.0)
+        desktop.elements += box("file", "Sign-ups: A file", "Button", 320.0, 200.0, 80.0, 36.0)
+        desktop.elements += box("own", "Type your own answer", "Button", 410.0, 200.0, 180.0, 36.0)
+        desktop.elements += box("skip", "Skip", "Button", 600.0, 200.0, 60.0, 36.0)
+        desktop.onDeliver = { input ->
+            // Sovra opens its box under the card, named after the question.
+            if (input.action == "click" && input.target == "own" && desktop.elements.none { it.target == "reply" }) {
+                desktop.elements += box("reply", "Sign-ups", "TextInput", 320.0, 250.0, 600.0, 30.0)
+                desktop.elements += box("send", "Send", "Button", 930.0, 248.0, 70.0, 36.0)
+                desktop.elements += box("cancel", "Cancel", "Button", 1010.0, 248.0, 80.0, 36.0)
+            }
+        }
+        val step = checkNotNull(codeScreen((desktop.client().inspect() as Outcome.Ok).value)?.conversation?.waiting)
+        val own = checkNotNull(step.question?.own)
+        val result = replyInCode(desktop.client(), own.ref(), " In a spreadsheet ")
+        assertTrue(result.toString(), result is Outcome.Ok)
+        assertEquals(Input("click", "own"), desktop.delivered.first())
+        assertTrue(desktop.delivered.contains(Input("type", text = "In a spreadsheet")))
+        // Sent with the box's own Send, not the message box's, and never Cancel or a choice.
+        assertEquals(Input("click", "send"), desktop.delivered.last())
+        assertTrue(desktop.delivered.none { it.target in setOf("cancel", "file", "skip") })
+    }
+
+    @Test
+    fun theBoxOpenUnderACardIsReadAsItsReplyNotItsAnswers() = runTest {
+        val desktop = FakeDesktop()
+        desktop.elements += listOf(
+            box("root", CODE_WORKSPACE, "Group", 256.0, 34.0, 1024.0, 760.0),
+            box("log", CODE_CONVERSATION, "Log", 256.0, 87.0, 1024.0, 600.0),
+            box("step", "Edit src/app.js · Waiting for you", "ListItem", 300.0, 120.0, 900.0, 40.0),
+            box("allow", "Allow: Edit src/app.js", "Button", 320.0, 200.0, 80.0, 36.0),
+            box("always", "Always allow: Edit src/app.js", "Button", 410.0, 200.0, 120.0, 36.0),
+            box("decline", "Decline", "Button", 540.0, 200.0, 80.0, 36.0),
+            box("instead", "Tell it what to do instead", "Button", 630.0, 200.0, 200.0, 36.0),
+            box("reply", "What should the helper do instead?", "TextInput", 320.0, 250.0, 600.0, 30.0),
+            box("send", "Send", "Button", 930.0, 248.0, 70.0, 36.0),
+            box("cancel", "Cancel", "Button", 1010.0, 248.0, 80.0, 36.0),
+        )
+        val step = checkNotNull(codeScreen((desktop.client().inspect() as Outcome.Ok).value)?.conversation?.waiting)
+        assertEquals(listOf("Allow", "Always allow", "Decline"), step.answers.map { it.label })
+        assertEquals("instead", step.instead?.target)
+        assertEquals(listOf("reply", "send", "cancel"), listOfNotNull(step.reply?.box, step.reply?.send, step.reply?.cancel).map { it.target })
+    }
+
+    @Test
     fun opensAProjectByNameAndSaysWhenItIsGone() = runTest {
         val desktop = FakeDesktop()
         desktop.elements += box("root", CODE_WORKSPACE, "Group", 256.0, 34.0, 1024.0, 760.0)
@@ -470,6 +529,7 @@ class CodeTest {
         val settings = page.items.filterIsInstance<PageItem.Action>().mapNotNull { codeSetting(it.element) }
         assertEquals(
             listOf(
+                "Who does the coding" to "Sovra",
                 "Code session model" to "Use the chat model",
                 "How much the helper thinks" to "Think a little",
                 "Language for new code" to "Let the helper decide",

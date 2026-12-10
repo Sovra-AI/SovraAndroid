@@ -34,6 +34,11 @@ private const val START_HERE = "Start here"
 private val START_TITLES = setOf("What do you want to build?", "Where should this be saved?")
 private const val WAITING_DRAFT = "Open a project to continue: “"
 private const val ASKING = "Waiting for you"
+private const val REWIND = "Go back to before this request"
+private const val INSTEAD = "Tell it what to do instead"
+private const val OWN_ANSWER = "Type your own answer"
+private const val SEND_ANSWERS = "Send answers"
+private const val ALWAYS = "Always allow: "
 private const val CLOSE_SETTINGS_LABEL = "Close More"
 private const val MODE_BUTTON_SUFFIX = ". Choose how much the helper asks before it acts"
 /** Ends a name or text Sovra had to cut. */
@@ -117,15 +122,29 @@ fun parseChange(label: String): CodeChange? {
 /** An answer the phone can give by pressing it on the computer. */
 data class CodeAnswer(val label: String, val element: UiElement)
 
-/** Something the helper asks before it goes on: a short heading, the question, its answers. */
-data class CodeQuestion(val heading: String?, val text: String, val options: List<CodeAnswer>, val skip: UiElement?)
+/**
+ * Something the helper asks before it goes on: a short heading, the question, its answers.
+ * `own` opens a box on the computer to answer in your own words; `sendAnswers` sends the
+ * answers picked when several questions are answered together.
+ */
+data class CodeQuestion(
+    val heading: String?,
+    val text: String,
+    val options: List<CodeAnswer>,
+    val skip: UiElement?,
+    val own: UiElement? = null,
+    val sendAnswers: UiElement? = null,
+)
+
+/** The box Sovra opens under a waiting card for words of your own, with its Send and Cancel. */
+data class CodeReply(val box: UiElement, val send: UiElement?, val cancel: UiElement?)
 
 /** One thing in the conversation, in the order it happened. */
 sealed interface CodeEntry {
     val id: String
 
-    /** What you asked for. */
-    data class Request(override val id: String, val text: String) : CodeEntry
+    /** What you asked for. `rewind` puts the files and the conversation back to before it. */
+    data class Request(override val id: String, val text: String, val rewind: UiElement? = null) : CodeEntry
 
     /** What the helper wrote back, as Markdown. */
     data class Reply(override val id: String, val text: String) : CodeEntry
@@ -145,9 +164,13 @@ sealed interface CodeEntry {
         val note: String?,
         val output: String?,
         val change: CodeChange?,
-        /** Allow, Allow all edits, Decline: only while it waits for you. */
+        /** Allow, Always allow, Allow all edits, Decline: only while it waits for you. */
         val answers: List<CodeAnswer>,
         val question: CodeQuestion?,
+        /** `Tell it what to do instead`: declines, and opens a box for what to do. */
+        val instead: UiElement? = null,
+        /** The box open under this step's card, if any. */
+        val reply: CodeReply? = null,
     ) : CodeEntry {
         override val id get() = element.target
         val waiting get() = state == ASKING || answers.isNotEmpty() || question != null
@@ -327,9 +350,20 @@ private fun conversation(area: UiElement, all: List<UiElement>): CodeConversatio
     val aside = (inPlan + inStatus + listOfNotNull(planList, status)).toSet()
 
     val entries = mutableListOf<CodeEntry>()
+    // Each request's "go back" button sits beside it, a little lower than a tall bubble's top.
+    val rewinds = members.filter { it.role == "Button" && it.label == REWIND }
+    fun rewindOf(request: UiElement) = rewinds.firstOrNull {
+        val middle = it.bounds.y + it.bounds.height / 2
+        it.bounds.x < request.bounds.x && middle >= request.bounds.y && middle <= request.bounds.y + request.bounds.height
+    }
     // The step being read: everything that follows it and is not left of it is part of it.
     var step: CodeEntry.Step? = null
     var asked: String? = null
+    var own: UiElement? = null
+    var sendAnswers: UiElement? = null
+    // The open box's Send and Cancel can sit a little above the box itself.
+    var replySend: UiElement? = null
+    var replyCancel: UiElement? = null
     val options = mutableListOf<CodeAnswer>()
     fun close() {
         val current = step ?: return
@@ -340,11 +374,18 @@ private fun conversation(area: UiElement, all: List<UiElement>): CodeConversatio
                 text = if (heading != null) text.removePrefix("$heading: ") else text,
                 options = options.filter { it.label != "Skip" }.map { if (heading != null) it.copy(label = it.label.removePrefix("$heading: ")) else it },
                 skip = options.firstOrNull { it.label == "Skip" }?.element,
+                own = own,
+                sendAnswers = sendAnswers,
             )
         }
-        entries[entries.lastIndexOf(current)] = current.copy(question = question)
+        val reply = current.reply?.copy(send = replySend, cancel = replyCancel)
+        entries[entries.lastIndexOf(current)] = current.copy(question = question, reply = reply)
         step = null
         asked = null
+        own = null
+        sendAnswers = null
+        replySend = null
+        replyCancel = null
         options.clear()
     }
     fun update(change: (CodeEntry.Step) -> CodeEntry.Step) {
@@ -359,7 +400,7 @@ private fun conversation(area: UiElement, all: List<UiElement>): CodeConversatio
         if (name.isEmpty()) continue
         val ofStep = step?.let { element.bounds.x >= it.element.bounds.x - 0.5 } == true
         when (element.role) {
-            "Comment" -> { close(); entries += CodeEntry.Request(element.target, name) }
+            "Comment" -> { close(); entries += CodeEntry.Request(element.target, name, rewindOf(element)) }
             "Article" -> { close(); entries += CodeEntry.Reply(element.target, name) }
             "ListItem" -> {
                 close()
@@ -373,8 +414,16 @@ private fun conversation(area: UiElement, all: List<UiElement>): CodeConversatio
             "Legend" -> if (ofStep) asked = name
             "Note" -> if (ofStep) update { it.copy(note = name) } else { close(); entries += CodeEntry.Note(element.target, name, false) }
             "Alert" -> { close(); entries += CodeEntry.Note(element.target, name, true) }
-            "Button" -> if (ofStep && element.disabled != true) {
+            "TextInput", "MultilineTextInput" -> if (ofStep) update { it.copy(reply = CodeReply(element, null, null)) }
+            "Button" -> if (name != REWIND && ofStep && element.disabled != true) {
                 when {
+                    // The open box's own buttons, not answers; they only show with the box.
+                    name == "Send" -> replySend = element
+                    name == "Cancel" -> replyCancel = element
+                    name == OWN_ANSWER -> own = element
+                    name == SEND_ANSWERS -> sendAnswers = element
+                    name == INSTEAD -> update { it.copy(instead = element) }
+                    name.startsWith(ALWAYS) -> update { it.copy(answers = it.answers + CodeAnswer("Always allow", element)) }
                     asked != null -> options += CodeAnswer(name, element)
                     name.startsWith("Allow: ") -> update { it.copy(answers = it.answers + CodeAnswer("Allow", element)) }
                     name == "Allow all edits" || name == "Decline" -> update { it.copy(answers = it.answers + CodeAnswer(name, element)) }
@@ -605,7 +654,8 @@ private val CONVERSATION_ROLES = setOf("Comment", "Article", "ListItem", "Figure
 
 /** Buttons the conversation has under a reply or a step. */
 private fun inConversation(label: String) =
-    label == "Save this answer to Saved work" || label.startsWith("Allow: ") || label == "Allow all edits" || label == "Decline" || label == "Skip"
+    label == "Save this answer to Saved work" || label.startsWith("Allow: ") || label == "Allow all edits" || label == "Decline" || label == "Skip" ||
+        label.startsWith(ALWAYS) || label == INSTEAD || label == OWN_ANSWER || label == SEND_ANSWERS || label == REWIND
 
 /**
  * The controls of the project's settings. The settings scroll on their own above the
@@ -621,8 +671,10 @@ internal fun settingsElements(snapshot: InspectResult, frame: UiElement): List<U
             add(step.element.target)
             step.answers.forEach { add(it.element.target) }
             step.question?.options?.forEach { add(it.element.target) }
-            step.question?.skip?.let { add(it.target) }
+            listOfNotNull(step.question?.skip, step.question?.own, step.question?.sendAnswers, step.instead, step.reply?.box, step.reply?.send, step.reply?.cancel)
+                .forEach { add(it.target) }
         }
+        screen?.conversation?.entries?.filterIsInstance<CodeEntry.Request>()?.forEach { request -> request.rewind?.let { add(it.target) } }
         screen?.composer?.let { composer ->
             composer.modes.forEach { add(it.element.target) }
             listOfNotNull(composer.box, composer.send, composer.stop, composer.undo, composer.setup, composer.modeButton).forEach { add(it.target) }
