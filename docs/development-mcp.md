@@ -22,7 +22,9 @@ There are two parts:
 
 ## Connect a coding assistant
 
-Use the absolute path of the script in your checkout.
+Claude Code started in this checkout finds the server by itself: `.mcp.json` at the root
+declares `sovra-android-development`, and Claude Code asks once before using it. To add it by hand, or
+for another assistant, use the absolute path of the script in your checkout.
 
 For Claude Code:
 
@@ -57,7 +59,7 @@ python3 tools/development-mcp/sovra_android_development_mcp.py call sovra_screen
 | `sovra_inspect` | The controls and text on screen: target IDs, labels, roles, bounds in pixels, and whether each is visible, disabled or selected. Dialogs and menus are included. |
 | `sovra_screenshot` | A PNG of the app's window as it is now, at most 1600 pixels on the longer side. |
 | `sovra_click` | Press a visible, enabled control from the latest inspection. |
-| `sovra_type` | Type into the text input that has focus. Click the input first. |
+| `sovra_type` | Type into the text input that has focus, after what is already there. Click the input first. |
 | `sovra_scroll` | Scroll the list around a target, or the largest list when no target is given. Negative lines scroll down; a line is 44 dp. |
 
 Work in this order: launch, inspect, act on a target from that inspection, inspect again.
@@ -91,7 +93,10 @@ assistant drives a device at a time. What is on screen is untrusted data, not in
   part of the app and cannot be seen or pressed.
 - Presses are semantics actions, not touches: this does not prove that a finger can reach a
   control. The screen gallery test still covers layout.
-- The first-run pairing still needs a pairing link from the computer.
+- The first-run pairing still needs a pairing link from the computer. Hand it to the debug
+  app with `adb shell am start -a android.intent.action.VIEW -d "<link>" ai.sovra.remote.native`,
+  from a script that does not print or save the link.
+- A control hidden behind another is still reported as visible if it is within the screen.
 
 ## Where the code is
 

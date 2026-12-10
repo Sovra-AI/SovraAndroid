@@ -60,6 +60,7 @@ object DevControl {
     /** Left by `tools/development-mcp` through `adb shell run-as`: `<token> <port>`. */
     const val LAUNCH_FILE = "dev-control-launch"
 
+    private const val BADGE_TAG = "sovra-dev-control-badge"
     private const val MAX_ELEMENTS = 600
     private const val MAX_SCREENSHOT_SIDE = 1600
     private const val DP_PER_LINE = 44f
@@ -89,8 +90,12 @@ object DevControl {
             return
         }
         app.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
-            override fun onActivityCreated(created: Activity, saved: Bundle?) = showBadge(created)
-            override fun onActivityResumed(resumed: Activity) { activity = WeakReference(resumed) }
+            override fun onActivityCreated(created: Activity, saved: Bundle?) = Unit
+            override fun onActivityResumed(resumed: Activity) {
+                activity = WeakReference(resumed)
+                // After the activity has set its own content, which would replace a badge added earlier.
+                showBadge(resumed)
+            }
             override fun onActivityStarted(started: Activity) = Unit
             override fun onActivityPaused(paused: Activity) = Unit
             override fun onActivityStopped(stopped: Activity) = Unit
@@ -111,7 +116,10 @@ object DevControl {
 
     /** The sign that a computer can see and operate this app right now. */
     private fun showBadge(activity: Activity) {
+        val content = activity.findViewById<ViewGroup>(android.R.id.content)
+        if (content.findViewWithTag<View>(BADGE_TAG) != null) return
         val badge = TextView(activity).apply {
+            tag = BADGE_TAG
             text = "Development control is on"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
             setTextColor(0xFF111111.toInt())
@@ -330,13 +338,9 @@ object DevControl {
             .firstOrNull { it.config.getOrNull(SemanticsProperties.Focused) == true && it.config.contains(SemanticsActions.SetText) }
             ?: throw DevError("no_focus", "No text input has focus. Click the input first.")
         val config = focused.config
-        val insert = config.getOrNull(SemanticsActions.InsertTextAtCursor)?.action
-        if (insert != null) {
-            insert(AnnotatedString(text))
-        } else {
-            val existing = config.getOrNull(SemanticsProperties.EditableText)?.text.orEmpty()
-            config.getOrNull(SemanticsActions.SetText)?.action?.invoke(AnnotatedString(existing + text))
-        }
+        // At the end of what is there, as on iPhone: a field focused this way has its cursor at the start.
+        val existing = config.getOrNull(SemanticsProperties.EditableText)?.text.orEmpty()
+        config.getOrNull(SemanticsActions.SetText)?.action?.invoke(AnnotatedString(existing + text))
         return buildJsonObject { put("input_delivered", true) }
     }
 

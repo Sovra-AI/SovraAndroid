@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "sovra-android-development": {
+      "command": "python3",
+      "args": ["tools/development-mcp/sovra_android_development_mcp.py"]
+    }
+  }
+}
