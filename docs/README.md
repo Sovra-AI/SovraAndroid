@@ -19,6 +19,8 @@ public.
 - [Contributing](../CONTRIBUTING.md): issues, branches, pull requests, and required checks.
 - [Development](development.md): the Rust transport, Gradle builds, and generated files.
 - [Google Play release](play-store.md): the signed bundle, the upload key, and the Play Console steps.
+- [Test the running app through MCP](development-mcp.md): let a coding assistant inspect and
+  operate the debug build on a phone or emulator.
 - [Test parity](test-parity.md): each SovraiOS test and the Android test that covers it.
 - [Documentation maintenance](documentation.md): writing and checking these guides.
 

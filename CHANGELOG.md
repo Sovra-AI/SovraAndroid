@@ -19,6 +19,16 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ### Added
 
+- **Development MCP: a coding assistant can test the running app.** The debug build can be
+  started with development control on, and a small MCP server on the computer
+  (`tools/development-mcp/`) then inspects the controls on screen and presses, types, scrolls
+  and takes screenshots, with the same tool names as the desktop's Development mode
+  (`sovra_inspect`, `sovra_click`, `sovra_type`, `sovra_scroll`, `sovra_screenshot`, plus
+  `sovra_launch`). It works on an emulator and on a phone over adb. It is off unless adb
+  starts the app for it with a one-launch token, shows a badge while on, listens on the
+  device's loopback only, and is not in release builds at all. See
+  [docs/development-mcp.md](docs/development-mcp.md).
+
 - **Code on your phone.** A new **Code** tab shows Sovra's coding helper working in a
   project on your computer. Until now the phone showed nothing when Sovra was on Code, and
   a request to build something sent from Chat seemed to vanish.

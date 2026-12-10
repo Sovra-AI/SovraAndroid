@@ -27,4 +27,9 @@ scripts/build-rust.sh                 # Rust transport + Kotlin bindings (needs 
   there. `app/src/main/java/uniffi/` and `app/src/main/jniLibs/` are generated; never commit them.
 - Colours only from `ui/Theme.kt` (ported from the desktop). 44 dp touch targets and a
   label on every control.
+- **Test new behaviour in the running app** through the development MCP
+  ([docs/development-mcp.md](docs/development-mcp.md)): launch, inspect, act on a target from
+  that inspection, inspect again. Development control stays in `app/src/debug/`, off unless
+  adb starts it with a token, and able to do only what the wire allows: no code execution, no
+  files, no keys, no pairing links.
 - Commits use gitmoji (`✨ feat(chat): …`) and update `CHANGELOG.md` under `[Unreleased]`.

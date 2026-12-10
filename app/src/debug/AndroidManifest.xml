@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Debug builds only: development control for tools/development-mcp. Not exported. -->
+    <application>
+        <provider
+            android:name=".dev.DevControlProvider"
+            android:authorities="${applicationId}.dev-control"
+            android:exported="false" />
+    </application>
+</manifest>
