@@ -8,6 +8,8 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-12
+
 ### Plugin workspaces
 
 - Keep the development-control badge visible when a workspace or confirmation covers the main screen.
