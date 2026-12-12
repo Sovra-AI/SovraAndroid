@@ -14,10 +14,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Read transport revision
+        id: transport
+        run: echo "revision=$(cat transport-revision.txt)" >> "$GITHUB_OUTPUT"
       # The Rust transport is one crate for both apps; it lives in SovraiOS.
       - uses: actions/checkout@v4
         with:
           repository: Sovra-AI/SovraiOS
+          ref: ${{ steps.transport.outputs.revision }}
           path: SovraiOS
       - uses: actions/setup-java@v4
         with:
@@ -28,7 +32,7 @@ jobs:
           targets: aarch64-linux-android
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: SovraiOS/modules/sovra-remote/rust
+          workspaces: SovraiOS/modules/sovra-remote/rust -> ../../../../build/rust
       - run: cargo install cargo-ndk --locked
       - run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" > /dev/null
       - run: scripts/build-rust.sh

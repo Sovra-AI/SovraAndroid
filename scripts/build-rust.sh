@@ -16,6 +16,15 @@ fi
 crate="${crate:-$root/../SovraiOS/modules/sovra-remote/rust}"
 [ -f "$crate/Cargo.toml" ] || { echo "Transport crate not found at $crate (set RUST_CRATE)." >&2; exit 1; }
 crate="$(cd "$crate" && pwd)"
+expected_revision="$(cat "$root/transport-revision.txt")"
+actual_revision="$(git -C "$crate" rev-parse HEAD)"
+[ "$actual_revision" = "$expected_revision" ] || {
+  echo "Transport revision mismatch: check out $expected_revision in the transport worktree (set RUST_CRATE)." >&2
+  exit 1
+}
+# Keep generated output in this app's worktree, never the shared source checkout.
+target_dir="${CARGO_TARGET_DIR:-$root/build/rust}"
+export CARGO_TARGET_DIR="$target_dir"
 sdk="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
 export ANDROID_NDK_HOME="${ANDROID_NDK_HOME:-$(ls -d "$sdk"/ndk/* | sort -V | tail -1)}"
 abis=(${ABIS:-arm64-v8a})
@@ -23,10 +32,10 @@ jni="$root/app/src/main/jniLibs"
 
 triple() { case "$1" in arm64-v8a) echo aarch64-linux-android ;; x86_64) echo x86_64-linux-android ;; *) echo "unknown ABI $1" >&2; exit 1 ;; esac; }
 for abi in "${abis[@]}"; do
-  (cd "$crate" && cargo ndk -t "$abi" -P 24 build --release)
+  (cd "$crate" && cargo ndk -t "$abi" -P 24 build --release --locked)
   # Only the transport: it links iroh statically (cargo-ndk's -o would also copy dependency dylibs).
   mkdir -p "$jni/$abi"
-  cp "$crate/target/$(triple "$abi")/release/libsovra_remote_ffi.so" "$jni/$abi/"
+  cp "$target_dir/$(triple "$abi")/release/libsovra_remote_ffi.so" "$jni/$abi/"
 done
 
 # Kotlin bindings from the library's own metadata. Library mode reads cargo metadata from

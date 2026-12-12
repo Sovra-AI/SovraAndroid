@@ -15,6 +15,7 @@ data class Skill(
     val description: String,
     /** What to write after the command ("<question>"), empty when nothing is needed. */
     val hint: String,
+    val workspace: String? = null,
 )
 
 private val ENTRY = Regex("^/([a-z0-9][a-z0-9-]*)\\.\\s?([\\s\\S]*)$")
@@ -110,6 +111,9 @@ private const val MENU_WAIT_MS = 250L
  * empty again. Opens Chat first when another page is showing.
  */
 suspend fun loadSkills(client: RemoteClient): Outcome<List<Skill>> {
+    val records = client.workspaceSkills()
+    if (records is Outcome.Ok) return records
+    if (records is Outcome.Failed && records.code != ErrorCode.InvalidRequest) return records
     val page = openChatPage(client)
     if (page is Outcome.Failed) return page
     val composer = findComposer((page as Outcome.Ok).value)

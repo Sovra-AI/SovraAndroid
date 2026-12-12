@@ -8,6 +8,14 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ## [Unreleased]
 
+### Plugin workspaces
+
+- Open installed plugin workspaces directly from Skills, using verified local assets
+  and the paired computer's approved tools and saved data. There is no second installation.
+- Read Skills directly from the computer's catalogue, without disturbing its chat draft.
+- Preserve visible workspace drafts on failure, confirm before closing or reopening,
+  reject stale saves and never replay writes with an unknown outcome.
+
 ### Fixed
 
 - **Chats and pages show up on mobile data.** Away from home the app reaches your computer

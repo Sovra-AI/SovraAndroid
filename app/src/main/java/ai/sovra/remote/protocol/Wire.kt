@@ -21,7 +21,7 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.put
 
 const val PROTOCOL_VERSION = 1
-const val MAX_REQUEST_BYTES = 32 * 1024
+const val MAX_REQUEST_BYTES = 256 * 1024
 const val MAX_RESPONSE_BYTES = 8 * 1024 * 1024
 
 /** `sovra_core::remote_control::MAX_SESSION_REQUESTS`: renew with Hello after this. */
@@ -90,6 +90,8 @@ private fun validateTarget(target: String): String? {
 sealed interface RemoteOperation {
     data class Pair(val secret: String, val name: String) : RemoteOperation
     data object Hello : RemoteOperation
+    data class Workspace(val generation: String, val session: String, val sequence: Int, val request: WorkspaceOperation): RemoteOperation
+    data class Skills(val generation: String, val session: String, val sequence: Int): RemoteOperation
     data class Control(
         val generation: String,
         val session: String,
@@ -102,6 +104,14 @@ sealed interface RemoteOperation {
         when (val operation = this@RemoteOperation) {
             is Pair -> { put("op", "pair"); put("secret", operation.secret); put("name", operation.name) }
             Hello -> put("op", "hello")
+            is Workspace -> {
+                put("op", "workspace"); put("generation", operation.generation); put("session", operation.session)
+                put("sequence", operation.sequence); put("request", operation.request.toJson())
+            }
+            is Skills -> {
+                put("op", "data"); put("generation", operation.generation); put("session", operation.session)
+                put("sequence", operation.sequence); put("query", buildJsonObject { put("kind", "skills") })
+            }
             is Control -> {
                 put("op", "control")
                 put("generation", operation.generation)
