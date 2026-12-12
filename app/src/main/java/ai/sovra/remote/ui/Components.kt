@@ -207,7 +207,7 @@ fun SearchBox(
         }
         if (value.isNotEmpty()) {
             Box(
-                Modifier.size(44.dp).clickable(onClickLabel = clearLabel, role = Role.Button) { onChange("") },
+                Modifier.size(44.dp).semantics { contentDescription = clearLabel }.clickable(onClickLabel = clearLabel, role = Role.Button) { onChange("") },
                 contentAlignment = Alignment.Center,
             ) { SIcon(SovraIcons.Close, null, tint = p.secondaryText, size = 18.dp) }
         } else {

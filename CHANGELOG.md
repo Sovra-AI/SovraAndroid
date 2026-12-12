@@ -8,6 +8,33 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-12
+
+### Plugin workspaces
+
+- Keep the development-control badge visible when a workspace or confirmation covers the main screen.
+
+- Skills labels workspace actions and search clearing plainly. Development control
+  observes only the focused window and refuses targets behind a workspace or confirmation.
+
+- Workspace browsers refuse cookies as well as third-party storage; shared work is saved through Sovra.
+
+- Verify the Skills fallback against older computers that explicitly refuse catalogue queries.
+
+- Handle a missing paired client when opening a workspace and retain the tested debug APK in CI.
+
+- Development screenshots capture the frontmost workspace window on Android 14+,
+  and malformed browser message types are ignored without crashing the app.
+
+- Development MCP can inspect and operate the workspace’s real controls in debug builds,
+  using bounded current targets and preserving native confirmation dialogs.
+
+- Open installed plugin workspaces directly from Skills, using verified local assets
+  and the paired computer's approved tools and saved data. There is no second installation.
+- Read Skills directly from the computer's catalogue, without disturbing its chat draft.
+- Preserve visible workspace drafts on failure, confirm before closing or reopening,
+  reject stale saves and never replay writes with an unknown outcome.
+
 ### Fixed
 
 - **Chats and pages show up on mobile data.** Away from home the app reaches your computer

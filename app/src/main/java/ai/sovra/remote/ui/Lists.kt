@@ -116,13 +116,13 @@ fun SkillsView(skills: List<Skill>?, disabled: Boolean, onUse: (Skill) -> Unit, 
         LazyColumn(verticalArrangement = Arrangement.spacedBy(Space.small)) {
             item {
                 SText(
-                    "Pick a skill, then say what you need.",
+                    "Choose what you want to do.",
                     Modifier.padding(horizontal = Space.compact), style = Type.caption, tone = TextTone.Secondary,
                 )
             }
             if (shown.isEmpty()) item { SText("No skills match “${query.trim()}”.", Modifier.padding(Space.small), tone = TextTone.Secondary) }
             items(shown, key = { it.name }) { skill ->
-                ListRow(skill.title, skill.description, enabled = !disabled, hint = "Start a message with this skill", icon = SovraIcons.Skills) { onUse(skill) }
+                ListRow(skill.title, skill.description, enabled = !disabled, hint = if (skill.workspace != null) "Open workspace" else "Start a message with this skill", icon = SovraIcons.Skills) { onUse(skill) }
             }
         }
     }

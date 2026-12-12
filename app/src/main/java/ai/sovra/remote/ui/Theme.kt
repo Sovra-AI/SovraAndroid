@@ -166,3 +166,20 @@ fun SovraTheme(appearance: ai.sovra.remote.data.Appearance, content: @Composable
         MaterialTheme(colorScheme = scheme, content = content)
     }
 }
+
+/** The semantic colours used by installed desktop workspace pages. */
+fun Palette.workspaceTheme(fontScale: Float): String {
+    fun css(color: Color) = "rgba(${(color.red * 255).toInt()},${(color.green * 255).toInt()},${(color.blue * 255).toInt()},${color.alpha})"
+    return kotlinx.serialization.json.buildJsonObject {
+        put("dark", kotlinx.serialization.json.JsonPrimitive(dark))
+        put("font_size", kotlinx.serialization.json.JsonPrimitive(16f * fontScale))
+        put("reduce_motion", kotlinx.serialization.json.JsonPrimitive(true))
+        put("colors", kotlinx.serialization.json.buildJsonObject {
+            val roles = mapOf("--sovra-background" to canvas, "--sovra-surface" to surface,
+                "--sovra-foreground" to text, "--sovra-muted-foreground" to secondaryText, "--sovra-muted" to hover, "--sovra-border" to controlBorder,
+                "--sovra-primary" to primary, "--sovra-primary-foreground" to primaryForeground, "--sovra-chart-one" to link, "--sovra-chart-two" to warning,
+                "--sovra-positive" to success, "--sovra-negative" to danger)
+            roles.forEach { (name, color) -> put(name, kotlinx.serialization.json.JsonPrimitive(css(color))) }
+        })
+    }.toString()
+}

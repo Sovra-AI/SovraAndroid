@@ -52,6 +52,9 @@ private class Connection(private val inner: NativeConnection) : DesktopConnectio
     } catch (error: TransportException) {
         throw translate(error)
     }
+    override suspend fun workspaceRequest(json: String): String = try {
+        inner.requestWithWait(json, 70u)
+    } catch (error: TransportException) { throw translate(error) }
     override fun close() = inner.disconnect()
 }
 

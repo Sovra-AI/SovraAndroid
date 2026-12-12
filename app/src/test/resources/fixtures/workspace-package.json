@@ -1,0 +1,21 @@
+{
+  "workspace": 7,
+  "plugin_id": "org.sovra.example.stock-chart",
+  "package_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "package": {
+    "manifest": {
+      "api_version": 3,
+      "title": "Test workspace",
+      "description": "A verified test page.",
+      "entry": "workspace/index.html",
+      "state_version": 1,
+      "assets": {
+        "workspace/index.html": "ab7f53d02e1505256bc1e9a887f262b2099f73d337e75603a13ef5d8ef8ab9e8"
+      }
+    },
+    "assets": {
+      "workspace/index.html": "<!doctype html><html lang=\"en\"><title>Test workspace</title><body><h1>Test workspace</h1></body></html>"
+    }
+  },
+  "bridge": "/* test host bridge */"
+}
