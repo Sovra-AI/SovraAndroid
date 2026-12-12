@@ -8,6 +8,23 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ## [Unreleased]
 
+### Changed
+
+- **Connecting looks and reads like one calm thing.** Instead of a card of steps and
+  attempt numbers on an empty page, the app shows what is happening in one sentence, what to
+  check on your computer once a try has failed, and one button, **Try now**. The technical
+  details are still there, under **Details**. When you come back to the app, what you were
+  looking at stays on screen under a small "Reconnecting…" line instead of disappearing.
+
+### Fixed
+
+- **Opening the app connects again; no more forgetting and pairing.** Three things could
+  leave a paired phone looking as if it had to be paired again. If your computer said it did
+  not know the phone, the app dropped you on the pairing screen with no explanation; it now
+  says so, offers **Try again** first (a computer that is still starting up says the same
+  thing) and only then **Pair again**. If the phone’s own key could not be read for a moment, the app could replace it with a new one, which your computer had never seen; it now waits instead.
+  And a short interruption (a permission prompt, another window taking focus) no longer drops the connection and starts it over.
+
 ### Build
 
 - Compile against Android API 37.1 for the updated Compose and Camera libraries.

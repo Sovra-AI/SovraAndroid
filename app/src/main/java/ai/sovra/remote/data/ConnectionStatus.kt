@@ -22,74 +22,142 @@ data class ConnectionProgress(
     enum class Step { Starting, Reaching, Waiting }
 }
 
-enum class StepState { Done, Active, Todo }
+/** How the connection screen should feel: quietly busy, waiting to try again, or needing the person. */
+enum class ConnectionMood { Trying, Waiting, Attention }
 
-data class ConnectionStep(val label: String, val detail: String, val state: StepState)
+/** What the person can do about it. */
+enum class ConnectionAction {
+    /** Skip the wait and try now. */
+    TryNow,
 
+    /** Start connecting again from a state that does not retry by itself. */
+    TryAgain,
+
+    /** Go to the pairing screen; the saved computer is kept until a new one is paired. */
+    PairAgain,
+}
+
+/** Everything the connection screen says, in plain words. */
 data class ConnectionView(
+    val mood: ConnectionMood,
     val title: String,
-    /** "Trying for 12 s · attempt 3", or the retry countdown. */
-    val status: String,
-    val steps: List<ConnectionStep>,
-    /** A hint for slow or repeated failures; null while things look normal. */
-    val hint: String?,
-    /** Offer "Try now": only while waiting between tries. */
-    val canRetryNow: Boolean,
+    /** One sentence: what is happening, or what to do. */
+    val message: String,
+    /** Things to check on the computer; empty while nothing looks wrong. */
+    val checks: List<String>,
+    /** The main button, if there is something to press. */
+    val primary: ConnectionAction?,
+    /** A second, quieter choice. */
+    val secondary: ConnectionAction?,
+    /** For the Details section: how long, which try, and the computer's or network's own words. */
+    val details: List<String>,
 )
 
 /** After this long without an answer, say why it may be slow. */
 private const val SLOW_MS = 6000L
 
-/** From this attempt on, list what to check on the computer. */
+/** From this try on, list what to check on the computer even while trying. */
 private const val CHECKLIST_ATTEMPT = 3
+
+/** A single try can run for most of a minute: after this long, list what to check as well. */
+private const val CHECKLIST_MS = 15_000L
 
 private fun seconds(ms: Long): Long = maxOf(0L, (ms / 1000.0).roundToLong())
 
+/** What to look at on the computer when it does not answer. */
+fun connectionChecks(computer: String): List<String> = listOf(
+    "$computer is switched on and awake",
+    "Sovra is open on it",
+    "It is connected to the internet",
+)
+
+private fun progressDetails(progress: ConnectionProgress, now: Long, lastError: String?): List<String> {
+    val lines = mutableListOf("Trying for ${seconds(now - progress.since)} s" + if (progress.attempt > 1) ", try ${progress.attempt}" else "")
+    if (lastError != null && (progress.step == ConnectionProgress.Step.Waiting || progress.attempt > 1)) lines += "Last answer: $lastError"
+    return lines
+}
+
+/** While connecting or waiting to try again. */
 fun describeConnection(progress: ConnectionProgress, computer: String, now: Long, lastError: String?): ConnectionView {
-    val waiting = progress.step == ConnectionProgress.Step.Waiting
-    val elapsed = seconds(now - progress.since)
-    val attempt = if (progress.attempt > 1) " · attempt ${progress.attempt}" else ""
-    val status = if (waiting && progress.retryAt != null) {
-        "Trying again in ${maxOf(1L, seconds(progress.retryAt - now))} s$attempt"
-    } else {
-        "Trying for $elapsed s$attempt"
+    val details = progressDetails(progress, now, lastError)
+    if (progress.step == ConnectionProgress.Step.Waiting) {
+        val wait = progress.retryAt?.let { maxOf(1L, seconds(it - now)) }
+        return ConnectionView(
+            mood = ConnectionMood.Waiting,
+            title = "Can’t reach $computer",
+            message = if (wait != null) "Trying again in $wait s." else "Trying again shortly.",
+            checks = connectionChecks(computer),
+            primary = ConnectionAction.TryNow,
+            secondary = null,
+            details = details,
+        )
     }
-    val started = progress.step != ConnectionProgress.Step.Starting
-    val steps = listOf(
-        ConnectionStep(
-            if (started) "Secure connection ready" else "Starting a secure connection",
-            "End-to-end encrypted with this phone’s own key.",
-            if (started) StepState.Done else StepState.Active,
-        ),
-        ConnectionStep(
-            if (waiting) "$computer didn’t answer" else "Reaching $computer",
-            when {
-                waiting && lastError != null -> lastError
-                progress.attempt > 1 && lastError != null -> "Last try: $lastError"
-                else -> "Directly on the same Wi-Fi, or over the internet through an encrypted relay."
-            },
-            if (started) StepState.Active else StepState.Todo,
-        ),
-    )
-    val hint = when {
-        progress.attempt >= CHECKLIST_ATTEMPT ->
-            "Check that your computer is awake and online, Sovra is open, and “Use Sovra from your phone” is on in Sovra. It switches off whenever Sovra restarts."
-        now - progress.since >= SLOW_MS -> "This can take a little longer on mobile data or a new network."
-        else -> null
-    }
+    val slow = progress.attempt > 1 || now - progress.since >= SLOW_MS
     return ConnectionView(
-        title = if (waiting) "Can’t reach $computer yet" else "Connecting to $computer…",
-        status = status,
-        steps = steps,
-        hint = hint,
-        canRetryNow = waiting,
+        mood = ConnectionMood.Trying,
+        title = "Connecting to $computer…",
+        message = if (slow) {
+            "Still trying. This can take a little longer on mobile data or a new network."
+        } else {
+            "This usually takes a few seconds."
+        },
+        checks = if (progress.attempt >= CHECKLIST_ATTEMPT || now - progress.since >= CHECKLIST_MS) connectionChecks(computer) else emptyList(),
+        primary = null,
+        secondary = null,
+        details = details,
     )
 }
 
-/** A quick reconnect (back from another app) should not flash the card. */
+/**
+ * A state that needs the person, not another try by itself. Null for the states that connect
+ * on their own. The computer's own message goes in the details, never parsed.
+ */
+fun describeProblem(phase: Phase, computer: String, detail: String?): ConnectionView? {
+    val details = if (detail != null) listOf("$computer said: $detail") else emptyList()
+    fun problem(title: String, message: String, secondary: ConnectionAction? = null) = ConnectionView(
+        ConnectionMood.Attention, title, message, emptyList(), ConnectionAction.TryAgain, secondary, details,
+    )
+    return when (phase) {
+        Phase.Disabled -> problem("Phone control is off", "In Sovra on $computer, open Skills and choose “Use Sovra from your phone”.")
+        Phase.Busy -> problem("$computer is busy", "Another phone may be in control, or a new phone is being paired. Sovra keeps trying.")
+        Phase.Incompatible -> problem("Update needed", "This app and Sovra on $computer are different versions. Update both, then try again.")
+        Phase.Revoked -> problem(
+            "$computer doesn’t recognise this phone",
+            "It may have been forgotten there, or Sovra was reset. Try again first; if it still says no, pair again. Nothing on your computer is lost.",
+            ConnectionAction.PairAgain,
+        )
+        Phase.Loading, Phase.Unpaired, Phase.Connecting, Phase.Connected, Phase.Unreachable -> null
+    }
+}
+
+/** The label on a connection button. */
+fun actionLabel(action: ConnectionAction): String = when (action) {
+    ConnectionAction.TryNow -> "Try now"
+    ConnectionAction.TryAgain -> "Try again"
+    ConnectionAction.PairAgain -> "Pair again"
+}
+
+/** One line for the slim banner shown over content that is already on screen. */
+fun connectionBanner(view: ConnectionView, computer: String): String = when (view.mood) {
+    ConnectionMood.Trying -> "Reconnecting to $computer…"
+    ConnectionMood.Waiting -> "${view.title}. ${view.message}"
+    ConnectionMood.Attention -> view.title
+}
+
+/** What the connection has to say while the computer's view is not live; null when there is nothing to say yet. */
+fun connectionView(state: RemoteState, now: Long): ConnectionView? {
+    val computer = state.desktop?.name ?: "your computer"
+    describeProblem(state.phase, computer, state.detail)?.let { return it }
+    if (state.phase != Phase.Connecting && state.phase != Phase.Unreachable) return null
+    // Before the first try is recorded, it is still the start of connecting.
+    val progress = state.progress ?: ConnectionProgress(ConnectionProgress.Step.Starting, 1, now, null)
+    return describeConnection(progress, computer, now, state.detail)
+}
+
+/** A quick reconnect (back from another app) should not flash anything. */
 private const val QUIET_MS = 1500L
 
-/** Show the progress card only once a try is slow, has failed, or is a retry. */
+/** Show reconnecting over existing content only once a try is slow, has failed, or is a retry. */
 fun showConnectionCard(progress: ConnectionProgress, now: Long): Boolean =
     progress.step == ConnectionProgress.Step.Waiting || progress.attempt > 1 || now - progress.since >= QUIET_MS
 
