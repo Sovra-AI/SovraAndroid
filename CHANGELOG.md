@@ -8,6 +8,8 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-12
+
 ### Fixed
 
 - Rotating or resizing the phone keeps an open plugin sandbox and its unfinished
