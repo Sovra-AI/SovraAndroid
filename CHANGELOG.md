@@ -10,6 +10,8 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ### Plugin workspaces
 
+- Keep the development-control badge visible when a workspace or confirmation covers the main screen.
+
 - Skills labels workspace actions and search clearing plainly. Development control
   observes only the focused window and refuses targets behind a workspace or confirmation.
 

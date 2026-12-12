@@ -103,6 +103,19 @@ object DevControl {
             override fun onActivitySaveInstanceState(saving: Activity, out: Bundle) = Unit
             override fun onActivityDestroyed(destroyed: Activity) = Unit
         })
+        // Dialogs have their own window and cover the activity's development badge.
+        // This monitor exists only for this explicitly enabled debug process.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) main.post(object : Runnable {
+            override fun run() {
+                WindowInspector.getGlobalWindowViews().filter { it.isShown && it.hasWindowFocus() }
+                    .forEach { root ->
+                        if (root is FrameLayout && root !== activity.get()?.window?.decorView) {
+                            showBadge(root, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
+                        }
+                    }
+                main.postDelayed(this, 500)
+            }
+        })
         thread(name = "sovra-dev-control", isDaemon = true) {
             while (true) {
                 val client = try {
@@ -118,8 +131,12 @@ object DevControl {
     /** The sign that a computer can see and operate this app right now. */
     private fun showBadge(activity: Activity) {
         val content = activity.findViewById<ViewGroup>(android.R.id.content)
+        showBadge(content, Gravity.TOP or Gravity.CENTER_HORIZONTAL)
+    }
+
+    private fun showBadge(content: ViewGroup, gravity: Int) {
         if (content.findViewWithTag<View>(BADGE_TAG) != null) return
-        val badge = TextView(activity).apply {
+        val badge = TextView(content.context).apply {
             tag = BADGE_TAG
             text = "Development control is on"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
@@ -132,9 +149,9 @@ object DevControl {
             isFocusable = false
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
-        val params = FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL)
-        params.topMargin = (30 * activity.resources.displayMetrics.density).roundToInt()
-        activity.addContentView(badge, params)
+        val params = FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, gravity)
+        if (gravity and Gravity.TOP == Gravity.TOP) params.topMargin = (30 * content.resources.displayMetrics.density).roundToInt()
+        content.addView(badge, params)
     }
 
     // ---- Connection ----
