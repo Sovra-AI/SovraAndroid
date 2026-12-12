@@ -31,7 +31,7 @@ fun parseWorkspace(value: JsonElement): PluginWorkspace? {
     fun JsonObject.text(key: String) = (get(key) as? JsonPrimitive)?.takeIf { it.isString }?.content
     val id = (root["workspace"] as? JsonPrimitive)?.longOrNull?.takeIf { it in 1..9_007_199_254_740_990 } ?: return null
     val plugin = root.text("plugin_id")?.takeIf(::validWorkspacePlugin) ?: return null
-    val hash = root.text("package_sha256")?.takeIf(::hash) ?: return null
+    val packageHash = root.text("package_sha256")?.takeIf(::hash) ?: return null
     val pack = root["package"] as? JsonObject ?: return null
     val manifest = pack["manifest"] as? JsonObject ?: return null
     if ((manifest["api_version"] as? JsonPrimitive)?.intOrNull != 3 || ((manifest["state_version"] as? JsonPrimitive)?.longOrNull ?: 0) !in 1..4_294_967_295) return null
@@ -55,7 +55,7 @@ fun parseWorkspace(value: JsonElement): PluginWorkspace? {
         if (actual != expected) return null
         assets[path] = text
     }
-    return PluginWorkspace(id, plugin, hash, title, entry, assets, bridge)
+    return PluginWorkspace(id, plugin, packageHash, title, entry, assets, bridge)
 }
 
 sealed interface WorkspaceOperation {

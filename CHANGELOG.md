@@ -10,6 +10,8 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ### Plugin workspaces
 
+- Verify the Skills fallback against older computers that explicitly refuse catalogue queries.
+
 - Handle a missing paired client when opening a workspace and retain the tested debug APK in CI.
 
 - Development screenshots capture the frontmost workspace window on Android 14+,

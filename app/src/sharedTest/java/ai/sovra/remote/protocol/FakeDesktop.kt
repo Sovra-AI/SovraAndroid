@@ -156,6 +156,8 @@ class FakeDesktop {
                 op["session"]!!.jsonPrimitive.content != current.second || sequence != current.third
             ) return error("stale_session")
             session = current.copy(third = current.third + 1)
+            // This fixture models older desktops, which explicitly reject the data operation.
+            if (op["op"]!!.jsonPrimitive.content == "data") return error("invalid_request")
             val action = op["request"]!!.jsonObject
             return when (action["action"]!!.jsonPrimitive.content) {
                 "inspect" -> buildJsonObject {
