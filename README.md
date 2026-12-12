@@ -49,6 +49,8 @@ same Wi-Fi or over mobile data, end-to-end encrypted.
 
 A short tour runs the first time the app opens; Settings → **Show the tour again** replays it.
 Phones get a bottom tab bar; tablets and wide windows get a side rail and a readable column.
+An open plugin workspace keeps its unfinished notes and reading position when you
+rotate or resize the phone. Saved workspace data remains on your paired computer.
 
 The app controls the Sovra window only, not your operating system, files, or shell: on the
 Code tab it reads and presses what Sovra's own Code page shows. It

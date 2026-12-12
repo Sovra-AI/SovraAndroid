@@ -8,6 +8,15 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ## [Unreleased]
 
+### Tests
+
+- Recheck sandbox rotation with the updated phone connection lifecycle.
+
+- Drive unfinished sandbox notes through the Android Development MCP during the
+  rotation regression, retaining inspections and screenshots from both orientations.
+
+## [0.2.1] - 2026-12-12
+
 ### Changed
 
 - **Connecting looks and reads like one calm thing.** Instead of a card of steps and
@@ -24,6 +33,9 @@ Add entries under **Unreleased** as part of the change that introduces them.
   says so, offers **Try again** first (a computer that is still starting up says the same
   thing) and only then **Pair again**. If the phone’s own key could not be read for a moment, the app could replace it with a new one, which your computer had never seen; it now waits instead.
   And a short interruption (a permission prompt, another window taking focus) no longer drops the connection and starts it over.
+- Rotating or resizing the phone keeps an open plugin sandbox and its unfinished
+  notes in the same browser. Verify browser identity, focus and reading position
+  across real portrait/landscape transitions on an Android emulator.
 
 ### Build
 
