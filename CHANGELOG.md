@@ -10,6 +10,8 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ### Plugin workspaces
 
+- Workspace browsers refuse cookies as well as third-party storage; shared work is saved through Sovra.
+
 - Verify the Skills fallback against older computers that explicitly refuse catalogue queries.
 
 - Handle a missing paired client when opening a workspace and retain the tested debug APK in CI.

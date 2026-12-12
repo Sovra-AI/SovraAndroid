@@ -115,6 +115,8 @@ private fun WorkspaceBrowser(workspace: PluginWorkspace, store: RemoteStore, mod
                     settings.cacheMode = WebSettings.LOAD_NO_CACHE
                     settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                     settings.mediaPlaybackRequiresUserGesture = true
+                    // This app uses WebView only for isolated plugin workspaces.
+                    CookieManager.getInstance().setAcceptCookie(false)
                     CookieManager.getInstance().setAcceptThirdPartyCookies(this, false)
                     isSaveEnabled = false
                     setDownloadListener { _, _, _, _, _ -> }
