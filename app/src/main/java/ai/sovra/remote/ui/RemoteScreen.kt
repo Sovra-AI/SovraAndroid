@@ -5,12 +5,16 @@
  */
 package ai.sovra.remote.ui
 
+import ai.sovra.remote.data.ConnectionAction
 import ai.sovra.remote.data.ConnectionProgress
 import ai.sovra.remote.data.Phase
 import ai.sovra.remote.data.RemoteStore
 import ai.sovra.remote.data.Tone
+import ai.sovra.remote.data.connectionView
+import ai.sovra.remote.data.describeProblem
 import ai.sovra.remote.data.developerLog
 import ai.sovra.remote.data.routeLabel
+import ai.sovra.remote.data.showConnectionCard
 import ai.sovra.remote.protocol.ErrorCode
 import ai.sovra.remote.protocol.Intent
 import ai.sovra.remote.protocol.NEW_CHAT_LABEL
@@ -92,15 +96,6 @@ private fun status(phase: Phase): Status = when (phase) {
     Phase.Incompatible -> Status("Update needed") { LocalPalette.current.danger }
 }
 
-/** Plain-language recovery for each state; desktop messages are shown, never parsed. Connecting and unreachable show live progress instead (`ConnectionCard`). */
-private fun recovery(phase: Phase): Pair<String, String>? = when (phase) {
-    Phase.Disabled -> "Turn on phone control" to
-        "In Sovra on your computer, open Skills and choose “Use Sovra from your phone”. For your safety it switches off whenever Sovra restarts."
-    Phase.Busy -> "Sovra is busy" to "Another phone may be in control, or a new phone is being paired. Try again in a moment."
-    Phase.Incompatible -> "Update needed" to "This app and Sovra on your computer are different versions. Update both."
-    else -> null
-}
-
 enum class Tab(val label: String, val icon: ImageVector) {
     Chat("Chat", SovraIcons.Chat),
     Code("Code", SovraIcons.Code),
@@ -123,26 +118,29 @@ fun RemoteScreen(store: RemoteStore, onSettings: () -> Unit, onUnpaired: () -> U
     var chosen by remember { mutableStateOf<Skill?>(null) }
     var skillSentAt by remember { mutableLongStateOf(0L) }
 
-    // Foreground only: live while resumed, stopped when the app goes to the background.
+    // Foreground only: live while the app is on screen, stopped when it leaves it. Losing focus
+    // for a moment (a permission prompt, another window) keeps the connection.
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_RESUME -> store.startLive()
-                Lifecycle.Event.ON_PAUSE -> store.stopLive()
+                Lifecycle.Event.ON_START -> store.startLive()
+                Lifecycle.Event.ON_STOP -> store.stopLive()
                 else -> Unit
             }
         }
         lifecycle.addObserver(observer)
-        if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) store.startLive()
+        if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) store.startLive()
         onDispose {
             lifecycle.removeObserver(observer)
             store.stopLive()
         }
     }
 
+    // A computer that says it does not know this phone gets a page that says so, with Try again
+    // and Pair again: it is not thrown out, and it is not forgotten.
     LaunchedEffect(state.phase) {
-        if (state.phase == Phase.Revoked || state.phase == Phase.Unpaired) onUnpaired()
+        if (state.phase == Phase.Unpaired) onUnpaired()
     }
 
     // Good news and tips fade on their own; problems stay until dismissed.
@@ -155,8 +153,10 @@ fun RemoteScreen(store: RemoteStore, onSettings: () -> Unit, onUnpaired: () -> U
 
     val snapshot = state.snapshot
     val live = state.phase == Phase.Connected && snapshot != null
-    // A problem only the person can fix: show just its card, not a dimmed screen that cannot work.
-    val blocked = !live && (recovery(state.phase) != null || state.phase == Phase.Unreachable)
+    // Nothing from the computer to show, or a problem only the person can fix: the connection
+    // gets the page to itself. With the last view still here, it stays and a banner says it is
+    // reconnecting.
+    val blocked = !live && (snapshot == null || describeProblem(state.phase, "", null) != null)
     val hasComposer = snapshot?.let { findComposer(it) != null } == true
 
     // The phone follows the computer into Code. A request to build something, typed in
@@ -241,31 +241,31 @@ fun RemoteScreen(store: RemoteStore, onSettings: () -> Unit, onUnpaired: () -> U
 
                     state.notice?.let { NoticeBanner(it.tone, it.text) { store.setNotice(null) } }
 
-                    val progress = state.progress
-                    var details by remember { mutableStateOf(false) }
-                    if (!state.preferences.developer && !live && (progress?.attempt ?: 0) > 1) {
-                        SButton(if (details) "Hide technical details" else "Show technical details", { details = !details }, compact = true, variant = ButtonVariant.Ghost)
-                    }
-                    if (progress != null && !live && (state.phase == Phase.Connecting || state.phase == Phase.Unreachable)) {
-                        ConnectionCard(progress, state.desktop?.name ?: "your computer", state.detail) { store.retryNow() }
-                    }
-                    if (state.preferences.developer || details) {
-                        DeveloperPanel(state.phase.name.lowercase(), state.route?.name?.lowercase(), ::developerLog)
-                    }
-
-                    val help = recovery(state.phase)
-                    if (help != null && !live) {
-                        Card {
-                            SText(help.first, style = Type.sectionTitle)
-                            SText(help.second, tone = TextTone.Secondary)
-                            state.detail?.let { SText(it, style = Type.caption, tone = TextTone.Muted) }
-                            SButton("Try again", { store.startLive() }, Modifier.fillMaxWidth(), variant = ButtonVariant.Primary)
+                    val act: (ConnectionAction) -> Unit = { action ->
+                        when (action) {
+                            ConnectionAction.TryNow, ConnectionAction.TryAgain -> store.retryNow()
+                            ConnectionAction.PairAgain -> onUnpaired()
                         }
                     }
-
+                    val computer = state.desktop?.name ?: "your computer"
                     if (snapshot == null || blocked) {
-                        if (help == null && progress == null) Waiting(state.desktop?.name ?: "your computer")
+                        val view = connectionView(state, rememberNow())
+                        if (view != null) {
+                            ConnectionScreen(view, state.phase, state.route?.name?.lowercase(), state.preferences.developer, act, Modifier.weight(1f))
+                        } else {
+                            Waiting(computer)
+                        }
                     } else {
+                        if (!live) {
+                            // Quiet for the first moment, so a quick return from another app shows nothing at all.
+                            val now = rememberNow()
+                            val progress = state.progress
+                            val view = if (progress != null && showConnectionCard(progress, now)) connectionView(state, now) else null
+                            if (view != null) ConnectionBanner(view, computer, act)
+                        }
+                        if (state.preferences.developer) {
+                            DeveloperPanel(state.phase.name.lowercase(), state.route?.name?.lowercase(), ::developerLog)
+                        }
                         Box(Modifier.weight(1f).alpha(if (live) 1f else 0.5f)) {
                             when (tab) {
                                 Tab.Chat -> ChatPanel(

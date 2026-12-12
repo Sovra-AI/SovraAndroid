@@ -29,7 +29,11 @@ private fun translate(error: Throwable): TransportFailure = when (error) {
 
 /** The phone's long-term key, created once from OS randomness and kept encrypted on this device. */
 fun phoneSecret(storage: Storage): String {
-    storage.loadPhoneSecret()?.let { return it }
+    val read = storage.readPhoneSecret()
+    if (read is SecretRead.Found) return read.secret
+    check(mayCreatePhoneKey(read, paired = storage.loadDesktop() != null)) {
+        "This phone’s key cannot be read right now. Restart the phone and try again. If that does not help, forget this computer in Settings and pair again."
+    }
     val created = generatePhoneSecret()
     storage.savePhoneSecret(created)
     // Re-read so a failed save never leaves us using a key we cannot recover.

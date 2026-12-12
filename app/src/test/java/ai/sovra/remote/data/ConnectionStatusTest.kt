@@ -13,41 +13,103 @@ private fun at(step: ConnectionProgress.Step = ConnectionProgress.Step.Reaching,
 /** Same cases as the Expo app's `connection-status.test.ts`. */
 class ConnectionStatusTest {
     @Test
-    fun showsEachStepAsItHappens() {
+    fun saysItIsConnectingInOneCalmSentence() {
         val starting = describeConnection(at(ConnectionProgress.Step.Starting), "Mac", 0, null)
+        assertEquals(ConnectionMood.Trying, starting.mood)
         assertEquals("Connecting to Mac…", starting.title)
-        assertEquals(listOf(StepState.Active, StepState.Todo), starting.steps.map { it.state })
+        assertEquals("This usually takes a few seconds.", starting.message)
+        assertTrue(starting.checks.isEmpty())
+        assertNull(starting.primary)
+        assertEquals(listOf("Trying for 0 s"), starting.details)
 
-        val reaching = describeConnection(at(), "Mac", 3000, null)
-        assertEquals(listOf(StepState.Done, StepState.Active), reaching.steps.map { it.state })
-        assertEquals("Trying for 3 s", reaching.status)
-        assertNull(reaching.hint)
-        assertFalse(reaching.canRetryNow)
+        assertEquals(listOf("Trying for 3 s"), describeConnection(at(), "Mac", 3000, null).details)
     }
 
     @Test
     fun explainsSlowFirstTries() {
-        assertTrue(describeConnection(at(), "Mac", 7000, null).hint!!.contains("mobile data"))
+        assertTrue(describeConnection(at(), "Mac", 7000, null).message.contains("mobile data"))
+        assertTrue(describeConnection(at(attempt = 2), "Mac", 0, null).message.contains("Still trying"))
     }
 
     @Test
     fun countsDownToTheNextTryAndOffersToTryNow() {
-        val view = describeConnection(at(ConnectionProgress.Step.Waiting, 2, 14_500), "Mac", 10_000, "Your computer took too long to answer.")
-        assertEquals("Can’t reach Mac yet", view.title)
-        assertEquals("Trying again in 5 s · attempt 2", view.status)
-        assertEquals("Mac didn’t answer", view.steps[1].label)
-        assertEquals("Your computer took too long to answer.", view.steps[1].detail)
-        assertTrue(view.canRetryNow)
+        val view = describeConnection(at(ConnectionProgress.Step.Waiting, attempt = 2, retryAt = 14_500), "Mac", 10_000, "Your computer took too long to answer.")
+        assertEquals(ConnectionMood.Waiting, view.mood)
+        assertEquals("Can’t reach Mac", view.title)
+        assertEquals("Trying again in 5 s.", view.message)
+        assertEquals(ConnectionAction.TryNow, view.primary)
+        assertEquals(listOf("Mac is switched on and awake", "Sovra is open on it", "It is connected to the internet"), view.checks)
+        assertEquals(listOf("Trying for 10 s, try 2", "Last answer: Your computer took too long to answer."), view.details)
     }
 
     @Test
-    fun keepsTheLastFailureInViewWhileTryingAgain() {
-        assertEquals("Last try: offline", describeConnection(at(attempt = 2), "Mac", 1000, "offline").steps[1].detail)
+    fun keepsTheLastFailureInTheDetailsWhileTryingAgain() {
+        assertEquals(listOf("Trying for 1 s, try 2", "Last answer: offline"), describeConnection(at(attempt = 2), "Mac", 1000, "offline").details)
+        // A first try has no earlier answer to show.
+        assertEquals(listOf("Trying for 1 s"), describeConnection(at(), "Mac", 1000, "offline").details)
     }
 
     @Test
     fun listsWhatToCheckAfterRepeatedFailures() {
-        assertTrue(describeConnection(at(attempt = 3), "Mac", 1000, null).hint!!.contains("Use Sovra from your phone"))
+        assertTrue(describeConnection(at(attempt = 2), "Mac", 1000, null).checks.isEmpty())
+        assertEquals(connectionChecks("Mac"), describeConnection(at(attempt = 3), "Mac", 1000, null).checks)
+        // One long try gets the list too, without waiting for it to fail.
+        assertTrue(describeConnection(at(), "Mac", 14_000, null).checks.isEmpty())
+        assertEquals(connectionChecks("Mac"), describeConnection(at(), "Mac", 15_000, null).checks)
+    }
+
+    @Test
+    fun givesEachProblemItsOwnWordsAndWayOut() {
+        val off = describeProblem(Phase.Disabled, "Mac", "Phone control is off.")!!
+        assertEquals("Phone control is off", off.title)
+        assertTrue(off.message.contains("Use Sovra from your phone"))
+        assertEquals(ConnectionAction.TryAgain, off.primary)
+        assertEquals(listOf("Mac said: Phone control is off."), off.details)
+
+        assertEquals("Mac is busy", describeProblem(Phase.Busy, "Mac", null)!!.title)
+        assertEquals("Update needed", describeProblem(Phase.Incompatible, "Mac", null)!!.title)
+        assertTrue(describeProblem(Phase.Busy, "Mac", null)!!.details.isEmpty())
+    }
+
+    @Test
+    fun aComputerThatDoesNotKnowThisPhoneOffersToTryBeforePairingAgain() {
+        val view = describeProblem(Phase.Revoked, "Mac", null)!!
+        assertEquals(ConnectionMood.Attention, view.mood)
+        assertEquals("Mac doesn’t recognise this phone", view.title)
+        assertEquals(ConnectionAction.TryAgain, view.primary)
+        assertEquals(ConnectionAction.PairAgain, view.secondary)
+    }
+
+    @Test
+    fun statesThatConnectByThemselvesAreNotProblems() {
+        for (phase in listOf(Phase.Loading, Phase.Unpaired, Phase.Connecting, Phase.Connected, Phase.Unreachable)) {
+            assertNull(phase.name, describeProblem(phase, "Mac", null))
+        }
+    }
+
+    @Test
+    fun theBannerOverContentIsOneShortLine() {
+        assertEquals("Reconnecting to Mac…", connectionBanner(describeConnection(at(), "Mac", 2000, null), "Mac"))
+        val waiting = describeConnection(at(ConnectionProgress.Step.Waiting, retryAt = 8000), "Mac", 3000, null)
+        assertEquals("Can’t reach Mac. Trying again in 5 s.", connectionBanner(waiting, "Mac"))
+        assertEquals("Phone control is off", connectionBanner(describeProblem(Phase.Disabled, "Mac", null)!!, "Mac"))
+    }
+
+    @Test
+    fun buttonsSayWhatTheyDo() {
+        assertEquals("Try now", actionLabel(ConnectionAction.TryNow))
+        assertEquals("Try again", actionLabel(ConnectionAction.TryAgain))
+        assertEquals("Pair again", actionLabel(ConnectionAction.PairAgain))
+    }
+
+    @Test
+    fun aKeyThatCannotBeReadIsNotReplacedWhileAComputerIsPaired() {
+        assertTrue(mayCreatePhoneKey(SecretRead.Missing, paired = false))
+        assertTrue(mayCreatePhoneKey(SecretRead.Missing, paired = true))
+        assertFalse(mayCreatePhoneKey(SecretRead.Unavailable, paired = true))
+        // Nothing to lose before pairing: a key that will never open again can be replaced.
+        assertTrue(mayCreatePhoneKey(SecretRead.Unavailable, paired = false))
+        assertFalse(mayCreatePhoneKey(SecretRead.Found("abc"), paired = true))
     }
 
     @Test
