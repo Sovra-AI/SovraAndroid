@@ -552,6 +552,34 @@ class CodeTest {
         assertTrue(view.elements.any { it.visible && it.label == PICKER_SEARCH_LABEL })
     }
 
+    /**
+     * Sovra lets another helper (Claude, Codex or Grok) do the coding. Who codes is a
+     * setting like the others, and that helper's own choices take the place of Sovra's
+     * model and thinking pickers, named in the helper's words.
+     */
+    @Test
+    fun readsWhoDoesTheCodingAndThatHelpersOwnChoices() {
+        val settings = listOf(
+            box("code-helper", "Who does the coding: Grok", "ComboBox", 898.0, 300.0, 349.0, 36.0),
+            box("code-helper-choice-1", "Model: Grok 4.7", "ComboBox", 898.0, 346.0, 349.0, 36.0),
+            box("code-helper-choice-2", "Reasoning Effort: High", "ComboBox", 898.0, 392.0, 349.0, 36.0),
+            box("code-language", "Language for new code: Let the helper decide", "ComboBox", 898.0, 438.0, 349.0, 36.0),
+        ).map { checkNotNull(codeSetting(it)) }
+        assertEquals(
+            listOf(
+                "Who does the coding" to "Grok",
+                "Model" to "Grok 4.7",
+                "Reasoning Effort" to "High",
+                "Language for new code" to "Let the helper decide",
+            ),
+            settings.map { it.name to it.value },
+        )
+        // Sovra's own helper is named the same way.
+        assertEquals("Sovra", codeSetting(box("code-helper", "Who does the coding: Sovra", "ComboBox", 898.0, 300.0, 349.0, 36.0))?.value)
+        // While that helper is not on the computer yet, Sovra offers a button, not a setting.
+        assertNull(codeSetting(box("code-helper-setup", "Set up Grok", "Button", 898.0, 484.0, 142.0, 36.0)))
+    }
+
     @Test
     fun choosesFromAPickerByTypingIntoItsSearchBox() = runTest {
         val desktop = FakeDesktop()
