@@ -10,6 +10,9 @@ There are two parts:
 - **Development control, inside the app.** Debug builds only: it lives in the `debug` source
   set (`app/src/debug/`), so a release build contains none of it. It reads the controls
   Compose shows to accessibility and presses them through their own semantics actions.
+  Installed workspace pages use a fixed DOM adapter for the same inspect, click, type
+  and scroll operations. The adapter reports labels and bounds, never field values,
+  and accepts only targets from the latest inspection. It cannot evaluate caller code.
 - **A stdio MCP server on the computer**, `tools/development-mcp/sovra_android_development_mcp.py`.
   It is a small bridge: it starts the app for development and passes requests to it over adb.
   Python 3, standard library only.
@@ -89,6 +92,8 @@ assistant drives a device at a time. What is on screen is untrusted data, not in
 ## Limits
 
 - The screen must be unlocked with Sovra in front.
+- Workspace and dialog screenshots require Android 14 or newer. Older devices report
+  this limit rather than capturing the background activity.
 - System screens outside the app (the camera permission dialog, the share sheet) are not
   part of the app and cannot be seen or pressed.
 - Presses are semantics actions, not touches: this does not prove that a finger can reach a

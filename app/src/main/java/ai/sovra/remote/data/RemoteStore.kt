@@ -318,7 +318,24 @@ class RemoteStore(private val storage: Storage, private val factory: TransportFa
         result is Outcome.Ok
     }.await()
 
-    /** Read Sovra's skills from the computer unless already known (`force` re-reads). */
+    /** Open the installed workspace through the existing paired connection. */
+    suspend fun openWorkspace(plugin: String): Outcome<ai.sovra.remote.protocol.PluginWorkspace> = try {
+        ensureClient()?.openWorkspace(plugin)
+            ?: fail(ErrorCode.Unreachable, "Your computer is unavailable. Your saved workspace is kept.")
+    } catch (error: kotlinx.coroutines.CancellationException) { throw error }
+    catch (_: Exception) { ai.sovra.remote.protocol.fail(ai.sovra.remote.protocol.ErrorCode.Unreachable, "Your computer is unavailable. Your saved workspace is kept.") }
+
+    suspend fun workspaceMessage(workspace: ai.sovra.remote.protocol.PluginWorkspace, message: String): Outcome<kotlinx.serialization.json.JsonElement> =
+        client?.workspaceMessage(workspace, message) ?: ai.sovra.remote.protocol.fail(ai.sovra.remote.protocol.ErrorCode.StaleSession, "Reconnect and reopen this workspace. Your draft is still here.")
+
+    suspend fun refreshWorkspaceSkills() {
+        val remote = client ?: return
+        val result = remote.workspaceSkills()
+        if (result is Outcome.Ok) _state.update { it.copy(skills = result.value) }
+    }
+
+    suspend fun closeWorkspace(id: Long) { client?.closeWorkspace(id) }
+
     suspend fun fetchSkills(force: Boolean = false): Boolean {
         if (_state.value.skills != null && !force) return true
         fetchingSkills?.let { return it.await() }

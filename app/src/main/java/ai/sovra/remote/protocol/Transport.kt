@@ -16,6 +16,7 @@ interface DesktopConnection {
     fun route(): Route = Route.Unknown
     fun isClosed(): Boolean
     suspend fun request(json: String): String
+    suspend fun workspaceRequest(json: String): String = request(json)
     fun close()
 }
 

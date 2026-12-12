@@ -171,3 +171,16 @@ open-source license. It applies to source on `main`; the license excludes other 
 Files with `.ee.` in their name or `.ee` in their directory name are covered separately by
 [LICENSE_EE.md](LICENSE_EE.md). Third-party components, such as the Gradle wrapper, retain
 their own licenses.
+
+## Installed plugin workspaces
+
+Install and approve a workspace plugin in Sovra on your computer. On your paired
+phone, open **Skills** and choose its workspace. The same installed page and saved
+data are available without another installation. The computer must be running with
+phone access enabled. Close and Reopen ask before discarding unsaved fields; a failed
+connection keeps your draft and never automatically retries a write. The plugin
+template's market example offers candlesticks, volume, a watchlist and notes using
+clearly labelled fictional sample prices.
+
+The native build pins its shared transport in `transport-revision.txt`. CI checks out that
+revision automatically; local builds verify it before generating bindings.

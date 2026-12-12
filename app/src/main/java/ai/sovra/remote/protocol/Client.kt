@@ -137,6 +137,43 @@ class RemoteClient(private val transport: PhoneTransport, private var desktop: P
 
     suspend fun inspect(): Outcome<InspectResult> = lock.withLock { inspectLocked() }
 
+    suspend fun workspaceSkills(): Outcome<List<Skill>> = lock.withLock {
+        when (val result = sendLocked(true) { RemoteOperation.Skills(it.generation, it.nonce, it.next) }) {
+            is Outcome.Failed -> result
+            is Outcome.Ok -> parseWorkspaceSkills(result.value)?.let(::ok) ?: fail(ErrorCode.InvalidRequest, "Your computer sent unreadable skills.")
+        }
+    }
+
+    suspend fun openWorkspace(plugin: String): Outcome<PluginWorkspace> = lock.withLock {
+        if (!validWorkspacePlugin(plugin)) return@withLock fail(ErrorCode.InvalidRequest, "Choose an installed workspace from Skills.")
+        when (val result = workspaceLocked(WorkspaceOperation.Open(plugin), true)) {
+            is Outcome.Failed -> result
+            is Outcome.Ok -> parseWorkspace(result.value)?.takeIf { it.plugin == plugin }?.let(::ok)
+                ?: fail(ErrorCode.InvalidRequest, "The workspace files could not be verified. Update the plugin on your computer and try again.")
+        }
+    }
+
+    suspend fun workspaceMessage(workspace: PluginWorkspace, message: String): Outcome<JsonElement> = lock.withLock {
+        if (utf8Length(message) > 66560) return@withLock fail(ErrorCode.InvalidRequest, "This workspace action contains too much data.")
+        repeat(MAX_STALE_RETRIES) {
+            val inspected = workspaceLocked(WorkspaceOperation.Inspect(workspace.id), false)
+            if (inspected is Outcome.Failed) return@withLock inspected
+            val value = (inspected as Outcome.Ok).value as? JsonObject
+            val revision = (value?.get("revision") as? JsonPrimitive)?.content
+            if (revision == null || (value?.get("package_sha256") as? JsonPrimitive)?.content != workspace.packageHash) {
+                return@withLock fail(ErrorCode.InvalidRequest, "This plugin changed. Your draft is kept; reopen after reviewing its update.")
+            }
+            val result = workspaceLocked(WorkspaceOperation.Message(workspace.id, revision, message), false)
+            if (result !is Outcome.Failed || result.code != ErrorCode.StaleObservation) return@withLock result
+        }
+        fail(ErrorCode.StaleObservation, "The workspace kept changing. Try again shortly.")
+    }
+
+    suspend fun closeWorkspace(id: Long) { lock.withLock { workspaceLocked(WorkspaceOperation.Close(id), false) } }
+
+    private suspend fun workspaceLocked(request: WorkspaceOperation, read: Boolean): Outcome<JsonElement> =
+        sendLocked(read) { RemoteOperation.Workspace(it.generation, it.nonce, it.next, request) }
+
     suspend fun screenshot(): Outcome<String> = lock.withLock {
         when (val response = controlLocked(UiRequest.Screenshot, null)) {
             is Outcome.Failed -> response
@@ -205,7 +242,12 @@ class RemoteClient(private val transport: PhoneTransport, private var desktop: P
 
     private suspend fun controlLocked(request: UiRequest, revision: String?): Outcome<JsonElement> {
         validateUiRequest(request)?.let { return fail(ErrorCode.InvalidRequest, it) }
-        val read = !request.isMutation
+        return sendLocked(!request.isMutation) { current ->
+            RemoteOperation.Control(current.generation, current.nonce, current.next, revision, request)
+        }
+    }
+
+    private suspend fun sendLocked(read: Boolean, operation: (Session) -> RemoteOperation): Outcome<JsonElement> {
         for (attempt in 0 until 2) {
             session?.let { if (it.next > MAX_SESSION_REQUESTS || it.connection.isClosed()) disconnect() }
             if (session == null) {
@@ -214,10 +256,10 @@ class RemoteClient(private val transport: PhoneTransport, private var desktop: P
                 if (hello is Outcome.Failed) return hello
             }
             val current = session!!
-            val operation = RemoteOperation.Control(current.generation, current.nonce, current.next, revision, request)
+            val request = operation(current)
             // Consumed before sending, exactly like the desktop's SessionGuard.
             current.next += 1
-            val response = exchange(current.connection, operation)
+            val response = exchange(current.connection, request)
             if (response == null) {
                 disconnect()
                 if (read && attempt == 0) continue
@@ -282,7 +324,7 @@ class RemoteClient(private val transport: PhoneTransport, private var desktop: P
         val request = encodeRequest(operation)
         if (utf8Length(request) > MAX_REQUEST_BYTES) return null
         return try {
-            decodeResponse(connection.request(request))
+            decodeResponse(if (operation is RemoteOperation.Workspace) connection.workspaceRequest(request) else connection.request(request))
         } catch (error: CancellationException) {
             throw error
         } catch (_: Exception) {

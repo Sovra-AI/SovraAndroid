@@ -116,6 +116,9 @@ fun RemoteScreen(store: RemoteStore, onSettings: () -> Unit, onUnpaired: () -> U
     // What the phone last opened (a More row or a `/` skill), for pages that do not name themselves.
     var pageTitle by rememberSaveable { mutableStateOf<String?>(null) }
     var chosen by remember { mutableStateOf<Skill?>(null) }
+    var workspaceSkill by remember { mutableStateOf<Skill?>(null) }
+    workspaceSkill?.let { PluginWorkspaceView(it, store) { workspaceSkill = null } }
+
     var skillSentAt by remember { mutableLongStateOf(0L) }
 
     // Foreground only: live while the app is on screen, stopped when it leaves it. Losing focus
@@ -186,7 +189,12 @@ fun RemoteScreen(store: RemoteStore, onSettings: () -> Unit, onUnpaired: () -> U
 
     // The Skills tab lists Sovra's skills, read once from the computer.
     LaunchedEffect(tab, live) {
-        if (tab == Tab.Skills && live && state.skills == null) store.fetchSkills()
+        if (tab != Tab.Skills || !live) return@LaunchedEffect
+        if (state.skills == null) store.fetchSkills()
+        while (true) {
+            store.refreshWorkspaceSkills()
+            kotlinx.coroutines.delay(10_000)
+        }
     }
 
     val busy = !live || state.working
@@ -299,8 +307,8 @@ fun RemoteScreen(store: RemoteStore, onSettings: () -> Unit, onUnpaired: () -> U
                                     skills = state.skills,
                                     disabled = busy,
                                     onUse = {
-                                        chosen = it
-                                        tab = Tab.Chat
+                                        if (it.workspace != null) workspaceSkill = it
+                                        else { chosen = it; tab = Tab.Chat }
                                     },
                                     onReload = { store.launch { store.fetchSkills(force = true) } },
                                 )

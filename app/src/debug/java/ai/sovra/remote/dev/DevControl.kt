@@ -50,6 +50,7 @@ import kotlin.concurrent.thread
 import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -72,7 +73,7 @@ object DevControl {
     private var generation = 0
     private var observed: List<Observed> = emptyList()
 
-    private class Observed(val node: SemanticsNode, val visible: Boolean, val enabled: Boolean)
+    private class Observed(val node: SemanticsNode, val owner: View, val visible: Boolean, val enabled: Boolean)
 
     /** Starts only when this launch was given a token. The token is used once: the next ordinary launch is off. */
     fun startIfRequested(app: Application) {
@@ -102,6 +103,19 @@ object DevControl {
             override fun onActivitySaveInstanceState(saving: Activity, out: Bundle) = Unit
             override fun onActivityDestroyed(destroyed: Activity) = Unit
         })
+        // Dialogs have their own window and cover the activity's development badge.
+        // This monitor exists only for this explicitly enabled debug process.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) main.post(object : Runnable {
+            override fun run() {
+                WindowInspector.getGlobalWindowViews().filter { it.isShown && it.hasWindowFocus() }
+                    .forEach { root ->
+                        if (root is FrameLayout && root !== activity.get()?.window?.decorView) {
+                            showBadge(root, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
+                        }
+                    }
+                main.postDelayed(this, 500)
+            }
+        })
         thread(name = "sovra-dev-control", isDaemon = true) {
             while (true) {
                 val client = try {
@@ -117,8 +131,12 @@ object DevControl {
     /** The sign that a computer can see and operate this app right now. */
     private fun showBadge(activity: Activity) {
         val content = activity.findViewById<ViewGroup>(android.R.id.content)
+        showBadge(content, Gravity.TOP or Gravity.CENTER_HORIZONTAL)
+    }
+
+    private fun showBadge(content: ViewGroup, gravity: Int) {
         if (content.findViewWithTag<View>(BADGE_TAG) != null) return
-        val badge = TextView(activity).apply {
+        val badge = TextView(content.context).apply {
             tag = BADGE_TAG
             text = "Development control is on"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
@@ -131,9 +149,9 @@ object DevControl {
             isFocusable = false
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
-        val params = FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL)
-        params.topMargin = (30 * activity.resources.displayMetrics.density).roundToInt()
-        activity.addContentView(badge, params)
+        val params = FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, gravity)
+        if (gravity and Gravity.TOP == Gravity.TOP) params.topMargin = (30 * content.resources.displayMetrics.density).roundToInt()
+        content.addView(badge, params)
     }
 
     // ---- Connection ----
@@ -168,9 +186,22 @@ object DevControl {
         }
     }
 
+    @Synchronized
     private fun answer(line: String): String = try {
         val request = DevWire.parse(line, token)
-        DevWire.reply(if (request is DevRequest.Screenshot) screenshot() else onMain { perform(request) })
+        DevWire.reply(when (request) {
+            DevRequest.Screenshot -> screenshot()
+            DevRequest.Inspect -> {
+                val native = onMain { inspect() }
+                val elements = native["elements"] as JsonArray
+                val workspace = WorkspaceDev.inspect(generation, elements.size)
+                JsonObject(native + ("elements" to JsonArray(elements + workspace)))
+            }
+            is DevRequest.Click -> WorkspaceDev.click(request.target) ?: onMain { click(request.target) }
+            is DevRequest.Type -> WorkspaceDev.type(request.text) ?: onMain { type(request.text) }
+            is DevRequest.Scroll -> WorkspaceDev.scroll(request.target, request.lines) ?: onMain { scroll(request.target, request.lines) }
+            DevRequest.Hello -> onMain { hello() }
+        })
     } catch (error: DevError) {
         DevWire.reply(error)
     } catch (_: Exception) {
@@ -222,10 +253,10 @@ object DevControl {
         }
     }
 
-    /** Every Compose tree on screen: the activity's, and any dialog or menu above it. */
+    /** Only the focused window is actionable while a dialog covers the activity. */
     private fun composeRoots(): List<ViewRootForTest> {
         val views = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            WindowInspector.getGlobalWindowViews()
+            WindowInspector.getGlobalWindowViews().filter { it.hasWindowFocus() }
         } else {
             listOf(current().window.decorView)
         }
@@ -287,7 +318,7 @@ object DevControl {
                         if (!value.isNullOrEmpty()) put("value", value.take(400))
                         config.getOrNull(SemanticsProperties.TestTag)?.let { put("id", it) }
                     })
-                    seen += Observed(node, visible, enabled)
+                    seen += Observed(node, root as View, visible, enabled)
                 }
             }
         }
@@ -306,7 +337,7 @@ object DevControl {
     private fun resolve(target: String): Observed {
         val parts = DevWire.targetParts(target)
         val seen = parts?.takeIf { it.first == generation }?.let { observed.getOrNull(it.second) }
-        if (seen == null || !seen.node.layoutInfo.isAttached) {
+        if (seen == null || !seen.node.layoutInfo.isAttached || !seen.owner.hasWindowFocus()) {
             throw DevError("stale_observation", "That target is not from the latest inspection. Inspect again.")
         }
         return seen
@@ -372,17 +403,32 @@ object DevControl {
 
     private fun screenshot(): JsonObject {
         val window = onMain { current().window }
-        val view = window.decorView
+        val view = onMain {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                WindowInspector.getGlobalWindowViews().lastOrNull { it.isShown && it.hasWindowFocus() } ?: window.decorView
+            } else window.decorView
+        }
+        if (view !== window.decorView && Build.VERSION.SDK_INT < 34) {
+            throw DevError("no_image", "Capturing this dialog requires Android 14 or newer. Use a device screenshot.")
+        }
         if (view.width <= 0 || view.height <= 0) throw DevError("no_window", "The app has no window on screen.")
         val full = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
         val copier = HandlerThread("sovra-dev-control-copy").apply { start() }
         val status = AtomicReference<Int>()
         val done = CountDownLatch(1)
         try {
-            PixelCopy.request(window, full, { result ->
-                status.set(result)
-                done.countDown()
-            }, Handler(copier.looper))
+            if (Build.VERSION.SDK_INT >= 34) {
+                val request = onMain { PixelCopy.Request.Builder.ofWindow(view).setDestinationBitmap(full).build() }
+                PixelCopy.request(request, { command -> Handler(copier.looper).post(command) }) { result ->
+                    status.set(result.status)
+                    done.countDown()
+                }
+            } else {
+                PixelCopy.request(window, full, { result ->
+                    status.set(result)
+                    done.countDown()
+                }, Handler(copier.looper))
+            }
             if (!done.await(MAIN_THREAD_TIMEOUT_S, TimeUnit.SECONDS) || status.get() != PixelCopy.SUCCESS) {
                 throw DevError("no_image", "The screen could not be captured.")
             }
