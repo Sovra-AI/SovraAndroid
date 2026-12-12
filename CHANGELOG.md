@@ -8,6 +8,23 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ## [Unreleased]
 
+### Changed
+
+- **Connecting looks and reads like one calm thing.** Instead of a card of steps and
+  attempt numbers on an empty page, the app shows what is happening in one sentence, what to
+  check on your computer once a try has failed, and one button, **Try now**. The technical
+  details are still there, under **Details**. When you come back to the app, what you were
+  looking at stays on screen under a small "Reconnecting…" line instead of disappearing.
+
+### Fixed
+
+- **Opening the app connects again; no more forgetting and pairing.** Three things could
+  leave a paired phone looking as if it had to be paired again. If your computer said it did
+  not know the phone, the app dropped you on the pairing screen with no explanation; it now
+  says so, offers **Try again** first (a computer that is still starting up says the same
+  thing) and only then **Pair again**. If the phone’s own key could not be read for a moment, the app could replace it with a new one, which your computer had never seen; it now waits instead.
+  And a short interruption (a permission prompt, another window taking focus) no longer drops the connection and starts it over.
+
 ## [0.2.0] - 2026-12-12
 
 ### Plugin workspaces
@@ -37,12 +54,6 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ### Fixed
 
-- **Opening the app connects again; no more forgetting and pairing.** Three things could
-  leave a paired phone looking as if it had to be paired again. If your computer said it did
-  not know the phone, the app dropped you on the pairing screen with no explanation; it now
-  says so, offers **Try again** first (a computer that is still starting up says the same
-  thing) and only then **Pair again**. If the phone’s own key could not be read for a moment, the app could replace it with a new one, which your computer had never seen; it now waits instead.
-  And a short interruption (a permission prompt, another window taking focus) no longer drops the connection and starts it over.
 - **Chats and pages show up on mobile data.** Away from home the app reaches your computer
   through a shared relay that slows a busy connection down, and the app was asking for the
   whole window every couple of seconds, so the answers arrived too late and the app looked
@@ -179,12 +190,6 @@ Add entries under **Unreleased** as part of the change that introduces them.
   zoomable mirror and the picture fallback for the conversation (now its plain text).
 
 ### Changed
-
-- **Connecting looks and reads like one calm thing.** Instead of a card of steps and
-  attempt numbers on an empty page, the app shows what is happening in one sentence, what to
-  check on your computer once a try has failed, and one button, **Try now**. The technical
-  details are still there, under **Details**. When you come back to the app, what you were
-  looking at stays on screen under a small "Reconnecting…" line instead of disappearing.
 
 - License text, Code of Conduct and code owners match SovraHarness and SovraiOS word for word
   (Sovra's Sustainable Use License). The README matches SovraiOS's and describes the current
