@@ -10,6 +10,9 @@ There are two parts:
 - **Development control, inside the app.** Debug builds only: it lives in the `debug` source
   set (`app/src/debug/`), so a release build contains none of it. It reads the controls
   Compose shows to accessibility and presses them through their own semantics actions.
+  Installed workspace pages use a fixed DOM adapter for the same inspect, click, type
+  and scroll operations. The adapter reports labels and bounds, never field values,
+  and accepts only targets from the latest inspection. It cannot evaluate caller code.
 - **A stdio MCP server on the computer**, `tools/development-mcp/sovra_android_development_mcp.py`.
   It is a small bridge: it starts the app for development and passes requests to it over adb.
   Python 3, standard library only.

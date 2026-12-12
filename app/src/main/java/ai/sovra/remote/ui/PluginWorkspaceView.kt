@@ -102,6 +102,7 @@ private fun WorkspaceBrowser(workspace: PluginWorkspace, store: RemoteStore, mod
             modifier = Modifier.fillMaxSize(),
             factory = { context ->
                 WebView(context).apply {
+                    tag = "sovra-plugin-workspace"
                     browser = this
                     settings.javaScriptEnabled = true
                     settings.javaScriptCanOpenWindowsAutomatically = false

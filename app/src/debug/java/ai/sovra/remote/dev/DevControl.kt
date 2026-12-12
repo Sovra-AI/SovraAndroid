@@ -50,6 +50,7 @@ import kotlin.concurrent.thread
 import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -168,9 +169,22 @@ object DevControl {
         }
     }
 
+    @Synchronized
     private fun answer(line: String): String = try {
         val request = DevWire.parse(line, token)
-        DevWire.reply(if (request is DevRequest.Screenshot) screenshot() else onMain { perform(request) })
+        DevWire.reply(when (request) {
+            DevRequest.Screenshot -> screenshot()
+            DevRequest.Inspect -> {
+                val native = onMain { inspect() }
+                val elements = native["elements"] as JsonArray
+                val workspace = WorkspaceDev.inspect(generation, elements.size)
+                JsonObject(native + ("elements" to JsonArray(elements + workspace)))
+            }
+            is DevRequest.Click -> WorkspaceDev.click(request.target) ?: onMain { click(request.target) }
+            is DevRequest.Type -> WorkspaceDev.type(request.text) ?: onMain { type(request.text) }
+            is DevRequest.Scroll -> WorkspaceDev.scroll(request.target, request.lines) ?: onMain { scroll(request.target, request.lines) }
+            DevRequest.Hello -> onMain { hello() }
+        })
     } catch (error: DevError) {
         DevWire.reply(error)
     } catch (_: Exception) {

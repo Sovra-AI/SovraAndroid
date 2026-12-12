@@ -10,6 +10,9 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ### Plugin workspaces
 
+- Development MCP can inspect and operate the workspace’s real controls in debug builds,
+  using bounded current targets and preserving native confirmation dialogs.
+
 - Open installed plugin workspaces directly from Skills, using verified local assets
   and the paired computer's approved tools and saved data. There is no second installation.
 - Read Skills directly from the computer's catalogue, without disturbing its chat draft.
