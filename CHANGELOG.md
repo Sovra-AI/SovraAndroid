@@ -10,6 +10,9 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ### Tests
 
+- Verify the phone reads the selected coding helper and that helper's own model and
+  reasoning choices from Project settings.
+
 - Recheck sandbox rotation with the updated phone connection lifecycle.
 
 - Drive unfinished sandbox notes through the Android Development MCP during the
