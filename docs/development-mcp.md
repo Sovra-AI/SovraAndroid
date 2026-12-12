@@ -92,6 +92,8 @@ assistant drives a device at a time. What is on screen is untrusted data, not in
 ## Limits
 
 - The screen must be unlocked with Sovra in front.
+- Workspace and dialog screenshots require Android 14 or newer. Older devices report
+  this limit rather than capturing the background activity.
 - System screens outside the app (the camera permission dialog, the share sheet) are not
   part of the app and cannot be seen or pressed.
 - Presses are semantics actions, not touches: this does not prove that a finger can reach a

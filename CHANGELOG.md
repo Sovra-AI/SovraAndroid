@@ -10,6 +10,11 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ### Plugin workspaces
 
+- Handle a missing paired client when opening a workspace and retain the tested debug APK in CI.
+
+- Development screenshots capture the frontmost workspace window on Android 14+,
+  and malformed browser message types are ignored without crashing the app.
+
 - Development MCP can inspect and operate the workspace’s real controls in debug builds,
   using bounded current targets and preserving native confirmation dialogs.
 

@@ -160,7 +160,7 @@ class RemoteClient(private val transport: PhoneTransport, private var desktop: P
             if (inspected is Outcome.Failed) return@withLock inspected
             val value = (inspected as Outcome.Ok).value as? JsonObject
             val revision = (value?.get("revision") as? JsonPrimitive)?.content
-            if (revision == null || (value["package_sha256"] as? JsonPrimitive)?.content != workspace.packageHash) {
+            if (revision == null || (value?.get("package_sha256") as? JsonPrimitive)?.content != workspace.packageHash) {
                 return@withLock fail(ErrorCode.InvalidRequest, "This plugin changed. Your draft is kept; reopen after reviewing its update.")
             }
             val result = workspaceLocked(WorkspaceOperation.Message(workspace.id, revision, message), false)

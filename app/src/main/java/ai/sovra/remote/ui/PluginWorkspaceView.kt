@@ -144,7 +144,7 @@ private fun WorkspaceBrowser(workspace: PluginWorkspace, store: RemoteStore, mod
                         }
                     }
                     WebViewCompat.addWebMessageListener(this, "sovraHost", setOf(origin)) { view, message, source, main, _ ->
-                        val text = message.data
+                        val text = runCatching { message.data }.getOrNull()
                         if (!closed && !waiting && main && source.toString().trimEnd('/') == origin && text != null && utf8Length(text) <= 66560) {
                             val request = runCatching { Json.parseToJsonElement(text) as? JsonObject }.getOrNull()
                             val id = (request?.get("request_id") as? JsonPrimitive)?.longOrNull

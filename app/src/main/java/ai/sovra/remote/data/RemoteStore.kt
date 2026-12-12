@@ -304,9 +304,10 @@ class RemoteStore(private val storage: Storage, private val factory: TransportFa
         result is Outcome.Ok
     }.await()
 
-    /** Read Sovra's skills from the computer unless already known (`force` re-reads). */
+    /** Open the installed workspace through the existing paired connection. */
     suspend fun openWorkspace(plugin: String): Outcome<ai.sovra.remote.protocol.PluginWorkspace> = try {
-        ensureClient().openWorkspace(plugin)
+        ensureClient()?.openWorkspace(plugin)
+            ?: fail(ErrorCode.Unreachable, "Your computer is unavailable. Your saved workspace is kept.")
     } catch (error: kotlinx.coroutines.CancellationException) { throw error }
     catch (_: Exception) { ai.sovra.remote.protocol.fail(ai.sovra.remote.protocol.ErrorCode.Unreachable, "Your computer is unavailable. Your saved workspace is kept.") }
 

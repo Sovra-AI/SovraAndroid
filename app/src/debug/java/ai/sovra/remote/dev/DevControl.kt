@@ -386,17 +386,32 @@ object DevControl {
 
     private fun screenshot(): JsonObject {
         val window = onMain { current().window }
-        val view = window.decorView
+        val view = onMain {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                WindowInspector.getGlobalWindowViews().lastOrNull { it.isShown && it.hasWindowFocus() } ?: window.decorView
+            } else window.decorView
+        }
+        if (view !== window.decorView && Build.VERSION.SDK_INT < 34) {
+            throw DevError("no_image", "Capturing this dialog requires Android 14 or newer. Use a device screenshot.")
+        }
         if (view.width <= 0 || view.height <= 0) throw DevError("no_window", "The app has no window on screen.")
         val full = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
         val copier = HandlerThread("sovra-dev-control-copy").apply { start() }
         val status = AtomicReference<Int>()
         val done = CountDownLatch(1)
         try {
-            PixelCopy.request(window, full, { result ->
-                status.set(result)
-                done.countDown()
-            }, Handler(copier.looper))
+            if (Build.VERSION.SDK_INT >= 34) {
+                val request = onMain { PixelCopy.Request.Builder.ofWindow(view).setDestinationBitmap(full).build() }
+                PixelCopy.request(request, { command -> Handler(copier.looper).post(command) }) { result ->
+                    status.set(result.status)
+                    done.countDown()
+                }
+            } else {
+                PixelCopy.request(window, full, { result ->
+                    status.set(result)
+                    done.countDown()
+                }, Handler(copier.looper))
+            }
             if (!done.await(MAIN_THREAD_TIMEOUT_S, TimeUnit.SECONDS) || status.get() != PixelCopy.SUCCESS) {
                 throw DevError("no_image", "The screen could not be captured.")
             }
