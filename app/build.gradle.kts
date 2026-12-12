@@ -6,6 +6,7 @@ plugins {
 android {
     namespace = "ai.sovra.remote"
     compileSdk = 37
+    compileSdkMinor = 1
 
     defaultConfig {
         // Same id as the Expo app, so this replaces it on a phone rather than sitting beside it.

@@ -34,7 +34,7 @@ jobs:
         with:
           workspaces: SovraiOS/modules/sovra-remote/rust -> ../../../../build/rust
       - run: cargo install cargo-ndk --locked
-      - run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" > /dev/null
+      - run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.1" > /dev/null
       - run: scripts/build-rust.sh
         env:
           RUST_CRATE: ${{ github.workspace }}/SovraiOS/modules/sovra-remote/rust

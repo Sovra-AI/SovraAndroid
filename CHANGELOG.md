@@ -8,6 +8,10 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ## [Unreleased]
 
+### Build
+
+- Compile against Android API 37.1 for the updated Compose and Camera libraries.
+
 ## [0.2.0] - 2026-12-12
 
 ### Plugin workspaces
