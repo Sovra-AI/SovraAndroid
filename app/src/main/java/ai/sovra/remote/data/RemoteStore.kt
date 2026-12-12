@@ -82,6 +82,9 @@ class RemoteStore(private val storage: Storage, private val factory: TransportFa
     private var client: RemoteClient? = null
     private var timer: Job? = null
     private var live = false
+
+    /** The endpoint being closed after the screen was left; a new try waits for it, so the close can never land on the connection that replaces it. */
+    private var closing: Job? = null
     private var fetchingSkills: Deferred<Boolean>? = null
     private val backoff = Backoff()
 
@@ -181,6 +184,8 @@ class RemoteStore(private val storage: Storage, private val factory: TransportFa
 
     suspend fun refresh() {
         if (_state.value.desktop == null) return
+        closing?.join()
+        closing = null
         val reconnecting = client?.connected != true
         if (reconnecting) reaching(if (client == null) ConnectionProgress.Step.Starting else ConnectionProgress.Step.Reaching)
         val remote = try {
@@ -227,10 +232,15 @@ class RemoteStore(private val storage: Storage, private val factory: TransportFa
         scope.launch { refresh() }
     }
 
-    /** Skip the wait and try to connect now. */
+    /**
+     * Skip the wait and try to connect now. Also the way out of a state that does not retry by
+     * itself (the computer said it does not know this phone, or needs an update).
+     */
     fun retryNow() {
         if (!live) return startLive()
-        if (_state.value.progress?.step != ConnectionProgress.Step.Waiting) return // a try is already running
+        val progress = _state.value.progress
+        if (progress != null && progress.step != ConnectionProgress.Step.Waiting) return // a try is already running
+        _state.update { if (it.phase == Phase.Revoked || it.phase == Phase.Incompatible) it.copy(phase = Phase.Connecting) else it }
         backoff.reset()
         timer?.cancel()
         timer = null
@@ -242,7 +252,11 @@ class RemoteStore(private val storage: Storage, private val factory: TransportFa
         timer?.cancel()
         timer = null
         // Leaving the foreground closes the endpoint: no background traffic.
-        scope.launch { resetClient() }
+        val earlier = closing
+        closing = scope.launch {
+            earlier?.join()
+            resetClient()
+        }
         _state.update { it.copy(progress = null, route = null) }
     }
 

@@ -23,6 +23,27 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
+/** What reading the phone's key found. */
+sealed interface SecretRead {
+    data class Found(val secret: String) : SecretRead
+
+    data object Missing : SecretRead
+
+    /** Saved, but the Keystore would not open it just now. */
+    data object Unavailable : SecretRead
+}
+
+/**
+ * Whether a new key may be made. A key that is not there, yes. One that is there but cannot
+ * be read, only while no computer is paired: a new key would be a new phone to a paired
+ * computer, which would have to be paired again, so a passing Keystore failure must not cost that.
+ */
+fun mayCreatePhoneKey(read: SecretRead, paired: Boolean): Boolean = when (read) {
+    is SecretRead.Found -> false
+    SecretRead.Missing -> true
+    SecretRead.Unavailable -> !paired
+}
+
 data class SavedDesktop(val address: PeerAddress, val name: String, val pairedAt: Long)
 
 enum class Appearance { System, Dark, Light }
@@ -65,15 +86,18 @@ class Storage(context: Context) {
         return generator.generateKey()
     }
 
-    fun loadPhoneSecret(): String? {
-        val sealed = prefs.getString(PHONE_SECRET, null) ?: return null
+    /** What reading the phone's key found. "Not there" and "cannot be read right now" are different. */
+    fun readPhoneSecret(): SecretRead {
+        val sealed = prefs.getString(PHONE_SECRET, null) ?: return SecretRead.Missing
         return runCatching {
             val bytes = Base64.decode(sealed, Base64.NO_WRAP)
             val cipher = Cipher.getInstance(TRANSFORMATION)
             cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, bytes, 0, IV_BYTES))
             String(cipher.doFinal(bytes, IV_BYTES, bytes.size - IV_BYTES), Charsets.UTF_8)
-        }.getOrNull()
+        }.fold({ SecretRead.Found(it) }, { SecretRead.Unavailable })
     }
+
+    fun loadPhoneSecret(): String? = (readPhoneSecret() as? SecretRead.Found)?.secret
 
     fun savePhoneSecret(secret: String) {
         val cipher = Cipher.getInstance(TRANSFORMATION)

@@ -48,6 +48,10 @@ adb shell am instrument -w -e gallery true -e class ai.sovra.remote.ui.ScreenGal
 adb pull /sdcard/Android/data/ai.sovra.remote.native/files/gallery/
 ```
 
+`ConnectionGalleryTest` does the same for every state of the connection (connecting, cannot
+reach, phone control off, busy, update needed, not recognised, and the banner over content):
+pass `-e gallery connection -e class ai.sovra.remote.ui.ConnectionGalleryTest`.
+
 Run the unit tests before every commit, and the UI tests when you change the first-run
 tour. The connected test installs and then uninstalls the debug app, so pair it again
 afterwards. CI ([.github/workflows/ci.yml](../.github/workflows/ci.yml)) checks out
