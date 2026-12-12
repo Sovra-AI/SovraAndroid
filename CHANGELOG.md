@@ -24,7 +24,6 @@ Add entries under **Unreleased** as part of the change that introduces them.
   says so, offers **Try again** first (a computer that is still starting up says the same
   thing) and only then **Pair again**. If the phone’s own key could not be read for a moment, the app could replace it with a new one, which your computer had never seen; it now waits instead.
   And a short interruption (a permission prompt, another window taking focus) no longer drops the connection and starts it over.
-||||||| 1ea02f7
 
 ### Build
 
