@@ -8,6 +8,11 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ## [Unreleased]
 
+### Tests
+
+- Drive unfinished sandbox notes through the Android Development MCP during the
+  rotation regression, retaining inspections and screenshots from both orientations.
+
 ## [0.2.1] - 2026-12-12
 
 ### Fixed

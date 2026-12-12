@@ -59,9 +59,11 @@ jobs:
           target: google_apis
           profile: pixel_2
           disable-animations: true
-          script: ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=ai.sovra.remote.ui.WorkspaceContinuityTest
+          script: python3 scripts/test-workspace-continuity.py
       - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: workspace-continuity-results
-          path: app/build/reports/androidTests/
+          path: |
+            app/build/reports/androidTests/
+            build/workspace-continuity/

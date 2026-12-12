@@ -20,6 +20,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import java.security.MessageDigest
+import java.io.File
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -45,6 +46,8 @@ class WorkspaceContinuityTest {
             override fun getSharedPreferences(ignored: String, mode: Int) = super.getSharedPreferences(name, mode)
         }
         val network = ResizeDesktop()
+        val mcp = InstrumentationRegistry.getArguments().getString("mcpContinuity") == "true"
+        val control = File(activity.filesDir, "workspace-continuity").apply { deleteRecursively(); mkdirs() }
         lateinit var store: RemoteStore
         compose.runOnUiThread {
             val storage = Storage(context)
@@ -60,7 +63,13 @@ class WorkspaceContinuityTest {
             compose.waitUntil(15_000) { browser() != null }
             val original = checkNotNull(browser())
             compose.waitUntil(15_000) { script(original, "document.getElementById('notes') !== null") == "true" }
-            script(original, "document.getElementById('notes').value='Unfinished trading note'; document.getElementById('notes').focus(); window.scrollTo(0,160)")
+            if (mcp) {
+                File(control, "ready").writeText("")
+                compose.waitUntil(30_000) { File(control, "typed").exists() }
+            } else {
+                script(original, "document.getElementById('notes').value='Unfinished trading note'; document.getElementById('notes').focus(); window.scrollTo(0,160)")
+            }
+            assertEquals("\"Unfinished trading note\"", script(original, "document.getElementById('notes').value"))
             val baseline = script(original, "JSON.stringify({text:document.getElementById('notes').value,focus:document.activeElement.id,scroll:scrollY})")
             for ((orientation, expected) in listOf(
                 ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE to Configuration.ORIENTATION_LANDSCAPE,
@@ -73,10 +82,16 @@ class WorkspaceContinuityTest {
                 assertSame("Rotation must not reopen the workspace browser", original, browser())
                 assertEquals(baseline, script(original, "JSON.stringify({text:document.getElementById('notes').value,focus:document.activeElement.id,scroll:scrollY})"))
                 assertEquals(1, network.opens)
+                if (mcp) {
+                    val step = if (expected == Configuration.ORIENTATION_LANDSCAPE) "landscape" else "portrait"
+                    File(control, step).writeText("")
+                    compose.waitUntil(30_000) { File(control, "$step-inspected").exists() }
+                }
             }
         } finally {
             compose.runOnUiThread { activity.setContent {}; store.stopLive() }
             context.getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear().commit()
+            control.deleteRecursively()
         }
     }
 
