@@ -73,7 +73,7 @@ object DevControl {
     private var generation = 0
     private var observed: List<Observed> = emptyList()
 
-    private class Observed(val node: SemanticsNode, val visible: Boolean, val enabled: Boolean)
+    private class Observed(val node: SemanticsNode, val owner: View, val visible: Boolean, val enabled: Boolean)
 
     /** Starts only when this launch was given a token. The token is used once: the next ordinary launch is off. */
     fun startIfRequested(app: Application) {
@@ -236,10 +236,10 @@ object DevControl {
         }
     }
 
-    /** Every Compose tree on screen: the activity's, and any dialog or menu above it. */
+    /** Only the focused window is actionable while a dialog covers the activity. */
     private fun composeRoots(): List<ViewRootForTest> {
         val views = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            WindowInspector.getGlobalWindowViews()
+            WindowInspector.getGlobalWindowViews().filter { it.hasWindowFocus() }
         } else {
             listOf(current().window.decorView)
         }
@@ -301,7 +301,7 @@ object DevControl {
                         if (!value.isNullOrEmpty()) put("value", value.take(400))
                         config.getOrNull(SemanticsProperties.TestTag)?.let { put("id", it) }
                     })
-                    seen += Observed(node, visible, enabled)
+                    seen += Observed(node, root as View, visible, enabled)
                 }
             }
         }
@@ -320,7 +320,7 @@ object DevControl {
     private fun resolve(target: String): Observed {
         val parts = DevWire.targetParts(target)
         val seen = parts?.takeIf { it.first == generation }?.let { observed.getOrNull(it.second) }
-        if (seen == null || !seen.node.layoutInfo.isAttached) {
+        if (seen == null || !seen.node.layoutInfo.isAttached || !seen.owner.hasWindowFocus()) {
             throw DevError("stale_observation", "That target is not from the latest inspection. Inspect again.")
         }
         return seen

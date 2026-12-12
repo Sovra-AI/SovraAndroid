@@ -10,6 +10,9 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ### Plugin workspaces
 
+- Skills labels workspace actions and search clearing plainly. Development control
+  observes only the focused window and refuses targets behind a workspace or confirmation.
+
 - Workspace browsers refuse cookies as well as third-party storage; shared work is saved through Sovra.
 
 - Verify the Skills fallback against older computers that explicitly refuse catalogue queries.
