@@ -1,6 +1,6 @@
 [versions]
 webkit = "1.18.0"
-agp = "9.5.1"
+agp = "9.5.3"
 kotlin = "2.5.0"
 composeBom = "2026.09.00"
 activity = "1.13.0"
