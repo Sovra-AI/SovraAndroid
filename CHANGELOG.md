@@ -8,6 +8,12 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ## [Unreleased]
 
+### Fixed
+
+- Rotating or resizing the phone keeps an open plugin sandbox and its unfinished
+  notes in the same browser. Verify browser identity, focus and reading position
+  across real portrait/landscape transitions on an Android emulator.
+
 ### Build
 
 - Compile against Android API 37.1 for the updated Compose and Camera libraries.
