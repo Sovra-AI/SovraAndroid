@@ -8,6 +8,8 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-13
+
 ### Fixed
 
 - **Helper replies are shown as formatted words.** Headings, bold, italic, code, lists, tables,
