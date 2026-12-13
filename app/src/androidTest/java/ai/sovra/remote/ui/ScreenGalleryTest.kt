@@ -24,6 +24,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -250,6 +251,30 @@ class ScreenGalleryTest {
         capture("1-chat", Shot.Remote(Tab.Chat))
         capture("2-chat-dark", Shot.Remote(Tab.Chat), Appearance.Dark)
         capture("3-chats", Shot.Remote(Tab.Chats))
+        // Remembered history must still open after the computer collapses its sidebar.
+        val previousDelivery = desktop.onDeliver
+        page(listOf(control("expand", "Expand sidebar and chat history", "Button", 8.0, 10.0, 44.0, 44.0)), listOf(COMPOSER), CONVERSATION)
+        runBlocking(Dispatchers.Main) {
+            desktop.onDeliver = { input ->
+                if (input.target == "expand") {
+                    desktop.elements.clear()
+                    desktop.elements += SIDEBAR + COMPOSER + CONVERSATION
+                }
+                if (input.target == "c1") {
+                    desktop.elements.clear()
+                    desktop.elements += SIDEBAR + COMPOSER + listOf(CONVERSATION[0],
+                        control("launch-reply", "Here is a first draft of the press note.", "Article", 400.0, 180.0, 600.0, 60.0))
+                }
+            }
+            store.refresh()
+        }
+        compose.onNodeWithText("Plan the launch").performClick()
+        compose.waitUntil(8_000) {
+            compose.onAllNodesWithText("Here is a first draft of the press note.").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("Here is a first draft of the press note.").assertIsDisplayed()
+        page(SIDEBAR, listOf(COMPOSER), CONVERSATION)
+        runBlocking(Dispatchers.Main) { desktop.onDeliver = previousDelivery }
         capture("4-skills", Shot.Remote(Tab.Skills), settle = 3000)
         page(SIDEBAR, listOf(COMPOSER))
         capture("5-chat-empty", Shot.Remote(Tab.Chat))

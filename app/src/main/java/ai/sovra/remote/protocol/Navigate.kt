@@ -60,8 +60,18 @@ suspend fun moreChats(client: RemoteClient): Outcome<InspectResult> {
  */
 suspend fun openConversation(client: RemoteClient, title: String): Outcome<Unit> {
     var searched = false
+    var expanded = false
+    var changedFilter = false
     for (attempt in 0..MAX_CHAT_SCROLLS) {
         val view = client.inspect().orReturn { return it }
+        // Saved history is available even when the computer's sidebar is collapsed.
+        // Expand through its real control once; never toggle it repeatedly on failure.
+        val expand = findNavigation(view, "Expand sidebar and chat history")
+        if (!expanded && chatSearchBox(view) == null && chatList(view).isEmpty() && expand != null) {
+            client.act(Intent.Click(expand.ref())).orReturn { return it }
+            expanded = true
+            continue
+        }
         val rows = chatList(view)
         val row = rows.firstOrNull { it.title == title }
         val anchor = rows.firstOrNull { it.shown && !covered(view, it.element) }?.element
@@ -78,12 +88,28 @@ suspend fun openConversation(client: RemoteClient, title: String): Outcome<Unit>
             client.act(Intent.Scroll(anchor.ref(), if (down) -2 else 2)).orReturn { return it }
             continue
         }
-        if (searched) break
+        if (searched) {
+            // Records include both personal and scheduled chats; the sidebar shows one kind.
+            // Try the other history filter once, scoped to the history's own control group.
+            val group = view.elements.firstOrNull { it.visible && it.role == "RadioGroup" && it.label == "Filter conversations" }
+            val other = group?.let { container ->
+                view.elements.firstOrNull {
+                    it.visible && it.disabled != true && it.role == "Button" && it.selected == false &&
+                        (it.label == "Chats" || it.label == "Scheduled") && contains(container, it)
+                }
+            }
+            if (!changedFilter && other != null) {
+                client.act(Intent.Click(other.ref())).orReturn { return it }
+                changedFilter = true
+                continue
+            }
+            break
+        }
         val box = chatSearchBox(view) ?: break
         fillBox(client, box, title).orReturn { return it }
         searched = true
     }
-    return fail(ErrorCode.InvalidRequest, "Could not find that chat on your computer. It may have been deleted.")
+    return fail(ErrorCode.InvalidRequest, "Could not open that chat from your computer’s current screen. Show its chat history and try again.")
 }
 
 /** Show Sovra's chat (the conversation and its chat box) if another page is open. */

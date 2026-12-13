@@ -8,6 +8,11 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ## [Unreleased]
 
+### Fixed
+
+- Opening a saved chat expands the computer’s collapsed sidebar and checks both history filters, matching iOS. The chat list stays open if navigation fails.
+- A failed history selection explains how to try again without suggesting the conversation was deleted.
+
 ### Changed
 
 - The README says an installed plugin workspace opens on its own, and a chat skill starts a message.

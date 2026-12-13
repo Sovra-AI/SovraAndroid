@@ -111,3 +111,12 @@ assistant drives a device at a time. What is on screen is untrusted data, not in
 | `app/src/debug/java/ai/sovra/remote/dev/DevControl.kt` | The listener, reading the screen, and pressing, typing, scrolling and capturing. |
 | `app/src/debug/java/ai/sovra/remote/dev/DevControlProvider.kt` | Starts it with the process, from the debug manifest. |
 | `tools/development-mcp/sovra_android_development_mcp.py` | The MCP server on the computer. |
+
+## Reproduce history navigation without personal data
+
+Run `scripts/test-history.py` through the shared heavy-work queue. It builds the debug app
+and test bundle, starts an installed Android AVD with a separate temporary data image, and
+uses Development MCP to open history against a fake computer. It checks the selected reply
+and the visible error when opening fails. The emulator is stopped after the check. Screenshots,
+inspections and test logs are saved under `build/history-mcp/`. `HISTORY_ANDROID_AVD` can select
+an installed AVD; the runner refuses to use a device already occupying its emulator port.
