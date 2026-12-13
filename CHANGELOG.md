@@ -8,6 +8,10 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ## [Unreleased]
 
+### Changed
+
+- The README says an installed plugin workspace opens on its own, and a chat skill starts a message.
+
 ## [0.2.2] - 2026-12-13
 
 ### Fixed

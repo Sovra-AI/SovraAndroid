@@ -42,7 +42,8 @@ same Wi-Fi or over mobile data, end-to-end encrypted.
   one of your projects or a folder you name.
 - **Chats:** browse every chat in Sovra's sidebar, search, show older chats, or start a
   new one.
-- **Skills:** search Sovra's `/` skills; picking one starts a message with it.
+- **Skills:** find a skill and use it directly. Installed plugin workspaces open their own
+  interface; chat skills start a message.
 - **More:** every other part of Sovra (Team, Schedules, Models, Settings…) and the pages a
   `/` command opens, such as `/help`, rebuilt as phone screens: text, buttons as rows,
   switches as switches, and a typing bar for text boxes. No pictures of the computer.
