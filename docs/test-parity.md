@@ -62,6 +62,7 @@ cases; none of the SovraiOS cases is left out. Keep this table current when eith
 | markdown › splits headings, paragraphs, lists, code and tables | ScreensTest.parsesRepliesIntoBlocks |
 | markdown › marks bold, italic and inline code | ParityTest.marksBoldItalicAndInlineCode |
 | markdown › leaves plain text alone | ParityTest.leavesPlainTextAlone |
+| markdown › renders a full reply without raw markers | ParityTest.rendersAFullReplyWithoutRawMarkers |
 | connection-status › shows each step as it happens | ConnectionStatusTest.showsEachStepAsItHappens |
 | connection-status › explains slow first tries without blaming the person | ConnectionStatusTest.explainsSlowFirstTries |
 | connection-status › counts down to the next try and offers to try now | ConnectionStatusTest.countsDownToTheNextTryAndOffersToTryNow |

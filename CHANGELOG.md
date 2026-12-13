@@ -8,6 +8,12 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Helper replies are shown as formatted words.** Headings, bold, italic, code, lists, tables,
+  quotes, crossed-out words and links are laid out as text. A link shows its name. A plain
+  sentence, a sum such as 5 * 3 = 15, and HTML tags stay as written.
+
 ### Tests
 
 - Verify the phone reads the selected coding helper and that helper's own model and

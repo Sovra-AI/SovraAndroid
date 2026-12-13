@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -53,6 +55,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
@@ -286,6 +289,7 @@ private fun inline(text: String, bold: Boolean = false) = buildAnnotatedString {
                 fontWeight = if (span.bold || bold) FontWeight.Bold else null,
                 fontStyle = if (span.italic) FontStyle.Italic else null,
                 fontFamily = if (span.code) FontFamily.Monospace else null,
+                textDecoration = if (span.strike) TextDecoration.LineThrough else null,
                 background = if (span.code) p.codeBackground else Color.Unspecified,
             ),
         ) { append(span.text) }
@@ -312,6 +316,19 @@ fun Markdown(text: String) {
                             androidx.compose.material3.Text(inline(item), Modifier.weight(1f), color = p.text, style = Type.body)
                         }
                     }
+                }
+                is Block.Quote -> Row(
+                    Modifier.height(IntrinsicSize.Min),
+                    horizontalArrangement = Arrangement.spacedBy(Space.small),
+                ) {
+                    Box(
+                        Modifier
+                            .width(Space.hair)
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(Radius.small))
+                            .background(p.border),
+                    )
+                    androidx.compose.material3.Text(inline(block.text), Modifier.weight(1f), color = p.text, style = Type.body)
                 }
                 is Block.Code -> Box(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.card)).background(p.codeBackground).horizontalScroll(rememberScrollState()),

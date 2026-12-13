@@ -165,4 +165,90 @@ class ParityTest {
         assertEquals(listOf(Block.Paragraph("Just a sentence.")), parseBlocks("Just a sentence."))
         assertEquals(listOf(Span("5 * 3 = 15")), parseInline("5 * 3 = 15"))
     }
+
+    /** The reply people see: the same markers on both phones, and none of them left in the words. */
+    @Test
+    fun rendersAFullReplyWithoutRawMarkers() {
+        val reply = listOf(
+            "# Plants",
+            "",
+            "Here is **bold** and __also bold__, *italic* and _also italic_, `code`, ~~struck~~, and a [label](https://example.com/path).",
+            "",
+            "> A quoted line",
+            "",
+            "- Snake",
+            "- Pothos",
+            "",
+            "1. First",
+            "2. Second",
+            "",
+            "```",
+            "plain fence",
+            "```",
+            "",
+            "```swift",
+            "let x = 1",
+            "```",
+            "",
+            "| A | B |",
+            "| --- | --- |",
+            "| 1 | 2 |",
+            "",
+            "<p>not html</p>",
+        ).joinToString("\n")
+        val blocks = parseBlocks(reply)
+        assertEquals(
+            listOf(
+                Block.Heading(1, "Plants"),
+                Block.Paragraph("Here is **bold** and __also bold__, *italic* and _also italic_, `code`, ~~struck~~, and a [label](https://example.com/path)."),
+                Block.Quote("A quoted line"),
+                Block.Bullets(false, listOf("Snake", "Pothos")),
+                Block.Bullets(true, listOf("First", "Second")),
+                Block.Code("plain fence"),
+                Block.Code("let x = 1"),
+                Block.Table(listOf("A", "B"), listOf(listOf("1", "2"))),
+                Block.Paragraph("<p>not html</p>"),
+            ),
+            blocks,
+        )
+        assertEquals(
+            listOf(
+                Span("Here is "),
+                Span("bold", bold = true),
+                Span(" and "),
+                Span("also bold", bold = true),
+                Span(", "),
+                Span("italic", italic = true),
+                Span(" and "),
+                Span("also italic", italic = true),
+                Span(", "),
+                Span("code", code = true),
+                Span(", "),
+                Span("struck", strike = true),
+                Span(", and a "),
+                Span("label"),
+                Span("."),
+            ),
+            parseInline("Here is **bold** and __also bold__, *italic* and _also italic_, `code`, ~~struck~~, and a [label](https://example.com/path)."),
+        )
+        val visible = blocks.flatMap { block ->
+            when (block) {
+                is Block.Heading -> listOf(block.text) + parseInline(block.text).map { it.text }
+                is Block.Paragraph -> parseInline(block.text).map { it.text }
+                is Block.Bullets -> block.items.flatMap { listOf(it) + parseInline(it).map { span -> span.text } }
+                is Block.Code -> listOf(block.text)
+                is Block.Table -> (block.header + block.rows.flatten()).flatMap { listOf(it) + parseInline(it).map { span -> span.text } }
+                is Block.Quote -> listOf(block.text) + parseInline(block.text).map { it.text }
+            }
+        }
+        for (text in visible) {
+            for (marker in listOf("**", "__", "~~", "`", "[label](https://example.com/path)", "```", "https://", "# ", "> ", "|")) {
+                assertTrue("$text still contains $marker", !text.contains(marker))
+            }
+        }
+        assertTrue(visible.contains("<p>not html</p>"))
+        assertEquals(listOf(Block.Paragraph("Just a sentence.")), parseBlocks("Just a sentence."))
+        assertEquals(listOf(Span("5 * 3 = 15")), parseInline("5 * 3 = 15"))
+        assertTrue(parseInline("5 * 3 = 15")[0].text.contains("*"))
+    }
 }
