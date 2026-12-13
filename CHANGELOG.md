@@ -8,6 +8,8 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-13
+
 ### Fixed
 
 - Opening a saved chat expands the computer’s collapsed sidebar and checks both history filters, matching iOS. The chat list stays open if navigation fails.
