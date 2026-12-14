@@ -8,6 +8,8 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ## [Unreleased]
 
+- Settings shows the installed app version and build number.
+
 ### Changed
 
 - The README says an installed plugin workspace opens on its own, and a chat skill starts a message.

@@ -41,7 +41,10 @@ android {
             signingConfig = signingConfigs.findByName("upload") ?: signingConfigs.getByName("debug")
         }
     }
-    buildFeatures { compose = true }
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
     // The in-memory desktop serves both the unit tests and the on-device screen gallery.
     sourceSets {
         getByName("test") {

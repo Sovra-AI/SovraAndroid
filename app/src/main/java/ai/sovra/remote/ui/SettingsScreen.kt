@@ -1,5 +1,6 @@
 package ai.sovra.remote.ui
 
+import ai.sovra.remote.BuildConfig
 import ai.sovra.remote.data.Appearance
 import ai.sovra.remote.data.RemoteStore
 import ai.sovra.remote.data.Storage
@@ -81,6 +82,9 @@ fun SettingsScreen(store: RemoteStore, storage: Storage, onDone: () -> Unit, onF
             Card {
                 SText("Appearance", style = Type.sectionTitle)
                 Segmented(listOf("System", "Dark", "Light"), preferences.appearance.ordinal, { store.setPreferences(preferences.copy(appearance = Appearance.entries[it])) })
+            }
+            Card {
+                SettingRow("App version", "${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})")
             }
             Card {
                 SText("Help", style = Type.sectionTitle)
