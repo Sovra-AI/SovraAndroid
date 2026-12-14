@@ -8,6 +8,8 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ## [Unreleased]
 
+- The phone can change the chat model and the Code project's model by tapping the name the computer offers. If the computer has no other model, the phone says so.
+
 ## [0.3.0] - 2026-12-13
 
 ### Fixed

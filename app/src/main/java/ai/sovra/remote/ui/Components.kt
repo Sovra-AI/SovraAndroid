@@ -4,11 +4,20 @@
  */
 package ai.sovra.remote.ui
 
+import ai.sovra.remote.data.RemoteStore
 import ai.sovra.remote.data.Tone
 import ai.sovra.remote.protocol.Block
+import ai.sovra.remote.protocol.CANCEL_MODEL_CHANGE
+import ai.sovra.remote.protocol.ModelChoices
+import ai.sovra.remote.protocol.SHOW_MORE_MODELS
+import ai.sovra.remote.protocol.cancelModelChange
+import ai.sovra.remote.protocol.chooseModel
 import ai.sovra.remote.protocol.parseBlocks
 import ai.sovra.remote.protocol.parseInline
+import ai.sovra.remote.protocol.pressInCode
+import ai.sovra.remote.protocol.ref
 import androidx.compose.foundation.background
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -402,4 +411,51 @@ fun IconAction(
             .semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) { SIcon(icon, null, tint = tint, size = size * 0.5f) }
+}
+
+/** The chat model, or the Code project's model: the names the computer offers, each a tap. */
+@Composable
+fun ModelChoiceCard(store: RemoteStore, models: ModelChoices, listName: String, busy: Boolean = false) {
+    Card {
+        if (models.open) {
+            SText(listName, Modifier.semantics { heading() }, style = Type.label)
+            models.empty?.let { SText(it) }
+            if (models.choices.isEmpty() && models.empty == null) {
+                SText("Getting the choices from your computer…", style = Type.caption, tone = TextTone.Secondary)
+            }
+            Column(Modifier.heightIn(max = 260.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.small)) {
+                models.choices.forEach { choice ->
+                    SButton(
+                        choice.label,
+                        { store.launch { store.perform { chooseModel(it, listName, choice.label) } } },
+                        Modifier.fillMaxWidth(),
+                        variant = if (choice.chosen) ButtonVariant.Primary else ButtonVariant.Secondary,
+                        enabled = !busy,
+                        hint = if (choice.chosen) "In use" else "Choose ${choice.label}",
+                    )
+                }
+                models.more?.let { more ->
+                    SButton(SHOW_MORE_MODELS, { store.launch { store.perform { pressInCode(it, more.ref()) } } }, Modifier.fillMaxWidth(), enabled = !busy)
+                }
+            }
+            SButton(
+                CANCEL_MODEL_CHANGE,
+                { store.launch { store.perform { cancelModelChange(it, listName) } } },
+                Modifier.fillMaxWidth(),
+                variant = ButtonVariant.Ghost,
+                enabled = !busy,
+            )
+        } else {
+            val opener = models.opener
+            if (opener != null) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.small)) {
+                    Column(Modifier.weight(1f)) {
+                        SText(models.current ?: listName, style = Type.label)
+                        SText("In use", style = Type.caption, tone = TextTone.Secondary)
+                    }
+                    SButton("Change", { store.launch { store.perform { pressInCode(it, opener.ref()) } } }, compact = true, enabled = !busy, hint = opener.label ?: "Change the model")
+                }
+            }
+        }
+    }
 }

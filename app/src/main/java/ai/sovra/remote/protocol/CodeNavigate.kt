@@ -258,9 +258,10 @@ suspend fun sendCodeRequest(client: RemoteClient, text: String): Pair<Outcome<Un
 const val PICKER_SEARCH_LABEL = "Search..."
 
 /**
- * Choose from one of the project's pickers (model, language, how much the helper thinks).
- * Sovra reports an open picker's search box but not its choices, so the choice is typed
- * there and Enter takes the match. The picker then says what it is set to.
+ * Choose from a picker that does not list its choices (language, how much the helper
+ * thinks, who does the coding, or which board). Sovra reports that picker's search box
+ * but not its choices, so the choice is typed there and Enter takes the match.
+ * The chat model and the Code project's model are named buttons: [chooseModel].
  */
 suspend fun chooseInCode(client: RemoteClient, picker: ElementRef, choice: String): Outcome<Unit> {
     val text = choice.replace("\u0000", "").trim()
@@ -277,6 +278,48 @@ suspend fun chooseInCode(client: RemoteClient, picker: ElementRef, choice: Strin
     for (step in planTyping(text)) client.act(step).orStop { return it }
     client.act(Intent.Key("enter")).orStop { return it }
     return ok(Unit)
+}
+
+/** Which model list `listName` is. The chat list is the one that is not the Code list. */
+private fun listedModels(elements: List<UiElement>, listName: String): ModelChoices? =
+    if (listName == CODE_MODELS) codeModelChoices(elements) else chatModelChoices(elements)
+
+/**
+ * Set the chat model, or the Code project's model, by pressing the name the computer
+ * shows. Never types into a search box: if the name is not on this page, the next page
+ * is opened, and if it is still missing the choice is refused.
+ */
+suspend fun chooseModel(client: RemoteClient, listName: String, choice: String): Outcome<Unit> {
+    val name = choice.replace("\u0000", "").trim()
+    if (name.isEmpty()) return fail(ErrorCode.InvalidRequest, "Choose a model first.")
+    repeat(MAX_STEPS) {
+        val view = client.inspect().orStop { return it }
+        val models = listedModels(view.elements, listName)
+            ?: return fail(ErrorCode.InvalidRequest, "Changing the model is not available on your computer right now.")
+        val match = models.choices.firstOrNull { it.label == name }
+        if (match != null) return pressInCode(client, match.element.ref())
+        if (models.open) {
+            val more = models.more
+            if (more != null) {
+                pressInCode(client, more.ref()).orStop { return it }
+                return@repeat
+            }
+            return fail(ErrorCode.InvalidRequest, "That model is not in the list on your computer.")
+        }
+        val opener = models.opener
+            ?: return fail(ErrorCode.InvalidRequest, "Changing the model is not available on your computer right now.")
+        pressInCode(client, opener.ref()).orStop { return it }
+    }
+    return fail(ErrorCode.InvalidRequest, "That model is not in the list on your computer.")
+}
+
+/** Leave the model as it is. Does nothing when the list is already closed, and never picks a model. */
+suspend fun cancelModelChange(client: RemoteClient, listName: String): Outcome<Unit> {
+    val view = client.inspect().orStop { return it }
+    val models = listedModels(view.elements, listName)
+    val opener = models?.opener
+    if (models?.open != true || opener == null || opener.label != CANCEL_MODEL_CHANGE) return ok(Unit)
+    return pressInCode(client, opener.ref())
 }
 
 /** Close a picker that was opened and not used. */

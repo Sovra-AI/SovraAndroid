@@ -532,6 +532,7 @@ class CodeTest {
                 "Who does the coding" to "Sovra",
                 "Code session model" to "Use the chat model",
                 "How much the helper thinks" to "Think a little",
+                "Agent" to "Project default",
                 "Language for new code" to "Let the helper decide",
             ),
             settings.map { it.name to it.value },
@@ -625,4 +626,128 @@ class CodeTest {
         assertEquals("more", desktop.delivered.first().target)
         assertEquals(Input("click", "thinking-toggle"), desktop.delivered.last())
     }
+
+    /** The same names the computer offers, tapped rather than typed into Search... */
+    @Test
+    fun changesTheChatAndCodeModelByPressingItsName() = runTest {
+        val closed = listOf(box("chip", "Garden writer$CHANGE_CHAT_SUFFIX", "Button", 20.0, 700.0, 280.0, 36.0))
+        val shut = checkNotNull(chatModelChoices(closed))
+        assertEquals("Garden writer", shut.current)
+        assertTrue(shut.choices.isEmpty())
+        assertFalse(shut.open)
+
+        val chat = openChatModels()
+        val offered = checkNotNull(chatModelChoices(chat))
+        assertEquals(listOf("Field notes", "Garden writer", "Kitchen helper"), offered.choices.map { it.label })
+        assertEquals("Garden writer", offered.current)
+        assertEquals(listOf("Garden writer"), offered.choices.filter { it.chosen }.map { it.label })
+        assertTrue(offered.choices.all { it.element.role == "Button" })
+        assertNull(offered.empty)
+
+        val none = checkNotNull(chatModelChoices(emptyChatModels()))
+        assertEquals(NO_OTHER_MODELS, none.empty)
+        assertEquals(listOf("Garden writer"), none.choices.map { it.label })
+        assertTrue(none.choices.all { it.chosen })
+
+        val code = openCodeModels()
+        val project = checkNotNull(codeModelChoices(code))
+        assertEquals(listOf(CHAT_MODEL, "Field notes", "Garden writer", "Kitchen helper"), project.choices.map { it.label })
+        assertEquals(listOf(CHAT_MODEL), project.choices.filter { it.chosen }.map { it.label })
+        val setting = checkNotNull(code.firstNotNullOfOrNull { codeSetting(it) })
+        assertEquals(SETTING_MODEL, setting.name)
+        assertEquals(CHAT_MODEL, setting.value)
+
+        val desktop = FakeDesktop()
+        desktop.elements += chat
+        val client = desktop.client()
+        val chosen = chooseModel(client, CHAT_MODELS, "Field notes")
+        assertTrue(chosen.toString(), chosen is Outcome.Ok)
+        assertEquals(listOf(Input("click", "field")), desktop.delivered)
+        assertTrue(desktop.delivered.none { it.action == "type" })
+        desktop.delivered.clear()
+        val cancelled = cancelModelChange(client, CHAT_MODELS)
+        assertTrue(cancelled.toString(), cancelled is Outcome.Ok)
+        assertEquals(listOf(Input("click", "cancel")), desktop.delivered)
+
+        desktop.elements.clear()
+        desktop.elements += emptyChatModels()
+        desktop.delivered.clear()
+        val missing = chooseModel(client, CHAT_MODELS, "Field notes")
+        assertTrue(missing is Outcome.Failed)
+        assertTrue(desktop.delivered.isEmpty())
+        assertTrue(desktop.delivered.none { it.action == "type" })
+
+        desktop.elements.clear()
+        desktop.elements += closed
+        desktop.delivered.clear()
+        desktop.onDeliver = null
+        val stayed = cancelModelChange(client, CHAT_MODELS)
+        assertTrue(stayed.toString(), stayed is Outcome.Ok)
+        assertTrue(desktop.delivered.isEmpty())
+        desktop.onDeliver = { input ->
+            if (input.target == "chip") {
+                desktop.elements.clear()
+                desktop.elements += openChatModels()
+            }
+        }
+        val opened = chooseModel(client, CHAT_MODELS, "Field notes")
+        assertTrue(opened.toString(), opened is Outcome.Ok)
+        assertEquals(listOf(Input("click", "chip"), Input("click", "field")), desktop.delivered)
+        assertTrue(desktop.delivered.none { it.action == "type" })
+
+        desktop.elements.clear()
+        desktop.elements += pagedChatModels()
+        desktop.delivered.clear()
+        desktop.onDeliver = { input ->
+            if (input.target == "more") {
+                desktop.elements.removeAll { it.target == "more" }
+                desktop.elements += modelButton("field", "Field notes", 200.0)
+            }
+        }
+        val paged = chooseModel(client, CHAT_MODELS, "Field notes")
+        assertTrue(paged.toString(), paged is Outcome.Ok)
+        assertEquals(listOf(Input("click", "more"), Input("click", "field")), desktop.delivered)
+        assertTrue(desktop.delivered.none { it.action == "type" })
+
+        desktop.elements.clear()
+        desktop.elements += code
+        desktop.delivered.clear()
+        desktop.onDeliver = null
+        val kitchen = chooseModel(client, CODE_MODELS, "Kitchen helper")
+        assertTrue(kitchen.toString(), kitchen is Outcome.Ok)
+        assertEquals(listOf(Input("click", "kitchen")), desktop.delivered)
+        desktop.delivered.clear()
+        val leave = cancelModelChange(client, CODE_MODELS)
+        assertTrue(leave.toString(), leave is Outcome.Ok)
+        assertEquals(listOf(Input("click", "cancel")), desktop.delivered)
+    }
 }
+
+/** A named model button. `checked` is the one in use. */
+private fun modelButton(target: String, label: String, y: Double, checked: Boolean = false) =
+    box(target, label, "Button", 32.0, y, 280.0, 36.0).copy(checked = if (checked) true else null)
+
+private fun modelGroup(name: String) = box("group", name, "RadioGroup", 20.0, 100.0, 400.0, 220.0)
+
+private fun modelCancel() = box("cancel", CANCEL_MODEL_CHANGE, "Button", 20.0, 340.0, 180.0, 36.0)
+
+private fun openChatModels() = listOf(
+    modelGroup(CHAT_MODELS), modelButton("field", "Field notes", 112.0), modelButton("garden", "Garden writer", 156.0, checked = true),
+    modelButton("kitchen", "Kitchen helper", 200.0), modelCancel(),
+)
+
+private fun emptyChatModels() = listOf(
+    modelGroup(CHAT_MODELS), modelButton("garden", "Garden writer", 112.0, checked = true),
+    box("empty", NO_OTHER_MODELS, "Note", 32.0, 160.0, 280.0, 24.0), modelCancel(),
+)
+
+private fun pagedChatModels() = listOf(
+    modelGroup(CHAT_MODELS), modelButton("garden", "Garden writer", 112.0, checked = true),
+    modelButton("more", SHOW_MORE_MODELS, 156.0), modelCancel(),
+)
+
+private fun openCodeModels() = listOf(
+    modelGroup(CODE_MODELS), modelButton("chat", CHAT_MODEL, 112.0, checked = true), modelButton("field", "Field notes", 156.0),
+    modelButton("garden", "Garden writer", 200.0), modelButton("kitchen", "Kitchen helper", 244.0), modelCancel(),
+    box("combo", "$SETTING_MODEL: $CHAT_MODEL", "ComboBox", 20.0, 40.0, 360.0, 36.0),
+)
