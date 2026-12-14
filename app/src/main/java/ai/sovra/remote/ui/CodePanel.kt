@@ -11,10 +11,7 @@
 package ai.sovra.remote.ui
 
 import ai.sovra.remote.data.RemoteStore
-import ai.sovra.remote.protocol.CODE_MODELS
 import ai.sovra.remote.protocol.CodeAnswer
-import ai.sovra.remote.protocol.ModelChoices
-import ai.sovra.remote.protocol.SETTING_MODEL
 import ai.sovra.remote.protocol.CodeChange
 import ai.sovra.remote.protocol.CodeComposer
 import ai.sovra.remote.protocol.CodeConversation
@@ -29,11 +26,9 @@ import ai.sovra.remote.protocol.CodeViewer
 import ai.sovra.remote.protocol.CodeWorking
 import ai.sovra.remote.protocol.InspectResult
 import ai.sovra.remote.protocol.Intent
-import ai.sovra.remote.protocol.PageItem
 import ai.sovra.remote.protocol.PlanItem
 import ai.sovra.remote.protocol.SovraPage
 import ai.sovra.remote.protocol.UiElement
-import ai.sovra.remote.protocol.codeModelChoices
 import ai.sovra.remote.protocol.codePanel
 import ai.sovra.remote.protocol.chooseInCode
 import ai.sovra.remote.protocol.closePickerInCode
@@ -62,6 +57,8 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -97,11 +94,16 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -173,64 +175,68 @@ fun CodePanel(
         if (code.more != null) code.bar.more?.let(press)
     }
 
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
-        if (pane == CodePane.Talk && (code.conversation != null || code.start == null)) {
-            ProjectBar(
-                project = code.bar.project,
-                canBrowse = code.bar.files != null,
-                canSet = code.bar.more != null,
-                disabled = busy,
-                onProjects = { pane = CodePane.Projects },
-                onFiles = { pane = CodePane.Files },
-                onMore = { pane = CodePane.More },
-            )
-        }
-        code.busy?.let { doing ->
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.small)) {
-                CircularProgressIndicator(Modifier.size(16.dp), color = LocalPalette.current.ring, strokeWidth = 2.dp)
-                SText(doing, style = Type.caption, tone = TextTone.Secondary)
-            }
-        }
-        code.problem?.let { problem ->
-            Card {
-                SText(problem, tone = TextTone.Danger)
-                code.retry?.let { retry -> SButton("Try again", { press(retry) }, compact = true, enabled = !busy) }
-            }
-        }
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            when (pane) {
-                CodePane.Talk -> Talk(store, code, busy, live, press, onProjects = { pane = CodePane.Projects })
-                CodePane.Projects -> Projects(
-                    store, code.projects, code.bar.project, busy, press,
-                    onBack = { pane = CodePane.Talk },
-                    onOpen = { title ->
-                        pane = CodePane.Talk
-                        store.launch { store.perform { openCodeProject(it, title) } }
-                    },
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val showProjectBar = maxHeight >= Layout.control * 4
+        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
+            // Keep the draft and Stop reachable when a landscape keyboard fills most of the pane.
+            if (showProjectBar && pane == CodePane.Talk && (code.conversation != null || code.start == null)) {
+                ProjectBar(
+                    project = code.bar.project,
+                    canBrowse = code.bar.files != null,
+                    canSet = code.bar.more != null,
+                    disabled = busy,
+                    onProjects = { pane = CodePane.Projects },
+                    onFiles = { pane = CodePane.Files },
+                    onMore = { pane = CodePane.More },
                 )
-                CodePane.Files -> Files(
-                    store, code.files, code.bar.project, busy, press,
-                    onBack = { pane = CodePane.Talk },
-                    onOpen = { element ->
-                        pane = CodePane.File
-                        press(element)
-                    },
-                )
-                CodePane.File -> Viewer(code.viewer, busy, press, onBack = { pane = CodePane.Files })
-                CodePane.More -> {
-                    val group = code.more
-                    // If the settings close on the computer while they show here (someone
-                    // closed them there), go back to the conversation rather than wait for
-                    // them forever.
-                    var shown by remember { mutableStateOf(false) }
-                    LaunchedEffect(group == null) {
-                        if (group != null) shown = true else if (shown) pane = CodePane.Talk
-                    }
-                    if (group == null) Waiting("Opening this project’s settings…", spinning = true)
-                    else Settings(
-                        store, remember(snapshot) { codePanel(snapshot, group, "Project settings") },
-                        remember(snapshot) { codeModelChoices(snapshot.elements) }, busy, press, onScroll, leaveMore,
+            }
+            code.busy?.let { doing ->
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.small)) {
+                    CircularProgressIndicator(Modifier.size(16.dp), color = LocalPalette.current.ring, strokeWidth = 2.dp)
+                    SText(doing, style = Type.caption, tone = TextTone.Secondary)
+                }
+            }
+            code.problem?.let { problem ->
+                Card {
+                    SText(problem, tone = TextTone.Danger)
+                    code.retry?.let { retry -> SButton("Try again", { press(retry) }, compact = true, enabled = !busy) }
+                }
+            }
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                when (pane) {
+                    CodePane.Talk -> Talk(store, code, busy, live, press, onProjects = { pane = CodePane.Projects })
+                    CodePane.Projects -> Projects(
+                        store, code.projects, code.bar.project, busy, press,
+                        onBack = { pane = CodePane.Talk },
+                        onOpen = { title ->
+                            pane = CodePane.Talk
+                            store.launch { store.perform { openCodeProject(it, title) } }
+                        },
                     )
+                    CodePane.Files -> Files(
+                        store, code.files, code.bar.project, busy, press,
+                        onBack = { pane = CodePane.Talk },
+                        onOpen = { element ->
+                            pane = CodePane.File
+                            press(element)
+                        },
+                    )
+                    CodePane.File -> Viewer(code.viewer, busy, press, onBack = { pane = CodePane.Files })
+                    CodePane.More -> {
+                        val group = code.more
+                        // If the settings close on the computer while they show here (someone
+                        // closed them there), go back to the conversation rather than wait for
+                        // them forever.
+                        var shown by remember { mutableStateOf(false) }
+                        LaunchedEffect(group == null) {
+                            if (group != null) shown = true else if (shown) pane = CodePane.Talk
+                        }
+                        if (group == null) Waiting("Opening this project’s settings…", spinning = true)
+                        else Settings(
+                            store, remember(snapshot) { codePanel(snapshot, group, "Project settings") },
+                            remember(snapshot) { codeModelChoices(snapshot.elements) }, busy, press, onScroll, leaveMore,
+                        )
+                    }
                 }
             }
         }
@@ -307,6 +313,9 @@ private fun Talk(store: RemoteStore, code: CodeScreen, busy: Boolean, live: Bool
     val composer = code.composer
     var draft by rememberSaveable { mutableStateOf("") }
     var sent by remember { mutableStateOf<Sent?>(null) }
+    val density = LocalDensity.current
+    var composerHeight by remember { mutableStateOf(BOX_ROOM) }
+    var composerFocused by remember { mutableStateOf(false) }
 
     // The sent request stays until the computer shows a newer view.
     LaunchedEffect(state.updatedAt, sent) {
@@ -346,40 +355,52 @@ private fun Talk(store: RemoteStore, code: CodeScreen, busy: Boolean, live: Bool
     }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
-    // With little height (a phone on its side) what is pinned may take all of it but the
-    // message box, and the pills step aside: Stop and the box must stay on screen.
-    val short = maxHeight < SHORT
-    val waiting = talk.waiting
-    val pinned = waiting != null || talk.working != null
-    val limit = (if (short) maxHeight - BOX_ROOM else maxHeight * 0.55f).coerceIn(120.dp, 380.dp)
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            if (talk.entries.isEmpty() && sent == null && talk.working == null && talk.plan.isEmpty()) {
-                Column(
-                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Space.small),
-                    verticalArrangement = Arrangement.spacedBy(Space.small, Alignment.CenterVertically),
-                ) {
-                    SText("What should the helper do?", Modifier.semantics { heading() }, style = Type.pageTitle)
-                    SText("Say what to build or change in ${code.bar.project ?: "this project"}. The helper works on your computer and shows each step here.", tone = TextTone.Secondary)
+        // With little height (a phone on its side) what is pinned may take all of it but the
+        // message box, and the pills step aside: Stop and the box must stay on screen.
+        val short = maxHeight < SHORT
+        val waiting = talk.waiting
+        val pinned = waiting != null || talk.working != null
+        val room = (maxHeight - composerHeight - Space.small * 2).coerceAtLeast(0.dp)
+        val limit = minOf(if (short) room else maxHeight * 0.55f, room, 380.dp)
+        val reviewInComposer = composerFocused && waiting != null && limit < Layout.control
+        val tight = room < Layout.control
+        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(if (tight) 0.dp else Space.small)) {
+            Box(Modifier.weight(1f).fillMaxWidth().alpha(if (tight) 0f else 1f)
+                .then(if (tight) Modifier.clearAndSetSemantics {} else Modifier)) {
+                if (talk.entries.isEmpty() && sent == null && talk.working == null && talk.plan.isEmpty()) {
+                    Column(
+                        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Space.small),
+                        verticalArrangement = Arrangement.spacedBy(Space.small, Alignment.CenterVertically),
+                    ) {
+                        SText("What should the helper do?", Modifier.semantics { heading() }, style = Type.pageTitle)
+                        SText("Say what to build or change in ${code.bar.project ?: "this project"}. The helper works on your computer and shows each step here.", tone = TextTone.Secondary)
+                    }
+                } else {
+                    Conversation(talk, sent, code.partial, busy || talk.working != null, press)
                 }
+            }
+            // What waits for you, or what the helper is doing now, is pinned here whatever the
+            // conversation is scrolled to.
+            if (waiting != null) {
+                Asking(waiting, busy, if (reviewInComposer) 0.dp else limit, press,
+                    reply = { open, words -> store.launch { store.perform { replyInCode(it, open.ref(), words) } } },
+                    collapsed = reviewInComposer)
             } else {
-                Conversation(talk, sent, code.partial, busy || talk.working != null, press)
+                if (!tight) talk.working?.let { Working(it, compact = short) }
+            }
+            Column(
+                Modifier.onSizeChanged { composerHeight = with(density) { it.height.toDp() } },
+                verticalArrangement = Arrangement.spacedBy(Space.small),
+            ) {
+                MessageBox(
+                    draft = draft, onDraft = { draft = it }, composer = composer, run = code.bar.run, deploy = code.bar.deploy,
+                    live = live, busy = busy, canSend = live && !state.working && sent == null && draft.isNotBlank() && composer?.box != null,
+                    onSend = ::send, onStop = { store.launch { store.perform { stopCode(it) } } }, press = press,
+                    pills = !(short && pinned),
+                    reviewRequest = reviewInComposer, onFocus = { composerFocused = it },
+                )
             }
         }
-        // What waits for you, or what the helper is doing now, is pinned here whatever the
-        // conversation is scrolled to.
-        if (waiting != null) {
-            Asking(waiting, busy, limit, press, reply = { open, words -> store.launch { store.perform { replyInCode(it, open.ref(), words) } } })
-        } else {
-            talk.working?.let { Working(it, compact = short) }
-        }
-        MessageBox(
-            draft = draft, onDraft = { draft = it }, composer = composer, run = code.bar.run, deploy = code.bar.deploy,
-            live = live, busy = busy, canSend = live && !state.working && sent == null && draft.isNotBlank() && composer?.box != null,
-            onSend = ::send, onStop = { store.launch { store.perform { stopCode(it) } } }, press = press,
-            pills = !(short && pinned),
-        )
-    }
     }
 }
 
@@ -593,17 +614,24 @@ private fun Working(working: CodeWorking, compact: Boolean = false) {
 /**
  * The step that waits for you: what it is, why it asks, the change, and the answers. What
  * is asked scrolls when it is long (a big change, a short window, a phone on its side);
- * the answers stay in view under it.
+ * the answers stay in view under it while they fit. In very short panes the
+ * whole card scrolls so every choice and the explanation remain reachable.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Asking(step: CodeEntry.Step, busy: Boolean, limit: Dp, press: (UiElement) -> Unit, reply: (UiElement, String) -> Unit) {
+private fun Asking(step: CodeEntry.Step, busy: Boolean, limit: Dp, press: (UiElement) -> Unit, reply: (UiElement, String) -> Unit, collapsed: Boolean = false) {
     val p = LocalPalette.current
     val shape = RoundedCornerShape(Radius.card)
     val question = step.question
     // Words of your own: the button that opens Sovra's box for them, and what is typed here.
     var writing by remember(step.id) { mutableStateOf<UiElement?>(null) }
     var words by remember(step.id) { mutableStateOf("") }
+    val density = LocalDensity.current
+    var answersHeight by remember { mutableStateOf(Layout.control) }
+    val inset = 12.dp
+    val cramped = limit < answersHeight + inset * 2 + Space.small + Layout.control
+    val cardScroll = rememberScrollState()
+    val detailScroll = rememberScrollState()
     val send: () -> Unit = {
         val open = writing
         val text = words.trim()
@@ -614,10 +642,18 @@ private fun Asking(step: CodeEntry.Step, busy: Boolean, limit: Dp, press: (UiEle
         }
     }
     Column(
-        Modifier.fillMaxWidth().heightIn(max = limit).clip(shape).background(p.surface).border(1.5.dp, p.warning, shape).padding(12.dp),
+        Modifier.alpha(if (collapsed) 0f else 1f).fillMaxWidth().heightIn(max = limit).clip(shape).background(p.surface).border(1.5.dp, p.warning, shape)
+            // Keep unfinished answers and scroll state while Review request replaces the card.
+            .then(if (collapsed) Modifier.clearAndSetSemantics {} else Modifier)
+            .then(if (cramped) Modifier.verticalScroll(cardScroll) else Modifier).padding(inset),
         verticalArrangement = Arrangement.spacedBy(Space.small),
     ) {
-        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.small)) {
+        // When the choices cannot fit, the whole card scrolls. Otherwise the
+        // explanation scrolls above pinned actions, as on a roomy screen.
+        Column(
+            if (cramped) Modifier else Modifier.weight(1f, fill = false).verticalScroll(detailScroll),
+            verticalArrangement = Arrangement.spacedBy(Space.small),
+        ) {
             if (question != null) {
                 SText(question.heading ?: "The helper has a question", Modifier.semantics { heading() }, style = Type.label, tone = TextTone.Warning)
                 SText(question.text)
@@ -629,40 +665,45 @@ private fun Asking(step: CodeEntry.Step, busy: Boolean, limit: Dp, press: (UiEle
                 step.output?.takeIf { it.isNotBlank() && step.change == null }?.let { Output(it) }
             }
         }
-        if (writing != null) {
-            SearchBox(
-                words, { words = it }, if (question != null) "Your answer" else "What should the helper do instead?",
-                onSearch = send, icon = SovraIcons.Chat, clearLabel = "Clear what you wrote",
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(Space.small)) {
-                SButton("Send", send, variant = ButtonVariant.Primary, enabled = !busy && words.isNotBlank(), hint = "Send this to the helper")
-                SButton("Cancel", { writing = null; words = "" }, variant = ButtonVariant.Ghost)
-            }
-            return@Column
-        }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.small), verticalArrangement = Arrangement.spacedBy(Space.small)) {
-            if (question != null) {
-                question.options.forEach { option -> SButton(option.label, { press(option.element) }, enabled = !busy, hint = "Answer: ${option.label}") }
-                question.sendAnswers?.let { all -> SButton("Send answers", { press(all) }, variant = ButtonVariant.Primary, enabled = !busy && all.disabled != true) }
-                question.own?.let { own -> SButton("Type your own answer", { writing = own }, variant = ButtonVariant.Ghost, enabled = !busy) }
-                question.skip?.let { skip -> SButton("Skip", { press(skip) }, variant = ButtonVariant.Ghost, enabled = !busy, hint = "Skip this question") }
-            } else {
-                step.answers.forEach { answer ->
-                    SButton(
-                        answer.label, { press(answer.element) }, enabled = !busy,
-                        variant = when (answer.label) {
-                            "Allow" -> ButtonVariant.Primary
-                            "Decline" -> ButtonVariant.Ghost
-                            else -> ButtonVariant.Secondary
-                        },
-                        hint = when (answer.label) {
-                            "Always allow" -> "Allow it, and don't ask again for this kind of step in this project"
-                            else -> "${answer.label}: ${step.what}"
-                        },
-                    )
+        Column(
+            Modifier.onSizeChanged { answersHeight = with(density) { it.height.toDp() } },
+            verticalArrangement = Arrangement.spacedBy(Space.small),
+        ) answers@ {
+            if (writing != null) {
+                SearchBox(
+                    words, { words = it }, if (question != null) "Your answer" else "What should the helper do instead?",
+                    onSearch = send, icon = SovraIcons.Chat, clearLabel = "Clear what you wrote",
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(Space.small)) {
+                    SButton("Send", send, variant = ButtonVariant.Primary, enabled = !busy && words.isNotBlank(), hint = "Send this to the helper")
+                    SButton("Cancel", { writing = null; words = "" }, variant = ButtonVariant.Ghost)
                 }
-                step.instead?.let { instead ->
-                    SButton("Tell it what to do instead", { writing = instead }, variant = ButtonVariant.Ghost, enabled = !busy, hint = "Decline, and say what the helper should do")
+                return@answers
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.small), verticalArrangement = Arrangement.spacedBy(Space.small)) {
+                if (question != null) {
+                    question.options.forEach { option -> SButton(option.label, { press(option.element) }, enabled = !busy, hint = "Answer: ${option.label}") }
+                    question.sendAnswers?.let { all -> SButton("Send answers", { press(all) }, variant = ButtonVariant.Primary, enabled = !busy && all.disabled != true) }
+                    question.own?.let { own -> SButton("Type your own answer", { writing = own }, variant = ButtonVariant.Ghost, enabled = !busy) }
+                    question.skip?.let { skip -> SButton("Skip", { press(skip) }, variant = ButtonVariant.Ghost, enabled = !busy, hint = "Skip this question") }
+                } else {
+                    step.answers.forEach { answer ->
+                        SButton(
+                            answer.label, { press(answer.element) }, enabled = !busy,
+                            variant = when (answer.label) {
+                                "Allow" -> ButtonVariant.Primary
+                                "Decline" -> ButtonVariant.Ghost
+                                else -> ButtonVariant.Secondary
+                            },
+                            hint = when (answer.label) {
+                                "Always allow" -> "Allow it, and don't ask again for this kind of step in this project"
+                                else -> "${answer.label}: ${step.what}"
+                            },
+                        )
+                    }
+                    step.instead?.let { instead ->
+                        SButton("Tell it what to do instead", { writing = instead }, variant = ButtonVariant.Ghost, enabled = !busy, hint = "Decline, and say what the helper should do")
+                    }
                 }
             }
         }
@@ -686,8 +727,13 @@ private fun MessageBox(
     press: (UiElement) -> Unit,
     /** Whether there is room for the row of small actions above the box. */
     pills: Boolean = true,
+    reviewRequest: Boolean = false,
+    onFocus: (Boolean) -> Unit = {},
 ) {
     val p = LocalPalette.current
+    val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    val hideKeyboard: () -> Unit = { focusManager.clearFocus(); keyboard?.hide() }
     var focused by remember { mutableStateOf(false) }
     var choosing by remember { mutableStateOf(false) }
     val mode = composer?.mode
@@ -766,11 +812,18 @@ private fun MessageBox(
             if (draft.isEmpty()) SText(if (composer?.working == true) "The helper is working. You can keep typing." else "Say what to build or change", tone = TextTone.Muted, maxLines = 1)
             BasicTextField(
                 draft, onDraft,
-                Modifier.fillMaxWidth().heightIn(max = 140.dp).onFocusChanged { focused = it.isFocused }.semantics { contentDescription = "Request for the coding helper" },
+                Modifier.fillMaxWidth().heightIn(max = 140.dp).onFocusChanged {
+                    focused = it.isFocused
+                    onFocus(it.isFocused)
+                }.semantics { contentDescription = "Request for the coding helper" },
                 enabled = live && composer?.box != null,
                 textStyle = Type.body.copy(color = p.text),
                 cursorBrush = SolidColor(p.ring),
             )
+        }
+        if (focused && WindowInsets.isImeVisible) {
+            if (reviewRequest) SButton("Review request", hideKeyboard, compact = true)
+            else IconAction(SovraIcons.Keyboard, "Hide keyboard", hideKeyboard)
         }
         if (composer?.working == true) {
             IconAction(SovraIcons.Stop, "Stop the helper", onStop, enabled = live, background = p.stopBackground, tint = p.primaryForeground)
@@ -813,33 +866,13 @@ private fun Pill(icon: ImageVector, label: String, hint: String, enabled: Boolea
 // The project's settings
 // ---------------------------------------------------------------------------------------
 
-/** The model's own buttons are shown on the choice card, so the settings list does not repeat them. */
-private fun withoutModelButtons(page: SovraPage, models: ModelChoices?): SovraPage {
-    if (models == null || !models.open) return page
-    val hide = buildSet {
-        models.choices.forEach { add(it.element.target) }
-        models.more?.target?.let { add(it) }
-        models.opener?.target?.let { add(it) }
-    }
-    return page.copy(items = page.items.filter { item -> item !is PageItem.Action || item.element.target !in hide })
-}
-
 /**
- * The project's settings as Sovra shows them. A picker for the language, how much the
- * helper thinks, who does the coding, or which board says what it is set to; tapping it
- * asks for the new choice here, because Sovra does not tell a phone what that picker
- * offers. The Code model's names are buttons, so that one is a list to tap.
+ * The project's settings as Sovra shows them. A picker (the model, the language, how much
+ * the helper thinks) says what it is set to; tapping it asks for the new choice here,
+ * because Sovra does not tell a phone what an open picker offers.
  */
 @Composable
-private fun Settings(
-    store: RemoteStore,
-    page: SovraPage,
-    models: ModelChoices?,
-    busy: Boolean,
-    press: (UiElement) -> Unit,
-    onScroll: (UiElement, Int) -> Unit,
-    onBack: () -> Unit,
-) {
+private fun Settings(store: RemoteStore, page: SovraPage, busy: Boolean, press: (UiElement) -> Unit, onScroll: (UiElement, Int) -> Unit, onBack: () -> Unit) {
     var picking by remember { mutableStateOf<CodeSetting?>(null) }
     var choice by rememberSaveable { mutableStateOf("") }
     val cancel: () -> Unit = {
@@ -847,26 +880,14 @@ private fun Settings(
         choice = ""
         store.launch { store.perform { closePickerInCode(it) } }
     }
-    val tapped: (UiElement) -> Unit = { element ->
-        val setting = codeSetting(element)
-        if (setting != null && setting.name == SETTING_MODEL && models != null && (models.opener != null || models.open)) {
-            if (!models.open) models.opener?.let(press)
-        } else if (setting != null) {
-            picking = setting
-            choice = ""
-        } else {
-            press(element)
-        }
-    }
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
             PageView(
-                store, withoutModelButtons(page, models), busy,
-                press = tapped,
+                store, page, busy,
+                press = { element -> codeSetting(element)?.let { picking = it; choice = "" } ?: press(element) },
                 opened = "Project settings", onBack = { if (picking != null) cancel(); onBack() }, onScroll = onScroll, backLabel = "Back to the conversation",
             )
         }
-        if (models != null && models.open) ModelChoiceCard(store, models, CODE_MODELS, busy)
         picking?.let { setting ->
             Card {
                 SText(setting.name, Modifier.semantics { heading() }, style = Type.label)

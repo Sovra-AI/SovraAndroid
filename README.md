@@ -39,7 +39,8 @@ same Wi-Fi or over mobile data, end-to-end encrypted.
   you asked, what it wrote, and each step with the change or output behind it. Allow or
   decline a step, answer its questions, send the next request, **Stop** it, **Undo
   changes**, **Run** the project, read the files and what changed in them, and start in
-  one of your projects or a folder you name.
+  one of your projects or a folder you name. When the keyboard leaves little room,
+  **Review request** reveals the approval without losing your unfinished message.
 - **Chats:** browse every chat in Sovra's sidebar, search, show older chats, or start a
   new one.
 - **Skills:** find a skill and use it directly. Installed plugin workspaces open their own

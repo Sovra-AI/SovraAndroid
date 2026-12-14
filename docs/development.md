@@ -58,6 +58,24 @@ afterwards. CI ([.github/workflows/ci.yml](../.github/workflows/ci.yml)) checks 
 SovraiOS for the shared crate, builds it, runs the unit tests and builds the debug app on
 every pull request and push to `main`. It does not run the connected test.
 
+## Software keyboard and rotation regression
+
+On an explicitly owned emulator, enable its software keyboard and queue
+`CI=true SOVRA_ANDROID_DEVICE=emulator-<port> python3 scripts/test-adaptive-keyboard.py`
+with the shared-Mac heavy runner. Set `ANDROID_HOME` to the installed SDK.
+The caller owns emulator startup, shutdown and deletion. The script builds and
+installs the debug app and instrumentation tests; never use it on a personal device.
+
+Development MCP types an unfinished Code request, rotates the real MainActivity,
+opens Review request, scrolls to the approval choices, refocuses the draft, rotates
+back, and hides the keyboard. Native assertions wait for settled IME insets and
+verify the draft, visible text, 44 dp targets and zero desktop mutations. Only the
+computer is a fixture. The test skips unless this driver explicitly enables it.
+Full-screen images, app captures, geometry and logs land in `build/adaptive-keyboard/`.
+Inspect the screenshots too: a passing check using transient keyboard geometry is
+not evidence that the settled layout is usable. This does not replace the ordinary
+unit gate or broader device, text-size, theme and real-computer checks.
+
 ## Stack
 
 | Concern | Choice |

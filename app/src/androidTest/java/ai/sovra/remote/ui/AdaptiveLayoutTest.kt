@@ -1,0 +1,244 @@
+package ai.sovra.remote.ui
+
+import ai.sovra.remote.data.Appearance
+import ai.sovra.remote.data.ConnectionAction
+import ai.sovra.remote.data.ConnectionProgress
+import ai.sovra.remote.data.connectionBanner
+import ai.sovra.remote.data.describeConnection
+import ai.sovra.remote.data.RemoteStore
+import ai.sovra.remote.data.SavedDesktop
+import ai.sovra.remote.data.Storage
+import ai.sovra.remote.protocol.FakeDesktop
+import ai.sovra.remote.protocol.CodeFixtures
+import ai.sovra.remote.protocol.desktopAddress
+import android.content.Context
+import android.graphics.Bitmap
+import java.io.File
+import android.content.ContextWrapper
+import android.content.res.Configuration
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.requiredWidth
+import androidx.compose.foundation.layout.requiredHeight
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import java.util.UUID
+
+class AdaptiveLayoutTest {
+    @get:Rule val compose = createComposeRule()
+
+    private fun assertTextFits(layout: TextLayoutResult, message: String) {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val folder = File(instrumentation.targetContext.getExternalFilesDir(null), "adaptive-layout").apply { mkdirs() }
+        val name = message.substringBefore(" must").replace(' ', '-')
+        instrumentation.uiAutomation.takeScreenshot()?.let { bitmap ->
+            File(folder, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            bitmap.recycle()
+        }
+        File(folder, "$name.txt").writeText("size=${layout.size}, constraints=${layout.layoutInput.constraints}, density=${layout.layoutInput.density}\n" +
+            (0 until layout.lineCount).joinToString("\n") { "line=$it left=${layout.getLineLeft(it)} right=${layout.getLineRight(it)} bottom=${layout.getLineBottom(it)} ellipsis=${layout.isLineEllipsized(it)}" })
+        for (line in 0 until layout.lineCount) {
+            assertFalse("$message must not be ellipsized", layout.isLineEllipsized(line))
+            // Text uses fractional glyph metrics, while its reported pixel size is integral.
+            assertTrue("$message must fit horizontally", layout.getLineRight(line) - layout.getLineLeft(line) <= layout.size.width + 1f)
+            assertTrue("$message must fit vertically", layout.getLineBottom(line) <= layout.size.height + 1f)
+        }
+    }
+
+    @Test fun appearanceChoicesRemainReadableAndTouchableAtLargeTextSizes() {
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale = 2f)) {
+                SovraTheme(Appearance.Light) {
+                    Box(Modifier.width(256.dp)) { Segmented(listOf("System", "Dark", "Light"), 0, {}) }
+                }
+            }
+        }
+        val layouts = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithText("System", useUnmergedTree = true)
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        assertTextFits(layouts.single(), "The system appearance option")
+        val tab = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
+        compose.onNode(tab and hasText("System")).assertHeightIsAtLeast(Layout.control)
+    }
+
+    @Test fun reconnectingAtLargeTextKeepsTheMessageReadableAndRetryReachable() {
+        val view = describeConnection(ConnectionProgress(ConnectionProgress.Step.Waiting, 2, 0, 27_000), "Studio Mac", 19_000, "Your computer took too long to answer.")
+        var action: ConnectionAction? = null
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale = 2f)) {
+                SovraTheme(Appearance.Light) {
+                    Box(Modifier.width(280.dp)) { ConnectionBanner(view, "Studio Mac") { action = it } }
+                }
+            }
+        }
+        val layouts = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithText(connectionBanner(view, "Studio Mac"), useUnmergedTree = true)
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        assertTrue("The retry message must have a real layout", layouts.isNotEmpty())
+        assertTrue("A short retry message must not become a column of single words", layouts.single().lineCount <= 4)
+        compose.onNodeWithText("Try now").assertIsDisplayed().assertHeightIsAtLeast(Layout.control).performClick()
+        assertEquals(ConnectionAction.TryNow, action)
+    }
+
+    @Test fun aPendingApprovalKeepsStopReachableInAVeryShortPane() {
+        val base = InstrumentationRegistry.getInstrumentation().targetContext
+        val name = "adaptive-code-${UUID.randomUUID()}"
+        val context = object : ContextWrapper(base) {
+            override fun getSharedPreferences(ignored: String, mode: Int) = super.getSharedPreferences(name, mode)
+        }
+        val desktop = FakeDesktop().apply {
+            paired = true
+            show(CodeFixtures.observed(CodeFixtures.APPROVAL))
+        }
+        val storage = Storage(context)
+        assertTrue(storage.saveDesktop(SavedDesktop(desktopAddress, "Layout test", 1)))
+        val store = runBlocking(Dispatchers.Main) { RemoteStore(storage) { desktop.transport() } }
+        try {
+            runBlocking(Dispatchers.Main) { store.refresh() }
+            val snapshot = checkNotNull(store.state.value.snapshot)
+            compose.setContent {
+                SovraTheme(Appearance.Light) {
+                    Box(Modifier.width(640.dp).requiredHeight(180.dp)) {
+                        CodePanel(store, snapshot, live = true, onScroll = { _, _ -> })
+                    }
+                }
+            }
+            compose.onNodeWithContentDescription("Request for the coding helper").assertIsDisplayed()
+            compose.onNodeWithContentDescription("Stop the helper")
+                .assertIsDisplayed().assertHeightIsAtLeast(Layout.control)
+            compose.onNodeWithText("Tell it what to do instead")
+                .performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(Layout.control)
+        } finally {
+            compose.runOnUiThread { store.stopLive() }
+            base.getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear().commit()
+        }
+    }
+
+    @Test fun changingBetweenRailAndBottomTabsPreservesTheUnsentChatDraft() {
+        val base = InstrumentationRegistry.getInstrumentation().targetContext
+        val name = "adaptive-draft-${UUID.randomUUID()}"
+        val context = object : ContextWrapper(base) {
+            override fun getSharedPreferences(ignored: String, mode: Int) = super.getSharedPreferences(name, mode)
+        }
+        val desktop = FakeDesktop().apply {
+            paired = true
+            element("composer", "Message Sovra", "MultilineTextInput")
+        }
+        val storage = Storage(context)
+        assertTrue(storage.saveDesktop(SavedDesktop(desktopAddress, "Layout test", 1)))
+        val store = runBlocking(Dispatchers.Main) { RemoteStore(storage) { desktop.transport() } }
+        var paneWidth by mutableStateOf(320)
+        try {
+            compose.setContent {
+                SovraTheme(Appearance.Light) {
+                    // Force both constraint classes even on a small test device.
+                    Box(Modifier.requiredWidth(paneWidth.dp).fillMaxHeight()) {
+                        RemoteScreen(store, onSettings = {}, onUnpaired = {})
+                    }
+                }
+            }
+            compose.waitUntil(10_000) { store.state.value.snapshot != null }
+            val draft = "Keep this unfinished message while I resize"
+            compose.onNodeWithContentDescription("Message to Sovra").performTextInput(draft)
+            for (width in listOf(800, 320, 800, 320)) {
+                compose.runOnUiThread { paneWidth = width }
+                compose.onNodeWithContentDescription("Message to Sovra").assertTextEquals(draft)
+            }
+            assertTrue("Resizing must not send the draft", desktop.delivered.isEmpty())
+        } finally {
+            compose.runOnUiThread { store.stopLive() }
+            base.getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear().commit()
+        }
+    }
+
+    @Test fun longActionsRemainReadableAtLargeTextSizes() {
+        val label = "Tell the helper what you would like it to do instead"
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale = 2f)) {
+                SovraTheme(Appearance.Light) {
+                    Box(Modifier.width(240.dp)) { SButton(label, {}) }
+                }
+            }
+        }
+        val layouts = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithText(label, useUnmergedTree = true)
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        assertTrue("The actual label must be laid out", layouts.isNotEmpty())
+        assertFalse("The action must not be ellipsized", layouts.single().hasVisualOverflow)
+        assertTrue("A long label must wrap within its pane", layouts.single().lineCount > 1)
+    }
+
+    @Test fun narrowPaneOnWideDisplayKeepsTabsAlongTheBottom() {
+        val base = InstrumentationRegistry.getInstrumentation().targetContext
+        val name = "adaptive-${UUID.randomUUID()}"
+        val context = object : ContextWrapper(base) {
+            override fun getSharedPreferences(ignored: String, mode: Int) = super.getSharedPreferences(name, mode)
+        }
+        val desktop = FakeDesktop().apply { paired = true }
+        val storage = Storage(context)
+        assertTrue(storage.saveDesktop(SavedDesktop(desktopAddress, "Layout test", 1)))
+        val store = runBlocking(Dispatchers.Main) { RemoteStore(storage) { desktop.transport() } }
+        try {
+            compose.setContent {
+                val configuration = Configuration(LocalConfiguration.current).apply { screenWidthDp = 1200 }
+                CompositionLocalProvider(LocalConfiguration provides configuration) {
+                    SovraTheme(Appearance.Light) {
+                        Box(Modifier.width(320.dp).fillMaxHeight()) {
+                            RemoteScreen(store, onSettings = {}, onUnpaired = {}, startTab = Tab.More)
+                        }
+                    }
+                }
+            }
+            compose.waitUntil(10_000) { store.state.value.snapshot != null }
+            val tab = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
+            val chat = compose.onNode(tab and hasText("Chat")).fetchSemanticsNode().boundsInRoot
+            val code = compose.onNode(tab and hasText("Code")).fetchSemanticsNode().boundsInRoot
+            assertEquals("The actual pane width must determine navigation", chat.center.y, code.center.y, 1f)
+            assertTrue("Both tabs remain reachable side by side", code.center.x > chat.center.x)
+            val labels = mutableListOf<TextLayoutResult>()
+            compose.onNodeWithText("Chats", useUnmergedTree = true)
+                .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(labels) }
+            assertTextFits(labels.single(), "Chats must remain distinguishable from Chat")
+            compose.onNode(tab and hasText("Chats")).performClick()
+            labels.clear()
+            compose.onNodeWithText("Chats", useUnmergedTree = true)
+                .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(labels) }
+            assertTextFits(labels.single(), "Selected Chats")
+        } finally {
+            compose.runOnUiThread { store.stopLive() }
+            base.getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear().commit()
+        }
+    }
+}

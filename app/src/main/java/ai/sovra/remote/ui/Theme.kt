@@ -134,6 +134,7 @@ object Type {
     val sectionTitle = TextStyle(fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold)
     val body = TextStyle(fontSize = 16.sp, lineHeight = 24.sp)
     val label = TextStyle(fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold)
+    val navigation = TextStyle(fontSize = 12.sp, lineHeight = 16.sp)
     val caption = TextStyle(fontSize = 13.sp, lineHeight = 18.sp)
 }
 

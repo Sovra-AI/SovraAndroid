@@ -8,6 +8,15 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ## [Unreleased]
 
+### Fixed
+
+- Recovery banners and appearance choices adapt to large text in narrow panes. Navigation keeps Chats readable, and the first-use tour prioritizes its explanation in short landscape windows.
+
+- Code approvals reserve room for the composer and Stop action in very short panes; the full request and its choices scroll when they cannot fit above the message box.
+- With a landscape keyboard open, the header becomes one row and Code project controls yield to the draft and full-size Stop action. Review request dismisses the keyboard to reveal an approval without losing unfinished text.
+- Navigation adapts to the usable pane in split windows and landscape. Connection screens keep clear of cutouts and system bars even while navigation is hidden.
+- Long action labels wrap at larger text sizes instead of ending in an ellipsis. Compact buttons keep a 44 dp touch target.
+
 ## [0.4.0] - 2026-12-14
 
 - The phone can change the chat model and the Code project's model by tapping the name the computer offers. If the computer has no other model, the phone says so.

@@ -23,6 +23,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -44,6 +45,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
@@ -187,29 +189,40 @@ fun ConnectionScreen(
     }
 }
 
-/** One slim line over content that is still on screen: reconnecting, or cannot reach. */
+/** Recovery stays readable when an action and large text cannot share a line. */
 @Composable
 fun ConnectionBanner(view: ConnectionView, computer: String, onAction: (ConnectionAction) -> Unit) {
     val p = LocalPalette.current
     val shape = RoundedCornerShape(Radius.button)
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .heightIn(min = Layout.control)
-            .clip(shape)
-            .background(p.surface)
-            .border(1.dp, p.border, shape)
-            .padding(start = 12.dp, end = if (view.primary == null) 12.dp else Space.compact),
-        horizontalArrangement = Arrangement.spacedBy(Space.small),
-        verticalAlignment = Alignment.CenterVertically,
+    BoxWithConstraints(
+        Modifier.fillMaxWidth().heightIn(min = Layout.control).clip(shape)
+            .background(p.surface).border(1.dp, p.border, shape).padding(Space.small),
     ) {
-        if (view.mood == ConnectionMood.Trying) {
-            CircularProgressIndicator(Modifier.size(16.dp), color = p.ring, strokeWidth = 2.dp)
-        } else {
-            SIcon(SovraIcons.WifiOff, null, size = 16.dp, tint = p.warning)
+        val stacked = maxWidth < 360.dp * LocalDensity.current.fontScale
+        val message: @Composable () -> Unit = {
+            Row(horizontalArrangement = Arrangement.spacedBy(Space.small), verticalAlignment = Alignment.CenterVertically) {
+                if (view.mood == ConnectionMood.Trying) {
+                    CircularProgressIndicator(Modifier.size(16.dp), color = p.ring, strokeWidth = 2.dp)
+                } else {
+                    SIcon(SovraIcons.WifiOff, null, size = 16.dp, tint = p.warning)
+                }
+                SText(connectionBanner(view, computer), Modifier.weight(1f), style = Type.caption, tone = TextTone.Secondary)
+            }
         }
-        SText(connectionBanner(view, computer), Modifier.weight(1f), style = Type.caption, tone = TextTone.Secondary)
-        view.primary?.let { SButton(actionLabel(it), { onAction(it) }, compact = true, variant = ButtonVariant.Ghost) }
+        val action: @Composable () -> Unit = {
+            view.primary?.let { SButton(actionLabel(it), { onAction(it) }, compact = true, variant = ButtonVariant.Ghost) }
+        }
+        if (stacked) {
+            Column(verticalArrangement = Arrangement.spacedBy(Space.compact)) {
+                message()
+                action()
+            }
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(Space.small), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) { message() }
+                action()
+            }
+        }
     }
 }
 

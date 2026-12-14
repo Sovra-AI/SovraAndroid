@@ -25,6 +25,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -48,6 +49,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
@@ -57,7 +59,10 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -66,6 +71,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 
@@ -121,7 +127,7 @@ fun SButton(
         ButtonVariant.Secondary -> p.text
     }
     var base = modifier
-        .heightIn(min = if (compact) Layout.compactControl else Layout.control)
+        .heightIn(min = Layout.control)
         .clip(shape)
     base = when (variant) {
         ButtonVariant.Primary -> base.background(p.primaryGradient).then(if (pressed) Modifier.background(Color.Black.copy(alpha = 0.15f)) else Modifier)
@@ -134,10 +140,10 @@ fun SButton(
             .alpha(if (enabled) 1f else 0.5f)
             .then(base)
             .clickable(interaction, null, enabled = enabled, role = Role.Button, onClickLabel = hint, onClick = onClick)
-            .padding(horizontal = if (compact) 12.dp else Space.medium),
+            .padding(horizontal = if (compact) 12.dp else Space.medium, vertical = Space.small),
         contentAlignment = Alignment.Center,
     ) {
-        SText(label, style = Type.label.copy(color = foreground), maxLines = 1)
+        SText(label, style = Type.label.copy(color = foreground, textAlign = TextAlign.Center))
     }
 }
 
@@ -267,24 +273,34 @@ fun ListRow(
     }
 }
 
-/** A row of segmented choices (tabs, appearance). */
+/** Choices stack when their full labels no longer fit beside one another. */
 @Composable
 fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
     val p = LocalPalette.current
-    Row(
+    val textMeasurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    BoxWithConstraints(
         modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.button + 2.dp)).background(p.hover).padding(3.dp),
     ) {
-        options.forEachIndexed { index, label ->
+        val cellWidth = with(density) { (maxWidth / options.size.coerceAtLeast(1) - Space.small * 2).toPx() }
+        val stacked = options.any { textMeasurer.measure(AnnotatedString(it), Type.label).size.width > cellWidth }
+        val choice: @Composable (Int, String, Modifier) -> Unit = { index, label, itemModifier ->
             val chosen = index == selected
             Box(
-                Modifier
-                    .weight(1f)
-                    .heightIn(min = Layout.control - 4.dp)
-                    .clip(RoundedCornerShape(Radius.button))
+                itemModifier.heightIn(min = Layout.control).clip(RoundedCornerShape(Radius.button))
                     .background(if (chosen) p.surface else Color.Transparent)
-                    .clickable(role = Role.Tab, onClickLabel = label) { onSelect(index) },
+                    .clickable(role = Role.Tab, onClickLabel = label) { onSelect(index) }
+                    .semantics { this.selected = chosen }
+                    .padding(horizontal = Space.small, vertical = Space.small),
                 contentAlignment = Alignment.Center,
-            ) { SText(label, style = Type.label, tone = if (chosen) TextTone.Primary else TextTone.Secondary, maxLines = 1) }
+            ) {
+                SText(label, style = Type.label.copy(textAlign = TextAlign.Center), tone = if (chosen) TextTone.Primary else TextTone.Secondary)
+            }
+        }
+        if (stacked) {
+            Column { options.forEachIndexed { index, label -> choice(index, label, Modifier.fillMaxWidth()) } }
+        } else {
+            Row { options.forEachIndexed { index, label -> choice(index, label, Modifier.weight(1f)) } }
         }
     }
 }
@@ -376,10 +392,6 @@ fun Logo(size: androidx.compose.ui.unit.Dp) {
         Modifier.size(size).clip(CircleShape).background(LocalPalette.current.dark.let { androidx.compose.ui.graphics.Color(0xFF111216) }),
     )
 }
-
-/** A tablet, foldable or landscape phone: wide enough for a side rail. */
-@Composable
-fun isWide(): Boolean = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= Layout.WIDE
 
 /** Keeps content at a comfortable reading width, centred, on any screen. */
 @Composable
