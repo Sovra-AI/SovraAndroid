@@ -25,6 +25,65 @@ private val sidebar = arrayOf(
 /** Ports of the Expo app's `desktop.test.ts`, `elements.test.ts` and `navigate.test.ts`. */
 class ReadersTest {
     @Test
+    fun expandsTheDesktopSidebarBeforeOpeningSavedHistory() = runTest {
+        val desktop = FakeDesktop()
+        val expand = desktop.element("expand", "Expand sidebar and chat history", "Button", 10.0)
+        desktop.onDeliver = { input ->
+            if (input.target == "expand") {
+                desktop.replace(expand, expand.copy(visible = false))
+                desktop.element("c2", "Open conversation Older chat", "Button", 300.0)
+            }
+        }
+        assertTrue(openConversation(desktop.client(), "Older chat") is Outcome.Ok)
+        assertEquals(listOf(Input("click", "expand"), Input("click", "c2")), desktop.delivered)
+    }
+
+    @Test
+    fun doesNotKeepTogglingASidebarThatDidNotOpen() = runTest {
+        val desktop = FakeDesktop()
+        desktop.element("expand", "Expand sidebar and chat history", "Button", 10.0)
+        assertTrue(openConversation(desktop.client(), "Older chat") is Outcome.Failed)
+        assertEquals(listOf(Input("click", "expand")), desktop.delivered)
+    }
+
+    @Test
+    fun findsASavedChatHiddenByTheHistoryFilter() = runTest {
+        val desktop = FakeDesktop()
+        val group = desktop.element("filters", "Filter conversations", "RadioGroup", 200.0)
+        desktop.replace(group, group.copy(bounds = Bounds(0.0, 200.0, 200.0, 60.0)))
+        val chats = desktop.element("chats", "Chats", "Button", 210.0)
+        desktop.replace(chats, chats.copy(selected = true))
+        val scheduled = desktop.element("scheduled", "Scheduled", "Button", 235.0)
+        desktop.replace(scheduled, scheduled.copy(selected = false))
+        desktop.element("search", "Search chats", "TextInput", 100.0)
+        desktop.onDeliver = { input ->
+            if (input.target == "scheduled") desktop.element("c2", "Open conversation Morning brief", "Button", 300.0)
+        }
+        assertTrue(openConversation(desktop.client(), "Morning brief") is Outcome.Ok)
+        assertEquals(1, desktop.delivered.count { it.target == "scheduled" })
+        assertTrue(desktop.delivered.contains(Input("click", "c2")))
+    }
+
+    @Test
+    fun doesNotReplayAnExpansionWhoseReplyWasLost() = runTest {
+        val desktop = FakeDesktop()
+        desktop.element("expand", "Expand sidebar and chat history", "Button", 10.0)
+        desktop.dropReplyFor = "click"
+        assertTrue(openConversation(desktop.client(), "Older chat") is Outcome.Failed)
+        assertEquals(listOf(Input("click", "expand")), desktop.delivered)
+    }
+
+    @Test
+    fun doesNotToggleTheRailBehindAnAlreadyOpenHistoryOverlay() = runTest {
+        val desktop = FakeDesktop()
+        desktop.element("expand", "Expand sidebar and chat history", "Button", 10.0)
+        desktop.element("search", "Search chats", "TextInput", 100.0)
+        desktop.element("c2", "Open conversation Older chat", "Button", 300.0)
+        assertTrue(openConversation(desktop.client(), "Older chat") is Outcome.Ok)
+        assertEquals(listOf(Input("click", "c2")), desktop.delivered)
+    }
+
+    @Test
     fun readsTheConversationInOrderAndKeepsPartlyScrolledReplies() {
         val view = snapshot(
             *sidebar,
@@ -196,7 +255,9 @@ class ReadersTest {
     fun saysSoWhenAChatCannotBeFound() = runTest {
         val desktop = FakeDesktop()
         desktop.element("search", "Search chats", "TextInput", 498.0)
-        assertTrue(openConversation(desktop.client(), "Gone") is Outcome.Failed)
+        val opened = openConversation(desktop.client(), "Gone")
+        assertTrue(opened is Outcome.Failed)
+        assertEquals("Could not open that chat from your computer’s current screen. Show its chat history and try again.", (opened as Outcome.Failed).message)
         assertTrue(desktop.delivered.none { it.action == "click" && it.target != "search" })
     }
 

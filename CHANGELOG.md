@@ -8,9 +8,16 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ## [Unreleased]
 
-- Settings shows the installed app version and build number.
+## [0.3.0] - 2026-12-13
+
+### Fixed
+
+- Opening a saved chat expands the computer’s collapsed sidebar and checks both history filters, matching iOS. The chat list stays open if navigation fails.
+- A failed history selection explains how to try again without suggesting the conversation was deleted.
 
 ### Changed
+
+- Settings shows the installed app version and build number.
 
 - The README says an installed plugin workspace opens on its own, and a chat skill starts a message.
 
