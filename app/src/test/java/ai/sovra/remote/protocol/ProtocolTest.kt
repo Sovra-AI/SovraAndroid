@@ -1,7 +1,7 @@
 package ai.sovra.remote.protocol
 
 import kotlinx.coroutines.test.runTest
-import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.*
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -14,6 +14,40 @@ private fun fixture(name: String) = checkNotNull(ProtocolTest::class.java.getRes
 private fun compact(text: String) = Json.parseToJsonElement(text).toString()
 
 class ProtocolTest {
+    @Test
+    fun transfersAnInteractiveWebsiteWithoutLosingUtf8Bytes() = runTest {
+        val first = " ".repeat(65532) + "🌱"
+        val last = "<button onclick='this.textContent=1'>Count</button>"
+        val desktop = FakeDesktop()
+        val offsets = mutableListOf<Int>()
+        desktop.onRead = { query ->
+            assertEquals("code-session", query.textField("chat"))
+            when (query.textField("kind")) {
+                "outputs" -> Json.parseToJsonElement(fixture("outputs-response.json")).jsonObject
+                "output" -> buildJsonObject {
+                    val at = query.numberField("offset")!!.toInt()
+                    offsets += at
+                    put("id", "result"); put("updated_at_ms", 12); put("offset", at)
+                    put("text", if (at == 0) first else last)
+                    put("next", if (at == 0) JsonPrimitive(65536) else JsonNull)
+                }
+                else -> null
+            }
+        }
+        val client = desktop.client()
+        val item = (client.outputs("code-session") as Outcome.Ok).value.single()
+        val received = (client.fetchOutput("code-session", item) as Outcome.Ok).value
+        assertEquals(first + last, received.toString(Charsets.UTF_8))
+        assertEquals(listOf(0, 65536), offsets)
+        assertTrue(desktop.delivered.isEmpty())
+    }
+
+    @Test
+    fun readsTheDesktopWebsiteResult() {
+        val outputs = parseOutputs(Json.parseToJsonElement(fixture("outputs-response.json")))
+        assertEquals(listOf(SavedOutput("result", "Counter", "webpage", "Counter.html", 12)), outputs)
+    }
+
     @Test
     fun requestsMatchTheDesktopFixturesByteForByte() {
         assertEquals(compact(fixture("hello-request.json")), encodeRequest(RemoteOperation.Hello))

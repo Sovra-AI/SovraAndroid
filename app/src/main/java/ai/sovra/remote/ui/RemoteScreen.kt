@@ -228,7 +228,7 @@ fun RemoteScreen(store: RemoteStore, onSettings: () -> Unit, onUnpaired: () -> U
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.End + if (wide) WindowInsetsSides.Bottom else WindowInsetsSides.Start))
                 .imePadding(),
         ) {
-            Readable(Modifier.weight(1f)) {
+            Readable(Modifier.weight(1f), maxWidth = if (tab == Tab.Code) Layout.readable * 2 else Layout.readable) {
                 Column(
                     Modifier.fillMaxSize().padding(horizontal = Space.medium, vertical = Space.small),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -276,7 +276,8 @@ fun RemoteScreen(store: RemoteStore, onSettings: () -> Unit, onUnpaired: () -> U
                         }
                         Box(Modifier.weight(1f).alpha(if (live) 1f else 0.5f)) {
                             when (tab) {
-                                Tab.Chat -> ChatPanel(
+                                Tab.Chat -> ProjectOutputs(store, snapshot.chatSession, live && ai.sovra.remote.protocol.findStop(snapshot) == null, ai.sovra.remote.protocol.transcript(snapshot).messages.size) {
+                                    ChatPanel(
                                     store = store,
                                     snapshot = snapshot,
                                     live = live,
@@ -292,6 +293,7 @@ fun RemoteScreen(store: RemoteStore, onSettings: () -> Unit, onUnpaired: () -> U
                                     },
                                     onScroll = scroll,
                                 )
+                                }
                                 Tab.Code -> CodePanel(store = store, snapshot = snapshot, live = live, onScroll = scroll)
                                 Tab.Chats -> ChatsView(
                                     snapshot = snapshot,

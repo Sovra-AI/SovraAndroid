@@ -374,9 +374,9 @@ fun isWide(): Boolean = androidx.compose.ui.platform.LocalConfiguration.current.
 
 /** Keeps content at a comfortable reading width, centred, on any screen. */
 @Composable
-fun Readable(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+fun Readable(modifier: Modifier = Modifier, maxWidth: androidx.compose.ui.unit.Dp = Layout.readable, content: @Composable () -> Unit) {
     Box(modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
-        Box(Modifier.widthIn(max = Layout.readable).fillMaxWidth()) { content() }
+        Box(Modifier.widthIn(max = maxWidth).fillMaxWidth()) { content() }
     }
 }
 

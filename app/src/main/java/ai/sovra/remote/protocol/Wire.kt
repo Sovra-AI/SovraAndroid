@@ -91,7 +91,7 @@ sealed interface RemoteOperation {
     data class Pair(val secret: String, val name: String) : RemoteOperation
     data object Hello : RemoteOperation
     data class Workspace(val generation: String, val session: String, val sequence: Int, val request: WorkspaceOperation): RemoteOperation
-    data class Skills(val generation: String, val session: String, val sequence: Int): RemoteOperation
+    data class Data(val generation: String, val session: String, val sequence: Int, val query: JsonObject): RemoteOperation
     data class Control(
         val generation: String,
         val session: String,
@@ -108,9 +108,9 @@ sealed interface RemoteOperation {
                 put("op", "workspace"); put("generation", operation.generation); put("session", operation.session)
                 put("sequence", operation.sequence); put("request", operation.request.toJson())
             }
-            is Skills -> {
+            is Data -> {
                 put("op", "data"); put("generation", operation.generation); put("session", operation.session)
-                put("sequence", operation.sequence); put("query", buildJsonObject { put("kind", "skills") })
+                put("sequence", operation.sequence); put("query", operation.query)
             }
             is Control -> {
                 put("op", "control")
@@ -231,6 +231,8 @@ data class InspectResult(
      * computers send none.
      */
     val view: String? = null,
+    val codeSession: String? = null,
+    val chatSession: String? = null,
 )
 
 private fun bounds(value: JsonElement?): Bounds? {
@@ -265,6 +267,7 @@ fun parseInspect(value: JsonElement): InspectResult? {
         interfaceScalePercent = view.int("interface_scale_percent") ?: 100,
         revision = revision,
         view = view.string("view")?.takeIf(::isViewName),
+        codeSession = view.string("code_session"), chatSession = view.string("chat_session"),
     )
 }
 

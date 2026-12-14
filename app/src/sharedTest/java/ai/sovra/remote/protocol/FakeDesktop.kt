@@ -50,6 +50,7 @@ class FakeDesktop {
 
     /** The desktop closes idle connections; the phone must Hello again. */
     fun closeConnections() = connections.forEach { it.close() }
+    var onRead: ((JsonObject) -> JsonObject?)? = null
     var onDeliver: ((Input) -> Unit)? = null
 
     fun element(target: String, label: String?, role: String?, y: Double = 0.0, visible: Boolean = true): UiElement {
@@ -157,7 +158,10 @@ class FakeDesktop {
             ) return error("stale_session")
             session = current.copy(third = current.third + 1)
             // This fixture models older desktops, which explicitly reject the data operation.
-            if (op["op"]!!.jsonPrimitive.content == "data") return error("invalid_request")
+            if (op["op"]!!.jsonPrimitive.content == "data") {
+                val value = onRead?.invoke(op["query"]!!.jsonObject) ?: return error("invalid_request")
+                return buildJsonObject { put("status", "result"); put("value", value) }
+            }
             val action = op["request"]!!.jsonObject
             return when (action["action"]!!.jsonPrimitive.content) {
                 "inspect" -> buildJsonObject {

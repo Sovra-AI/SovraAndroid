@@ -17,6 +17,8 @@ package ai.sovra.remote.protocol
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -138,9 +140,49 @@ class RemoteClient(private val transport: PhoneTransport, private var desktop: P
     suspend fun inspect(): Outcome<InspectResult> = lock.withLock { inspectLocked() }
 
     suspend fun workspaceSkills(): Outcome<List<Skill>> = lock.withLock {
-        when (val result = sendLocked(true) { RemoteOperation.Skills(it.generation, it.nonce, it.next) }) {
+        when (val result = sendLocked(true) { RemoteOperation.Data(it.generation, it.nonce, it.next, buildJsonObject { put("kind", "skills") }) }) {
             is Outcome.Failed -> result
             is Outcome.Ok -> parseWorkspaceSkills(result.value)?.let(::ok) ?: fail(ErrorCode.InvalidRequest, "Your computer sent unreadable skills.")
+        }
+    }
+
+    private suspend fun readRecord(query: JsonObject): Outcome<JsonElement> = lock.withLock {
+        sendLocked(true) { RemoteOperation.Data(it.generation, it.nonce, it.next, query) }
+    }
+
+    suspend fun outputs(chat: String): Outcome<List<SavedOutput>> {
+        val result = readRecord(buildJsonObject { put("kind", "outputs"); put("chat", chat) })
+        return when (result) {
+            is Outcome.Failed -> result
+            is Outcome.Ok -> parseOutputs(result.value)?.let(::ok)
+                ?: fail(ErrorCode.InvalidRequest, "Your computer sent an unreadable result list.")
+        }
+    }
+
+    suspend fun fetchOutput(chat: String, item: SavedOutput): Outcome<ByteArray> {
+        val bytes = java.io.ByteArrayOutputStream()
+        while (true) {
+            val result = readRecord(buildJsonObject {
+                put("kind", "output")
+                put("chat", chat)
+                put("id", item.id)
+                put("updated_at_ms", item.version)
+                put("offset", bytes.size())
+            })
+            val row = when (result) {
+                is Outcome.Failed -> return result
+                is Outcome.Ok -> result.value as? JsonObject
+            }
+            val chunk = row?.textField("text")?.toByteArray(Charsets.UTF_8)
+            if (chunk == null || chunk.size > 65536 || bytes.size() + chunk.size > 32 * 1024 * 1024 ||
+                row.textField("id") != item.id || row.numberField("updated_at_ms") != item.version ||
+                row.numberField("offset") != bytes.size().toLong()
+            ) return fail(ErrorCode.InvalidRequest, "This result could not be opened on your phone.")
+            bytes.write(chunk)
+            if (row["next"] == kotlinx.serialization.json.JsonNull) return ok(bytes.toByteArray())
+            if (chunk.isEmpty() || row.numberField("next") != bytes.size().toLong()) {
+                return fail(ErrorCode.InvalidRequest, "Your computer sent an incomplete result.")
+            }
         }
     }
 

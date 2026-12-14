@@ -13,6 +13,7 @@ import ai.sovra.remote.protocol.Intent
 import ai.sovra.remote.protocol.Outcome
 import ai.sovra.remote.protocol.PeerAddress
 import ai.sovra.remote.protocol.PhoneTransport
+import ai.sovra.remote.protocol.SavedOutput
 import ai.sovra.remote.protocol.RemoteClient
 import ai.sovra.remote.protocol.Route
 import ai.sovra.remote.protocol.Skill
@@ -285,6 +286,12 @@ class RemoteStore(private val storage: Storage, private val factory: TransportFa
     suspend fun act(intent: Intent): Boolean = run { it.act(intent) } is Outcome.Ok
 
     /** Run a navigation flow (open a chat, search, new chat…) and refresh afterwards. */
+    suspend fun outputs(chat: String): Outcome<List<SavedOutput>> =
+        client?.outputs(chat) ?: fail(ErrorCode.Unreachable, "Reconnect to open your results.")
+
+    suspend fun fetchOutput(chat: String, item: SavedOutput): Outcome<ByteArray> =
+        client?.fetchOutput(chat, item) ?: fail(ErrorCode.Unreachable, "Reconnect to open your result.")
+
     suspend fun perform(task: suspend (RemoteClient) -> Outcome<*>): Boolean = run { task(it) } is Outcome.Ok
 
     suspend fun send(text: String): Boolean = scope.async { sendHere(text) }.await()

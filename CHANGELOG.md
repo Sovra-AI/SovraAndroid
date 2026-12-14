@@ -8,6 +8,8 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ## [Unreleased]
 
+- Open a finished HTML page or save a file from the paired computer in Code. On a wide screen the result preview or pending approval sits beside the conversation.
+
 - Settings shows the installed app version and build number.
 
 ### Changed

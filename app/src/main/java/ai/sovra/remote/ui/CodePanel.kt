@@ -194,7 +194,9 @@ fun CodePanel(
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when (pane) {
-                CodePane.Talk -> Talk(store, code, busy, live, press, onProjects = { pane = CodePane.Projects })
+                CodePane.Talk -> ProjectOutputs(store, snapshot.codeSession, live && code.conversation?.working == null && code.conversation?.waiting == null, code.conversation?.entries?.size) {
+                    Talk(store, code, busy, live, press, onProjects = { pane = CodePane.Projects })
+                }
                 CodePane.Projects -> Projects(
                     store, code.projects, code.bar.project, busy, press,
                     onBack = { pane = CodePane.Talk },
@@ -338,40 +340,44 @@ private fun Talk(store: RemoteStore, code: CodeScreen, busy: Boolean, live: Bool
     }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
-    // With little height (a phone on its side) what is pinned may take all of it but the
-    // message box, and the pills step aside: Stop and the box must stay on screen.
-    val short = maxHeight < SHORT
-    val waiting = talk.waiting
-    val pinned = waiting != null || talk.working != null
-    val limit = (if (short) maxHeight - BOX_ROOM else maxHeight * 0.55f).coerceIn(120.dp, 380.dp)
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            if (talk.entries.isEmpty() && sent == null && talk.working == null && talk.plan.isEmpty()) {
-                Column(
-                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Space.small),
-                    verticalArrangement = Arrangement.spacedBy(Space.small, Alignment.CenterVertically),
-                ) {
-                    SText("What should the helper do?", Modifier.semantics { heading() }, style = Type.pageTitle)
-                    SText("Say what to build or change in ${code.bar.project ?: "this project"}. The helper works on your computer and shows each step here.", tone = TextTone.Secondary)
+        val short = maxHeight < SHORT
+        val waiting = talk.waiting
+        val pinned = waiting != null || talk.working != null
+        val split = pinned && maxWidth >= 740.dp * androidx.compose.ui.platform.LocalDensity.current.fontScale
+        val limit = when {
+            split -> (maxHeight - BOX_ROOM).coerceAtLeast(1.dp)
+            short -> (maxHeight - BOX_ROOM).coerceIn(120.dp, 380.dp)
+            else -> (maxHeight * 0.55f).coerceIn(120.dp, 380.dp)
+        }
+        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
+            CodePanes(Modifier.weight(1f).fillMaxWidth(), pinned, split, conversation = {
+                if (talk.entries.isEmpty() && sent == null && talk.working == null && talk.plan.isEmpty()) {
+                    Column(
+                        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Space.small),
+                        verticalArrangement = Arrangement.spacedBy(Space.small, Alignment.CenterVertically),
+                    ) {
+                        SText("What should the helper do?", Modifier.semantics { heading() }, style = Type.pageTitle)
+                        SText("Say what to build or change in ${code.bar.project ?: "this project"}. The helper works on your computer and shows each step here.", tone = TextTone.Secondary)
+                    }
+                } else {
+                    Conversation(talk, sent, code.partial, busy || talk.working != null, press)
                 }
-            } else {
-                Conversation(talk, sent, code.partial, busy || talk.working != null, press)
+            }) {
+                if (waiting != null) {
+                    Asking(waiting, busy, limit, press) { open, words ->
+                        store.launch { store.perform { replyInCode(it, open.ref(), words) } }
+                    }
+                } else {
+                    talk.working?.let { Working(it, compact = short) }
+                }
             }
+            MessageBox(
+                draft = draft, onDraft = { draft = it }, composer = composer, run = code.bar.run, deploy = code.bar.deploy,
+                live = live, busy = busy, canSend = live && !state.working && sent == null && draft.isNotBlank() && composer?.box != null,
+                onSend = ::send, onStop = { store.launch { store.perform { stopCode(it) } } }, press = press,
+                pills = !(short && pinned),
+            )
         }
-        // What waits for you, or what the helper is doing now, is pinned here whatever the
-        // conversation is scrolled to.
-        if (waiting != null) {
-            Asking(waiting, busy, limit, press, reply = { open, words -> store.launch { store.perform { replyInCode(it, open.ref(), words) } } })
-        } else {
-            talk.working?.let { Working(it, compact = short) }
-        }
-        MessageBox(
-            draft = draft, onDraft = { draft = it }, composer = composer, run = code.bar.run, deploy = code.bar.deploy,
-            live = live, busy = busy, canSend = live && !state.working && sent == null && draft.isNotBlank() && composer?.box != null,
-            onSend = ::send, onStop = { store.launch { store.perform { stopCode(it) } } }, press = press,
-            pills = !(short && pinned),
-        )
-    }
     }
 }
 
@@ -1094,6 +1100,9 @@ private fun Viewer(viewer: CodeViewer?, busy: Boolean, press: (UiElement) -> Uni
 private fun Document(document: CodeDocument) {
     val p = LocalPalette.current
     Column(verticalArrangement = Arrangement.spacedBy(Space.small)) {
+        if (!document.more && document.path.substringAfterLast('.').lowercase() in setOf("html", "htm")) {
+            OpenWebsite(document.text)
+        }
         if (document.path.lowercase().endsWith(".md")) Markdown(document.text) else SelectionContainer {
             Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.small)).background(p.codeBackground).horizontalScroll(rememberScrollState())) {
                 androidx.compose.material3.Text(document.text, Modifier.padding(Space.small), color = p.text, style = Mono, softWrap = false)

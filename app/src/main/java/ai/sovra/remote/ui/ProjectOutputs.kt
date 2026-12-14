@@ -1,0 +1,158 @@
+package ai.sovra.remote.ui
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.*
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import ai.sovra.remote.data.RemoteStore
+import ai.sovra.remote.protocol.Outcome
+import ai.sovra.remote.protocol.SavedOutput
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.IOException
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+
+@Composable
+internal fun ProjectOutputs(store: RemoteStore, session: String?, settled: Boolean, revision: Int?, conversation: @Composable () -> Unit) {
+    var items by remember(session) { mutableStateOf(emptyList<SavedOutput>()) }
+    var selected by remember(session) { mutableStateOf<SavedOutput?>(null) }
+    var choosing by remember { mutableStateOf(false) }
+    LaunchedEffect(session, revision, settled) {
+        if (session == null || !settled) return@LaunchedEffect
+        val results = store.outputs(session)
+        if (results is Outcome.Ok) items = results.value
+    }
+    val latest = items.firstOrNull()?.takeIf { settled }
+    var preview by remember(latest) { mutableStateOf<String?>(null) }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val split = latest != null && maxWidth >= 740.dp * androidx.compose.ui.platform.LocalDensity.current.fontScale
+        LaunchedEffect(split, latest, session) {
+            if (split && latest != null && session != null) {
+                val result = store.fetchOutput(session, latest)
+                if (result is Outcome.Ok) {
+                    val text = result.value.toString(Charsets.UTF_8)
+                    preview = text
+                }
+            }
+        }
+        CodePanes(Modifier.fillMaxSize(), latest != null, split, conversation, detailAbove = true) {
+            Column(verticalArrangement = Arrangement.spacedBy(Space.small)) {
+                if (latest != null) {
+                    if (split) {
+                        SText("Result", style = Type.sectionTitle)
+                        SText(latest.title)
+                    }
+                    SButton(if (latest.isWebsite) "Open website" else "Open ${latest.title}", { selected = latest }, variant = ButtonVariant.Primary)
+                    if (items.size > 1) SButton("More results", { choosing = true }, compact = true)
+                    if (split) {
+                        preview?.let { text ->
+                            if (latest.isWebsite || latest.kind == "picture") WebsiteThumbnail(text, Modifier.weight(1f).fillMaxWidth(), bundled = latest.kind == "static_website")
+                            else Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                                SText(text.take(8000))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if (session == null) return
+    if (choosing) AlertDialog(
+        onDismissRequest = { choosing = false },
+        text = { Column(Modifier.verticalScroll(rememberScrollState())) {
+            items.forEach { item -> SButton(item.title, { choosing = false; selected = item }) }
+        } },
+        confirmButton = { SButton("Close", { choosing = false }) },
+    )
+    selected?.let { item -> key(item) { ResultDetail(store, session, item) { selected = null } } }
+}
+
+/** Only the placement changes when a fold opens. Both slots keep their drafts and scroll state. */
+@Composable
+internal fun CodePanes(
+    modifier: Modifier, hasDetail: Boolean, split: Boolean,
+    conversation: @Composable () -> Unit, detailAbove: Boolean = false, detail: @Composable () -> Unit,
+) {
+    androidx.compose.ui.layout.Layout(modifier = modifier, content = {
+        Box(Modifier.fillMaxSize()) { conversation() }
+        Box { detail() }
+    }) { children, bounds ->
+        val gap = if (hasDetail) Space.small.roundToPx() else 0
+        val panelWidth = if (split) (bounds.maxWidth - gap) / 2 else bounds.maxWidth
+        val panel = children[1].measure(bounds.copy(minWidth = 0, maxWidth = panelWidth, minHeight = 0))
+        val width = if (split) bounds.maxWidth - panelWidth - gap else bounds.maxWidth
+        val height = if (split) bounds.maxHeight else (bounds.maxHeight - panel.height - gap).coerceAtLeast(0)
+        val talk = children[0].measure(Constraints.fixed(width, height))
+        layout(bounds.maxWidth, bounds.maxHeight) {
+            talk.placeRelative(0, if (detailAbove && !split) panel.height + gap else 0)
+            panel.placeRelative(if (split) width + gap else 0, if (split || detailAbove) 0 else height + gap)
+        }
+    }
+}
+
+@Composable
+private fun ResultDetail(store: RemoteStore, session: String, item: SavedOutput, close: () -> Unit) {
+    var data by remember { mutableStateOf<ByteArray?>(null) }
+    var problem by remember { mutableStateOf<String?>(null) }
+    var retry by remember { mutableIntStateOf(0) }
+    val resolver = LocalContext.current.contentResolver
+    val scope = rememberCoroutineScope()
+    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        val bytes = data
+        if (uri != null && bytes != null) scope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    (resolver.openOutputStream(uri) ?: throw IOException()).use { output ->
+                        if (item.kind == "static_website") {
+                            val files = websiteFiles(bytes.toString(Charsets.UTF_8), true) ?: throw IOException()
+                            ZipOutputStream(output).use { zip ->
+                                for ((name, contents) in files) {
+                                    zip.putNextEntry(ZipEntry(name))
+                                    zip.write(contents.toByteArray(Charsets.UTF_8))
+                                    zip.closeEntry()
+                                }
+                            }
+                        } else output.write(bytes)
+                    }
+                }
+            } catch (_: IOException) { problem = "The file could not be saved. Try another location." }
+            catch (_: SecurityException) { problem = "Choose a location where Sovra can save the file." }
+        }
+    }
+    LaunchedEffect(item, retry) {
+        when (val result = store.fetchOutput(session, item)) {
+            is Outcome.Ok -> data = result.value
+            is Outcome.Failed -> problem = result.message
+        }
+    }
+    AlertDialog(
+        onDismissRequest = close, title = { SText(item.title) },
+        text = { Column(Modifier.verticalScroll(rememberScrollState())) {
+            problem?.let { SText(it, tone = TextTone.Danger) }
+            val bytes = data
+            if (bytes == null) {
+                if (problem == null) SText("Opening…") else SButton("Try again", { problem = null; retry++ })
+            } else {
+                val text = remember(bytes) { bytes.toString(Charsets.UTF_8) }
+                if (item.isWebsite) OpenWebsite(text, openImmediately = true, bundled = item.kind == "static_website")
+                else if (item.kind == "picture") WebsiteThumbnail(text, Modifier.fillMaxWidth().height(280.dp))
+                else if (item.kind in listOf("document", "note", "checklist")) Markdown(text)
+                else SText(text)
+                SButton("Save a copy", {
+                    val name = item.fileName.substringAfterLast('/')
+                    save.launch(if (item.kind == "static_website") name.substringBeforeLast('.') + ".zip" else name)
+                })
+            }
+        } },
+        confirmButton = { SButton("Done", close) },
+    )
+}
