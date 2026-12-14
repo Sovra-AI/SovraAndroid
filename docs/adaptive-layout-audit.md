@@ -7,8 +7,8 @@ whole journey works.
 ## Source baseline
 
 - Desktop: `Sovra-AI/SovraHarness`, latest inspected `51186d19` (refreshed from `e7c9ba1d`; details below).
-- Android: `e468a19`.
-- iOS: `Sovra-AI/SovraiOSNative`, `8cbbda8`.
+- Android: updated to `a26f344` (0.3.0 history navigation and app version Settings card); task commit `1c5c372`.
+- iOS: `Sovra-AI/SovraiOSNative`, updated to `15f17f5` (0.3.0 history navigation and app version Settings card); task commit `bd6fc42`.
 - Shared transport pin: `fc1ae11bf59cb85b8b373c601e8639f90d90ef7d`.
 
 The desktop owns the accessible controls and remote protocol. The phones render
@@ -20,8 +20,8 @@ Pending desktop PRs at inspection: #112 adds Code terminal and service resources
 flows; #103 changes voice playback; #101 adds Chrome browsing; #96 changes trust
 boundaries and new-chat focus; #94 changes advanced sign-in. CI-only #113 has since merged.
 Their descriptions were reviewed; full compatibility verification is outstanding.
-Android #18 and iOS #10 change history navigation and prepare 0.3.0; those changes
-are not part of these layout branches.
+Android #18 and native iOS #10 have now landed. Both task branches were rebased
+onto those changes; post-rebase validation remains in progress.
 
 ## Findings and evidence
 
@@ -276,3 +276,44 @@ skipped. This covers selector minimum geometry, long action wrapping and Code
 composer bounds at 180 and 240 points. The owned baseline/fixed simulators were
 shut down and deleted after each run. The next verification is the real keyboard
 journey at enlarged text, not another synthetic pane-size assertion.
+
+
+Post-rebase checkpoint: Android `1c5c372` is based on `a26f344`; iOS `bd6fc42`
+is based on `15f17f5`. Both are local task-branch commits, not pushed or merged.
+The Android conflict resolution preserves the upstream rule that only successful
+history navigation switches to Chat. New layout notes remain under Unreleased;
+upstream 0.3.0 notes and version numbers were preserved.
+
+iOS enlarged-text keyboard run `5d415e725a40` failed at approval review. The
+composer and Stop remained above the keyboard, but the un-targeted Development
+scroll selected another scroll region and did not move the approval card. Three
+new scroll-selection regressions fail on the old behavior and pass after excluding
+hidden, clipped and non-overflowing content (`build/adaptive-scroll-baseline` and
+`build/adaptive-scroll-fixed`). Short-pane scroll steps are bounded to a quarter
+of the visible viewport, up to the existing 44-point maximum. The live driver now
+checks each approval choice fully inside the actual visible card as it scrolls;
+it no longer assumes all wrapped rows fit simultaneously. The updated full
+keyboard journey is queued/running and must pass before this finding is closed.
+
+Closed the enlarged-text iOS keyboard finding after rebase: run `e65e3d9bde71`
+passes all six MCP-driven stages on iPhone 16 Pro/iOS 27.2 at
+`accessibility-large` (recorded body font: 33 points). The XCTest bundle reports
+1 passed, 0 failed, 0 skipped. The approval viewport is 146–224 points; Allow,
+Decline and Tell it what to do instead each become fully visible as separate
+48-point controls during scrolling. Stop remains 44×44. Draft preservation and
+zero remote mutations pass through repeated rotation and refocusing. Landscape,
+approval and portrait captures were visually reviewed. The owned simulator was
+shut down and deleted; the separate paired-output simulator belongs to another
+session and was left alone. Rotation-controller Python tests also pass (3 tests).
+
+The post-rebase Android unit gate passes: `:app:testDebugUnitTest`, 121 tests,
+0 failures/errors/skips, including the merged history-navigation regressions.
+
+Remaining after this checkpoint: finish the wide-tablet chat/history decision;
+review and match iOS recovery-banner behavior; exercise the newest appearance and
+navigation controls through live MCP; regenerate/review the updated Android
+screen matrix; run the mandatory full iPhone and 19-size iOS sweep; refresh the
+remaining desktop PR compatibility checks and release status. The complete
+screen-size audit is still in progress. Free disk is roughly 10 GiB, so the full
+gates require the shared-Mac resource policy; no other session's files or running
+simulator were removed to make room.
