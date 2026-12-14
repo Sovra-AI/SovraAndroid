@@ -6,7 +6,7 @@ whole journey works.
 
 ## Source baseline
 
-- Desktop: `Sovra-AI/SovraHarness`, latest inspected `51186d19` (refreshed from `e7c9ba1d`; details below).
+- Desktop: `Sovra-AI/SovraHarness`, latest inspected `50d9ad90` (0.16.1 release commit; refresh details below).
 - Android: updated to `a26f344` (0.3.0 history navigation and app version Settings card); task commit `1c5c372`.
 - iOS: `Sovra-AI/SovraiOSNative`, updated to `15f17f5` (0.3.0 history navigation and app version Settings card); task commit `bd6fc42`.
 - Shared transport pin: `fc1ae11bf59cb85b8b373c601e8639f90d90ef7d`.
@@ -317,3 +317,55 @@ remaining desktop PR compatibility checks and release status. The complete
 screen-size audit is still in progress. Free disk is roughly 10 GiB, so the full
 gates require the shared-Mac resource policy; no other session's files or running
 simulator were removed to make room.
+
+Tablet history follow-up: iOS `RemoteStore.fetchChats()` uses the desktop `data`
+operation and retains the last list on transient failures. Its split view reads
+`state.chats`, independent of whether the computer's sidebar is visible. Android
+has no corresponding records reader/state yet: `ChatsView` uses `chatList(snapshot)`
+and only remembers sidebar titles while mounted. Adding a wide history pane alone
+would therefore expose an empty list on some collapsed desktop layouts. Resolve
+that data parity and preserve draft/component identity before calling the tablet
+layout optimized; do not merely widen the current reading column.
+
+### Desktop refresh to 0.16.1
+
+Fetched `origin/main` at `50d9ad90181b3c2e33c785ac3c5572cb3659eba9`.
+#112 (Code service resources), #105 (connection search and GitHub approvals) and
+#94 (advanced sign-in) have landed. The remote-control wire/data source has no
+diff from the previously reviewed `51186d19`. The 15 changed Code observations
+are byte-identical to the previously checked #112 head `7ab64c94`.
+Both mobile worktrees now carry those exact current-main observations; their
+settings expectations include the additional `Agent: Project default` picker.
+Android's full unit gate against those checked-in observations passed: 121 tests,
+zero failures, errors or skips. The corresponding iOS run remains pending.
+
+#116 additionally lets the chat helper open Code based on meaning, including
+requests missed by the earlier word check. Both phone shells already watch the
+transition into Code and switch from Chat, suppressing the normal return-to-chat
+flow during that transition. This is source evidence; a real paired journey with
+the latest desktop remains outstanding.
+
+Open PRs now include #117 (simpler MCP setup and `/list-mcp`), #115 (GitHub plugin
+address parsing and inline feedback), #114 (private/local plugins), #111 (updates),
+#103 (voice), #101 (Chrome) and #96 (trust/new chat). The first three descriptions
+and changed-file lists were reviewed: they do not list remote wire changes.
+Their native phone journeys and current-head compatibility are not yet verified.
+The 0.16.1 commit is not proof that release publishing or installation succeeded.
+
+### Live Settings and recovery follow-up
+
+iOS baseline `build/adaptive-controls-live/64ebd3d8a6d5` exercised appearance
+choices at accessibility-large text (body 33 points), then failed the narrow
+recovery assertion: the message had 152 points of a 280-point banner, while
+Try now wrapped onto two lines in an 84 × 93-point button. The screenshot
+agrees. The new layout measures the message and action and stacks them when
+their natural row does not fit. The baseline is not a passing journey.
+
+The fixed live run `build/adaptive-controls-live/e8dcbdb42d65` passed (1 native
+test, zero failures or skips). The message gets 225 points; Try now is a
+129 × 56-point button on its own line. The screenshot was reviewed. Development
+MCP pressed the real button, and the native test confirmed exactly one callback
+and zero computer mutations. It also confirmed that Dark, Light and System were
+saved by the real Settings screen. Both owned simulators were shut down and
+deleted. This proves the focused journey at accessibility-large, not the full
+screen-size or maximum-Dynamic-Type matrix.
