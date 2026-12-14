@@ -337,7 +337,9 @@ are byte-identical to the previously checked #112 head `7ab64c94`.
 Both mobile worktrees now carry those exact current-main observations; their
 settings expectations include the additional `Agent: Project default` picker.
 Android's full unit gate against those checked-in observations passed: 121 tests,
-zero failures, errors or skips. The corresponding iOS run remains pending.
+zero failures, errors or skips. iOS Code, protocol, adaptive-control and development
+scroll regressions also passed: 42 tests, zero failures or skips, in
+`build/adaptive-current-checks/result.xcresult`.
 
 #116 additionally lets the chat helper open Code based on meaning, including
 requests missed by the earlier word check. Both phone shells already watch the
@@ -369,3 +371,14 @@ and zero computer mutations. It also confirmed that Dark, Light and System were
 saved by the real Settings screen. Both owned simulators were shut down and
 deleted. This proves the focused journey at accessibility-large, not the full
 screen-size or maximum-Dynamic-Type matrix.
+
+The same journey also passed at the largest Dynamic Type setting
+(`accessibility-extra-extra-extra-large`, measured body font 53 points):
+`build/adaptive-controls-live/08e82d3f55cf`, 1 native test, no failures or skips.
+The message has 228 points and the action is 181 × 74 points. Settings persisted
+all three choices and retry fired once without a computer mutation. Its screenshot
+was reviewed. The 42 selected regressions above ran afterward on that simulator;
+the wrapper then shut it down and deleted it. This remains a focused check, not a
+full window-size sweep. Two superseded accessibility-probe result bundles were
+removed from this worktree to reclaim space; their summaries and run logs remain
+under `build/adaptive-controls-baseline2` and `build/adaptive-controls-baseline3`.
