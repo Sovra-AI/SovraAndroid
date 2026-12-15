@@ -4,6 +4,7 @@
 Run through the shared heavy queue. Requires an installed AVD (or HISTORY_ANDROID_AVD).
 The test bundle supplies the fake desktop; no pairing link or personal data is used.
 """
+import argparse
 import base64
 import importlib.util
 import json
@@ -15,6 +16,10 @@ import subprocess
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
+parser = argparse.ArgumentParser()
+parser.add_argument("--tablet", action="store_true", help="Exercise history beside Chat and resize the real window")
+parser.add_argument("--font-scale", type=float, choices=[1.0, 2.0], default=1.0)
+args = parser.parse_args()
 OUT = ROOT / "build" / "history-mcp" / secrets.token_hex(6)
 OUT.mkdir(parents=True)
 SDK = Path(os.environ.get("ANDROID_HOME", Path.home() / "Library/Android/sdk"))
@@ -82,6 +87,20 @@ def click(label):
     return True
 
 
+def type_into(label, text):
+    _, rows = inspect()
+    target = next((row for row in rows if row["visible"] and row["enabled"] and row["label"] == label and row["role"] == "text_input"), None)
+    if target is None:
+        raise AssertionError(f"No visible input for {label}:\n{inspect()[0]}")
+    mcp("sovra_click", {"target": target["target"]})
+    inspect()
+    mcp("sovra_type", {"text": text})
+    inspect()
+    wait(lambda: "mInputShown=true" in adb("shell", "dumpsys", "input_method"), "Software keyboard did not appear")
+    adb("shell", "input", "keyevent", "BACK")
+    wait(lambda: "mInputShown=true" not in adb("shell", "dumpsys", "input_method"), "Software keyboard did not dismiss")
+
+
 def marker(name):
     result = subprocess.run([ADB, "-s", SERIAL, "shell", "run-as", bridge.PACKAGE, "test", "-f", f"files/history-mcp/{name}"], capture_output=True, timeout=10)
     return result.returncode == 0
@@ -95,6 +114,7 @@ def snapshot(name):
     (OUT / f"{name}.txt").write_text(inspect()[0])
     block = next(item for item in mcp("sovra_screenshot") if item["type"] == "image")
     (OUT / f"{name}.png").write_bytes(base64.b64decode(block["data"]))
+    (OUT / f"{name}-screen.png").write_bytes(subprocess.check_output([ADB, "-s", SERIAL, "exec-out", "screencap", "-p"], timeout=15))
 
 
 if SERIAL in run(ADB, "devices"):
@@ -114,6 +134,12 @@ try:
         result = subprocess.run([ADB, "-s", SERIAL, "shell", "getprop", "sys.boot_completed"], capture_output=True, text=True, timeout=10)
         return result.stdout.strip() == "1"
     wait(booted, "Owned Android emulator did not boot", 120)
+    adb("shell", "settings", "put", "system", "font_scale", str(args.font_scale))
+    adb("shell", "settings", "put", "secure", "show_ime_with_hard_keyboard", "1")
+    if args.tablet:
+        adb("shell", "wm", "density", "240")
+        adb("shell", "wm", "size", "2560x1600")
+    (OUT / "configuration.json").write_text(json.dumps({"tablet": args.tablet, "font_scale": args.font_scale}))
     adb("install", "-r", str(ROOT / "app/build/outputs/apk/debug/app-debug.apk"))
     adb("install", "-r", str(ROOT / "app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk"))
     os.environ["SOVRA_ANDROID_DEVICE"] = SERIAL
@@ -125,9 +151,26 @@ try:
     port = int(adb("forward", "tcp:0", f"tcp:{bridge.DEVICE_PORT}"))
     bridge.save_state(device, token, port)
     with (OUT / "test.log").open("w") as log:
-        process = subprocess.Popen([ADB, "-s", SERIAL, "shell", "am", "instrument", "-w", "-e", "history-mcp", "true", "-e", "class", "ai.sovra.remote.ui.HistoryNavigationMcpTest", f"{bridge.PACKAGE}.test/androidx.test.runner.AndroidJUnitRunner"], stdout=log, stderr=subprocess.STDOUT)
+        process = subprocess.Popen([ADB, "-s", SERIAL, "shell", "am", "instrument", "-w", "-e", "history-mcp", "true",
+                                    "-e", "adaptive-history", str(args.tablet).lower(), "-e", "class", "ai.sovra.remote.ui.HistoryNavigationMcpTest", f"{bridge.PACKAGE}.test/androidx.test.runner.AndroidJUnitRunner"], stdout=log, stderr=subprocess.STDOUT)
         wait(lambda: marker("ready"), "History fixture did not become ready", 90)
         snapshot("history")
+        if args.tablet:
+            wait(lambda: visible("Your chats"), "Wide window did not show history beside Chat")
+            type_into("Message to Sovra", "Keep this unfinished chat request")
+            type_into("Search your chats", "quiet")
+            wait(lambda: visible("Quiet café") and not visible("Plan the launch"), "Local search did not filter history")
+            snapshot("searched")
+            signal("searched")
+            wait(lambda: marker("search-checked"), "Native local-search checks did not complete")
+            if not click("Clear search"):
+                raise AssertionError("History search could not be cleared")
+            for stage, size, wide in [("narrow", "640x960", False), ("wide-again", "2560x1600", True)]:
+                adb("shell", "wm", "size", size)
+                signal(stage)
+                wait(lambda: marker(f"{stage}-checked"), f"Native resize checks did not complete: {stage}")
+                wait(lambda: visible("Your chats") == wide, f"History did not adapt: {stage}")
+                snapshot(stage)
         wait(lambda: click("Plan the launch"), "History row could not be clicked")
         wait(lambda: visible("A reply from the older chat.") and visible("Message to Sovra"), "The selected conversation did not appear")
         snapshot("opened")
@@ -146,6 +189,12 @@ try:
         raise AssertionError(f"Native assertions failed; see {OUT / 'test.log'}")
     print(f"Android history and visible failure passed through Development MCP. Evidence: {OUT}")
 finally:
+    if emulator is not None and emulator.poll() is None and process is not None:
+        try:
+            (OUT / "last-screen.png").write_bytes(subprocess.check_output([ADB, "-s", SERIAL, "exec-out", "screencap", "-p"], timeout=15))
+            (OUT / "windows.txt").write_text(adb("shell", "dumpsys", "window", "windows"))
+        except (subprocess.SubprocessError, OSError):
+            pass
     if process is not None and process.poll() is None:
         process.terminate()
         try:

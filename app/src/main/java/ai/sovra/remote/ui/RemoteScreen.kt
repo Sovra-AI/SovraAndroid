@@ -70,6 +70,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
@@ -216,6 +217,14 @@ fun RemoteScreen(store: RemoteStore, onSettings: () -> Unit, onUnpaired: () -> U
 
     val keyboard = WindowInsets.isImeVisible
     val select: (Tab) -> Unit = { tab = it }
+    val openSavedChat: (String) -> Unit = { title ->
+        store.launch {
+            if (store.perform { openConversation(it, title) }) {
+                tab = Tab.Chat
+                store.fetchChats()
+            }
+        }
+    }
 
     // Measure the usable pane after cutouts and system bars, including when the
     // connection page hides navigation. Keep the content at the same composition
@@ -223,6 +232,19 @@ fun RemoteScreen(store: RemoteStore, onSettings: () -> Unit, onUnpaired: () -> U
     BoxWithConstraints(Modifier.fillMaxSize().background(p.canvas).safeDrawingPadding()) {
         val wide = maxWidth >= Layout.WIDE.dp
         val tightKeyboard = keyboard && maxHeight < Layout.control * 5
+        val fontScale = LocalDensity.current.fontScale
+        val historyWidth = Layout.history * fontScale.coerceIn(1f, 1.5f)
+        val conversationMinimum = Layout.conversationMinimum * fontScale.coerceIn(1f, 1.25f)
+        val showHistory = tab == Tab.Chat && snapshot != null && !blocked &&
+            maxWidth >= Layout.navigationRail + Space.hair + Space.medium * 3 + historyWidth + conversationMinimum &&
+            maxHeight >= Layout.control * 5
+        LaunchedEffect(showHistory || tab == Tab.Chats, live) {
+            if (!live || !(showHistory || tab == Tab.Chats)) return@LaunchedEffect
+            while (true) {
+                store.fetchChats()
+                delay(10_000)
+            }
+        }
         Row(Modifier.fillMaxSize()) {
             if (wide && !blocked) NavRail(tab, select)
             Column(
@@ -231,7 +253,7 @@ fun RemoteScreen(store: RemoteStore, onSettings: () -> Unit, onUnpaired: () -> U
                     .fillMaxHeight()
                     .imePadding(),
             ) {
-                Readable(Modifier.weight(1f)) {
+                Readable(Modifier.weight(1f), maxWidth = if (showHistory) Layout.readable + historyWidth + Space.medium else Layout.readable) {
                     Column(
                         Modifier.fillMaxSize().padding(horizontal = Space.medium, vertical = if (tightKeyboard) Space.compact else Space.small),
                         verticalArrangement = Arrangement.spacedBy(if (tightKeyboard) Space.compact else 12.dp),
@@ -280,33 +302,48 @@ fun RemoteScreen(store: RemoteStore, onSettings: () -> Unit, onUnpaired: () -> U
                             }
                             Box(Modifier.weight(1f).alpha(if (live) 1f else 0.5f)) {
                                 when (tab) {
-                                    Tab.Chat -> ChatPanel(
-                                        store = store,
-                                        snapshot = snapshot,
-                                        live = live,
-                                        chosen = chosen,
-                                        onChosenUsed = { chosen = null },
-                                        onBrowseSkills = { tab = Tab.Skills },
-                                        onSkillSent = { skillSentAt = System.currentTimeMillis() },
-                                        onOpenedPage = { title ->
-                                            // A `/` command (like /help) opened one of Sovra's pages: show it.
-                                            pageTitle = title
-                                            skillSentAt = 0
-                                            tab = Tab.More
-                                        },
-                                        onScroll = scroll,
-                                    )
+                                    Tab.Chat -> Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(Space.medium)) {
+                                        if (showHistory) {
+                                            Column(Modifier.width(historyWidth).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
+                                                SText("Your chats", style = Type.sectionTitle)
+                                                ChatsView(snapshot, busy, openSavedChat,
+                                                    onSearch = { query -> store.launch { store.perform { searchChats(it, query) } } },
+                                                    onMore = { store.launch { store.perform { moreChats(it) } } },
+                                                    records = state.chats, loading = !state.hasReadChats, problem = state.chatsError,
+                                                    onReload = { store.launch { store.fetchChats() } })
+                                            }
+                                        }
+                                        // The composer remains at the same call site as the history pane yields.
+                                        Box(Modifier.weight(1f).fillMaxHeight()) {
+                                            ChatPanel(
+                                                store = store,
+                                                snapshot = snapshot,
+                                                live = live,
+                                                chosen = chosen,
+                                                onChosenUsed = { chosen = null },
+                                                onBrowseSkills = { tab = Tab.Skills },
+                                                onSkillSent = { skillSentAt = System.currentTimeMillis() },
+                                                onOpenedPage = { title ->
+                                                    // A `/` command opened one of Sovra's pages: show it.
+                                                    pageTitle = title
+                                                    skillSentAt = 0
+                                                    tab = Tab.More
+                                                },
+                                                onScroll = scroll,
+                                            )
+                                        }
+                                    }
                                     Tab.Code -> CodePanel(store = store, snapshot = snapshot, live = live, onScroll = scroll)
                                     Tab.Chats -> ChatsView(
                                         snapshot = snapshot,
                                         disabled = busy,
-                                        onOpen = { title ->
-                                            store.launch {
-                                                if (store.perform { openConversation(it, title) }) tab = Tab.Chat
-                                            }
-                                        },
+                                        onOpen = openSavedChat,
                                         onSearch = { query -> store.launch { store.perform { searchChats(it, query) } } },
                                         onMore = { store.launch { store.perform { moreChats(it) } } },
+                                        records = state.chats,
+                                        loading = !state.hasReadChats,
+                                        problem = state.chatsError,
+                                        onReload = { store.launch { store.fetchChats() } },
                                     )
                                     Tab.Skills -> SkillsView(
                                         skills = state.skills,
@@ -422,7 +459,7 @@ private fun NavRail(tab: Tab, onSelect: (Tab) -> Unit, modifier: Modifier = Modi
             // Five tabs do not fit a phone on its side: the logo steps aside there, and the
             // rail scrolls rather than cut a tab off.
             Column(
-                Modifier.fillMaxHeight().width(88.dp).verticalScroll(rememberScrollState()).padding(vertical = if (roomy) Space.medium else Space.compact),
+                Modifier.fillMaxHeight().width(Layout.navigationRail).verticalScroll(rememberScrollState()).padding(vertical = if (roomy) Space.medium else Space.compact),
                 verticalArrangement = Arrangement.spacedBy(if (roomy) Space.small else Space.hair),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {

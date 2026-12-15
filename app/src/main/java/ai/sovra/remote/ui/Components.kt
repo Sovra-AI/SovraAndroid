@@ -243,6 +243,7 @@ fun ListRow(
     hint: String? = null,
     icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
     chevron: Boolean = true,
+    selected: Boolean = false,
     onClick: () -> Unit,
 ) {
     val p = LocalPalette.current
@@ -252,8 +253,9 @@ fun ListRow(
             .fillMaxWidth()
             .heightIn(min = Layout.control + 12.dp)
             .clip(shape)
-            .background(p.surface)
+            .background(if (selected) p.selection else p.surface)
             .border(1.dp, p.border, shape)
+            .semantics { this.selected = selected }
             .alpha(if (enabled) 1f else 0.6f)
             .clickable(enabled = enabled, role = Role.Button, onClickLabel = hint, onClick = onClick)
             .padding(horizontal = Space.medium, vertical = 10.dp),
@@ -395,9 +397,9 @@ fun Logo(size: androidx.compose.ui.unit.Dp) {
 
 /** Keeps content at a comfortable reading width, centred, on any screen. */
 @Composable
-fun Readable(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+fun Readable(modifier: Modifier = Modifier, maxWidth: androidx.compose.ui.unit.Dp = Layout.readable, content: @Composable () -> Unit) {
     Box(modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
-        Box(Modifier.widthIn(max = Layout.readable).fillMaxWidth()) { content() }
+        Box(Modifier.widthIn(max = maxWidth).fillMaxWidth()) { content() }
     }
 }
 

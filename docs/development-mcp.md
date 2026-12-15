@@ -120,3 +120,10 @@ uses Development MCP to open history against a fake computer. It checks the sele
 and the visible error when opening fails. The emulator is stopped after the check. Screenshots,
 inspections and test logs are saved under `build/history-mcp/`. `HISTORY_ANDROID_AVD` can select
 an installed AVD; the runner refuses to use a device already occupying its emulator port.
+
+Add `--tablet` to start with history beside Chat, search records without changing the
+computer, resize the real window down to phone width and back, and check the unfinished
+draft before opening a conversation. Repeat with `--font-scale 2.0` for larger text.
+These display changes affect only the runner's disposable emulator data image. A passing
+run requires both Development MCP observations and the native test assertions; screenshots
+alone are not a pass.

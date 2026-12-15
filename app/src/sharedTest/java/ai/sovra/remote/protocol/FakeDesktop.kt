@@ -6,6 +6,7 @@
 package ai.sovra.remote.protocol
 
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -33,7 +34,9 @@ class FakeDesktop {
     /** A computer that names each view and answers "unchanged"; false is an older one. */
     var namesViews = false
     var unchangedReplies = 0
-    val generation = nonce()
+    var generation = nonce()
+    /** Null models a desktop predating records; otherwise replies by query kind. */
+    var records: Map<String, JsonElement>? = null
     val elements = mutableListOf<UiElement>()
     var revision = 1
     val delivered = mutableListOf<Input>()
@@ -112,8 +115,10 @@ class FakeDesktop {
             if (closed) throw TransportFailure(TransportFailureKind.Closed, "closed")
             val request = kotlinx.serialization.json.Json.parseToJsonElement(json).jsonObject
             val operation = request["operation"]!!.jsonObject
+            val op = operation["op"]!!.jsonPrimitive.content
             val action = (operation["request"] as? JsonObject)?.get("action")?.jsonPrimitive?.content
-            requests += if (action != null) "control:$action" else operation["op"]!!.jsonPrimitive.content
+                ?: (operation["query"] as? JsonObject)?.get("kind")?.jsonPrimitive?.content
+            requests += if (action != null) "$op:$action" else op
             if (action != null) sequences += operation["sequence"]!!.jsonPrimitive.int
             val reply = handle(request)
             if (dropReplyFor != null && action == dropReplyFor) {
@@ -150,14 +155,19 @@ class FakeDesktop {
                     address?.let { put("address", it.toJson()) }
                 }
             }
+            // A server predating `data` cannot decode it and never consumes a sequence.
+            if (op["op"]!!.jsonPrimitive.content == "data" && records == null) return error("invalid_request")
             val current = session
             val sequence = op["sequence"]!!.jsonPrimitive.int
             if (current == null || op["generation"]!!.jsonPrimitive.content != current.first ||
                 op["session"]!!.jsonPrimitive.content != current.second || sequence != current.third
             ) return error("stale_session")
             session = current.copy(third = current.third + 1)
-            // This fixture models older desktops, which explicitly reject the data operation.
-            if (op["op"]!!.jsonPrimitive.content == "data") return error("invalid_request")
+            if (op["op"]!!.jsonPrimitive.content == "data") {
+                val kind = op["query"]!!.jsonObject["kind"]!!.jsonPrimitive.content
+                val value = records?.get(kind) ?: return error("invalid_request")
+                return buildJsonObject { put("status", "result"); put("value", value) }
+            }
             val action = op["request"]!!.jsonObject
             return when (action["action"]!!.jsonPrimitive.content) {
                 "inspect" -> buildJsonObject {

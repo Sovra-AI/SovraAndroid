@@ -123,6 +123,9 @@ object Layout {
     val compactControl = 36.dp
     /** Widest a column of text and controls grows on tablets, foldables and landscape. */
     val readable = 640.dp
+    val navigationRail = 88.dp
+    val history = 280.dp
+    val conversationMinimum = 480.dp
     /** From this width (dp) the tabs move to a side rail. */
     const val WIDE = 600
 }

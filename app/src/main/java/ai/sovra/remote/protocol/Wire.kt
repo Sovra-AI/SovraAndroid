@@ -91,7 +91,7 @@ sealed interface RemoteOperation {
     data class Pair(val secret: String, val name: String) : RemoteOperation
     data object Hello : RemoteOperation
     data class Workspace(val generation: String, val session: String, val sequence: Int, val request: WorkspaceOperation): RemoteOperation
-    data class Skills(val generation: String, val session: String, val sequence: Int): RemoteOperation
+    data class Data(val generation: String, val session: String, val sequence: Int, val query: DataQuery): RemoteOperation
     data class Control(
         val generation: String,
         val session: String,
@@ -108,9 +108,9 @@ sealed interface RemoteOperation {
                 put("op", "workspace"); put("generation", operation.generation); put("session", operation.session)
                 put("sequence", operation.sequence); put("request", operation.request.toJson())
             }
-            is Skills -> {
+            is Data -> {
                 put("op", "data"); put("generation", operation.generation); put("session", operation.session)
-                put("sequence", operation.sequence); put("query", buildJsonObject { put("kind", "skills") })
+                put("sequence", operation.sequence); put("query", operation.query.toJson())
             }
             is Control -> {
                 put("op", "control")

@@ -11,6 +11,7 @@ import ai.sovra.remote.data.Storage
 import ai.sovra.remote.protocol.FakeDesktop
 import ai.sovra.remote.protocol.CodeFixtures
 import ai.sovra.remote.protocol.desktopAddress
+import kotlinx.serialization.json.Json
 import android.content.Context
 import android.graphics.Bitmap
 import java.io.File
@@ -155,6 +156,7 @@ class AdaptiveLayoutTest {
         val desktop = FakeDesktop().apply {
             paired = true
             element("composer", "Message Sovra", "MultilineTextInput")
+            records = mapOf("chats" to Json.parseToJsonElement("""{"chats":[{"id":"cafe","title":"Quiet café","kind":"chat","pinned":false,"updated_at_ms":1,"preview":"Book a quiet table","messages":2}],"total":1,"open":"cafe"}"""))
         }
         val storage = Storage(context)
         assertTrue(storage.saveDesktop(SavedDesktop(desktopAddress, "Layout test", 1)))
@@ -171,12 +173,22 @@ class AdaptiveLayoutTest {
             }
             compose.waitUntil(10_000) { store.state.value.snapshot != null }
             val draft = "Keep this unfinished message while I resize"
+            val wideHistoryFits = base.resources.configuration.screenWidthDp >= 900 &&
+                base.resources.configuration.fontScale <= 1.1f
             compose.onNodeWithContentDescription("Message to Sovra").performTextInput(draft)
-            for (width in listOf(800, 320, 800, 320)) {
+            for (width in listOf(800, 1200, 320, 1200, 320)) {
                 compose.runOnUiThread { paneWidth = width }
                 compose.onNodeWithContentDescription("Message to Sovra").assertTextEquals(draft)
+                if (width == 1200) {
+                    if (wideHistoryFits) {
+                        compose.waitUntil(10_000) { store.state.value.chats != null }
+                        compose.onNodeWithText("Quiet café").assertExists()
+                        compose.onNodeWithContentDescription("Search your chats").performTextInput("CAFE quiet")
+                        compose.onNodeWithText("Quiet café").assertExists()
+                    }
+                } else compose.onNodeWithText("Your chats").assertDoesNotExist()
             }
-            assertTrue("Resizing must not send the draft", desktop.delivered.isEmpty())
+            assertTrue("Resizing and local history search must not send the draft or mutate the computer", desktop.delivered.isEmpty())
         } finally {
             compose.runOnUiThread { store.stopLive() }
             base.getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear().commit()

@@ -72,8 +72,9 @@ class WorkspaceContinuityTest {
         val quarterTurn = initialRotation == Surface.ROTATION_90 || initialRotation == Surface.ROTATION_270
         val naturalLandscape = (activity.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) != quarterTurn
         try {
-            // Android 16+ ignores app orientation requests on tablets. Rotate the
-            // display as a person would, and still verify the actual configuration.
+            // Let the matrix's actual display profile choose its starting orientation.
+            // A portrait request would keep compact screens in portrait and prevent the
+            // display rotation below from delivering a real Activity configuration change.
             compose.runOnUiThread { activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
             shell("settings put system accelerometer_rotation 0")
             compose.waitUntil(15_000) { browser() != null }
@@ -91,6 +92,8 @@ class WorkspaceContinuityTest {
                 val landscape = expected == Configuration.ORIENTATION_LANDSCAPE
                 val rotation = if (landscape == naturalLandscape) Surface.ROTATION_0 else Surface.ROTATION_90
                 shell("settings put system user_rotation $rotation")
+                shell("cmd window user-rotation -d 0 lock $rotation")
+                compose.waitUntil(15_000) { compose.activity.window.decorView.display.rotation == rotation }
                 compose.waitUntil(15_000) { compose.activity.resources.configuration.orientation == expected }
                 compose.waitForIdle()
                 assertSame("Rotation must retain the Activity hosting the workspace", activity, compose.activity)
@@ -106,6 +109,7 @@ class WorkspaceContinuityTest {
         } finally {
             shell("settings put system user_rotation $originalRotation")
             shell("settings put system accelerometer_rotation $originalAutoRotation")
+            shell(if (originalAutoRotation == 1) "cmd window user-rotation -d 0 free" else "cmd window user-rotation -d 0 lock $originalRotation")
             compose.runOnUiThread { activity.setContent {}; store.stopLive() }
             context.getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear().commit()
             control.deleteRecursively()

@@ -22,6 +22,10 @@ class ProtocolTest {
             compact(fixture("inspect-request.json")),
             encodeRequest(RemoteOperation.Control("01".repeat(32), "03".repeat(32), 1, null, UiRequest.Inspect)),
         )
+        assertEquals(
+            compact(fixture("data-request.json")),
+            encodeRequest(RemoteOperation.Data("01".repeat(32), "03".repeat(32), 2, DataQuery.Messages("chat-42", 150, 50))),
+        )
     }
 
     @Test

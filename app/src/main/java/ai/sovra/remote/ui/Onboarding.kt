@@ -78,7 +78,10 @@ fun OnboardingScreen(onDone: () -> Unit) {
                 Readable(Modifier.fillMaxSize()) {
                     Column(
                         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Space.large),
-                        verticalArrangement = Arrangement.spacedBy(Space.large, Alignment.CenterVertically),
+                        verticalArrangement = Arrangement.spacedBy(
+                            Space.large,
+                            if (maxHeight < 320.dp * LocalDensity.current.fontScale) Alignment.Top else Alignment.CenterVertically,
+                        ),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         if (showIllustration) Box(
@@ -91,7 +94,7 @@ fun OnboardingScreen(onDone: () -> Unit) {
                 }
             }
         }
-        Readable {
+        Readable(Modifier.verticalScroll(rememberScrollState())) {
             Column(Modifier.padding(Space.large), verticalArrangement = Arrangement.spacedBy(Space.large), horizontalAlignment = Alignment.CenterHorizontally) {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(Space.small),

@@ -6,7 +6,7 @@ whole journey works.
 
 ## Source baseline
 
-- Desktop: `Sovra-AI/SovraHarness`, latest inspected `50d9ad90` (0.16.1 release commit; refresh details below).
+- Desktop: `Sovra-AI/SovraHarness`, latest inspected `8fc555e8` (0.16.2 release preparation commit; see latest refresh below).
 - Android: updated to `a26f344` (0.3.0 history navigation and app version Settings card); task commit `1c5c372`.
 - iOS: `Sovra-AI/SovraiOSNative`, updated to `15f17f5` (0.3.0 history navigation and app version Settings card); task commit `bd6fc42`.
 - Shared transport pin: `fc1ae11bf59cb85b8b373c601e8639f90d90ef7d`.
@@ -15,13 +15,10 @@ The desktop owns the accessible controls and remote protocol. The phones render
 native screens and send revision-guarded actions. Layout changes must preserve
 drafts, selection and the connection, and must not replay remote mutations.
 
-Pending desktop PRs at inspection: #112 adds Code terminal and service resources;
-#111 changes update notifications; #105 adds connection search and GitHub approval
-flows; #103 changes voice playback; #101 adds Chrome browsing; #96 changes trust
-boundaries and new-chat focus; #94 changes advanced sign-in. CI-only #113 has since merged.
-Their descriptions were reviewed; full compatibility verification is outstanding.
-Android #18 and native iOS #10 have now landed. Both task branches were rebased
-onto those changes; post-rebase validation remains in progress.
+The latest open desktop PRs are #118, #115, #114, #111, #103, #101 and #96.
+Their current changes and compatibility with the 0.16.2 phone protocol are reviewed
+below. Both mobile repositories currently have no open PRs. Android #18 and native
+iOS #10 have landed; both task branches include those changes.
 
 ## Findings and evidence
 
@@ -318,14 +315,13 @@ screen-size audit is still in progress. Free disk is roughly 10 GiB, so the full
 gates require the shared-Mac resource policy; no other session's files or running
 simulator were removed to make room.
 
-Tablet history follow-up: iOS `RemoteStore.fetchChats()` uses the desktop `data`
-operation and retains the last list on transient failures. Its split view reads
-`state.chats`, independent of whether the computer's sidebar is visible. Android
-has no corresponding records reader/state yet: `ChatsView` uses `chatList(snapshot)`
-and only remembers sidebar titles while mounted. Adding a wide history pane alone
-would therefore expose an empty list on some collapsed desktop layouts. Resolve
-that data parity and preserve draft/component identity before calling the tablet
-layout optimized; do not merely widen the current reading column.
+Tablet history follow-up: both apps now read the desktop's `data` records rather
+than relying on the computer's visible sidebar. iOS `RemoteStore.fetchChats()` and
+Android's records reader retain the last usable list through transient failures.
+Both tablet Chat layouts can show history beside the current conversation when the
+available pane and text scale leave enough room. The Android matrix and native MCP
+resizing journey remain final checks for the new pane; do not infer full coverage
+from a wider screenshot alone.
 
 ### Desktop refresh to 0.16.1
 
@@ -347,11 +343,16 @@ transition into Code and switch from Chat, suppressing the normal return-to-chat
 flow during that transition. This is source evidence; a real paired journey with
 the latest desktop remains outstanding.
 
-Open PRs now include #117 (simpler MCP setup and `/list-mcp`), #115 (GitHub plugin
+The latest open desktop PRs are #118 (detected dictation language), #115 (GitHub
 address parsing and inline feedback), #114 (private/local plugins), #111 (updates),
-#103 (voice), #101 (Chrome) and #96 (trust/new chat). The first three descriptions
-and changed-file lists were reviewed: they do not list remote wire changes.
-Their native phone journeys and current-head compatibility are not yet verified.
+#103 (read aloud), #101 (visible Chrome) and #96 (trust boundaries/New Chat focus).
+No open PRs were listed for either mobile repository. The PR file lists show no
+remote wire edits, but desktop journeys and mobile compatibility are separate
+questions. Outstanding evidence in the PR descriptions includes #96's live New
+Chat focus check; #101's current-head CI and browser journey; #103's current-head
+CI and live playback; #114's signed-in private-GitHub journey; and #118's current
+full CI and live verification. These are recorded as review follow-ups, not as
+claims that the phone changes break those features.
 The 0.16.1 commit is not proof that release publishing or installation succeeded.
 
 ### Live Settings and recovery follow-up
@@ -382,3 +383,105 @@ the wrapper then shut it down and deleted it. This remains a focused check, not 
 full window-size sweep. Two superseded accessibility-probe result bundles were
 removed from this worktree to reclaim space; their summaries and run logs remain
 under `build/adaptive-controls-baseline2` and `build/adaptive-controls-baseline3`.
+
+### Tablet history implementation and full-gate follow-up
+
+Android work in progress now adds the desktop records reader for chat lists,
+including strict decoding, local accent-insensitive search, per-activation support
+detection and a renewed session before falling back on older computers. A wide
+Chat pane puts history beside its existing readable conversation column. The
+history width and minimum conversation width grow with text size; the composer
+stays at one composition location as history yields. Initial loading and retry
+states avoid presenting a failed read as an empty list. The current unit suite passes all 128 tests, and the instrumented APK builds.
+The live history driver now supports tablet resizing and 200% text.
+
+The default-text tablet journey passed through Development MCP in
+`build/history-mcp/689e7a0b3280` (one native test, no failures). It searched records
+while the desktop sidebar was collapsed, kept the exact unfinished message through
+640 × 960 and 2560 × 1600 pixel windows, opened the chosen chat, and retained history
+with a visible error when opening failed. Native assertions verified no computer
+input during local search or resizing. The app capture after returning wide was
+reviewed; a full emulator capture at that instant still showed a stale resized
+frame, so it is not visual proof of the settled display. A preceding attempt
+(`6cc70915d263`) failed because Development MCP observed zero focused elements;
+the unchanged rerun passed. The cause of that transient failure is not established.
+The same full live journey passed at 200% text in
+`build/history-mcp/2a90a5d1d39b` (one native test, zero failures). Its tablet history
+column remained readable at 2560 × 1600, local search returned only Quiet café,
+and the unfinished composer text survived resizing and chat navigation. Both the
+app and full emulator screenshots were reviewed. The first five-size instrumented matrix completed. Small portrait and phone
+portrait passed all 11 tests. Short landscape, tablet portrait and tablet landscape
+reported failures. In short landscape the last onboarding page showed its action
+but clipped its heading; this led to making the bottom controls independently
+scrollable. The tablet cases timed out before the production workspace browser
+appeared because the test assumed the fixed portrait display would rotate in
+response to an app orientation request. The fixture now picks a portrait request
+on compact displays and keeps tablet rotation in the test's real display controls.
+The opt-in keyboard journey was skipped because this gallery run did not supply
+its native MCP signal. The full matrix is queued again after these fixes.
+
+The new full iOS sweep started on `d20f411`, using one disposable simulator at a
+time. iPad mini A17 Pro passed 159 tests with four opt-in skips (keyboard MCP,
+recovery MCP, Duo workspace transitions and history MCP). Its landscape Chat
+and Settings images were reviewed. iPad mini A20 Pro also completed successfully.
+The 9th-generation iPad failed `WorkspaceDevTest` at line 18: its five-second
+HTML-readiness assertion expired during WebKit startup; the later control and
+stale-target assertions passed. The fourth size was interrupted so this failed
+gate could be fixed. Its owned simulator was deleted; this is not a passing
+19-size gate.
+
+The iOS test fixture now waits for the actual navigation delegate completion,
+reports navigation errors, keeps a 30-second deadline, and verifies the loaded
+input before testing controls. It has not yet been rerun. The complete native
+matrix remains required after validation of this fixture correction.
+
+### Latest harness refresh (14 December)
+
+GitHub main is now `8fc555e8fd15cfecc67dbb2a9f8fb24548a1fdad`, the
+0.16.2 release preparation commit. Its only preceding change since the reviewed
+0.16.1 base is `bfae2bb6` (simpler MCP setup and listing servers from chat, #117).
+The compare contains no remote-control wire or phone fixture changes. PR #117
+is reported closed with no merge commit in its PR metadata; the implementation
+is nevertheless on main under the commit above. The latest published GitHub Release
+is still v0.14.0 (13 December); main at 0.16.2 is not evidence of a published
+download. The published v0.14.0 source already has the same `DataQuery::Chats`
+request and response fields used by both phone apps; the open #111 PR adds a
+separate Notifications query, which these clients do not send. The installed
+`/Applications/SovraHarness.app` is 0.11.0 and has no
+Development MCP process. It is already running, so this audit did not replace it
+or start a second desktop GUI; a live phone pairing against the current desktop
+source remains unverified.
+
+Open PR #118 (`20038dfb`) adds detected dictation language and voice controls.
+Its changed files cover voice core/runtime and desktop Chat/Code/composer views;
+no remote-control wire file is listed. The latest PR query on 14 December shows
+#118 CI pending/BLOCKED, #115 and #103 CI passing/CLEAN, #114 CI failing/BLOCKED,
+#111 pending/DIRTY, and #101 CI passing/DIRTY and #96 CI failing/DIRTY. PR #111
+adds a separate Notifications data query and fixture; it does not change the
+Chats request used by either phone. The other listed desktop PRs add private/local
+plugins, read-aloud, visible Chrome browsing, and trust-boundary/focus changes.
+No open PRs were found in either mobile repository. Status came from read-only
+GitHub CLI queries, not the issue connector.
+
+
+The full Android gallery exposed an onboarding title clipped in short landscape;
+the gallery's primary action remained visible. The footer now scrolls in its own
+pane, keeping navigation available while allowing the page indicators/action to
+move into view. The six-profile Android matrix now passes: small portrait (640 ×
+960, 200% text), phone portrait (720 × 1280), short landscape (1280 × 720, 200%),
+tablet portrait (1600 × 2560), tablet landscape (2560 × 1600), and tablet landscape
+at 200% text. Each profile captured the applicable screen gallery; short landscape
+has 50 captures because the compact layout cannot reach the Code settings choice
+row in the screenshot driver. Tablet
+screenshots show readable Code approval and Settings at 200% text, and the tablet
+Chat history/composer journey passed at both default and 200% text via Development
+MCP.
+
+The iPad 9 WebKit regression passed on iOS 27.2 with real navigation completion.
+The full one-simulator-at-a-time sweep then passed on all 19 distinct iPhone/iPad
+screen sizes. Each profile passed 159 tests with 0 failures and 4 expected skips;
+the consolidated outcomes are in `build/devices/27.2/summary.json`. The first
+11-inch M5 run exposed a slow WKWebView navigation in the test fixture, which had
+been unattached to a window. The fixture now loads in a visible test window with a
+90-second bound; a rebuilt full M5 run passed, with navigation completing in 4.5
+seconds. `PRESERVE_GALLERY=1` lets a focused rerun retain the other size captures.

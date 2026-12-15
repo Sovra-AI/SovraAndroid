@@ -8,6 +8,11 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ## [Unreleased]
 
+### Added
+
+- Wide Chat windows show searchable history beside the conversation. The history pane yields when the window or text size needs more room, without replacing the chat composer during resizing.
+- Chat lists read the computer's saved records independently of its sidebar, matching iOS. Search is local, failed refreshes keep the last list, and older computers retain the sidebar fallback.
+
 ### Fixed
 
 - Recovery banners and appearance choices adapt to large text in narrow panes. Navigation keeps Chats readable, and the first-use tour prioritizes its explanation in short landscape windows.
