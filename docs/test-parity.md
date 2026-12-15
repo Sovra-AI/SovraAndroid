@@ -88,3 +88,12 @@ SovraiOS-only: the two store tests in `src/state/__tests__/remote.test.ts` (fail
 counted and the route is reported; "Try now" never starts a second try). `RemoteStore` here
 needs an Android `Context` for its storage, so its progress logic was checked on the emulator
 instead; the wording it shows is covered by `ConnectionStatusTest`.
+
+History navigation regressions are mirrored in both apps' `ReadersTest`: expand a collapsed
+computer sidebar, stop if it does not open, never replay an expansion whose reply was lost,
+and find saved conversations hidden by the Chats/Scheduled filter. Both screen galleries
+also tap a history row and check that the requested messages appear. The iOS case starts
+in the Chat tab’s compact sidebar and checks that selection reveals the conversation.
+
+`HistoryNavigationMcpTest`, driven by `scripts/test-history.py`, verifies Android history
+through Development MCP against a fake computer, including visible failure recovery.

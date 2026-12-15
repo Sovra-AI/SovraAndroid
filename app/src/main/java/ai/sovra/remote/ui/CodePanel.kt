@@ -11,7 +11,10 @@
 package ai.sovra.remote.ui
 
 import ai.sovra.remote.data.RemoteStore
+import ai.sovra.remote.protocol.CODE_MODELS
 import ai.sovra.remote.protocol.CodeAnswer
+import ai.sovra.remote.protocol.ModelChoices
+import ai.sovra.remote.protocol.SETTING_MODEL
 import ai.sovra.remote.protocol.CodeChange
 import ai.sovra.remote.protocol.CodeComposer
 import ai.sovra.remote.protocol.CodeConversation
@@ -26,9 +29,11 @@ import ai.sovra.remote.protocol.CodeViewer
 import ai.sovra.remote.protocol.CodeWorking
 import ai.sovra.remote.protocol.InspectResult
 import ai.sovra.remote.protocol.Intent
+import ai.sovra.remote.protocol.PageItem
 import ai.sovra.remote.protocol.PlanItem
 import ai.sovra.remote.protocol.SovraPage
 import ai.sovra.remote.protocol.UiElement
+import ai.sovra.remote.protocol.codeModelChoices
 import ai.sovra.remote.protocol.codePanel
 import ai.sovra.remote.protocol.chooseInCode
 import ai.sovra.remote.protocol.closePickerInCode
@@ -224,7 +229,10 @@ fun CodePanel(
                         if (group != null) shown = true else if (shown) pane = CodePane.Talk
                     }
                     if (group == null) Waiting("Opening this project’s settings…", spinning = true)
-                    else Settings(store, remember(snapshot) { codePanel(snapshot, group, "Project settings") }, busy, press, onScroll, leaveMore)
+                    else Settings(
+                        store, remember(snapshot) { codePanel(snapshot, group, "Project settings") },
+                        remember(snapshot) { codeModelChoices(snapshot.elements) }, busy, press, onScroll, leaveMore,
+                    )
                 }
             }
         }
@@ -811,13 +819,33 @@ private fun Pill(icon: ImageVector, label: String, hint: String, enabled: Boolea
 // The project's settings
 // ---------------------------------------------------------------------------------------
 
+/** The model's own buttons are shown on the choice card, so the settings list does not repeat them. */
+private fun withoutModelButtons(page: SovraPage, models: ModelChoices?): SovraPage {
+    if (models == null || !models.open) return page
+    val hide = buildSet {
+        models.choices.forEach { add(it.element.target) }
+        models.more?.target?.let { add(it) }
+        models.opener?.target?.let { add(it) }
+    }
+    return page.copy(items = page.items.filter { item -> item !is PageItem.Action || item.element.target !in hide })
+}
+
 /**
- * The project's settings as Sovra shows them. A picker (the model, the language, how much
- * the helper thinks) says what it is set to; tapping it asks for the new choice here,
- * because Sovra does not tell a phone what an open picker offers.
+ * The project's settings as Sovra shows them. A picker for the language, how much the
+ * helper thinks, who does the coding, or which board says what it is set to; tapping it
+ * asks for the new choice here, because Sovra does not tell a phone what that picker
+ * offers. The Code model's names are buttons, so that one is a list to tap.
  */
 @Composable
-private fun Settings(store: RemoteStore, page: SovraPage, busy: Boolean, press: (UiElement) -> Unit, onScroll: (UiElement, Int) -> Unit, onBack: () -> Unit) {
+private fun Settings(
+    store: RemoteStore,
+    page: SovraPage,
+    models: ModelChoices?,
+    busy: Boolean,
+    press: (UiElement) -> Unit,
+    onScroll: (UiElement, Int) -> Unit,
+    onBack: () -> Unit,
+) {
     var picking by remember { mutableStateOf<CodeSetting?>(null) }
     var choice by rememberSaveable { mutableStateOf("") }
     val cancel: () -> Unit = {
@@ -825,14 +853,26 @@ private fun Settings(store: RemoteStore, page: SovraPage, busy: Boolean, press: 
         choice = ""
         store.launch { store.perform { closePickerInCode(it) } }
     }
+    val tapped: (UiElement) -> Unit = { element ->
+        val setting = codeSetting(element)
+        if (setting != null && setting.name == SETTING_MODEL && models != null && (models.opener != null || models.open)) {
+            if (!models.open) models.opener?.let(press)
+        } else if (setting != null) {
+            picking = setting
+            choice = ""
+        } else {
+            press(element)
+        }
+    }
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
             PageView(
-                store, page, busy,
-                press = { element -> codeSetting(element)?.let { picking = it; choice = "" } ?: press(element) },
+                store, withoutModelButtons(page, models), busy,
+                press = tapped,
                 opened = "Project settings", onBack = { if (picking != null) cancel(); onBack() }, onScroll = onScroll, backLabel = "Back to the conversation",
             )
         }
+        if (models != null && models.open) ModelChoiceCard(store, models, CODE_MODELS, busy)
         picking?.let { setting ->
             Card {
                 SText(setting.name, Modifier.semantics { heading() }, style = Type.label)

@@ -6,9 +6,11 @@
 package ai.sovra.remote.ui
 
 import ai.sovra.remote.data.RemoteStore
+import ai.sovra.remote.protocol.CHAT_MODELS
 import ai.sovra.remote.protocol.InspectResult
 import ai.sovra.remote.protocol.Skill
 import ai.sovra.remote.protocol.UiElement
+import ai.sovra.remote.protocol.chatModelChoices
 import ai.sovra.remote.protocol.conversationArea
 import ai.sovra.remote.protocol.explainNotice
 import ai.sovra.remote.protocol.findComposer
@@ -266,6 +268,8 @@ fun ChatPanel(
                 }
             }
         }
+
+        chatModelChoices(snapshot.elements)?.let { models -> ModelChoiceCard(store, models, CHAT_MODELS, busy = !live) }
 
         val shape = RoundedCornerShape(Radius.panel)
         Column(

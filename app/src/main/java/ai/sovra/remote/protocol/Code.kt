@@ -41,6 +41,17 @@ private const val SEND_ANSWERS = "Send answers"
 private const val ALWAYS = "Always allow: "
 private const val CLOSE_SETTINGS_LABEL = "Close More"
 private const val MODE_BUTTON_SUFFIX = ". Choose how much the helper asks before it acts"
+/** Names from SovraHarness `docs/remote-control.md`: the chat model and the Code model's list. */
+const val NO_CHAT_MODEL = "No chat model yet"
+const val CHAT_MODELS = "Chat models"
+const val CHANGE_CHAT_SUFFIX = ". Change the chat model"
+const val CANCEL_MODEL_CHANGE = "Cancel change"
+const val NO_OTHER_MODELS = "No other models are listed yet."
+const val CODE_MODELS = "Code session models"
+const val CHANGE_CODE_MODEL = "Change the Code model"
+const val SHOW_MORE_MODELS = "Show more models"
+const val SETTING_MODEL = "Code session model"
+const val CHAT_MODEL = "Use the chat model"
 /** Ends a name or text Sovra had to cut. */
 private const val CUT_MARK = '…'
 
@@ -638,6 +649,52 @@ fun codeSetting(element: UiElement): CodeSetting? {
     if (label.isEmpty()) return null
     val at = label.indexOf(": ")
     return if (at < 0) CodeSetting(label, null, element) else CodeSetting(label.substring(0, at), label.substring(at + 2), element)
+}
+
+/** The chat model, or the Code project's model: the name in use and the names a person can tap. */
+data class ModelChoices(
+    /** The model in use, in the words the computer uses for it. */
+    val current: String?,
+    /** Opens the list, or `Cancel change` while the list is open. */
+    val opener: UiElement?,
+    /** Each name is the button's whole label. Nothing is split on ": ". */
+    val choices: List<CodeChoice>,
+    /** Set when the computer has no other model to offer. */
+    val empty: String?,
+    /** The next page of names, when the list is longer than one page. */
+    val more: UiElement?,
+    val open: Boolean,
+)
+
+/** The chat composer's model: closed, the chip is `<name>. Change the chat model`. */
+fun chatModelChoices(elements: List<UiElement>): ModelChoices? =
+    modelList(elements, CHAT_MODELS) { it.label?.endsWith(CHANGE_CHAT_SUFFIX) == true }
+
+/** The Code project's model, from the list under More. `Use the chat model` is one of the names. */
+fun codeModelChoices(elements: List<UiElement>): ModelChoices? =
+    modelList(elements, CODE_MODELS) { it.label == CHANGE_CODE_MODEL }
+
+/**
+ * A model list is a radio group of named buttons. A note inside it is the empty sentence.
+ * The settings reader drops notes, so this looks at the group itself.
+ */
+private fun modelList(elements: List<UiElement>, groupName: String, closed: (UiElement) -> Boolean): ModelChoices? {
+    val group = part(elements, "RadioGroup", groupName)
+    if (group != null) {
+        val buttons = elements.filter { it.visible && it.role == "Button" && contains(group, it) && !it.label.isNullOrBlank() }
+            .sortedWith(readingOrder)
+        val more = buttons.firstOrNull { it.label == SHOW_MORE_MODELS }
+        val choices = buttons.filter { it.label != SHOW_MORE_MODELS }.map { CodeChoice(it.named(), it, it.checked == true) }
+        val empty = elements.firstOrNull { it.visible && it.role == "Note" && it.label == NO_OTHER_MODELS && contains(group, it) }?.label
+        // Cancel sits outside the group. The nearest one belongs to this list.
+        val opener = elements.filter { it.visible && it.role == "Button" && it.label == CANCEL_MODEL_CHANGE && !contains(group, it) }
+            .minByOrNull { kotlin.math.abs(it.bounds.y - group.bounds.y) }
+        return ModelChoices(choices.firstOrNull { it.chosen }?.label, opener, choices, empty, more, true)
+    }
+    val opener = elements.firstOrNull { it.visible && it.role == "Button" && closed(it) } ?: return null
+    val label = opener.label.orEmpty()
+    val current = if (label.endsWith(CHANGE_CHAT_SUFFIX)) label.removeSuffix(CHANGE_CHAT_SUFFIX) else null
+    return ModelChoices(current, opener, emptyList(), null, null, false)
 }
 
 /**

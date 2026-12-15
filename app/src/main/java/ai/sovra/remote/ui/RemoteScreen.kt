@@ -299,8 +299,9 @@ fun RemoteScreen(store: RemoteStore, onSettings: () -> Unit, onUnpaired: () -> U
                                     snapshot = snapshot,
                                     disabled = busy,
                                     onOpen = { title ->
-                                        tab = Tab.Chat
-                                        store.launch { store.perform { openConversation(it, title) } }
+                                        store.launch {
+                                            if (store.perform { openConversation(it, title) }) tab = Tab.Chat
+                                        }
                                     },
                                     onSearch = { query -> store.launch { store.perform { searchChats(it, query) } } },
                                     onMore = { store.launch { store.perform { moreChats(it) } } },

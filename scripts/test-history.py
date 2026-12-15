@@ -1,0 +1,172 @@
+#!/usr/bin/env python3
+"""Verify Android history through Development MCP in an isolated emulator data image.
+
+Run through the shared heavy queue. Requires an installed AVD (or HISTORY_ANDROID_AVD).
+The test bundle supplies the fake desktop; no pairing link or personal data is used.
+"""
+import base64
+import importlib.util
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import subprocess
+import time
+
+ROOT = Path(__file__).resolve().parents[1]
+OUT = ROOT / "build" / "history-mcp" / secrets.token_hex(6)
+OUT.mkdir(parents=True)
+SDK = Path(os.environ.get("ANDROID_HOME", Path.home() / "Library/Android/sdk"))
+os.environ.setdefault("ANDROID_HOME", str(SDK))
+ADB = str(SDK / "platform-tools/adb")
+EMULATOR = str(SDK / "emulator/emulator")
+SERIAL = "emulator-5580"
+spec = importlib.util.spec_from_file_location("bridge", ROOT / "tools/development-mcp/sovra_android_development_mcp.py")
+bridge = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(bridge)
+process = None
+emulator = None
+port = None
+
+
+def run(*args):
+    return subprocess.check_output(args, text=True, timeout=120).strip()
+
+
+def adb(*args):
+    return run(ADB, "-s", SERIAL, *args)
+
+
+def wait(check, message, seconds=45):
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        if process is not None and process.poll() is not None:
+            raise AssertionError(f"Test host exited early; see {OUT / 'test.log'}")
+        value = check()
+        if value:
+            return value
+        time.sleep(0.2)
+    raise AssertionError(message)
+
+
+def mcp(name, arguments=None):
+    reply = bridge.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": arguments or {}}})["result"]
+    if reply.get("isError"):
+        raise AssertionError(reply)
+    return reply["content"]
+
+
+def inspect():
+    text = mcp("sovra_inspect")[0]["text"]
+    rows = []
+    for line in text.splitlines():
+        match = re.match(r'(g\d+-\d+)\s+(\w+)\s+(".*)', line)
+        if match:
+            label, _ = json.JSONDecoder().raw_decode(match[3])
+            rows.append({"target": match[1], "role": match[2], "label": label, "visible": "off-screen" not in line, "enabled": "[disabled" not in line})
+    return text, rows
+
+
+def visible(label):
+    return any(label in row["label"] and row["visible"] for row in inspect()[1])
+
+
+def click(label):
+    _, rows = inspect()
+    target = next((row for row in rows if row["visible"] and row["enabled"] and row["role"] in {"button", "tab"} and row["label"] == label), None)
+    if target is None:
+        return False
+    mcp("sovra_click", {"target": target["target"]})
+    inspect()
+    return True
+
+
+def marker(name):
+    result = subprocess.run([ADB, "-s", SERIAL, "shell", "run-as", bridge.PACKAGE, "test", "-f", f"files/history-mcp/{name}"], capture_output=True, timeout=10)
+    return result.returncode == 0
+
+
+def signal(name):
+    adb("shell", "run-as", bridge.PACKAGE, "touch", f"files/history-mcp/{name}")
+
+
+def snapshot(name):
+    (OUT / f"{name}.txt").write_text(inspect()[0])
+    block = next(item for item in mcp("sovra_screenshot") if item["type"] == "image")
+    (OUT / f"{name}.png").write_bytes(base64.b64decode(block["data"]))
+
+
+if SERIAL in run(ADB, "devices"):
+    raise RuntimeError(f"{SERIAL} is already in use; leave the existing emulator alone")
+avds = run(EMULATOR, "-list-avds").splitlines()
+avd = os.environ.get("HISTORY_ANDROID_AVD") or (avds[0] if avds else None)
+if not avd:
+    raise RuntimeError("Install an Android AVD before running this check")
+try:
+    with (OUT / "build.log").open("w") as log:
+        subprocess.run(["./gradlew", ":app:assembleDebug", ":app:assembleDebugAndroidTest", "--no-daemon", "--max-workers=2"], cwd=ROOT, stdout=log, stderr=subprocess.STDOUT, check=True, timeout=600)
+    with (OUT / "emulator.log").open("w") as log:
+        emulator = subprocess.Popen([EMULATOR, "-avd", avd, "-read-only", "-no-snapshot", "-no-window", "-no-audio", "-port", "5580", "-data", str(OUT / "userdata.img")], stdout=log, stderr=subprocess.STDOUT)
+    def booted():
+        if emulator.poll() is not None:
+            raise AssertionError(f"Emulator stopped; see {OUT / 'emulator.log'}")
+        result = subprocess.run([ADB, "-s", SERIAL, "shell", "getprop", "sys.boot_completed"], capture_output=True, text=True, timeout=10)
+        return result.stdout.strip() == "1"
+    wait(booted, "Owned Android emulator did not boot", 120)
+    adb("install", "-r", str(ROOT / "app/build/outputs/apk/debug/app-debug.apk"))
+    adb("install", "-r", str(ROOT / "app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk"))
+    os.environ["SOVRA_ANDROID_DEVICE"] = SERIAL
+    device = bridge.pick_device()
+    token = secrets.token_urlsafe(32)
+    adb("shell", "am", "force-stop", bridge.PACKAGE)
+    command = f"run-as {bridge.PACKAGE} sh -c 'mkdir -p files && cat > files/{bridge.LAUNCH_FILE}'"
+    subprocess.run([ADB, "-s", SERIAL, "shell", command], input=f"{token} {bridge.DEVICE_PORT}", text=True, capture_output=True, check=True, timeout=15)
+    port = int(adb("forward", "tcp:0", f"tcp:{bridge.DEVICE_PORT}"))
+    bridge.save_state(device, token, port)
+    with (OUT / "test.log").open("w") as log:
+        process = subprocess.Popen([ADB, "-s", SERIAL, "shell", "am", "instrument", "-w", "-e", "history-mcp", "true", "-e", "class", "ai.sovra.remote.ui.HistoryNavigationMcpTest", f"{bridge.PACKAGE}.test/androidx.test.runner.AndroidJUnitRunner"], stdout=log, stderr=subprocess.STDOUT)
+        wait(lambda: marker("ready"), "History fixture did not become ready", 90)
+        snapshot("history")
+        wait(lambda: click("Plan the launch"), "History row could not be clicked")
+        wait(lambda: visible("A reply from the older chat.") and visible("Message to Sovra"), "The selected conversation did not appear")
+        snapshot("opened")
+        signal("opened")
+        wait(lambda: marker("browse-ready"), "History fixture did not prepare the failure case")
+        wait(lambda: click("Chats"), "Chats tab could not be opened")
+        wait(lambda: visible("Plan the launch"), "History list did not appear again")
+        signal("list-ready")
+        wait(lambda: marker("error-ready"), "History failure case did not become ready")
+        wait(lambda: click("Plan the launch"), "History row could not be clicked in failure case")
+        wait(lambda: visible("Could not open that chat") and visible("Plan the launch"), "Failed navigation did not keep history and show an error")
+        snapshot("error")
+        signal("finished")
+        process.wait(timeout=90)
+    if process.returncode != 0 or "OK (1 test)" not in (OUT / "test.log").read_text():
+        raise AssertionError(f"Native assertions failed; see {OUT / 'test.log'}")
+    print(f"Android history and visible failure passed through Development MCP. Evidence: {OUT}")
+finally:
+    if process is not None and process.poll() is None:
+        process.terminate()
+        try:
+            process.wait(timeout=15)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
+    if port is not None:
+        subprocess.run([ADB, "-s", SERIAL, "forward", "--remove", f"tcp:{port}"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=15)
+        bridge.state_path(SERIAL).unlink(missing_ok=True)
+    if emulator is not None and emulator.poll() is None:
+        try:
+            subprocess.run([ADB, "-s", SERIAL, "emu", "kill"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=15)
+        except subprocess.TimeoutExpired:
+            emulator.terminate()
+        try:
+            emulator.wait(timeout=30)
+        except subprocess.TimeoutExpired:
+            emulator.kill()
+            emulator.wait()
+    if emulator is not None and emulator.poll() is not None:
+        for image in OUT.glob("userdata*"):
+            if image.is_file():
+                image.unlink()
