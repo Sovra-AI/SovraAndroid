@@ -7,6 +7,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.longOrNull
 
 data class SavedOutput(val id: String, val title: String, val kind: String, val fileName: String, val version: Long) {
+    val isProgressPreview get() = kind == "preview_png" || kind == "preview_html" || kind == "preview_website"
     val isWebsite get() = kind == "webpage" || kind == "static_website"
 }
 
@@ -14,8 +15,11 @@ internal fun JsonObject.textField(key: String) = (get(key) as? JsonPrimitive)?.t
 internal fun JsonObject.numberField(key: String) = (get(key) as? JsonPrimitive)?.takeUnless { it.isString }?.longOrNull
 
 internal fun parseOutputs(value: JsonElement): List<SavedOutput>? {
-    val rows = (value as? JsonObject)?.get("outputs") as? JsonArray ?: return null
-    return rows.map {
+    val page = value as? JsonObject ?: return null
+    val rows = page["outputs"] as? JsonArray ?: return null
+    val previews = page["previews"] ?: JsonArray(emptyList())
+    if (previews !is JsonArray) return null
+    return (rows + previews).map {
         val row = it as? JsonObject ?: return null
         SavedOutput(
             row.textField("id")?.takeIf(String::isNotEmpty) ?: return null,

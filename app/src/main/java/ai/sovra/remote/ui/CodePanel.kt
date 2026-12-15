@@ -12,6 +12,7 @@ package ai.sovra.remote.ui
 
 import ai.sovra.remote.data.RemoteStore
 import ai.sovra.remote.protocol.CODE_MODELS
+import ai.sovra.remote.protocol.SavedOutput
 import ai.sovra.remote.protocol.CodeAnswer
 import ai.sovra.remote.protocol.ModelChoices
 import ai.sovra.remote.protocol.SETTING_MODEL
@@ -199,8 +200,10 @@ fun CodePanel(
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when (pane) {
-                CodePane.Talk -> ProjectOutputs(store, snapshot.codeSession, live && code.conversation?.working == null && code.conversation?.waiting == null, code.conversation?.entries?.size) {
-                    Talk(store, code, busy, live, press, onProjects = { pane = CodePane.Projects })
+                CodePane.Talk -> ProjectOutputs(store, snapshot.codeSession, live && code.conversation?.working == null && code.conversation?.waiting == null, code.conversation?.entries?.size,
+                    livePreview = code.conversation?.entries?.asReversed()?.takeWhile { it !is CodeEntry.Request }
+                        ?.filterIsInstance<CodeEntry.Note>()?.firstOrNull { live && it.text.startsWith("Visual preview · step ") }?.text) { previews ->
+                    Talk(store, code, busy, live, press, snapshot.codeSession, previews, onProjects = { pane = CodePane.Projects })
                 }
                 CodePane.Projects -> Projects(
                     store, code.projects, code.bar.project, busy, press,
@@ -303,7 +306,7 @@ private fun PaneTitle(title: String, back: String, onBack: () -> Unit, subtitle:
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Talk(store: RemoteStore, code: CodeScreen, busy: Boolean, live: Boolean, press: (UiElement) -> Unit, onProjects: () -> Unit) {
+private fun Talk(store: RemoteStore, code: CodeScreen, busy: Boolean, live: Boolean, press: (UiElement) -> Unit, session: String?, previews: List<SavedOutput>, onProjects: () -> Unit) {
     val state by store.state.collectAsState()
     val talk = code.conversation
     val composer = code.composer
@@ -368,7 +371,7 @@ private fun Talk(store: RemoteStore, code: CodeScreen, busy: Boolean, live: Bool
                         SText("Say what to build or change in ${code.bar.project ?: "this project"}. The helper works on your computer and shows each step here.", tone = TextTone.Secondary)
                     }
                 } else {
-                    Conversation(talk, sent, code.partial, busy || talk.working != null, press)
+                    Conversation(talk, sent, code.partial, busy || talk.working != null, press, store, session, previews)
                 }
             }) {
                 if (waiting != null) {
@@ -390,7 +393,7 @@ private fun Talk(store: RemoteStore, code: CodeScreen, busy: Boolean, live: Bool
 }
 
 @Composable
-private fun Conversation(talk: CodeConversation, sent: Sent?, partial: Boolean, busy: Boolean, press: (UiElement) -> Unit) {
+private fun Conversation(talk: CodeConversation, sent: Sent?, partial: Boolean, busy: Boolean, press: (UiElement) -> Unit, store: RemoteStore, session: String?, previews: List<SavedOutput>) {
     val list = rememberLazyListState()
     val extra = (if (talk.plan.isNotEmpty()) 1 else 0) + (if (sent != null) 1 else 0)
     val count = talk.entries.size + extra + (if (partial) 1 else 0)
@@ -414,12 +417,24 @@ private fun Conversation(talk: CodeConversation, sent: Sent?, partial: Boolean, 
                 is CodeEntry.Request -> RequestBubble(entry.text, rewind = entry.rewind?.takeIf { !busy }?.let { button -> { press(button) } })
                 is CodeEntry.Reply -> Box(Modifier.semantics(mergeDescendants = true) { contentDescription = "The helper: ${entry.text}" }) { Markdown(entry.text) }
                 is CodeEntry.Step -> StepRow(entry, busy, press)
-                is CodeEntry.Note -> SText(entry.text, style = Type.caption, tone = if (entry.problem) TextTone.Danger else TextTone.Secondary)
+                is CodeEntry.Note -> {
+                    val item = previews.firstOrNull { it.title == entry.text }
+                    if (session != null && item != null) CodePreview(store, session, item, previewCaption(talk, entry.id))
+                    else SText(entry.text, style = Type.caption, tone = if (entry.problem) TextTone.Danger else TextTone.Secondary)
+                }
             }
         }
         sent?.let { item(key = "sent") { RequestBubble(it.text, sending = it.doneAt == null) } }
         if (talk.plan.isNotEmpty()) item(key = "plan") { Plan(talk.plan) }
     }
+}
+
+private fun previewCaption(talk: CodeConversation, id: String): String {
+    for (entry in talk.entries.drop(talk.entries.indexOfFirst { it.id == id } + 1)) {
+        if (entry is CodeEntry.Request) return "Result preview"
+        if (entry is CodeEntry.Note && entry.problem) return "Last successful preview"
+    }
+    return if (talk.working == null && talk.waiting == null) "Result preview" else "Visual preview"
 }
 
 @Composable

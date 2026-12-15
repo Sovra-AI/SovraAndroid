@@ -40,6 +40,7 @@ same Wi-Fi or over mobile data, end-to-end encrypted.
   decline a step, answer its questions, send the next request, **Stop** it, **Undo
   changes**, **Run** the project, read the files and what changed in them, and start in
   one of your projects or a folder you name.
+  Visual progress appears inside the Code conversation as a page or picture changes.
   Tap **Open website** to use a finished HTML app on your phone. A wide Code screen
   shows the result beside the conversation. You can also save a copy.
 - **Chats:** browse every chat in Sovra's sidebar, search, show older chats, or start a

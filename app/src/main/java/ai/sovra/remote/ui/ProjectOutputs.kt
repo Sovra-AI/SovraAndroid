@@ -9,6 +9,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.runtime.*
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import ai.sovra.remote.data.RemoteStore
@@ -22,16 +23,21 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
 @Composable
-internal fun ProjectOutputs(store: RemoteStore, session: String?, settled: Boolean, revision: Int?, conversation: @Composable () -> Unit) {
+internal fun ProjectOutputs(store: RemoteStore, session: String?, settled: Boolean, revision: Int?, livePreview: String? = null, conversation: @Composable (List<SavedOutput>) -> Unit) {
     var items by remember(session) { mutableStateOf(emptyList<SavedOutput>()) }
     var selected by remember(session) { mutableStateOf<SavedOutput?>(null) }
     var choosing by remember { mutableStateOf(false) }
-    LaunchedEffect(session, revision, settled) {
-        if (session == null || !settled) return@LaunchedEffect
-        val results = store.outputs(session)
-        if (results is Outcome.Ok) items = results.value
+    LaunchedEffect(session, if (settled) revision else null, settled, livePreview) {
+        if (session == null || (!settled && livePreview == null)) return@LaunchedEffect
+        do {
+            val results = store.outputs(session)
+            if (results is Outcome.Ok) items = results.value
+            if (settled) break
+            kotlinx.coroutines.delay(5000)
+        } while (true)
     }
-    val latest = items.firstOrNull()?.takeIf { settled }
+    val files = items.filterNot { it.isProgressPreview }
+    val latest = files.firstOrNull()?.takeIf { settled }
     var preview by remember(latest) { mutableStateOf<String?>(null) }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val split = latest != null && maxWidth >= 740.dp * androidx.compose.ui.platform.LocalDensity.current.fontScale
@@ -44,7 +50,7 @@ internal fun ProjectOutputs(store: RemoteStore, session: String?, settled: Boole
                 }
             }
         }
-        CodePanes(Modifier.fillMaxSize(), latest != null, split, conversation, detailAbove = true) {
+        CodePanes(Modifier.fillMaxSize(), latest != null, split, { conversation(items.filter { it.isProgressPreview }) }, detailAbove = true) {
             Column(verticalArrangement = Arrangement.spacedBy(Space.small)) {
                 if (latest != null) {
                     if (split) {
@@ -52,7 +58,7 @@ internal fun ProjectOutputs(store: RemoteStore, session: String?, settled: Boole
                         SText(latest.title)
                     }
                     SButton(if (latest.isWebsite) "Open website" else "Open ${latest.title}", { selected = latest }, variant = ButtonVariant.Primary)
-                    if (items.size > 1) SButton("More results", { choosing = true }, compact = true)
+                    if (files.size > 1) SButton("More results", { choosing = true }, compact = true)
                     if (split) {
                         preview?.let { text ->
                             if (latest.isWebsite || latest.kind == "picture") WebsiteThumbnail(text, Modifier.weight(1f).fillMaxWidth(), bundled = latest.kind == "static_website")
@@ -69,7 +75,7 @@ internal fun ProjectOutputs(store: RemoteStore, session: String?, settled: Boole
     if (choosing) AlertDialog(
         onDismissRequest = { choosing = false },
         text = { Column(Modifier.verticalScroll(rememberScrollState())) {
-            items.forEach { item -> SButton(item.title, { choosing = false; selected = item }) }
+            files.forEach { item -> SButton(item.title, { choosing = false; selected = item }) }
         } },
         confirmButton = { SButton("Close", { choosing = false }) },
     )
@@ -155,4 +161,44 @@ private fun ResultDetail(store: RemoteStore, session: String, item: SavedOutput,
         } },
         confirmButton = { SButton("Done", close) },
     )
+}
+
+@Composable
+internal fun CodePreview(store: RemoteStore, session: String, item: SavedOutput, caption: String) {
+    var page by remember(session, item.title) { mutableStateOf<Pair<String, Boolean>?>(null) }
+    var picture by remember(session, item.title) { mutableStateOf<android.graphics.Bitmap?>(null) }
+    var attempt by remember { mutableIntStateOf(0) }
+    var failed by remember { mutableStateOf(false) }
+    val state by store.state.collectAsState()
+    val online = state.phase == ai.sovra.remote.data.Phase.Connected
+    LaunchedEffect(session, item, attempt, online) {
+        if (!online) return@LaunchedEffect
+        failed = false
+        val result = store.fetchOutput(session, item)
+        if (result is Outcome.Ok && item.kind != "preview_png") {
+            page = result.value.toString(Charsets.UTF_8) to (item.kind == "preview_website")
+            picture = null
+            return@LaunchedEffect
+        }
+        val image = if (result is Outcome.Ok) withContext(Dispatchers.Default) {
+            try {
+                val png = android.util.Base64.decode(result.value, android.util.Base64.NO_WRAP)
+                val size = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                android.graphics.BitmapFactory.decodeByteArray(png, 0, png.size, size)
+                if (size.outWidth in 1..2048 && size.outHeight in 1..2048)
+                    android.graphics.BitmapFactory.decodeByteArray(png, 0, png.size)
+                else null
+            } catch (_: IllegalArgumentException) { null }
+        } else null
+        if (image == null) failed = true else { picture = image; page = null }
+    }
+    Column {
+        SText(caption, style = Type.caption)
+        page?.let { (html, bundled) -> WebsiteThumbnail(html, Modifier.fillMaxWidth().height(180.dp), bundled) }
+        picture?.let {
+            androidx.compose.foundation.Image(it.asImageBitmap(), "Screenshot of the work in progress",
+                Modifier.fillMaxWidth().heightIn(max = 240.dp))
+        }
+        if (failed) SButton("Retry preview", { attempt++ }, compact = true)
+    }
 }

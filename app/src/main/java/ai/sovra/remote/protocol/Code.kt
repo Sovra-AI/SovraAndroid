@@ -423,7 +423,7 @@ private fun conversation(area: UiElement, all: List<UiElement>): CodeConversatio
             "Terminal" -> if (ofStep) update { it.copy(output = element.label?.trimEnd()) }
             "Figure" -> if (ofStep) update { it.copy(change = parseChange(element.label.orEmpty())) }
             "Legend" -> if (ofStep) asked = name
-            "Note" -> if (ofStep) update { it.copy(note = name) } else { close(); entries += CodeEntry.Note(element.target, name, false) }
+            "Note" -> if (ofStep && !name.startsWith("Visual preview · step ")) update { it.copy(note = name) } else { close(); entries += CodeEntry.Note(element.target, name, false) }
             "Alert" -> { close(); entries += CodeEntry.Note(element.target, name, true) }
             "TextInput", "MultilineTextInput" -> if (ofStep) update { it.copy(reply = CodeReply(element, null, null)) }
             "Button" -> if (name != REWIND && ofStep && element.disabled != true) {

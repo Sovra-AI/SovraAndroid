@@ -43,6 +43,14 @@ class ProtocolTest {
     }
 
     @Test
+    fun readsTheDesktopProgressPicture() {
+        val item = parseOutputs(Json.parseToJsonElement(fixture("preview-outputs-response.json")))!!.single()
+        assertTrue(item.isProgressPreview)
+        assertEquals("preview.png", item.fileName)
+        assertEquals(false, item.isWebsite)
+    }
+
+    @Test
     fun readsTheDesktopWebsiteResult() {
         val outputs = parseOutputs(Json.parseToJsonElement(fixture("outputs-response.json")))
         assertEquals(listOf(SavedOutput("result", "Counter", "webpage", "Counter.html", 12)), outputs)

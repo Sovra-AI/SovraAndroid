@@ -22,6 +22,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -40,6 +43,75 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class CodeResultTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+
+    @Test fun runningTurnReplacesItsInlinePicture() {
+        val activity = compose.activity
+        val name = "code-preview-" + UUID.randomUUID()
+        val isolated = object : ContextWrapper(activity) {
+            override fun getSharedPreferences(ignored: String, mode: Int) = super.getSharedPreferences(name, mode)
+        }
+        fun pixels(color: Int): String {
+            val bitmap = android.graphics.Bitmap.createBitmap(60, 40, android.graphics.Bitmap.Config.ARGB_8888)
+            bitmap.eraseColor(color)
+            val out = java.io.ByteArrayOutputStream()
+            bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out)
+            bitmap.recycle()
+            return android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP)
+        }
+        val frames = listOf(pixels(android.graphics.Color.RED), pixels(android.graphics.Color.BLUE))
+        val version = java.util.concurrent.atomic.AtomicInteger(0)
+        val desktop = FakeDesktop().apply {
+            paired = true
+            onRead = { query ->
+                val current = version.get()
+                when (query["kind"]?.jsonPrimitive?.content) {
+                    "outputs" -> buildJsonObject {
+                        putJsonArray("outputs") {}
+                        putJsonArray("previews") { addJsonObject {
+                            put("id", "frame"); put("kind", "preview_png"); put("title", "Visual preview · step 1")
+                            put("file_name", "preview.png"); put("updated_at_ms", current + 12)
+                        } }
+                    }
+                    "output" -> buildJsonObject {
+                        put("id", "frame"); put("updated_at_ms", current + 12); put("offset", 0)
+                        put("text", frames[current]); put("next", JsonNull)
+                    }
+                    else -> null
+                }
+            }
+        }
+        val original = CodeFixtures.observed(CodeFixtures.WORKING)
+        val snapshot = original.copy(codeSession = "preview-test", elements = original.elements.map {
+            if (it.role == "Article") it.copy(role = "Note", label = "Visual preview · step 1", bounds = it.bounds.copy(y = 637.0, height = 18.0)) else it
+        })
+        val storage = Storage(isolated)
+        assertTrue(storage.saveDesktop(SavedDesktop(desktopAddress, "Preview computer", 1)))
+        val store = RemoteStore(storage) { desktop.transport() }
+        desktop.show(snapshot)
+        try {
+            runBlocking(Dispatchers.Main) { store.refresh() }
+            compose.runOnUiThread {
+                activity.setContent {
+                    SovraTheme(Appearance.Light) { CodePanel(store, snapshot, true, { _, _ -> }) }
+                }
+            }
+            val picture = compose.onNodeWithContentDescription("Screenshot of the work in progress")
+            for (index in frames.indices) {
+                version.set(index)
+                compose.waitUntil(20_000) {
+                    runCatching {
+                        val pixels = picture.captureToImage().toPixelMap()
+                        val center = pixels[pixels.width / 2, pixels.height / 2]
+                        if (index == 0) center.red > 0.9f && center.blue < 0.1f
+                        else center.blue > 0.9f && center.red < 0.1f
+                    }.getOrDefault(false)
+                }
+            }
+        } finally {
+            compose.runOnUiThread { activity.setContent {}; store.stopLive() }
+            isolated.getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear().commit()
+        }
+    }
 
     @Test fun openWebsiteHandsTheCompleteResultToTheBrowser() {
         val activity = compose.activity

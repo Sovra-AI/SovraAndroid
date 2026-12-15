@@ -8,6 +8,8 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ## [Unreleased]
 
+- See the latest visual preview in the Code conversation while your paired computer works, including over the internet.
+
 - Open a finished HTML page in your Android browser or save a file from the paired computer in Code. On a wide screen the result preview or pending approval sits beside the conversation.
 
 ## [0.4.0] - 2026-12-14
