@@ -8,6 +8,10 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ## [Unreleased]
 
+### Fixed
+
+- The Code model picker stays available in the responsive project settings layout.
+
 ### Added
 
 - Wide Chat windows show searchable history beside the conversation. The history pane yields when the window or text size needs more room, without replacing the chat composer during resizing.
