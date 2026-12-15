@@ -66,3 +66,5 @@ with **Forget**. Mutations carry a revision from an inspection taken immediately
 before, and input whose outcome is unknown is never replayed. See
 [Architecture](docs/architecture.md) and the
 [desktop contract](https://github.com/Sovra-AI/SovraHarness/blob/main/docs/remote-control.md).
+
+Chat shares the photo you explicitly capture or select with the paired computer. The phone re-encodes it as a smaller JPEG without the original location metadata. Dictation uses the operating system’s speech recognition service, which may process audio online. The chat draft receives the recognized text.

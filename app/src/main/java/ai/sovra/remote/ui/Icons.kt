@@ -42,6 +42,7 @@ object SovraIcons {
     val Settings = icon("Settings", "M4 7h9M19 7h1M4 17h3M13 17h7M16 5a2 2 0 1 1 0 4a2 2 0 1 1 0-4zM10 15a2 2 0 1 1 0 4a2 2 0 1 1 0-4z")
     val Send = icon("Send", "M12 19V5M6 11l6-6 6 6")
     val Stop = icon("Stop", "M8 7h8a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1z", fill = "M8 7h8a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1z")
+    val Mic = icon("Microphone", "M9 5a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0zM5 11a7 7 0 0 0 14 0M12 18v4M9 22h6")
     val Add = icon("Add", "M12 5v14M5 12h14")
     val Compose = icon("Compose", "M12 5H7a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5M15.5 4.5a2.1 2.1 0 0 1 3 3L12 14l-4 1 1-4z")
     val Search = icon("Search", "M11 4a7 7 0 1 1 0 14a7 7 0 1 1 0-14zM20 20l-4-4")

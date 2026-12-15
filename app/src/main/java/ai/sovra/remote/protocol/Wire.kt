@@ -51,6 +51,7 @@ sealed interface UiRequest {
     data object Inspect : UiRequest
     data object Screenshot : UiRequest
     data class Click(val target: String) : UiRequest
+    class AttachPhoto(val chat: String, val jpeg: String) : UiRequest
     data class Type(val text: String) : UiRequest
     data class Key(val key: String) : UiRequest
     data class Scroll(val target: String, val lines: Int) : UiRequest
@@ -62,6 +63,7 @@ sealed interface UiRequest {
             Inspect -> put("action", "inspect")
             Screenshot -> put("action", "screenshot")
             is Click -> { put("action", "click"); put("target", request.target) }
+            is AttachPhoto -> { put("action", "attach_photo"); put("chat", request.chat); put("jpeg", request.jpeg) }
             is Type -> { put("action", "type"); put("text", request.text) }
             is Key -> { put("action", "key"); put("key", request.key) }
             is Scroll -> { put("action", "scroll"); put("target", request.target); put("lines", request.lines) }
@@ -75,6 +77,7 @@ fun validateUiRequest(request: UiRequest): String? = when (request) {
     is UiRequest.Click -> validateTarget(request.target)
     is UiRequest.Scroll -> validateTarget(request.target)
         ?: if (kotlin.math.abs(request.lines) > MAX_SCROLL_LINES) "Scroll between -100 and 100 lines." else null
+    is UiRequest.AttachPhoto -> if (request.chat.isBlank() || request.jpeg.isEmpty() || request.jpeg.length > 224 * 1024) "Choose a smaller photo." else null
     is UiRequest.Type ->
         if (utf8Length(request.text) > MAX_TEXT_BYTES || request.text.contains('\u0000')) {
             "That text is too long to send in one go (4096 bytes)."
@@ -216,6 +219,7 @@ data class UiElement(
     val selected: Boolean?,
     val expanded: Boolean?,
     val bounds: Bounds,
+    val composerAction: String? = null,
 )
 
 data class InspectResult(
@@ -233,6 +237,8 @@ data class InspectResult(
     val view: String? = null,
     val codeSession: String? = null,
     val chatSession: String? = null,
+    val photoInput: Boolean = false,
+    val attachmentNotice: String? = null,
 )
 
 private fun bounds(value: JsonElement?): Bounds? {
@@ -248,6 +254,7 @@ fun parseInspect(value: JsonElement): InspectResult? {
     val elements = raw.mapNotNull { item ->
         val element = item as? JsonObject ?: return@mapNotNull null
         UiElement(
+            composerAction = element.string("composer_action"),
             target = element.string("target") ?: return@mapNotNull null,
             label = element.string("label"),
             role = element.string("role"),
@@ -267,6 +274,7 @@ fun parseInspect(value: JsonElement): InspectResult? {
         interfaceScalePercent = view.int("interface_scale_percent") ?: 100,
         revision = revision,
         view = view.string("view")?.takeIf(::isViewName),
+        photoInput = view.bool("photo_input") == true, attachmentNotice = view.string("attachment_notice"),
         codeSession = view.string("code_session"), chatSession = view.string("chat_session"),
     )
 }

@@ -294,13 +294,13 @@ class RemoteStore(private val storage: Storage, private val factory: TransportFa
 
     suspend fun perform(task: suspend (RemoteClient) -> Outcome<*>): Boolean = run { task(it) } is Outcome.Ok
 
-    suspend fun send(text: String): Boolean = scope.async { sendHere(text) }.await()
+    suspend fun send(text: String, attachmentChat: String? = null): Boolean = scope.async { sendHere(text, attachmentChat) }.await()
 
-    private suspend fun sendHere(text: String): Boolean {
+    private suspend fun sendHere(text: String, attachmentChat: String?): Boolean {
         val remote = runCatching { ensureClient() }.getOrNull() ?: return false
         _state.update { it.copy(working = true) }
         val (result, partial) = try {
-            sendChatMessage(remote, text)
+            sendChatMessage(remote, text, attachmentChat)
         } finally {
             _state.update { it.copy(working = false) }
         }

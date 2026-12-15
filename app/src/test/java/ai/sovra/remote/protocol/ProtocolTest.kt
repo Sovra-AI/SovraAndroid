@@ -58,6 +58,8 @@ class ProtocolTest {
 
     @Test
     fun requestsMatchTheDesktopFixturesByteForByte() {
+        assertEquals(compact(fixture("attach-photo-request.json")), encodeRequest(
+            RemoteOperation.Control("01".repeat(32), "03".repeat(32), 1, "observed", UiRequest.AttachPhoto("chat-1", "/9j/"))))
         assertEquals(compact(fixture("hello-request.json")), encodeRequest(RemoteOperation.Hello))
         assertEquals(compact(fixture("pair-request.json")), encodeRequest(RemoteOperation.Pair("02".repeat(32), "My phone")))
         assertEquals(

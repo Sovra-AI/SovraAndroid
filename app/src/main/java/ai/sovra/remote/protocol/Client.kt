@@ -42,6 +42,7 @@ fun UiElement.ref() = ElementRef(target, label, role)
 sealed interface Intent {
     data class Click(val element: ElementRef) : Intent
     data class Scroll(val element: ElementRef, val lines: Int) : Intent
+    class AttachPhoto(val chat: String, val jpeg: String) : Intent
     data class Type(val text: String) : Intent
     data class Key(val key: String) : Intent
 }
@@ -228,11 +229,15 @@ class RemoteClient(private val transport: PhoneTransport, private var desktop: P
      * Inspect, re-find the control, then send the input against that fresh revision.
      * Never replays input whose outcome is unknown.
      */
-    suspend fun act(intent: Intent): Outcome<Delivered> = lock.withLock {
+    suspend fun act(intent: Intent, attachmentChat: String? = null): Outcome<Delivered> = lock.withLock {
         repeat(MAX_STALE_RETRIES) {
             val snapshot = when (val inspected = inspectLocked()) {
                 is Outcome.Failed -> return@withLock inspected
                 is Outcome.Ok -> inspected.value
+            }
+            if (attachmentChat != null && (snapshot.chatSession != attachmentChat || snapshot.attachmentNotice != null ||
+                    snapshot.elements.none { it.composerAction == "remove" })) {
+                return@withLock fail(ErrorCode.InvalidRequest, "The attachments changed. Check the draft before sending.")
             }
             val request = when (val built = requestFor(intent, snapshot)) {
                 is Outcome.Failed -> return@withLock built
@@ -250,6 +255,9 @@ class RemoteClient(private val transport: PhoneTransport, private var desktop: P
     }
 
     private fun requestFor(intent: Intent, snapshot: InspectResult): Outcome<UiRequest> = when (intent) {
+        is Intent.AttachPhoto -> if (snapshot.chatSession == intent.chat && findComposer(snapshot) != null) {
+            ok(UiRequest.AttachPhoto(intent.chat, intent.jpeg))
+        } else fail(ErrorCode.InvalidRequest, "Reopen the chat where you chose the photo.")
         is Intent.Type -> ok(UiRequest.Type(intent.text))
         is Intent.Key -> ok(UiRequest.Key(intent.key))
         is Intent.Click, is Intent.Scroll -> {

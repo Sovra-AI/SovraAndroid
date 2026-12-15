@@ -8,6 +8,10 @@ package ai.sovra.remote.ui
 import ai.sovra.remote.data.RemoteStore
 import ai.sovra.remote.protocol.CHAT_MODELS
 import ai.sovra.remote.protocol.InspectResult
+import ai.sovra.remote.protocol.ElementKind
+import ai.sovra.remote.protocol.kind
+import ai.sovra.remote.protocol.Intent
+import ai.sovra.remote.protocol.ref
 import ai.sovra.remote.protocol.Skill
 import ai.sovra.remote.protocol.UiElement
 import ai.sovra.remote.protocol.chatModelChoices
@@ -22,6 +26,7 @@ import ai.sovra.remote.protocol.readableText
 import ai.sovra.remote.protocol.skillNotice
 import ai.sovra.remote.protocol.slashQuery
 import ai.sovra.remote.protocol.transcript
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -51,6 +56,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -85,7 +91,7 @@ fun ChatPanel(
 ) {
     val p = LocalPalette.current
     val state by store.state.collectAsState()
-    var draft by remember { mutableStateOf("") }
+    var draft by rememberSaveable(snapshot.chatSession) { mutableStateOf("") }
     var skill by remember { mutableStateOf<Skill?>(null) }
     var pending by remember { mutableStateOf<Pending?>(null) }
     var focused by remember { mutableStateOf(false) }
@@ -123,6 +129,16 @@ fun ChatPanel(
     val skills = state.skills
     val suggestions = if (query != null && skills != null) matchSkills(skills, query).take(MAX_SUGGESTIONS) else emptyList()
 
+    var attaching by remember { mutableStateOf(false) }
+    var inputNotice by remember { mutableStateOf<String?>(null) }
+    val controls = snapshot.elements.filter { it.visible && it.composerAction != null && it.kind == ElementKind.Action }
+    val hasFiles = controls.any { it.composerAction == "remove" }
+    val sendControl = controls.firstOrNull { it.composerAction == "send" && it.disabled != true }
+    fun press(item: UiElement) {
+        store.launch {
+            if (store.act(Intent.Click(item.ref())) && item.composerAction == "picture_model") onOpenedPage("Models")
+        }
+    }
     val current = skill
     val message = if (current != null) "/${current.name}${if (draft.isNotBlank()) " ${draft.trim()}" else ""}" else draft
     // "/web-search" typed out in full counts as choosing it; "/" or an unknown name does not send.
@@ -130,9 +146,9 @@ fun ChatPanel(
     val ready = when {
         current != null -> !current.needsText() || draft.isNotBlank()
         query != null -> typedSkill != null || (skills == null && query.isNotEmpty())
-        else -> draft.isNotBlank()
+        else -> draft.isNotBlank() || (hasFiles && sendControl != null)
     }
-    val canSend = live && !state.working && pending == null && ready
+    val canSend = live && !state.working && pending == null && !attaching && snapshot.attachmentNotice == null && ready
 
     fun choose(next: Skill) {
         skill = next
@@ -147,7 +163,9 @@ fun ChatPanel(
             choose(typedSkill)
             return
         }
-        val text = message.trim()
+        val attachmentChat = snapshot.chatSession.takeIf { hasFiles }
+        val outgoing = message.ifBlank { "Please help me understand these files." }
+        val text = outgoing.trim()
         val sentDraft = draft
         val sentSkill = skill
         pending = Pending(text, null)
@@ -156,7 +174,7 @@ fun ChatPanel(
         draft = ""
         skill = null
         store.launch {
-            if (store.send(message)) {
+            if (store.send(outgoing, attachmentChat)) {
                 pending = Pending(text, System.currentTimeMillis())
                 if (text.startsWith("/")) {
                     store.refresh()
@@ -271,6 +289,13 @@ fun ChatPanel(
 
         chatModelChoices(snapshot.elements)?.let { models -> ModelChoiceCard(store, models, CHAT_MODELS, busy = !live) }
 
+        (snapshot.attachmentNotice ?: inputNotice ?: if (attaching) "Adding photo…" else null)?.let { SText(it, style = Type.caption, tone = TextTone.Warning) }
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Space.small)) {
+            controls.filter { it.composerAction in listOf("helpers", "thinking", "files", "remove", "picture_model") }.forEach { item ->
+                SButton(if (item.composerAction == "files") "Choose files on computer" else item.label.orEmpty(),
+                    { press(item) }, compact = true, enabled = live && !state.working && item.disabled != true)
+            }
+        }
         val shape = RoundedCornerShape(Radius.panel)
         Column(
             Modifier
@@ -300,16 +325,20 @@ fun ChatPanel(
                 }
             }
             Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(Space.compact)) {
-                IconAction(
-                    SovraIcons.Skills, "Use a skill",
-                    {
-                        if (query != null) draft = "" else {
-                            skill = null
-                            draft = "/"
-                        }
+                ChatInputs(live && !state.working && !attaching, snapshot.chatSession.takeIf { snapshot.photoInput },
+                    onPhoto = { chatId, jpeg ->
+                        inputNotice = null
+                        if (store.act(Intent.AttachPhoto(chatId, jpeg))) store.refresh()
+                    },
+                    onPreparing = { attaching = it },
+                    onWords = { words -> draft += (if (draft.isBlank()) "" else " ") + words },
+                    onNotice = { inputNotice = it },
+                    onSkills = {
+                        skill = null
+                        draft = if (query == null) "/" else ""
                         runCatching { focus.requestFocus() }
                     },
-                    enabled = live, tint = if (query != null) p.link else p.secondaryText,
+                    onOptions = controls.firstOrNull { it.composerAction == "options" }?.let { item -> { press(item) } },
                 )
                 Box(Modifier.weight(1f).heightIn(min = Layout.control).padding(vertical = 10.dp), contentAlignment = Alignment.CenterStart) {
                     val placeholder = current?.hintPrompt() ?: "Message Sovra"

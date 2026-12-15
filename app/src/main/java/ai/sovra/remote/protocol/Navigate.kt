@@ -154,25 +154,25 @@ fun bareCommand(text: String): String = if (Regex("^\\s*/[A-Za-z0-9-]+$").matche
  * if needed, focus the box, clear it, type, press Enter. `partial` on failure says some
  * text may already be in the box on the computer.
  */
-suspend fun sendChatMessage(client: RemoteClient, text: String): Pair<Outcome<Unit>, Boolean> {
+suspend fun sendChatMessage(client: RemoteClient, text: String, attachmentChat: String? = null): Pair<Outcome<Unit>, Boolean> {
     val message = text.replace("\u0000", "")
     if (message.isBlank()) return fail(ErrorCode.InvalidRequest, "Write a message first.") to false
-    val page = openChatPage(client)
+    val page = if (attachmentChat == null) openChatPage(client) else client.inspect()
     if (page is Outcome.Failed) return page to false
     val composer = findComposer((page as Outcome.Ok).value)
         ?: return fail(ErrorCode.InvalidRequest, "There is no chat box on screen. Open a chat on your computer first.") to false
     // The phone's text is the whole message: clear anything left in the chat box there first.
     for (step in listOf(Intent.Click(composer.ref()), Intent.Key("secondary-a"), Intent.Key("backspace"))) {
-        val result = client.act(step)
+        val result = client.act(step, attachmentChat)
         if (result is Outcome.Failed) return result to false
     }
     var typedAny = false
     for (step in planTyping(bareCommand(message))) {
-        val result = client.act(step)
+        val result = client.act(step, attachmentChat)
         if (result is Outcome.Failed) return result to (typedAny || result.code == ErrorCode.OutcomeUnknown)
         typedAny = true
     }
-    val sent = client.act(Intent.Key("enter"))
+    val sent = client.act(Intent.Key("enter"), attachmentChat)
     if (sent is Outcome.Failed) {
         return fail(sent.code, "Your text is in the chat box on your computer but may not be sent: ${sent.message}") to true
     }

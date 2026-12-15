@@ -142,5 +142,5 @@ Mac or PC. The app does nothing until it has been paired with that desktop app.
    Chats, Skills and More.
 
 Video of pairing and use: TODO <video link>.
-Camera: only to scan the pairing code. No account, no analytics, no data collected.
+Camera: scan the pairing code or take a photo for chat. People can choose an existing photo with the system picker or dictate text with Android’s speech recognition service. No account, no analytics, no data collected.
 ```

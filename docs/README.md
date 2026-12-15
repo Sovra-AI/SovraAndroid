@@ -9,6 +9,12 @@ The desktop owns the phone-control protocol. Its contract is
 the native iPhone and iPad app with the same screens is SovraiOSNative, which is not yet
 public.
 
+## Photos and voice in Chat
+
+Tap **+** and choose **Take photo** or **Photo library**. Choosing a photo adds a resized copy to the open chat on your paired computer. You can remove it, add a question, or send the photo on its own. If Sovra needs a picture-reading model, tap **Help me choose an AI**. Your photo stays in the draft. Both the phone and computer need a version with phone photo support. **Files, helpers and thinking** opens the options offered by the computer.
+
+Tap the microphone and speak. Review the words in the message box and tap **Send** when ready. Cancel dictation to keep the original draft.
+
 ## Start here
 
 - [Project README](../README.md#quick-start): pair the app with Sovra on your computer and build it.

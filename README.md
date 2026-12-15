@@ -34,7 +34,7 @@ same Wi-Fi or over mobile data, end-to-end encrypted.
 ## What you can do
 
 - **Chat:** read the conversation as bubbles with Sovra's formatting, write a message that
-  is typed through Sovra's real chat box, pick `/` skills, and press **Stop**.
+  is typed through Sovra's real chat box, pick `/` skills, and press **Stop**. Tap **+** to take a photo, choose from your photo library, or open the computer’s files, helpers and thinking controls. Tap the microphone to dictate into your draft, then review it and press **Send**.
 - **Code:** follow Sovra's coding helper as it works in a project on your computer: what
   you asked, what it wrote, and each step with the change or output behind it. Allow or
   decline a step, answer its questions, send the next request, **Stop** it, **Undo
