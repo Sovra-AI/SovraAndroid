@@ -32,11 +32,12 @@ suspend fun openCodePage(client: RemoteClient): Outcome<InspectResult> {
 
 /** Which scrolling part of Code a control sits in, so it can be scrolled into the window. */
 private fun frameOf(view: InspectResult, screen: CodeScreen, element: UiElement): UiElement? {
-    // The project's settings scroll above the conversation. Sovra reports them as tall as
-    // their content, so what shows of them ends where the conversation begins.
+    // Sovra reports the project's settings as tall as their content. What shows of them ends
+    // where the conversation begins when it is under them, and with the page when it is beside.
     val more = screen.more
     if (more != null && settingsElements(view, more).any { it.target == element.target }) {
-        val floor = screen.conversation?.area?.bounds?.y ?: (screen.root.bounds.y + screen.root.bounds.height)
+        val under = screen.conversation?.area?.bounds?.takeIf { it.y > more.bounds.y && it.x < more.bounds.x + more.bounds.width && more.bounds.x < it.x + it.width }
+        val floor = under?.y ?: (screen.root.bounds.y + screen.root.bounds.height)
         return more.copy(bounds = more.bounds.copy(height = (floor - more.bounds.y).coerceAtLeast(1.0)))
     }
     return listOfNotNull(screen.conversation?.area, screen.files?.frame, screen.projects?.list, screen.viewer?.frame, screen.start?.frame).firstOrNull { within(it, element) }
@@ -84,14 +85,18 @@ suspend fun pressInCode(client: RemoteClient, element: ElementRef): Outcome<Unit
 
 /**
  * Bring the conversation (or the Start page) back when the projects, the files or an open
- * file have taken its place, as they do in a narrow Sovra window.
+ * file have taken its place, as they do in a narrow Sovra window, or when the computer shows
+ * every agent or New agent there. A projects list that only stands beside it is left alone.
  */
 suspend fun showCodeConversation(client: RemoteClient): Outcome<InspectResult> {
     var view = openCodePage(client).orStop { return it }
     repeat(4) {
         val screen = codeScreen(view) ?: return fail(ErrorCode.InvalidRequest, "Code is not showing on your computer.")
-        if (screen.conversation != null || (screen.start != null && screen.projects == null)) return ok(view)
-        val way = screen.projects?.close ?: screen.projects?.let { screen.bar.projects } ?: screen.viewer?.back ?: screen.files?.close ?: screen.files?.let { screen.bar.files }
+        if (screen.conversation != null || screen.start != null) return ok(view)
+        // From New agent the button shows every agent first, and from there it goes back. A
+        // narrow window has no such button: there the way is to choose a project.
+        val way = if (screen.overview != null) screen.bar.agents ?: return ok(view)
+        else screen.projects?.close ?: screen.projects?.let { screen.bar.projects } ?: screen.viewer?.back ?: screen.files?.close ?: screen.files?.let { screen.bar.files }
             ?: return ok(view)
         client.act(Intent.Click(way.ref())).orStop { return it }
         view = client.inspect().orStop { return it }
@@ -112,11 +117,14 @@ suspend fun showCodeProjects(client: RemoteClient): Outcome<InspectResult> {
 /** Show the open project's files. */
 suspend fun showCodeFiles(client: RemoteClient): Outcome<InspectResult> {
     var view = openCodePage(client).orStop { return it }
-    repeat(3) {
+    repeat(4) {
         val screen = codeScreen(view) ?: return fail(ErrorCode.InvalidRequest, "Code is not showing on your computer.")
         if (screen.files != null) return ok(view)
-        // In a narrow window the projects list or an open file covers the files.
-        val way = screen.projects?.close ?: screen.projects?.let { screen.bar.projects } ?: screen.bar.files
+        val way = if (screen.overview != null) screen.bar.agents ?: return fail(ErrorCode.InvalidRequest, "Open a project on your computer first.")
+        // A projects list beside the conversation is not in the way.
+        else screen.bar.files?.takeIf { screen.conversation != null && it.checked != true }
+            // In a narrow window the projects list or an open file covers the files.
+            ?: screen.projects?.close ?: screen.projects?.let { screen.bar.projects } ?: screen.bar.files
             ?: return fail(ErrorCode.InvalidRequest, "Open a project on your computer first.")
         client.act(Intent.Click(way.ref())).orStop { return it }
         view = client.inspect().orStop { return it }

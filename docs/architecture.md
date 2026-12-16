@@ -185,7 +185,9 @@ the harness into `app/src/sharedTest/resources/fixtures/code/`.
   wholly into it first; otherwise the press could land on what is drawn over the rest.
 - A narrow Sovra window shows one of the projects, the files, the open file and the
   conversation at a time. The phone brings forward the part it is showing
-  (`showCodeConversation`, `showCodeFiles`, `showCodeProjects`).
+  (`showCodeConversation`, `showCodeFiles`, `showCodeProjects`). They also come back from the
+  computer's **All agents** and **New agent** pages, and leave a projects list that only
+  stands beside the conversation open.
 - The project's settings scroll above the conversation, and Sovra reports each as tall as
   its content, so on paper they overlap and positions cannot say which is which.
   `settingsElements` takes the controls inside the settings that the conversation and the

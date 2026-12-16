@@ -21,6 +21,8 @@ private const val PLAN = "Plan"
 private const val PROJECTS = "Projects"
 private const val FILES = "Files"
 private const val VIEWER = "File viewer"
+private const val ALL_AGENTS = "All agents"
+private const val NEW_AGENT = "New agent"
 private const val MODES = "How much the helper may do"
 private const val MORE = "More for this project"
 private const val CONNECT = "Where this project runs"
@@ -241,6 +243,9 @@ data class CodeBar(
     /** The open project's name, when one is open. */
     val project: String?,
     val projects: UiElement?,
+    /** Shows every agent, and goes back when they are showing. Absent in a narrow window and on an older computer. */
+    val agents: UiElement?,
+    /** An older computer's way to the Start page; a newer one has `Start something new` in the projects list. */
     val newProject: UiElement?,
     val files: UiElement?,
     val more: UiElement?,
@@ -328,6 +333,8 @@ data class CodeScreen(
     val problem: String?,
     val retry: UiElement?,
     val start: CodeStart?,
+    /** The computer shows every agent, or is asking what a new one should do, in the conversation's place. */
+    val overview: UiElement?,
     val projects: CodeProjects?,
     val conversation: CodeConversation?,
     val composer: CodeComposer?,
@@ -494,6 +501,7 @@ private fun bar(inside: List<UiElement>): CodeBar {
     return CodeBar(
         project = project,
         projects = buttons.firstOrNull { it.label == PROJECTS },
+        agents = buttons.firstOrNull { it.label == "Agents" || it.label!!.startsWith("Agents: ") },
         newProject = buttons.firstOrNull { it.label == "New project" },
         files = buttons.firstOrNull { it.label == FILES },
         more = buttons.firstOrNull { it.label!!.startsWith("More: ") },
@@ -614,7 +622,8 @@ fun codeScreen(snapshot: InspectResult): CodeScreen? {
     val list = part(inside, "List", PROJECTS)
     val filesFrame = part(inside, "Group", FILES)
     val viewerFrame = part(inside, "Group", VIEWER)
-    val frames = listOfNotNull(area, list, filesFrame, viewerFrame)
+    val overview = part(inside, "Group", ALL_AGENTS) ?: part(inside, "Group", NEW_AGENT)
+    val frames = listOfNotNull(area, list, filesFrame, viewerFrame, overview)
     val top = frames.minOfOrNull { it.bounds.y } ?: (root.bounds.y + root.bounds.height)
     // What Sovra says above the panes: what it is busy with, or what went wrong.
     val above = inside.filter { it.visible && it.bounds.y < top && !it.label.isNullOrBlank() }
@@ -627,9 +636,11 @@ fun codeScreen(snapshot: InspectResult): CodeScreen? {
         problem = problem?.named(),
         retry = if (problem != null) button(inside, "Retry") else null,
         start = starting,
+        overview = overview,
         projects = list?.let { projects(it, inside) },
         conversation = area?.let { conversation(it, inside) },
-        composer = composer(inside, area),
+        // The agents' own buttons are not the message box's.
+        composer = if (overview == null) composer(inside, area) else null,
         files = filesFrame?.let { files(it, inside) },
         viewer = viewerFrame?.let { viewer(it, inside) },
         more = part(inside, "Group", MORE),
@@ -715,8 +726,9 @@ private fun inConversation(label: String) =
         label.startsWith(ALWAYS) || label == INSTEAD || label == OWN_ANSWER || label == SEND_ANSWERS || label == REWIND
 
 /**
- * The controls of the project's settings. The settings scroll on their own above the
- * conversation, and Sovra reports each as tall as its content, so on paper the settings
+ * The controls of the project's settings. The settings scroll on their own, beside the
+ * conversation in a wide window and above it otherwise. Sovra reports each as tall as its
+ * content, so above it, on paper, the settings
  * overlap the conversation and the message box under them, and nothing in the positions
  * says which is which. So a setting is a control inside the settings that neither the
  * conversation nor the message box has already been read as owning.

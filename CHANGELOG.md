@@ -14,6 +14,8 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 - **Settings → Keep connected for notifications** (off by default) keeps the phone connected after you leave the app, so notifications still arrive. It shows a quiet notification with a **Stop** button while it is on. It uses some battery, and no other phone can use Sovra on that computer meanwhile.
 
+- The Code tab works with Sovra's new Code page. It comes back from the computer's agents page to the conversation, starts a new project from the projects list, and leaves that list open on the computer when it is not in the way. Older versions of Sovra still work.
+
 - With an older Sovra on the computer, the Agents page says to update it. Everything else works as before.
 
 ## [0.5.0] - 2026-12-16

@@ -221,7 +221,15 @@ fun CodePanel(
                         press(element)
                     },
                 )
-                CodePane.File -> Viewer(code.viewer, busy, press, onBack = { pane = CodePane.Files })
+                CodePane.File -> {
+                    // A computer with no file open has no viewer at all: once one was read
+                    // here and is gone, go back to the files rather than wait for it.
+                    var read by remember { mutableStateOf(false) }
+                    LaunchedEffect(code.viewer == null) {
+                        if (code.viewer != null) read = true else if (read) pane = CodePane.Files
+                    }
+                    Viewer(code.viewer, busy, press, onBack = { pane = CodePane.Files })
+                }
                 CodePane.More -> {
                     val group = code.more
                     // If the settings close on the computer while they show here (someone
@@ -252,11 +260,11 @@ private fun Waiting(text: String, spinning: Boolean) {
 
 /** The conversation is not what the computer shows right now: say what is, and offer the way back. */
 @Composable
-private fun Elsewhere(what: String, busy: Boolean, onReturn: () -> Unit) {
+private fun Elsewhere(what: String, busy: Boolean, action: String, onReturn: () -> Unit) {
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.medium, Alignment.CenterVertically), horizontalAlignment = Alignment.CenterHorizontally) {
         if (busy) CircularProgressIndicator(color = LocalPalette.current.ring)
         SText(what, Modifier.padding(horizontal = Space.large), tone = TextTone.Secondary)
-        SButton("Show the conversation", onReturn, variant = ButtonVariant.Primary, enabled = !busy)
+        SButton(action, onReturn, variant = ButtonVariant.Primary, enabled = !busy)
     }
 }
 
@@ -325,13 +333,19 @@ private fun Talk(store: RemoteStore, code: CodeScreen, busy: Boolean, live: Bool
         else Elsewhere(
             // Someone at the computer opened its projects, files or a file over the conversation.
             what = when {
+                code.overview != null -> "Your computer is showing your agents."
                 code.projects != null -> "Your computer is showing your projects."
                 code.viewer != null -> "Your computer is showing a file."
                 code.files != null -> "Your computer is showing this project’s files."
                 else -> "Your computer is showing another part of Code."
             },
             busy = busy,
-            onReturn = { store.launch { store.perform { showCodeConversation(it) } } },
+            action = if (code.overview != null && code.bar.agents == null) "Choose a project" else "Show the conversation",
+            onReturn = {
+                // A narrow Sovra window has no way back from its agents but choosing a project.
+                if (code.overview != null && code.bar.agents == null) onProjects()
+                else store.launch { store.perform { showCodeConversation(it) } }
+            },
         )
         return
     }
