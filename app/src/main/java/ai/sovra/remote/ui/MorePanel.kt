@@ -7,19 +7,23 @@
 package ai.sovra.remote.ui
 
 import ai.sovra.remote.data.RemoteStore
+import ai.sovra.remote.protocol.Chooser
 import ai.sovra.remote.protocol.InspectResult
 import ai.sovra.remote.protocol.Intent
 import ai.sovra.remote.protocol.PageItem
 import ai.sovra.remote.protocol.SovraPage
 import ai.sovra.remote.protocol.UiElement
+import ai.sovra.remote.protocol.closeChooser
 import ai.sovra.remote.protocol.describe
 import ai.sovra.remote.protocol.findComposer
 import ai.sovra.remote.protocol.openChatPage
 import ai.sovra.remote.protocol.openPage
+import ai.sovra.remote.protocol.pressOnPage
 import ai.sovra.remote.protocol.showsCode
 import ai.sovra.remote.protocol.pages
 import ai.sovra.remote.protocol.ref
 import ai.sovra.remote.protocol.tidyLabel
+import ai.sovra.remote.protocol.typeChoice
 import ai.sovra.remote.protocol.typeInto
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -49,14 +53,23 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
+
+/** How long after a press on a page the phone follows the computer to Chat or Code. */
+private const val FOLLOW_MILLIS = 10_000L
+
+/** From this many choices on, the chooser offers a box to narrow them. */
+private const val LONG_LIST = 8
 
 /** An icon for the pages people know by name; everything else gets the grid. */
 private fun pageIcon(label: String) = when (label.trim().lowercase()) {
@@ -88,19 +101,38 @@ fun MorePanel(
 ) {
     // Chat and Code have screens of their own: with either open on the computer, More lists
     // what else there is instead of rebuilding that page.
-    val onChatPage = remember(snapshot) { findComposer(snapshot) != null || showsCode(snapshot) }
-    val press: (UiElement) -> Unit = { store.launch { store.act(Intent.Click(it.ref())) } }
-    if (onChatPage) {
+    val chat = remember(snapshot) { findComposer(snapshot) != null }
+    val code = remember(snapshot) { showsCode(snapshot) }
+    // When a control on the open page was last pressed. A press that takes the computer to
+    // Chat or Code (My AIs' own Chat button) takes the phone there too, as it does on the
+    // computer; the phone's own Back does not.
+    var pressedAt by remember { mutableStateOf<Long?>(null) }
+    fun follow(screen: () -> Unit) {
+        val at = pressedAt ?: return
+        if (System.currentTimeMillis() - at >= FOLLOW_MILLIS) return
+        pressedAt = null
+        screen()
+    }
+    LaunchedEffect(chat) { if (chat) follow(onChat) }
+    LaunchedEffect(code) { if (code) follow(onCode) }
+    val press: (UiElement) -> Unit = {
+        pressedAt = System.currentTimeMillis()
+        store.launch { store.perform { client -> pressOnPage(client, it.ref()) } }
+    }
+    if (chat || code) {
         Directory(snapshot, disabled, onOpen = { page ->
             val label = page.label?.trim().orEmpty()
             if (label.lowercase() == "chat") onChat() else if (label.lowercase() == "code") onCode() else {
                 onOpened(label)
-                press(page)
+                store.launch { store.act(Intent.Click(page.ref())) }
             }
         })
     } else {
         val read = remember(snapshot) { openPage(snapshot) }
-        PageView(store, read, disabled, press, title, onBack = { store.launch { store.perform { openChatPage(it) } } }, onScroll)
+        PageView(store, read, disabled, press, title, onBack = {
+            pressedAt = null
+            store.launch { store.perform { openChatPage(it) } }
+        }, onScroll)
     }
 }
 
@@ -161,12 +193,18 @@ internal fun PageView(
     // The typing bar takes the keyboard as soon as a box is chosen.
     LaunchedEffect(field) { if (field != null) runCatching { typing.requestFocus() } }
 
+    val closeChoices: () -> Unit = { store.launch { store.perform { closeChooser(it) } } }
+
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.compact)) {
-            IconAction(SovraIcons.Back, backLabel, onBack, enabled = !disabled)
+            // Back first closes an open list of choices, as Escape does on the computer.
+            IconAction(SovraIcons.Back, backLabel, { if (page.chooser != null) closeChoices() else onBack() }, enabled = !disabled)
             SText(page.title ?: opened ?: "Sovra", Modifier.weight(1f).semantics { heading() }, style = Type.sectionTitle, maxLines = 1)
         }
-        LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
+        val chooser = page.chooser
+        if (chooser != null) {
+            ChooserView(store, chooser, disabled, press, onCancel = closeChoices, modifier = Modifier.weight(1f))
+        } else LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
             if (page.items.isEmpty()) {
                 item { SText("Nothing to show on this page yet.", Modifier.padding(Space.small), tone = TextTone.Secondary) }
             }
@@ -186,8 +224,13 @@ internal fun PageView(
                             colors = SwitchDefaults.colors(checkedTrackColor = p.primary, uncheckedTrackColor = p.hover),
                         )
                     }
-                    is PageItem.Choice -> ControlRow(item.element.describe(), item.element, disabled, selected = item.chosen, onClick = { press(item.element) }) {
-                        if (item.chosen) SIcon(SovraIcons.Check, "Chosen", tint = p.link, size = 20.dp)
+                    // The row says it is the chosen one; a described tick would replace its name.
+                    is PageItem.Choice -> ControlRow(
+                        item.element.describe(), item.element, disabled, selected = item.chosen,
+                        modifier = Modifier.semantics { selected = item.chosen },
+                        onClick = { press(item.element) },
+                    ) {
+                        if (item.chosen) SIcon(SovraIcons.Check, null, tint = p.link, size = 20.dp)
                     }
                     is PageItem.Field -> ControlRow(
                         item.element.describe(), item.element, disabled, subtitle = "Tap to type",
@@ -197,6 +240,11 @@ internal fun PageView(
                             field = item.element
                         },
                     ) { SIcon(SovraIcons.Keyboard, null, tint = p.link, size = 20.dp) }
+                    is PageItem.Picker -> ControlRow(
+                        item.name, item.element, disabled, subtitle = item.value ?: "Tap to choose",
+                        modifier = Modifier.semantics { stateDescription = item.value.orEmpty() },
+                        onClick = { press(item.element) },
+                    ) { SIcon(SovraIcons.Chevron, null, Modifier.rotate(90f), tint = p.link, size = 18.dp) }
                     is PageItem.Break -> Box(Modifier.fillMaxWidth().padding(vertical = Space.small).height(1.dp).background(p.border))
                 }
             }
@@ -210,7 +258,7 @@ internal fun PageView(
             }
         }
 
-        field?.let { target ->
+        field?.takeIf { page.chooser == null }?.let { target ->
             val shape = RoundedCornerShape(Radius.panel)
             Column(
                 Modifier.fillMaxWidth().clip(shape).background(p.surface).border(1.dp, p.border, shape).padding(Space.small),
@@ -252,6 +300,7 @@ private fun ControlRow(
     disabled: Boolean,
     subtitle: String? = null,
     selected: Boolean = false,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit,
     trailing: @Composable () -> Unit,
 ) {
@@ -260,7 +309,7 @@ private fun ControlRow(
     val off = element.disabled == true
     val title = tidyLabel(title)
     Row(
-        Modifier
+        modifier
             .fillMaxWidth()
             .heightIn(min = Layout.control + 8.dp)
             .clip(shape)
@@ -278,5 +327,64 @@ private fun ControlRow(
             note?.let { SText(it, style = Type.caption, tone = TextTone.Muted) }
         }
         trailing()
+    }
+}
+
+/**
+ * The choices of a picker that is open on the computer. Tapping one chooses it there. A
+ * picker that does not name its choices asks for the words instead, as typed into its
+ * search box on the computer.
+ */
+@Composable
+private fun ChooserView(
+    store: RemoteStore,
+    chooser: Chooser,
+    disabled: Boolean,
+    press: (UiElement) -> Unit,
+    onCancel: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val p = LocalPalette.current
+    var words by remember { mutableStateOf("") }
+    // A long list (many AIs) gets a box that narrows it on the computer.
+    val searchable = chooser.search != null && (chooser.options.isEmpty() || chooser.options.size >= LONG_LIST)
+    val submit = submit@{
+        val text = words
+        if (text.isBlank()) return@submit
+        words = ""
+        val search = chooser.search
+        if (chooser.options.isEmpty()) store.launch { store.perform { typeChoice(it, text) } }
+        else if (search != null) store.launch { store.perform { typeInto(it, search, text) } }
+    }
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
+        SText(chooser.name, Modifier.semantics { heading() }, style = Type.label)
+        chooser.value?.let { SText("Now: $it", style = Type.caption, tone = TextTone.Secondary) }
+        if (searchable) {
+            SText(
+                if (chooser.options.isEmpty()) "Type the choice you want, or the start of it. The list of choices is open on your computer."
+                else "Too many to show at once? Type part of a name to narrow the list.",
+                style = Type.caption, tone = TextTone.Secondary,
+            )
+            SearchBox(
+                words, { words = it },
+                if (chooser.options.isEmpty()) "For example: ${chooser.value ?: "the name"}" else "Find a choice",
+                onSearch = submit,
+            )
+        }
+        LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
+            items(chooser.options, key = { it.element.target }) { option ->
+                ControlRow(
+                    option.label, option.element, disabled, selected = option.chosen,
+                    modifier = Modifier.semantics { selected = option.chosen },
+                    onClick = { press(option.element) },
+                ) { if (option.chosen) SIcon(SovraIcons.Check, null, tint = p.link, size = 20.dp) }
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(Space.small)) {
+            SButton("Cancel", onCancel, Modifier.weight(1f), variant = ButtonVariant.Ghost, enabled = !disabled)
+            if (chooser.options.isEmpty()) {
+                SButton("Choose", submit, Modifier.weight(1f), variant = ButtonVariant.Primary, enabled = !disabled && words.isNotBlank())
+            }
+        }
     }
 }
