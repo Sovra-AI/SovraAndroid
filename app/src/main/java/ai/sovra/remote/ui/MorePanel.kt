@@ -194,6 +194,11 @@ internal fun PageView(
     val typing = remember { FocusRequester() }
     // The typing bar takes the keyboard as soon as a box is chosen.
     LaunchedEffect(field) { if (field != null) runCatching { typing.requestFocus() } }
+    // Another page (or the same page without that box) leaves nothing to type into.
+    LaunchedEffect(read) {
+        val target = field
+        if (target != null && read.items.none { it.key == target.target }) field = null
+    }
 
     val closeChoices: () -> Unit = { store.launch { store.perform { closeChooser(it) } } }
 
