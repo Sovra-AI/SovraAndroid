@@ -54,9 +54,8 @@ pass `-e gallery connection -e class ai.sovra.remote.ui.ConnectionGalleryTest`.
 
 Run the unit tests before every commit, and the UI tests when you change the first-run
 tour. The connected test installs and then uninstalls the debug app, so pair it again
-afterwards. CI ([.github/workflows/ci.yml](../.github/workflows/ci.yml)) checks out
-SovraiOS for the shared crate, builds it, runs the unit tests and builds the debug app on
-every pull request and push to `main`. It does not run the connected test.
+afterwards. These checks run locally;
+there is no GitHub pipeline.
 
 ## Stack
 

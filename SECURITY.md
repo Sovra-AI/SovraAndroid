@@ -49,8 +49,8 @@ policy.
   byte-for-byte against fixtures copied from the desktop.
 - Generated Kotlin bindings (`app/src/main/java/uniffi/`) and built native
   libraries (`app/src/main/jniLibs/`) are not committed.
-- CI builds the shared transport and runs the unit tests on every pull request;
-  Dependabot proposes GitHub Actions and Gradle updates.
+- The shared transport build and the unit tests run locally before every merge;
+  Dependabot proposes Gradle updates.
 
 ## Data and execution boundaries
 

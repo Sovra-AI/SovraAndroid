@@ -198,5 +198,5 @@ connection keeps your draft and never automatically retries a write. The plugin
 template's market example offers candlesticks, volume, a watchlist and notes using
 clearly labelled fictional sample prices.
 
-The native build pins its shared transport in `transport-revision.txt`. CI checks out that
-revision automatically; local builds verify it before generating bindings.
+The native build pins its shared transport in `transport-revision.txt`. Builds verify that
+revision before generating bindings.
