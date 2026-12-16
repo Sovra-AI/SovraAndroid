@@ -152,6 +152,18 @@ Inspect snapshot: each element's label, role, state and bounds.
   - Text inside a control is that control's label and is not repeated. A button offered
     twice on the page or in one card shows once. A page's first heading or text that repeats
     its name is dropped; a page that does not name itself takes the name of what was opened.
+  - A picker (`ComboBox`) is named `<what it sets>: <what it is set to>` and shows as a row
+    with its current choice. Tapping it opens it on the computer; while it is `expanded`,
+    `openChooser` (`protocol/Desktop.kt`) lists its choices (each a `ListBoxOption`) for the phone to tap,
+    and Back or Cancel presses Escape. A picker that does not name its choices asks for the
+    words, typed into its `Search...` box. A button that reports `checked` is a choice.
+  - A page that names its scroller (`ScrollView`, such as My AIs) is read whole: what is under
+    the window's edge is listed too, and `pressOnPage` (`protocol/Navigate.kt`) scrolls it into the window
+    before pressing it.
+  - A press on the page that takes the computer to Chat or Code (My AIs' **Chat**) takes the
+    phone to that tab within ten seconds; the phone's own Back does not.
+  - My AIs is tested against real observations copied from the harness into `app/src/sharedTest/resources/fixtures/my-ais/`
+    (SovraHarness `docs/remote-control.md`, "My AIs on a phone").
 
 ### Code
 

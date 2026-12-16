@@ -205,3 +205,50 @@ suspend fun stopWork(client: RemoteClient): Outcome<Unit> {
     val result = if (stop != null) client.act(Intent.Click(stop.ref())) else client.act(Intent.Key("escape"))
     return if (result is Outcome.Failed) result else ok(Unit)
 }
+
+private const val MAX_PAGE_STEPS = 12
+
+/**
+ * Press a control on an open page. A page read whole lists what is under the window's
+ * edge, so that is scrolled wholly into the window first: Sovra presses the middle of what
+ * shows of a control, and part of it could be under something else.
+ */
+suspend fun pressOnPage(client: RemoteClient, element: ElementRef): Outcome<Unit> {
+    repeat(MAX_PAGE_STEPS) {
+        val view = client.inspect().orReturn { return it }
+        val target = resolveElement(element, view)
+            ?: return fail(ErrorCode.StaleObservation, "That is no longer on your computer's screen. Look again.")
+        if (target.disabled == true) return fail(ErrorCode.InvalidRequest, "That is not available on your computer right now.")
+        val frame = pageScroller(view)
+        val lines = frame?.let { linesToReveal(it, target) } ?: 0
+        if (frame == null || lines == 0) {
+            if (!target.visible) return fail(ErrorCode.InvalidRequest, "That is hidden on your computer right now.")
+            client.act(Intent.Click(target.ref())).orReturn { return it }
+            return ok(Unit)
+        }
+        client.act(Intent.Scroll(frame.ref(), lines)).orReturn { return it }
+    }
+    return fail(ErrorCode.InvalidRequest, "Could not bring that into view on your computer.")
+}
+
+/**
+ * Choose in an open picker that does not name its choices: the words go in its search box
+ * and Enter takes the first match. Nothing is typed if no picker is open.
+ */
+suspend fun typeChoice(client: RemoteClient, choice: String): Outcome<Unit> {
+    val text = choice.replace("\u0000", "").trim()
+    if (text.isEmpty()) return fail(ErrorCode.InvalidRequest, "Write the choice first.")
+    val view = client.inspect().orReturn { return it }
+    val search = openChooser(view)?.search
+        ?: return fail(ErrorCode.InvalidRequest, "The list of choices is not open on your computer.")
+    for (step in listOf(Intent.Click(search.ref())) + planTyping(text) + Intent.Key("enter")) client.act(step).orReturn { return it }
+    return ok(Unit)
+}
+
+/** Close a picker that is open on the computer without changing it. Does nothing if none is. */
+suspend fun closeChooser(client: RemoteClient): Outcome<Unit> {
+    val view = client.inspect().orReturn { return it }
+    if (openChooser(view) == null) return ok(Unit)
+    client.act(Intent.Key("escape")).orReturn { return it }
+    return ok(Unit)
+}
