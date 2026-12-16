@@ -8,6 +8,14 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ## [Unreleased]
 
+- See every coding agent on your computer in one place: **Code → Agents**. Those that need you come first, then what couldn't finish, what is finished and what is still working. Allow or decline a step, answer a question, send a message, stop an agent, open it, or start a new one in a project you have opened. The button shows how many need you.
+
+- The bell shows your computer's notifications, and this phone can show them as its own. Tap one to go to that agent. A notification goes away once it is read on the computer, and a locked screen shows only that there is something. Your phone asks for permission when you press **Turn on notifications**, not when the app opens.
+
+- **Settings → Keep connected for notifications** (off by default) keeps the phone connected after you leave the app, so notifications still arrive. It shows a quiet notification with a **Stop** button while it is on. It uses some battery, and no other phone can use Sovra on that computer meanwhile.
+
+- With an older Sovra on the computer, the Agents page says to update it. Everything else works as before.
+
 ## [0.5.0] - 2026-12-16
 
 - Sent photos and documents stay on their message. Tap the picture or filename to open the copy saved by your computer.

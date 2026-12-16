@@ -5,6 +5,8 @@ import ai.sovra.remote.data.Appearance
 import ai.sovra.remote.data.RemoteStore
 import ai.sovra.remote.data.Storage
 import ai.sovra.remote.data.phoneId
+import ai.sovra.remote.notify.KeepConnectedService
+import ai.sovra.remote.notify.PhoneNotifier
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -29,6 +31,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import java.text.DateFormat
 import java.util.Date
 
@@ -45,8 +50,37 @@ private fun SettingRow(title: String, detail: String? = null, trailing: @Composa
     }
 }
 
+/** Notifications while the app is closed: what it does, what it costs and what it cannot do. */
 @Composable
-fun SettingsScreen(store: RemoteStore, storage: Storage, onDone: () -> Unit, onForgotten: () -> Unit, onTour: () -> Unit) {
+private fun KeepConnectedCard(store: RemoteStore, notifier: PhoneNotifier, on: Boolean) {
+    val p = LocalPalette.current
+    val context = LocalContext.current
+    val keep: (Boolean) -> Unit = {
+        store.setPreferences(store.state.value.preferences.copy(keepConnected = it))
+        KeepConnectedService.match(context, it)
+    }
+    val access = rememberNotificationAccess(notifier, onAllowed = { keep(true) })
+    Card {
+        SText("Notifications", style = Type.sectionTitle)
+        SettingRow("Keep connected for notifications", "Off, notifications arrive only while the app is open.") {
+            Switch(
+                on, { if (it) access.ask() else keep(false) },
+                Modifier.semantics { contentDescription = "Keep connected for notifications" },
+                colors = SwitchDefaults.colors(checkedTrackColor = p.primary, uncheckedTrackColor = p.hover),
+            )
+        }
+        SText(
+            "On, this phone stays connected to your computer after you leave the app and shows a quiet notification while it does. " +
+                "It uses some battery, and Android may delay notifications while the phone sleeps. Your computer must be awake. " +
+                "While this is on, no other phone can use Sovra on that computer. After restarting the phone, open the app once.",
+            style = Type.caption, tone = TextTone.Muted,
+        )
+        if (on && !access.allowed) SText("Android is blocking notifications from Sovra. Allow them in the phone’s settings.", style = Type.caption, tone = TextTone.Danger)
+    }
+}
+
+@Composable
+fun SettingsScreen(store: RemoteStore, storage: Storage, onDone: () -> Unit, onForgotten: () -> Unit, onTour: () -> Unit, notifier: PhoneNotifier? = null) {
     val state by store.state.collectAsState()
     val p = LocalPalette.current
     var advanced by remember { mutableStateOf(false) }
@@ -57,7 +91,7 @@ fun SettingsScreen(store: RemoteStore, storage: Storage, onDone: () -> Unit, onF
     // Connection options apply on the next connection.
     val toggle: (ai.sovra.remote.data.Preferences) -> Unit = {
         store.setPreferences(it)
-        store.stopLive()
+        store.reconnect()
     }
 
     Readable(Modifier.fillMaxSize().background(p.canvas).safeDrawingPadding()) {
@@ -79,6 +113,7 @@ fun SettingsScreen(store: RemoteStore, storage: Storage, onDone: () -> Unit, onF
                     SText("None yet.", tone = TextTone.Secondary)
                 }
             }
+            if (state.desktop != null && notifier != null) KeepConnectedCard(store, notifier, preferences.keepConnected)
             Card {
                 SText("Appearance", style = Type.sectionTitle)
                 Segmented(listOf("System", "Dark", "Light"), preferences.appearance.ordinal, { store.setPreferences(preferences.copy(appearance = Appearance.entries[it])) })

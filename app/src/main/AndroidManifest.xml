@@ -5,6 +5,12 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Only for "Keep connected for notifications", which is off until the person turns it on.
+         A connectedDevice service also needs one of the network or Bluetooth permissions. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
 
     <!-- No backup: the phone's key must never leave this device. -->
@@ -22,6 +28,10 @@
             android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/chat_photo_paths" />
         </provider>
+        <service
+            android:name=".notify.KeepConnectedService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice" />
         <!-- Compose adapts the layout while the workspace WebView keeps its live draft. -->
         <activity
             android:name=".MainActivity"

@@ -15,6 +15,9 @@ import ai.sovra.remote.data.describeProblem
 import ai.sovra.remote.data.developerLog
 import ai.sovra.remote.data.routeLabel
 import ai.sovra.remote.data.showConnectionCard
+import ai.sovra.remote.notify.KeepConnectedService
+import ai.sovra.remote.notify.NoticeLink
+import ai.sovra.remote.notify.PhoneNotifier
 import ai.sovra.remote.protocol.ErrorCode
 import ai.sovra.remote.protocol.Intent
 import ai.sovra.remote.protocol.NEW_CHAT_LABEL
@@ -71,6 +74,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
@@ -79,6 +83,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.delay
 
@@ -104,13 +109,44 @@ enum class Tab(val label: String, val icon: ImageVector) {
     More("More", SovraIcons.More),
 }
 
+/** A page that covers the tabs until Back: every agent, or the computer's bell. */
+enum class Over { Agents, Bell }
+
 private const val QUIET_NOTICE_MS = 5000L
 private const val SKILL_PAGE_GRACE_MS = 15_000L
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun RemoteScreen(store: RemoteStore, onSettings: () -> Unit, onUnpaired: () -> Unit, startTab: Tab = Tab.Chat) {
+fun RemoteScreen(
+    store: RemoteStore,
+    onSettings: () -> Unit,
+    onUnpaired: () -> Unit,
+    startTab: Tab = Tab.Chat,
+    /** Shows the computer's notifications on this phone; tests and the gallery go without. */
+    notifier: PhoneNotifier? = null,
+    /** The notification that was just tapped. */
+    notice: NoticeLink? = null,
+    onNoticeUsed: () -> Unit = {},
+    startOver: Over? = null,
+) {
     val state by store.state.collectAsState()
+    val agents by store.agents.state.collectAsState()
+    var over by rememberSaveable { mutableStateOf(startOver) }
+    // What a tapped notification was about, outlined in its list.
+    var focus by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(notice) {
+        val link = notice ?: return@LaunchedEffect
+        over = if (link.agent != null) Over.Agents else Over.Bell
+        focus = link.agent ?: link.key
+        onNoticeUsed()
+    }
+    val context = LocalContext.current
+    // The setting asks to stay connected: the service starts while the app is on screen, as
+    // Android requires, and starts again after it ended for a computer that needed the person.
+    val stay = state.preferences.keepConnected && state.phase != Phase.Unpaired && state.phase != Phase.Revoked && state.phase != Phase.Incompatible
+    LaunchedEffect(stay, notifier) {
+        if (stay && notifier != null) KeepConnectedService.match(context, true)
+    }
     val p = LocalPalette.current
     var tab by rememberSaveable { mutableStateOf(startTab) }
     // What the phone last opened (a More row or a `/` skill), for pages that do not name themselves.
@@ -156,6 +192,22 @@ fun RemoteScreen(store: RemoteStore, onSettings: () -> Unit, onUnpaired: () -> U
         store.setNotice(null)
     }
 
+    // No alert for what is being looked at: the bell shows everything, the Agents page every
+    // agent, and the Code tab the agent it has open.
+    if (notifier != null) {
+        val codeSession = if (tab == Tab.Code && over == null) state.snapshot?.codeSession else null
+        LifecycleStartEffect(notifier, over, codeSession) {
+            notifier.onScreen = { item ->
+                when (over) {
+                    Over.Bell -> true
+                    Over.Agents -> item.agent != null
+                    null -> item.agent != null && item.agent == codeSession
+                }
+            }
+            onStopOrDispose { notifier.onScreen = { false } }
+        }
+    }
+
     val snapshot = state.snapshot
     val live = state.phase == Phase.Connected && snapshot != null
     // Nothing from the computer to show, or a problem only the person can fix: the connection
@@ -171,15 +223,15 @@ fun RemoteScreen(store: RemoteStore, onSettings: () -> Unit, onUnpaired: () -> U
     var wasOnCode by remember { mutableStateOf(onCode) }
     val follow = onCode && !wasOnCode && tab == Tab.Chat
     LaunchedEffect(onCode) {
-        if (follow) tab = Tab.Code
+        if (follow && over == null) tab = Tab.Code
         wasOnCode = onCode
     }
 
     // The Chat tab always shows Sovra's chat: bring it up on the computer when another page
     // is open. Once per visit, so a failure is reported instead of retried in a loop.
     var tried by remember { mutableStateOf(false) }
-    LaunchedEffect(tab, live, hasComposer, state.working, follow) {
-        if (tab != Tab.Chat || hasComposer || follow) {
+    LaunchedEffect(tab, over, live, hasComposer, state.working, follow) {
+        if (tab != Tab.Chat || over != null || hasComposer || follow) {
             tried = false
             return@LaunchedEffect
         }
@@ -225,7 +277,8 @@ fun RemoteScreen(store: RemoteStore, onSettings: () -> Unit, onUnpaired: () -> U
 
     val wide = isWide()
     val keyboard = WindowInsets.isImeVisible
-    val select: (Tab) -> Unit = { tab = it }
+    val select: (Tab) -> Unit = { tab = it; over = null; focus = null }
+    val close: () -> Unit = { over = null; focus = null }
 
     Row(Modifier.fillMaxSize().background(p.canvas)) {
         if (wide && !blocked) NavRail(tab, select, Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Start + WindowInsetsSides.Vertical)))
@@ -250,9 +303,13 @@ fun RemoteScreen(store: RemoteStore, onSettings: () -> Unit, onUnpaired: () -> U
                             else -> status(state.phase)
                         },
                         working = state.working,
-                        onNewChat = if (live && (tab == Tab.Chat || tab == Tab.Chats)) newChat else null,
+                        onNewChat = if (live && over == null && (tab == Tab.Chat || tab == Tab.Chats)) newChat else null,
                         newChatEnabled = !busy,
                         onSettings = onSettings,
+                        agentsNeedYou = if (tab == Tab.Code && over == null) agents.board?.needsYou ?: 0 else null,
+                        onAgents = { over = Over.Agents },
+                        unread = agents.inbox?.unread ?: 0,
+                        onBell = { focus = null; over = if (over == Over.Bell) null else Over.Bell },
                     )
 
                     state.notice?.let { NoticeBanner(it.tone, it.text) { store.setNotice(null) } }
@@ -283,7 +340,19 @@ fun RemoteScreen(store: RemoteStore, onSettings: () -> Unit, onUnpaired: () -> U
                             DeveloperPanel(state.phase.name.lowercase(), state.route?.name?.lowercase(), ::developerLog)
                         }
                         Box(Modifier.weight(1f).alpha(if (live) 1f else 0.5f)) {
-                            when (tab) {
+                            if (over == Over.Agents) AgentsScreen(
+                                store, live, focus,
+                                onBack = { close(); tab = Tab.Code },
+                                onOpened = { close(); tab = Tab.Code },
+                                alerts = { notifier?.let { NotificationOffer(it) } },
+                            )
+                            else if (over == Over.Bell) NotificationsScreen(
+                                agents, focus, state.preferences.keepConnected,
+                                onBack = close, onSettings = onSettings,
+                                onAgent = { focus = it; over = Over.Agents },
+                                offer = { notifier?.let { NotificationOffer(it) } },
+                            )
+                            else when (tab) {
                                 Tab.Chat -> chatState.SaveableStateProvider(snapshot.chatSession ?: "chat") {
                                     ProjectOutputs(store, snapshot.chatSession, live && ai.sovra.remote.protocol.findStop(snapshot) == null, ai.sovra.remote.protocol.transcript(snapshot).messages.size) {
                                         ChatPanel(
@@ -348,7 +417,11 @@ fun RemoteScreen(store: RemoteStore, onSettings: () -> Unit, onUnpaired: () -> U
 
 /** The computer's name and how it is connected, with New chat and Settings. */
 @Composable
-private fun TopBar(name: String, current: Status, working: Boolean, onNewChat: (() -> Unit)?, newChatEnabled: Boolean, onSettings: () -> Unit) {
+private fun TopBar(
+    name: String, current: Status, working: Boolean, onNewChat: (() -> Unit)?, newChatEnabled: Boolean, onSettings: () -> Unit,
+    /** How many agents wait for the person; null where the way to them is not offered. */
+    agentsNeedYou: Long?, onAgents: () -> Unit, unread: Long, onBell: () -> Unit,
+) {
     val p = LocalPalette.current
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.compact)) {
         Column(Modifier.weight(1f).semantics(mergeDescendants = true) { contentDescription = "$name. Status: ${current.label}" }) {
@@ -360,6 +433,8 @@ private fun TopBar(name: String, current: Status, working: Boolean, onNewChat: (
             }
         }
         if (onNewChat != null) IconAction(SovraIcons.Compose, "New chat", onNewChat, enabled = newChatEnabled)
+        if (agentsNeedYou != null) AgentsButton(agentsNeedYou, onAgents)
+        BellButton(unread, onBell)
         IconAction(SovraIcons.Settings, "Settings", onSettings)
     }
 }

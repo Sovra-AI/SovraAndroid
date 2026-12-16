@@ -84,6 +84,12 @@ in-memory desktop (`app/src/sharedTest/`, shared by unit and device tests) and s
 runs only with `adb shell am instrument -w -e gallery true …` and writes to
 `/sdcard/Android/data/ai.sovra.remote.native/files/gallery/`.
 
+Coding agents and notifications: `AgentsTest` (fixtures, request limits, refusals, a lost
+reply is never replayed, an older computer), `NotificationsTest` (fixtures, and when a
+notification is shown, updated, removed or kept quiet) and `KeepConnectedTest` (what the
+ongoing notification says and when it ends). The notification shade, the permission question
+and the service itself need a device and have no automated test.
+
 SovraiOS-only: the two store tests in `src/state/__tests__/remote.test.ts` (failed tries are
 counted and the route is reported; "Try now" never starts a second try). `RemoteStore` here
 needs an Android `Context` for its storage, so its progress logic was checked on the emulator

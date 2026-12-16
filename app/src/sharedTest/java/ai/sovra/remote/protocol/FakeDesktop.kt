@@ -52,6 +52,8 @@ class FakeDesktop {
     fun closeConnections() = connections.forEach { it.close() }
     var onRead: ((JsonObject) -> JsonObject?)? = null
     var onDeliver: ((Input) -> Unit)? = null
+    /** Answers one coding agent request: null takes it, words refuse it. Unset is an older computer. */
+    var onAgent: ((JsonObject) -> String?)? = null
 
     fun element(target: String, label: String?, role: String?, y: Double = 0.0, visible: Boolean = true): UiElement {
         val element = UiElement(target, label, role, visible, false, null, null, null, Bounds(0.0, y, 100.0, 20.0))
@@ -117,7 +119,7 @@ class FakeDesktop {
             requests += if (action != null) "control:$action" else operation["op"]!!.jsonPrimitive.content
             if (action != null) sequences += operation["sequence"]!!.jsonPrimitive.int
             val reply = handle(request)
-            if (dropReplyFor != null && action == dropReplyFor) {
+            if (dropReplyFor != null && (action ?: operation["op"]!!.jsonPrimitive.content) == dropReplyFor) {
                 dropReplyFor = null
                 closed = true
                 throw TransportFailure(TransportFailureKind.Timeout, "lost")
@@ -161,6 +163,11 @@ class FakeDesktop {
             if (op["op"]!!.jsonPrimitive.content == "data") {
                 val value = onRead?.invoke(op["query"]!!.jsonObject) ?: return error("invalid_request")
                 return buildJsonObject { put("status", "result"); put("value", value) }
+            }
+            if (op["op"]!!.jsonPrimitive.content == "agent") {
+                val answer = onAgent ?: return error("invalid_request")
+                answer(op["request"]!!.jsonObject)?.let { return error("stale_observation", it) }
+                return buildJsonObject { put("status", "result"); put("value", buildJsonObject { put("accepted", true) }) }
             }
             val action = op["request"]!!.jsonObject
             return when (action["action"]!!.jsonPrimitive.content) {

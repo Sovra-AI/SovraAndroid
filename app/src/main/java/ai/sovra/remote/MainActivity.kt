@@ -3,6 +3,9 @@ package ai.sovra.remote
 import ai.sovra.remote.data.RemoteStore
 import ai.sovra.remote.data.Storage
 import ai.sovra.remote.data.createNativeTransport
+import ai.sovra.remote.notify.NoticeLink
+import ai.sovra.remote.notify.PhoneNotifier
+import ai.sovra.remote.notify.takeNotice
 import ai.sovra.remote.ui.OnboardingScreen
 import ai.sovra.remote.ui.PairScreen
 import ai.sovra.remote.ui.PairingLink
@@ -26,7 +29,13 @@ import androidx.compose.runtime.setValue
 
 class SovraApp : Application() {
     val storage by lazy { Storage(this) }
-    val store by lazy { RemoteStore(storage) { reach -> createNativeTransport(storage, reach) } }
+    val notifier by lazy { PhoneNotifier(this, storage) }
+    val store by lazy {
+        RemoteStore(storage) { reach -> createNativeTransport(storage, reach) }.also {
+            it.agents.onInbox = notifier::sync
+            it.onComputerGone = notifier::clear
+        }
+    }
     val names by lazy { PairingNames(Build.MODEL ?: "My phone") }
 }
 
@@ -44,6 +53,9 @@ private sealed interface Screen {
 class MainActivity : ComponentActivity() {
     // Plain state, not saved: a pairing link must never land in saved instance state.
     private var screen by mutableStateOf<Screen>(Screen.Pair)
+
+    /** The notification that was tapped, until the remote screen has gone to it. */
+    private var notice by mutableStateOf<NoticeLink?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -85,11 +97,15 @@ class MainActivity : ComponentActivity() {
                             else -> Screen.Remote
                         }
                     }
-                    Screen.Remote -> RemoteScreen(app.store, onSettings = { screen = Screen.Settings }, onUnpaired = { screen = Screen.Pair })
+                    Screen.Remote -> RemoteScreen(
+                        app.store, onSettings = { screen = Screen.Settings }, onUnpaired = { screen = Screen.Pair },
+                        notifier = app.notifier, notice = notice, onNoticeUsed = { notice = null },
+                    )
                     Screen.Settings -> {
                         BackHandler(onBack = home)
                         SettingsScreen(
                             app.store, app.storage, onDone = home, onForgotten = { screen = Screen.Pair }, onTour = { screen = Screen.Tour(Screen.Settings) },
+                            notifier = app.notifier,
                         )
                     }
                 }
@@ -104,6 +120,13 @@ class MainActivity : ComponentActivity() {
 
     /** `sovra://remote-control?ticket=…`: pair with it, then drop it from the intent. */
     private fun takeLink(intent: Intent?) {
+        takeNotice(intent)?.let { link ->
+            // Only someone with a paired computer has anything to go to.
+            if ((application as SovraApp).store.state.value.desktop != null) {
+                notice = link
+                screen = Screen.Remote
+            }
+        }
         val data = intent?.data ?: return
         if (data.scheme == "sovra" && data.host == "remote-control") screen = Screen.Link(data.toString())
         intent.data = null

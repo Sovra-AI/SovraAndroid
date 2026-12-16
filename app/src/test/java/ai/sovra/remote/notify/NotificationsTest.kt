@@ -1,0 +1,112 @@
+package ai.sovra.remote.notify
+
+import ai.sovra.remote.protocol.DesktopInbox
+import ai.sovra.remote.protocol.DesktopNotice
+import ai.sovra.remote.protocol.NoticePriority
+import ai.sovra.remote.protocol.parseNotifications
+import kotlinx.serialization.json.Json
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+private const val NOW = 1_765_400_000_000L
+
+private fun item(key: String = "agent:login", at: Long = NOW, title: String = "Fix the login page needs your OK", body: String = "Run npm install", read: Boolean = false, count: Long = 1, priority: NoticePriority = NoticePriority.High) =
+    DesktopNotice(key, "agent", priority, title, body, at, read, count, key.removePrefix("agent:"))
+
+private fun inbox(vararg items: DesktopNotice, total: Int = items.size) = DesktopInbox(items.toList(), items.count { !it.read }.toLong(), total.toLong())
+
+private fun plan(inbox: DesktopInbox, told: Map<String, Told>?, seen: Boolean = false) = planNotifications(inbox, told, NOW) { seen }
+
+class NotificationsTest {
+    @Test
+    fun readsTheDesktopFixture() {
+        val text = checkNotNull(javaClass.getResource("/fixtures/notifications-response.json")).readText()
+        val list = parseNotifications(Json.parseToJsonElement(text))!!
+        assertEquals(listOf("update", "schedule-failed:daily"), list.items.map { it.key })
+        assertEquals(1L, list.unread)
+        assertEquals(NoticePriority.High, list.items[1].priority)
+        assertEquals(2L, list.items[1].count)
+        assertTrue(list.items.all { it.agent == null })
+        assertNull(parseNotifications(Json.parseToJsonElement("[]")))
+    }
+
+    @Test
+    fun knowsWhichAgentANotificationIsAbout() {
+        val list = parseNotifications(Json.parseToJsonElement("""{"notifications":[{"key":"agent:login","kind":"agent","priority":"high","title":"t","body":"b","at_ms":1,"read":false,"count":1,"action":{"label":"Open","detail":{"type":"open_agent","session_id":"login"}}}],"unread":1,"total":1,"update":null}"""))!!
+        assertEquals("login", list.items.single().agent)
+    }
+
+    @Test
+    fun showsNewsOnceAlsoAfterARestart() {
+        val first = plan(inbox(item()), emptyMap())
+        assertEquals(listOf(Post(item(), alert = true)), first.post)
+        val saved = decodeTold(encodeTold(first.told))
+        assertEquals(first.told, saved)
+        val again = plan(inbox(item()), saved)
+        assertTrue(again.post.isEmpty() && again.cancel.isEmpty())
+    }
+
+    @Test
+    fun theSameKeyWithNewNewsAlertsAgain() {
+        val told = plan(inbox(item()), emptyMap()).told
+        assertTrue(plan(inbox(item(at = NOW + 1, title = "Fix the login page finished")), told).post.single().alert)
+        assertTrue(plan(inbox(item(count = 2)), told).post.single().alert)
+    }
+
+    @Test
+    fun newWordsAloneChangeItQuietly() {
+        val told = plan(inbox(item()), emptyMap()).told
+        val changed = plan(inbox(item(body = "Run npm ci")), told)
+        assertEquals(listOf(Post(item(body = "Run npm ci"), alert = false)), changed.post)
+        assertTrue(plan(inbox(item(body = "Run npm ci")), changed.told).post.isEmpty())
+    }
+
+    @Test
+    fun goesAwayWhenReadOrNoLongerTrue() {
+        val told = plan(inbox(item()), emptyMap()).told
+        val read = plan(inbox(item(read = true)), told)
+        assertEquals(listOf("agent:login"), read.cancel)
+        assertTrue(plan(inbox(item(read = true)), read.told).cancel.isEmpty())
+        val gone = plan(inbox(), told)
+        assertEquals(listOf("agent:login"), gone.cancel)
+        assertTrue(gone.told.isEmpty())
+    }
+
+    @Test
+    fun aCutOffListRemovesNothing() {
+        val told = plan(inbox(item()), emptyMap()).told
+        val cut = plan(inbox(item("agent:other"), total = 60), told)
+        assertTrue(cut.cancel.isEmpty())
+        assertTrue("agent:login" in cut.told)
+    }
+
+    @Test
+    fun staysQuietAboutWhatIsOnScreen() {
+        val seen = plan(inbox(item()), emptyMap(), seen = true)
+        assertTrue(seen.post.isEmpty())
+        // Leaving the screen does not bring it back.
+        assertTrue(plan(inbox(item()), seen.told).post.isEmpty())
+        // One already in the shade goes once it is looked at.
+        assertEquals(listOf("agent:login"), plan(inbox(item()), plan(inbox(item()), emptyMap()).told, seen = true).cancel)
+    }
+
+    @Test
+    fun theFirstLookDoesNotDeliverOldNews() {
+        val old = NOW - 3_600_000
+        val first = plan(
+            inbox(item("agent:waits", at = old), item("agent:done", at = old, priority = NoticePriority.Normal), item("agent:just", priority = NoticePriority.Normal)),
+            null,
+        )
+        assertEquals(listOf("agent:waits", "agent:just"), first.post.map { it.item.key })
+        assertTrue(plan(inbox(item("agent:done", at = old, priority = NoticePriority.Normal)), first.told).post.isEmpty())
+    }
+
+    @Test
+    fun unreadableRecordsCountAsNeverLooked() {
+        assertNull(decodeTold(null))
+        assertNull(decodeTold("{"))
+        assertNull(decodeTold("""{"a":{"at":1}}"""))
+    }
+}

@@ -152,6 +152,37 @@ class RemoteClient(private val transport: PhoneTransport, private var desktop: P
         sendLocked(true) { RemoteOperation.Data(it.generation, it.nonce, it.next, query) }
     }
 
+    /** Every coding agent on the computer. `invalid_request` from a Sovra that predates them. */
+    suspend fun agents(): Outcome<AgentBoard> = when (val result = readRecord(agentsQuery())) {
+        is Outcome.Failed -> result
+        is Outcome.Ok -> parseAgents(result.value)?.let(::ok) ?: fail(ErrorCode.InvalidRequest, "Your computer sent an unreadable list of agents.")
+    }
+
+    suspend fun notifications(): Outcome<DesktopInbox> = when (val result = readRecord(notificationsQuery())) {
+        is Outcome.Failed -> result
+        is Outcome.Ok -> parseNotifications(result.value)?.let(::ok) ?: fail(ErrorCode.InvalidRequest, "Your computer sent unreadable notifications.")
+    }
+
+    /**
+     * Ask something of one agent. It is sent once and never replayed, like every input. It
+     * names its agent and step and not a place on screen, so a fresh connection may be made
+     * first: nothing seen in the old session has to still be true.
+     */
+    suspend fun agent(request: AgentRequest): Outcome<Unit> = lock.withLock {
+        validateAgentRequest(request)?.let { return@withLock fail(ErrorCode.InvalidRequest, it) }
+        if (session?.let { it.next > MAX_SESSION_REQUESTS || it.connection.isClosed() } == true) disconnect()
+        if (session == null) {
+            val hello = hello()
+            if (hello is Outcome.Failed) return@withLock hello
+        }
+        when (val result = sendLocked(false) { RemoteOperation.Agent(it.generation, it.nonce, it.next, request) }) {
+            is Outcome.Failed ->
+                if (result.code == ErrorCode.OutcomeUnknown) fail(result.code, "The connection dropped before your computer replied. Look at the agent before trying again.")
+                else result
+            is Outcome.Ok -> ok(Unit)
+        }
+    }
+
     suspend fun outputs(chat: String): Outcome<List<SavedOutput>> {
         val result = readRecord(buildJsonObject { put("kind", "outputs"); put("chat", chat) })
         return when (result) {

@@ -1,0 +1,480 @@
+/*
+ * Every coding agent on the computer in one place: who needs you first, then what could
+ * not finish, what is done and what is still going. Each card can be answered, messaged,
+ * stopped or opened without leaving the list.
+ */
+package ai.sovra.remote.ui
+
+import ai.sovra.remote.data.AgentsState
+import ai.sovra.remote.data.RemoteStore
+import ai.sovra.remote.data.Tone
+import ai.sovra.remote.protocol.AgentAsk
+import ai.sovra.remote.protocol.AgentBoard
+import ai.sovra.remote.protocol.AgentCard
+import ai.sovra.remote.protocol.AgentRequest
+import ai.sovra.remote.protocol.AgentState
+import ai.sovra.remote.protocol.AskQuestion
+import ai.sovra.remote.protocol.groupAgents
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+
+/** "just now", "5 min", "2 h", "3 days": how long ago, in as few words as a card has room for. */
+fun ago(thenMs: Long, nowMs: Long): String {
+    val minutes = (nowMs - thenMs).coerceAtLeast(0) / 60_000
+    return when {
+        minutes < 1 -> "just now"
+        minutes < 60 -> "$minutes min"
+        minutes < 24 * 60 -> "${minutes / 60} h"
+        minutes < 48 * 60 -> "1 day"
+        else -> "${minutes / (24 * 60)} days"
+    }
+}
+
+/** The counts under the title, or what to do when there is nothing to count. */
+fun agentsSummary(board: AgentBoard): String = when {
+    board.needsYou > 0 && board.working > 0 -> "${needing(board.needsYou)} · ${board.working} working"
+    board.needsYou > 0 -> needing(board.needsYou)
+    board.working > 0 -> "${board.working} working"
+    board.total > 0 -> "Nothing is running"
+    else -> "No agents yet"
+}
+
+private fun needing(count: Long) = if (count == 1L) "1 needs you" else "$count need you"
+
+/**
+ * @param focus the agent a tapped notification is about: brought into view and outlined.
+ * @param onOpened the agent was opened on the computer; show Code.
+ */
+@Composable
+fun AgentsScreen(
+    store: RemoteStore,
+    live: Boolean,
+    focus: String?,
+    onBack: () -> Unit,
+    onOpened: () -> Unit,
+    alerts: @Composable () -> Unit = {},
+) {
+    val state by store.agents.state.collectAsState()
+    var starting by rememberSaveable { mutableStateOf(false) }
+    BackHandler { if (starting) starting = false else onBack() }
+    DisposableEffect(store) {
+        store.agents.watching = true
+        onDispose { store.agents.watching = false }
+    }
+    val board = state.board
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.compact)) {
+            IconAction(SovraIcons.Back, if (starting) "Back to agents" else "Back to Code", { if (starting) starting = false else onBack() })
+            Column(Modifier.weight(1f)) {
+                SText(if (starting) "New agent" else "Agents", Modifier.semantics { heading() }, style = Type.sectionTitle, maxLines = 1)
+                if (!starting && board != null) SText(agentsSummary(board), style = Type.caption, tone = TextTone.Secondary, maxLines = 1)
+            }
+            if (!starting && board != null) SButton("New agent", { starting = true }, variant = ButtonVariant.Primary, enabled = live)
+        }
+        when {
+            board == null -> NoBoard(state)
+            starting -> NewAgent(store, board, live) { starting = false }
+            else -> AgentList(store, state, board, live, focus, onOpened, alerts)
+        }
+    }
+}
+
+@Composable
+private fun NoBoard(state: AgentsState) {
+    Column(
+        Modifier.fillMaxSize().padding(Space.large),
+        verticalArrangement = Arrangement.spacedBy(Space.medium, Alignment.CenterVertically),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        val centred = Type.body.copy(textAlign = TextAlign.Center)
+        when {
+            state.agentsTooOld -> {
+                SIcon(SovraIcons.Computer, null, tint = LocalPalette.current.link, size = 36.dp)
+                SText("Update Sovra on your computer", style = Type.sectionTitle.copy(textAlign = TextAlign.Center))
+                SText("The Sovra there can’t show its agents on a phone yet. Update it, then open this page again. Code still works as before.", style = centred, tone = TextTone.Secondary)
+            }
+            state.problem != null -> SText(state.problem, style = centred, tone = TextTone.Secondary)
+            else -> {
+                CircularProgressIndicator(color = LocalPalette.current.ring)
+                SText("Asking your computer about its agents…", style = centred, tone = TextTone.Secondary)
+            }
+        }
+    }
+}
+
+@Composable
+private fun AgentList(store: RemoteStore, state: AgentsState, board: AgentBoard, live: Boolean, focus: String?, onOpened: () -> Unit, alerts: @Composable () -> Unit) {
+    val groups = remember(board) { groupAgents(board.agents) }
+    val list = rememberLazyListState()
+    val now = rememberNow()
+    // Go to the agent a notification was about, once, when it is in the list.
+    var found by rememberSaveable(focus) { mutableStateOf(false) }
+    LaunchedEffect(focus, groups) {
+        if (focus == null || found) return@LaunchedEffect
+        var index = 1 // the alerts row
+        for ((_, agents) in groups) {
+            val at = agents.indexOfFirst { it.id == focus }
+            if (at >= 0) {
+                found = true
+                list.animateScrollToItem(index + 1 + at)
+                return@LaunchedEffect
+            }
+            index += agents.size + 1
+        }
+    }
+    LazyColumn(state = list, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = Space.large), verticalArrangement = Arrangement.spacedBy(Space.small)) {
+        item("alerts") {
+            Column(verticalArrangement = Arrangement.spacedBy(Space.small)) {
+                alerts()
+                state.problem?.let { NoticeBanner(Tone.Warning, it) }
+            }
+        }
+        if (groups.isEmpty()) item("empty") {
+            Column(Modifier.fillMaxWidth().padding(vertical = Space.extra), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.small)) {
+                if (board.loading) {
+                    CircularProgressIndicator(color = LocalPalette.current.ring)
+                    SText("Your computer is reading its saved agents…", tone = TextTone.Secondary)
+                } else {
+                    SIcon(SovraIcons.Team, null, tint = LocalPalette.current.link, size = 36.dp)
+                    SText("No agents yet", style = Type.sectionTitle)
+                    SText("Press New agent and say what you want built. Start as many as you like: each one shows here.", style = Type.body.copy(textAlign = TextAlign.Center), tone = TextTone.Secondary)
+                }
+            }
+        }
+        for ((group, agents) in groups) {
+            item("group:${group.name}") {
+                SText("${group.title} · ${agents.size}", Modifier.padding(top = Space.small).semantics { heading() }, style = Type.label, tone = TextTone.Secondary)
+            }
+            items(agents, key = { "agent:${it.id}" }) { agent -> Agent(store, agent, live, now, focused = agent.id == focus, onOpened) }
+        }
+        if (board.total > board.agents.size) item("more") {
+            SText("Showing ${board.agents.size} of ${board.total}. The rest are on your computer.", style = Type.caption, tone = TextTone.Muted)
+        }
+    }
+}
+
+@Composable
+private fun stateColor(state: AgentState) = LocalPalette.current.let { p ->
+    when (state) {
+        AgentState.NeedsYou -> p.warning
+        AgentState.Stuck -> p.danger
+        AgentState.Finished -> p.success
+        AgentState.Working -> p.link
+        AgentState.Quiet -> p.mutedText
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Agent(store: RemoteStore, agent: AgentCard, live: Boolean, now: Long, focused: Boolean, onOpened: () -> Unit) {
+    val p = LocalPalette.current
+    val shape = RoundedCornerShape(Radius.card)
+    var sending by remember { mutableStateOf(false) }
+    var writing by rememberSaveable(agent.id) { mutableStateOf(false) }
+    var draft by rememberSaveable(agent.id) { mutableStateOf("") }
+    val enabled = live && !sending
+    val ask: (AgentRequest, () -> Unit) -> Unit = { request, then ->
+        sending = true
+        store.launch {
+            val done = try { store.agent(request) } finally { sending = false }
+            if (done) then()
+        }
+    }
+    Card(if (focused) Modifier.border(2.dp, p.ring, shape) else Modifier) {
+        Column(verticalArrangement = Arrangement.spacedBy(Space.compact)) {
+            SText(agent.title, style = Type.label, maxLines = 3)
+            SText(
+                listOfNotNull(agent.project.ifEmpty { null }, agent.branch, agent.helper.ifEmpty { null }, if (agent.ownCopy) "own copy" else null).joinToString(" · "),
+                style = Type.caption, tone = TextTone.Secondary, maxLines = 2,
+            )
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.snug)) {
+                StatusDot(stateColor(agent.state))
+                SText("${agent.label} · ${ago(agent.sinceMs, now)}", Modifier.weight(1f), style = Type.caption, tone = TextTone.Secondary, maxLines = 1)
+                if (sending) CircularProgressIndicator(Modifier.size(14.dp), color = p.ring, strokeWidth = 2.dp)
+            }
+        }
+        // An ask says the same thing in full below.
+        if (agent.asks.isEmpty() && agent.doing.isNotBlank() && agent.doing != agent.lastWords) SText(agent.doing, maxLines = 3)
+        if (agent.asks.isEmpty() && agent.lastWords.isNotBlank()) SText(agent.lastWords, tone = TextTone.Secondary, maxLines = 6)
+        val facts = listOfNotNull(
+            agent.plan?.let { (done, total) -> "Step $done of $total done" },
+            when (agent.filesChanged) { 0L -> null; 1L -> "1 file changed"; else -> "${agent.filesChanged} files changed" },
+        )
+        if (facts.isNotEmpty()) SText(facts.joinToString(" · "), style = Type.caption, tone = TextTone.Secondary)
+        if (agent.sharedFiles > 0) {
+            SText(
+                if (agent.sharedFiles == 1L) "Another agent is changing one of the same files." else "Another agent is changing ${agent.sharedFiles} of the same files.",
+                style = Type.caption, tone = TextTone.Warning,
+            )
+        }
+        for (waiting in agent.asks) when (waiting) {
+            is AgentAsk.Step -> Column(verticalArrangement = Arrangement.spacedBy(Space.small)) {
+                SText(waiting.summary)
+                waiting.why?.let { SText(it, style = Type.caption, tone = TextTone.Secondary) }
+                if (waiting.shortened) SText("This is only the start of the step. Open it to see the whole step before you allow it.", style = Type.caption, tone = TextTone.Warning)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.small), verticalArrangement = Arrangement.spacedBy(Space.small)) {
+                    SButton("Allow", { ask(AgentRequest.Answer(agent.id, waiting.call, true)) {} }, variant = ButtonVariant.Primary, enabled = enabled, hint = "Allow this step once")
+                    SButton("Decline", { ask(AgentRequest.Answer(agent.id, waiting.call, false)) {} }, enabled = enabled)
+                }
+            }
+            is AgentAsk.Question -> Questions(waiting, enabled) { answers -> ask(AgentRequest.Reply(agent.id, waiting.call, answers)) {} }
+        }
+        if (writing) {
+            WordsBox(draft, { draft = it }, "Message to ${agent.title}")
+            Row(horizontalArrangement = Arrangement.spacedBy(Space.small)) {
+                SButton(
+                    "Send",
+                    { ask(AgentRequest.Send(agent.id, draft.trim())) { draft = ""; writing = false } },
+                    variant = ButtonVariant.Primary, enabled = enabled && draft.isNotBlank(),
+                )
+                SButton("Cancel", { writing = false }, variant = ButtonVariant.Ghost)
+            }
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.small), verticalArrangement = Arrangement.spacedBy(Space.small)) {
+            SButton("Open", { ask(AgentRequest.Open(agent.id), onOpened) }, enabled = enabled, hint = "Open ${agent.title} on your computer and here")
+            if (!writing) SButton("Message", { writing = true }, enabled = enabled, hint = "Write to ${agent.title}")
+            if (agent.state == AgentState.Working || agent.state == AgentState.NeedsYou) {
+                SButton("Stop", { ask(AgentRequest.Stop(agent.id)) {} }, variant = ButtonVariant.Danger, enabled = enabled, hint = "Stop ${agent.title}")
+            }
+            if (agent.state == AgentState.Finished || agent.state == AgentState.Stuck) {
+                SButton("Mark as read", { ask(AgentRequest.Seen(agent.id)) {} }, variant = ButtonVariant.Ghost, enabled = enabled, hint = "Move ${agent.title} to Earlier")
+            }
+        }
+    }
+}
+
+/**
+ * The answers to send, one list per question, or null while one is missing. Typed words win
+ * over a choice for a question with one answer and join the choices for one with several.
+ */
+fun questionAnswers(questions: List<AskQuestion>, chosen: List<Set<String>>, typed: List<String>): List<List<String>>? =
+    questions.mapIndexed { index, question ->
+        val words = typed[index].trim()
+        val picks = question.options.map { it.label }.filter { it in chosen[index] }
+        when {
+            words.isEmpty() -> picks
+            question.multiple -> picks + words
+            else -> listOf(words)
+        }.ifEmpty { return null }
+    }
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Questions(ask: AgentAsk.Question, enabled: Boolean, onAnswer: (List<List<String>>) -> Unit) {
+    val p = LocalPalette.current
+    val chosen = remember(ask.call) { mutableStateListOf(*Array(ask.questions.size) { emptySet<String>() }) }
+    val typed = remember(ask.call) { mutableStateListOf(*Array(ask.questions.size) { "" }) }
+    // One question with one answer: the button is the answer. Anything more is sent together.
+    val oneTap = ask.questions.size == 1 && !ask.questions[0].multiple
+    Column(verticalArrangement = Arrangement.spacedBy(Space.small)) {
+        ask.questions.forEachIndexed { index, question ->
+            SText(question.question)
+            if (question.multiple) SText("Choose as many as you like.", style = Type.caption, tone = TextTone.Secondary)
+            question.options.forEach { option ->
+                val on = option.label in chosen[index]
+                val shape = RoundedCornerShape(Radius.button)
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = Layout.control)
+                        .clip(shape)
+                        .background(if (on) p.selection else p.surface)
+                        .border(1.dp, if (on) p.ring else p.controlBorder, shape)
+                        .clickable(enabled = enabled, role = if (question.multiple) Role.Checkbox else Role.Button, onClickLabel = "Answer ${option.label}") {
+                            if (oneTap) onAnswer(listOf(listOf(option.label)))
+                            else chosen[index] = when {
+                                on -> chosen[index] - option.label
+                                question.multiple -> chosen[index] + option.label
+                                else -> setOf(option.label)
+                            }
+                        }
+                        .semantics { if (!oneTap) selected = on }
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                ) {
+                    SText(option.label, style = Type.label)
+                    if (option.description.isNotBlank()) SText(option.description, style = Type.caption, tone = TextTone.Secondary)
+                }
+            }
+            WordsBox(typed[index], { typed[index] = it }, if (question.options.isEmpty()) "Your answer" else "Or write your own answer", question.question)
+        }
+        val answers = questionAnswers(ask.questions, chosen, typed)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.small), verticalArrangement = Arrangement.spacedBy(Space.small)) {
+            SButton("Send answer", { answers?.let(onAnswer) }, variant = ButtonVariant.Primary, enabled = enabled && answers != null)
+            SButton("Skip", { onAnswer(emptyList()) }, variant = ButtonVariant.Ghost, enabled = enabled, hint = "Let the agent decide")
+        }
+    }
+}
+
+/** A text box that grows with what is written. */
+@Composable
+private fun WordsBox(value: String, onChange: (String) -> Unit, placeholder: String, label: String = placeholder, minHeight: androidx.compose.ui.unit.Dp = Layout.control) {
+    val p = LocalPalette.current
+    val shape = RoundedCornerShape(Radius.button)
+    Box(Modifier.fillMaxWidth().heightIn(min = minHeight).clip(shape).background(p.surface).border(1.dp, p.controlBorder, shape).padding(horizontal = 12.dp, vertical = 10.dp)) {
+        if (value.isEmpty()) SText(placeholder, tone = TextTone.Muted, maxLines = 2)
+        BasicTextField(
+            value, onChange,
+            Modifier.fillMaxWidth().heightIn(min = minHeight - 20.dp, max = 200.dp).semantics { contentDescription = label },
+            textStyle = Type.body.copy(color = p.text),
+            cursorBrush = SolidColor(p.ring),
+        )
+    }
+}
+
+@Composable
+private fun NewAgent(store: RemoteStore, board: AgentBoard, live: Boolean, onStarted: () -> Unit) {
+    val p = LocalPalette.current
+    var project by rememberSaveable { mutableStateOf(board.projects.firstOrNull()?.folder) }
+    var helper by rememberSaveable { mutableStateOf(board.helpers.firstOrNull()?.name) }
+    var text by rememberSaveable { mutableStateOf("") }
+    // Null follows the project: a busy one suggests a copy, so two agents don't meet in the same files.
+    var ownCopy by rememberSaveable { mutableStateOf<Boolean?>(null) }
+    var sending by remember { mutableStateOf(false) }
+    val chosen = board.projects.firstOrNull { it.folder == project }
+    if (board.projects.isEmpty()) {
+        Column(Modifier.fillMaxSize().padding(Space.large), verticalArrangement = Arrangement.spacedBy(Space.small, Alignment.CenterVertically), horizontalAlignment = Alignment.CenterHorizontally) {
+            SIcon(SovraIcons.Folder, null, tint = p.link, size = 36.dp)
+            SText("Open a project first", style = Type.sectionTitle)
+            SText("An agent works in a project you have already opened. Choose one on the Code tab, then come back.", style = Type.body.copy(textAlign = TextAlign.Center), tone = TextTone.Secondary)
+        }
+        return
+    }
+    val copy = ownCopy ?: (chosen?.busy == true)
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.medium)) {
+        Column(verticalArrangement = Arrangement.spacedBy(Space.small)) {
+            SText("What should it do?", style = Type.label)
+            WordsBox(text, { text = it }, "For example: add a search box to the shop page", "What the agent should do", minHeight = 96.dp)
+        }
+        Choice("Project", board.projects.map { it.folder to (it.name + if (it.busy) " · an agent is working here" else "") }, project) { project = it; ownCopy = null }
+        if (board.helpers.size > 1) Choice("Helper", board.helpers.map { it.name to it.name }, helper) { helper = it }
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = Layout.control),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.medium),
+        ) {
+            Column(Modifier.weight(1f)) {
+                SText("Work in its own copy", style = Type.label)
+                SText("Its changes stay apart from your project and from other agents until you bring them in.", style = Type.caption, tone = TextTone.Secondary)
+            }
+            Switch(copy, { ownCopy = it }, Modifier.semantics { contentDescription = "Work in its own copy" }, colors = SwitchDefaults.colors(checkedTrackColor = p.primary, uncheckedTrackColor = p.hover))
+        }
+        SText("It asks you before it changes anything.", style = Type.caption, tone = TextTone.Secondary)
+        SButton(
+            if (sending) "Starting…" else "Start",
+            {
+                val folder = chosen?.folder
+                if (folder != null) {
+                    sending = true
+                    store.launch {
+                        val started = try {
+                            store.agent(AgentRequest.Start(folder, text.trim(), board.helpers.firstOrNull { it.name == helper }?.id, copy))
+                        } finally {
+                            sending = false
+                        }
+                        if (started) onStarted()
+                    }
+                }
+            },
+            Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
+            variant = ButtonVariant.Primary, enabled = live && !sending && chosen != null && text.isNotBlank(),
+        )
+        VSpace(Space.large)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Choice(title: String, options: List<Pair<String, String>>, chosen: String?, onChoose: (String) -> Unit) {
+    val p = LocalPalette.current
+    Column(verticalArrangement = Arrangement.spacedBy(Space.small)) {
+        SText(title, style = Type.label)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.small), verticalArrangement = Arrangement.spacedBy(Space.small)) {
+            options.forEach { (id, label) ->
+                val on = id == chosen
+                val shape = RoundedCornerShape(Radius.button)
+                Row(
+                    Modifier
+                        .heightIn(min = Layout.control)
+                        .clip(shape)
+                        .background(if (on) p.selection else p.surface)
+                        .border(1.dp, if (on) p.ring else p.controlBorder, shape)
+                        .clickable(role = Role.RadioButton, onClickLabel = "Choose $label") { onChoose(id) }
+                        .semantics { selected = on }
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.snug),
+                ) {
+                    if (on) SIcon(SovraIcons.Check, null, tint = p.link, size = 16.dp)
+                    SText(label, style = Type.label, maxLines = 2)
+                }
+            }
+        }
+    }
+}
+
+/** The way to the agents from the Code tab, with how many wait for the person. */
+@Composable
+fun AgentsButton(needsYou: Long, onClick: () -> Unit) {
+    val p = LocalPalette.current
+    val shape = RoundedCornerShape(Radius.button)
+    Row(
+        Modifier
+            .heightIn(min = Layout.control)
+            .clip(shape)
+            .background(p.surface)
+            .border(1.dp, p.border, shape)
+            .clickable(role = Role.Button, onClickLabel = "See every agent", onClick = onClick)
+            .semantics(mergeDescendants = true) { contentDescription = if (needsYou > 0) "Agents, ${needing(needsYou)}" else "Agents" }
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.snug),
+    ) {
+        SIcon(SovraIcons.Team, null, tint = p.link, size = 20.dp)
+        SText("Agents", style = Type.label, maxLines = 1)
+        if (needsYou > 0) CountBadge(needsYou)
+    }
+}

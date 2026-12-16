@@ -95,6 +95,8 @@ sealed interface RemoteOperation {
     data object Hello : RemoteOperation
     data class Workspace(val generation: String, val session: String, val sequence: Int, val request: WorkspaceOperation): RemoteOperation
     data class Data(val generation: String, val session: String, val sequence: Int, val query: JsonObject): RemoteOperation
+    /** One request to one coding agent. It names the agent and the step, so it carries no view revision. */
+    data class Agent(val generation: String, val session: String, val sequence: Int, val request: AgentRequest) : RemoteOperation
     data class Control(
         val generation: String,
         val session: String,
@@ -114,6 +116,10 @@ sealed interface RemoteOperation {
             is Data -> {
                 put("op", "data"); put("generation", operation.generation); put("session", operation.session)
                 put("sequence", operation.sequence); put("query", operation.query)
+            }
+            is Agent -> {
+                put("op", "agent"); put("generation", operation.generation); put("session", operation.session)
+                put("sequence", operation.sequence); put("request", operation.request.toJson())
             }
             is Control -> {
                 put("op", "control")

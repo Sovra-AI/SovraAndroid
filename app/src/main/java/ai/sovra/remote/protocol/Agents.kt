@@ -1,0 +1,219 @@
+/*
+ * The computer's coding agents, mirrored from the desktop's
+ * `crates/sovra-core/src/remote_control/agents.rs`: what each one is doing (the `agents`
+ * read) and what a phone may ask of one (the `agent` operation). There is no "always
+ * allow" here and no way to give an agent more freedom: those stay at the computer.
+ */
+package ai.sovra.remote.protocol
+
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+
+/** How many agents or notifications one read asks for. */
+const val BOARD_PAGE = 50
+private const val MAX_ID_BYTES = 256
+private const val MAX_WORDS_BYTES = 64 * 1024
+private const val MAX_ANSWERS = 16
+
+/** One request to one agent. Ids come from the last `agents` read and are never made up. */
+sealed interface AgentRequest {
+    /** Show this agent on the computer. */
+    data class Open(val agent: String) : AgentRequest
+    /** Its news has been read. */
+    data class Seen(val agent: String) : AgentRequest
+    data class Answer(val agent: String, val call: String, val allow: Boolean) : AgentRequest
+    /** One list of answers per question, or none at all to skip. */
+    data class Reply(val agent: String, val call: String, val answers: List<List<String>>) : AgentRequest
+    data class Send(val agent: String, val text: String) : AgentRequest
+    data class Stop(val agent: String) : AgentRequest
+    data class Start(val project: String, val text: String, val helper: String?, val ownCopy: Boolean) : AgentRequest
+
+    fun toJson(): JsonObject = buildJsonObject {
+        when (val request = this@AgentRequest) {
+            is Open -> { put("act", "open"); put("agent", request.agent) }
+            is Seen -> { put("act", "seen"); put("agent", request.agent) }
+            is Answer -> { put("act", "answer"); put("agent", request.agent); put("call", request.call); put("allow", request.allow) }
+            is Reply -> {
+                put("act", "reply"); put("agent", request.agent); put("call", request.call)
+                put("answers", JsonArray(request.answers.map { JsonArray(it.map(::JsonPrimitive)) }))
+            }
+            is Send -> { put("act", "send"); put("agent", request.agent); put("text", request.text) }
+            is Stop -> { put("act", "stop"); put("agent", request.agent) }
+            is Start -> {
+                put("act", "start"); put("project", request.project); put("text", request.text)
+                request.helper?.let { put("helper", it) }
+                put("own_copy", request.ownCopy)
+            }
+        }
+    }
+}
+
+/** Same rules as `AgentOperation::validate` on the desktop. Null when the request is fine. */
+fun validateAgentRequest(request: AgentRequest): String? {
+    fun id(value: String) = value.isNotEmpty() && utf8Length(value) <= MAX_ID_BYTES && value.none { it.isISOControl() }
+    fun words(value: String) = when {
+        value.isBlank() -> "Write something first."
+        utf8Length(value) > MAX_WORDS_BYTES -> "That message is too long to send in one go."
+        else -> null
+    }
+    val gone = "Pick the agent again from the list."
+    return when (request) {
+        is AgentRequest.Open -> if (id(request.agent)) null else gone
+        is AgentRequest.Seen -> if (id(request.agent)) null else gone
+        is AgentRequest.Stop -> if (id(request.agent)) null else gone
+        is AgentRequest.Answer -> if (id(request.agent) && id(request.call)) null else gone
+        is AgentRequest.Reply -> when {
+            !id(request.agent) || !id(request.call) -> gone
+            request.answers.size > MAX_ANSWERS || request.answers.sumOf { row -> row.sumOf(::utf8Length) } > MAX_WORDS_BYTES ->
+                "That answer is too long to send in one go."
+            else -> null
+        }
+        is AgentRequest.Send -> if (id(request.agent)) words(request.text) else gone
+        is AgentRequest.Start -> if (request.project.isEmpty()) "Choose a project." else words(request.text)
+    }
+}
+
+/** `needs_you`, `stuck`, `finished`, `working`, `quiet`. Anything newer reads as quiet. */
+enum class AgentState(val wire: String) {
+    NeedsYou("needs_you"), Stuck("stuck"), Finished("finished"), Working("working"), Quiet("quiet")
+}
+
+data class AskOption(val label: String, val description: String)
+data class AskQuestion(val header: String, val question: String, val multiple: Boolean, val options: List<AskOption>)
+
+/** What an agent waits for. */
+sealed interface AgentAsk {
+    val call: String
+
+    data class Step(override val call: String, val summary: String, val why: String?) : AgentAsk {
+        /** The computer shortens long steps and ends them with "…". */
+        val shortened: Boolean get() = summary.trimEnd().endsWith("…")
+    }
+    data class Question(override val call: String, val questions: List<AskQuestion>) : AgentAsk
+}
+
+data class AgentCard(
+    val id: String,
+    val title: String,
+    val project: String,
+    val branch: String?,
+    val helper: String,
+    val ownCopy: Boolean,
+    val state: AgentState,
+    /** The computer's own words for the state; always shown instead of ours. */
+    val label: String,
+    val sinceMs: Long,
+    val doing: String,
+    val steps: Long,
+    /** Done and total. */
+    val plan: Pair<Long, Long>?,
+    val filesChanged: Long,
+    /** Files another agent in the same project also changes. */
+    val sharedFiles: Long,
+    val lastWords: String,
+    val asks: List<AgentAsk>,
+)
+
+data class AgentProject(val folder: String, val name: String, val busy: Boolean)
+
+/** `id` is null for Sovra's own helper. */
+data class AgentHelper(val id: String?, val name: String)
+
+data class AgentBoard(
+    val agents: List<AgentCard>,
+    val total: Long,
+    val needsYou: Long,
+    val working: Long,
+    val projects: List<AgentProject>,
+    val helpers: List<AgentHelper>,
+    /** The computer is still reading its saved agents; ask again shortly. */
+    val loading: Boolean,
+)
+
+internal fun JsonObject.flag(key: String) = (get(key) as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull
+private fun JsonObject.rows(key: String) = (get(key) as? JsonArray)?.map { it as? JsonObject ?: return null }
+
+private fun parseAsk(row: JsonObject): AgentAsk? {
+    val call = row.textField("call") ?: return null
+    return when (row.textField("kind")) {
+        "step" -> AgentAsk.Step(call, row.textField("summary") ?: return null, row.textField("why"))
+        "question" -> AgentAsk.Question(
+            call,
+            (row.rows("questions") ?: return null).map { question ->
+                AskQuestion(
+                    header = question.textField("header").orEmpty(),
+                    question = question.textField("question") ?: return null,
+                    multiple = question.flag("multiple") == true,
+                    options = question.rows("options").orEmpty().map { AskOption(it.textField("label") ?: return null, it.textField("description").orEmpty()) },
+                )
+            },
+        )
+        else -> null
+    }
+}
+
+private fun parseCard(row: JsonObject): AgentCard? {
+    val state = row.textField("state") ?: return null
+    return AgentCard(
+        id = row.textField("id")?.takeIf { it.isNotEmpty() } ?: return null,
+        title = row.textField("title") ?: return null,
+        project = row.textField("project").orEmpty(),
+        branch = row.textField("branch"),
+        helper = row.textField("helper").orEmpty(),
+        ownCopy = row.flag("own_copy") == true,
+        state = AgentState.entries.firstOrNull { it.wire == state } ?: AgentState.Quiet,
+        label = row.textField("label") ?: return null,
+        sinceMs = row.numberField("since_ms") ?: return null,
+        doing = row.textField("doing").orEmpty(),
+        steps = row.numberField("steps") ?: 0,
+        plan = (row["plan"] as? JsonObject)?.let { plan ->
+            val total = plan.numberField("total") ?: 0
+            if (total > 0) (plan.numberField("done") ?: 0) to total else null
+        },
+        filesChanged = row.numberField("files_changed") ?: 0,
+        sharedFiles = row.numberField("shared_files") ?: 0,
+        lastWords = row.textField("last_words").orEmpty(),
+        // An ask this version does not know is left out: the card still offers Open.
+        asks = row.rows("asks").orEmpty().mapNotNull(::parseAsk),
+    )
+}
+
+/** Null when the reply is not a board. */
+fun parseAgents(value: JsonElement): AgentBoard? {
+    val root = value as? JsonObject ?: return null
+    return AgentBoard(
+        agents = (root.rows("agents") ?: return null).map { parseCard(it) ?: return null },
+        total = root.numberField("total") ?: return null,
+        needsYou = root.numberField("needs_you") ?: return null,
+        working = root.numberField("working") ?: return null,
+        projects = root.rows("projects").orEmpty().map {
+            val folder = it.textField("folder") ?: return null
+            AgentProject(folder, it.textField("name") ?: folder, it.flag("busy") == true)
+        },
+        helpers = root.rows("helpers").orEmpty().map {
+            AgentHelper(it["id"].takeUnless { id -> id == JsonNull }?.let { _ -> it.textField("id") }, it.textField("name") ?: return null)
+        },
+        loading = root.flag("loading") == true,
+    )
+}
+
+/** The sections of the Agents screen, in the order they are read. */
+enum class AgentGroup(val title: String, val state: AgentState) {
+    NeedsYou("Needs you", AgentState.NeedsYou),
+    Stuck("Couldn’t finish", AgentState.Stuck),
+    Finished("Finished", AgentState.Finished),
+    Working("Working", AgentState.Working),
+    Earlier("Earlier", AgentState.Quiet),
+}
+
+/** Groups with someone in them, keeping the computer's order inside each. */
+fun groupAgents(agents: List<AgentCard>): List<Pair<AgentGroup, List<AgentCard>>> =
+    AgentGroup.entries.map { group -> group to agents.filter { it.state == group.state } }.filter { it.second.isNotEmpty() }
+
+fun agentsQuery(limit: Int = BOARD_PAGE): JsonObject = buildJsonObject { put("kind", "agents"); put("limit", limit) }

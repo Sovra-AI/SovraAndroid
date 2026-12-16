@@ -59,6 +59,7 @@ object SovraIcons {
     val Hourglass = icon("Hourglass", "M7 4h10M7 20h10M8 4v3a4 4 0 0 0 1.6 3.2L12 12l2.4-1.8A4 4 0 0 0 16 7V4M8 20v-3a4 4 0 0 1 1.6-3.2L12 12l2.4 1.8A4 4 0 0 1 16 17v3")
     val Refresh = icon("Refresh", "M20 12a8 8 0 1 1-2.3-5.6M20 4v4h-4")
     val Keyboard = icon("Keyboard", "M4 6h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1zM7 10h.01M11 10h.01M15 10h.01M8 14h8")
+    val Bell = icon("Bell", "M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4")
     val Check = icon("Check", "M5 12l5 5 9-10")
     val Team = icon("Team", "M9 11a3 3 0 1 0 0-6a3 3 0 1 0 0 6zM3 20v-1a5 5 0 0 1 5-5h2a5 5 0 0 1 5 5v1M16 5.5a3 3 0 0 1 0 5.5M18 14a5 5 0 0 1 3 4.6V20")
     val Calendar = icon("Calendar", "M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM4 10h16M8 3v4M16 3v4")

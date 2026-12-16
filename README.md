@@ -43,6 +43,11 @@ same Wi-Fi or over mobile data, end-to-end encrypted.
   Visual progress appears inside the Code conversation as a page or picture changes.
   Tap **Open website** to use a finished HTML app on your phone. A wide Code screen
   shows the result beside the conversation. You can also save a copy.
+- **Agents:** press **Agents** on the Code tab to see every coding agent on the computer:
+  who needs you, what couldn't finish, what is finished and what is still working. Allow or
+  decline a step, answer a question, send a message, stop one, or start another.
+- **Notifications:** the bell shows the computer's notifications, and the phone can show them
+  as its own. Tap one to go to that agent.
 - **Chats:** browse every chat in Sovra's sidebar, search, show older chats, or start a
   new one.
 - **Skills:** find a skill and use it directly. Installed plugin workspaces open their own
@@ -110,8 +115,13 @@ the [documentation](docs/README.md) for current behavior.
   drops it from the launching intent once read.
 - The phone key is encrypted with an Android Keystore key and excluded from backups and
   device transfer.
-- The app works only while it is open on screen. It cannot wake a closed app or a sleeping
-  computer, and there are no push notifications.
+- Notifications come from your computer over the paired connection, not from a push service.
+  They arrive while the app is open. To get them with the app closed, turn on **Settings →
+  Keep connected for notifications**: the phone then stays connected and says so in a quiet
+  notification with a **Stop** button. It uses some battery, Android may delay notifications
+  while the phone sleeps, and no other phone can use Sovra on that computer meanwhile.
+- Without that setting the app connects only while it is on screen. It cannot wake a
+  sleeping computer.
 - Replies are read from the labels Sovra gives each message, so they show as text with
   Sovra's formatting. Desktops without those labels fall back to the plain text inside the
   conversation.
