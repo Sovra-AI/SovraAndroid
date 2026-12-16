@@ -66,6 +66,8 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 - Pull down on Chat, Code, Chats, Skills, More, or the connection page to ask the computer for a new view now.
 
+- Every button on **More → My AIs** works like it does on the computer. Each picker shows what it is set to; tap it to see its choices and tap one to choose it. Switches, the way questions are sorted, Laya's download and the question tester work too, including what is below the edge of the computer's window. **Chat** there opens the chat on the phone.
+
 ## [0.5.0] - 2026-12-16
 
 - Sent photos and documents stay on their message. Tap the picture or filename to open the copy saved by your computer.
