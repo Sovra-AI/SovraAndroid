@@ -6,6 +6,7 @@
 package ai.sovra.remote.ui
 
 import ai.sovra.remote.data.AgentsState
+import ai.sovra.remote.data.Notice
 import ai.sovra.remote.data.RemoteStore
 import ai.sovra.remote.data.Tone
 import ai.sovra.remote.protocol.AgentAsk
@@ -14,6 +15,7 @@ import ai.sovra.remote.protocol.AgentCard
 import ai.sovra.remote.protocol.AgentRequest
 import ai.sovra.remote.protocol.AgentState
 import ai.sovra.remote.protocol.AskQuestion
+import ai.sovra.remote.protocol.Outcome
 import ai.sovra.remote.protocol.groupAgents
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -103,14 +105,26 @@ fun AgentsScreen(
 ) {
     val state by store.agents.state.collectAsState()
     var starting by rememberSaveable { mutableStateOf(false) }
+    // Choosing a folder: for the agent being written, or to open as a project.
+    var browsing by rememberSaveable { mutableStateOf(false) }
     BackHandler { if (starting) starting = false else onBack() }
     DisposableEffect(store) {
         store.agents.watching = true
         onDispose { store.agents.watching = false }
     }
     val board = state.board
+    if (browsing && !starting) return FolderPicker(store, live, madeLater = false, onClose = { browsing = false }) { chosen ->
+        when (val result = store.ask(AgentRequest.OpenProject(chosen.folder.path, chosen.newFolder))) {
+            is Outcome.Failed -> result.message
+            is Outcome.Ok -> {
+                browsing = false
+                store.setNotice(Notice(Tone.Success, "“${chosen.newFolder ?: chosen.folder.name}” is open on your computer. Press New agent to start work in it."))
+                null
+            }
+        }
+    }
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.compact)) {
+        if (!browsing) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.compact)) {
             IconAction(SovraIcons.Back, if (starting) "Back to agents" else "Back to Code", { if (starting) starting = false else onBack() })
             Column(Modifier.weight(1f)) {
                 SText(if (starting) "New agent" else "Agents", Modifier.semantics { heading() }, style = Type.sectionTitle, maxLines = 1)
@@ -120,8 +134,8 @@ fun AgentsScreen(
         }
         when {
             board == null -> NoBoard(state)
-            starting -> NewAgent(store, board, live) { starting = false }
-            else -> AgentList(store, state, board, live, focus, onOpened, alerts)
+            starting -> NewAgent(store, board, live, browsing, { browsing = it }) { starting = false }
+            else -> AgentList(store, state, board, live, focus, onOpened, { browsing = true }, alerts)
         }
     }
 }
@@ -150,7 +164,7 @@ private fun NoBoard(state: AgentsState) {
 }
 
 @Composable
-private fun AgentList(store: RemoteStore, state: AgentsState, board: AgentBoard, live: Boolean, focus: String?, onOpened: () -> Unit, alerts: @Composable () -> Unit) {
+private fun AgentList(store: RemoteStore, state: AgentsState, board: AgentBoard, live: Boolean, focus: String?, onOpened: () -> Unit, onOpenProject: () -> Unit, alerts: @Composable () -> Unit) {
     val groups = remember(board) { groupAgents(board.agents) }
     val list = rememberLazyListState()
     val now = rememberNow()
@@ -174,6 +188,7 @@ private fun AgentList(store: RemoteStore, state: AgentsState, board: AgentBoard,
             Column(verticalArrangement = Arrangement.spacedBy(Space.small)) {
                 alerts()
                 state.problem?.let { NoticeBanner(Tone.Warning, it) }
+                SButton("Open a project", onOpenProject, enabled = live, hint = "Choose a folder on your computer, or start a new project")
             }
         }
         if (groups.isEmpty()) item("empty") {
@@ -353,7 +368,7 @@ private fun Questions(ask: AgentAsk.Question, enabled: Boolean, onAnswer: (List<
 
 /** A text box that grows with what is written. */
 @Composable
-private fun WordsBox(value: String, onChange: (String) -> Unit, placeholder: String, label: String = placeholder, minHeight: androidx.compose.ui.unit.Dp = Layout.control) {
+internal fun WordsBox(value: String, onChange: (String) -> Unit, placeholder: String, label: String = placeholder, minHeight: androidx.compose.ui.unit.Dp = Layout.control) {
     val p = LocalPalette.current
     val shape = RoundedCornerShape(Radius.button)
     Box(Modifier.fillMaxWidth().heightIn(min = minHeight).clip(shape).background(p.surface).border(1.dp, p.controlBorder, shape).padding(horizontal = 12.dp, vertical = 10.dp)) {
@@ -368,32 +383,43 @@ private fun WordsBox(value: String, onChange: (String) -> Unit, placeholder: Str
 }
 
 @Composable
-private fun NewAgent(store: RemoteStore, board: AgentBoard, live: Boolean, onStarted: () -> Unit) {
+private fun NewAgent(store: RemoteStore, board: AgentBoard, live: Boolean, browsing: Boolean, onBrowse: (Boolean) -> Unit, onStarted: () -> Unit) {
     val p = LocalPalette.current
     var project by rememberSaveable { mutableStateOf(board.projects.firstOrNull()?.folder) }
+    // A folder chosen by hand. It stays on offer when a project is picked instead.
+    var picked by rememberSaveable(stateSaver = ChosenFolder.Saver) { mutableStateOf(null) }
     var helper by rememberSaveable { mutableStateOf(board.helpers.firstOrNull()?.name) }
     var text by rememberSaveable { mutableStateOf("") }
     // Null follows the project: a busy one suggests a copy, so two agents don't meet in the same files.
     var ownCopy by rememberSaveable { mutableStateOf<Boolean?>(null) }
     var sending by remember { mutableStateOf(false) }
-    val chosen = board.projects.firstOrNull { it.folder == project }
-    if (board.projects.isEmpty()) {
-        Column(Modifier.fillMaxSize().padding(Space.large), verticalArrangement = Arrangement.spacedBy(Space.small, Alignment.CenterVertically), horizontalAlignment = Alignment.CenterHorizontally) {
-            SIcon(SovraIcons.Folder, null, tint = p.link, size = 36.dp)
-            SText("Open a project first", style = Type.sectionTitle)
-            SText("An agent works in a project you have already opened. Choose one on the Code tab, then come back.", style = Type.body.copy(textAlign = TextAlign.Center), tone = TextTone.Secondary)
-        }
-        return
+    // What was written above stays while a folder is chosen.
+    if (browsing) return FolderPicker(store, live, madeLater = true, onClose = { onBrowse(false) }) { folder ->
+        val known = folder.newFolder == null && board.projects.any { it.folder == folder.folder.path }
+        if (!known) picked = folder
+        project = if (known) folder.folder.path else PICKED
+        ownCopy = null
+        onBrowse(false)
+        null
     }
-    val copy = ownCopy ?: (chosen?.busy == true)
+    val chosen = board.projects.firstOrNull { it.folder == project }
+    val place = picked.takeIf { project == PICKED }
+    // The list of projects does not say which can be copied; the computer answers that when it starts.
+    val canCopy = place?.canCopy ?: (chosen != null)
+    val copy = canCopy && (ownCopy ?: (chosen?.busy == true))
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.medium)) {
         Column(verticalArrangement = Arrangement.spacedBy(Space.small)) {
             SText("What should it do?", style = Type.label)
             WordsBox(text, { text = it }, "For example: add a search box to the shop page", "What the agent should do", minHeight = 96.dp)
         }
-        Choice("Project", board.projects.map { it.folder to (it.name + if (it.busy) " · an agent is working here" else "") }, project) { project = it; ownCopy = null }
+        Choice(
+            "Project",
+            board.projects.map { it.folder to (it.name + if (it.busy) " · an agent is working here" else "") } + listOfNotNull(picked?.let { PICKED to it.label }),
+            project,
+            last = { SButton("Choose a folder…", { onBrowse(true) }, enabled = live, hint = "Look through the folders on your computer") },
+        ) { project = it; ownCopy = null }
         if (board.helpers.size > 1) Choice("Helper", board.helpers.map { it.name to it.name }, helper) { helper = it }
-        Row(
+        if (canCopy) Row(
             Modifier.fillMaxWidth().heightIn(min = Layout.control),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.medium),
         ) {
@@ -407,12 +433,12 @@ private fun NewAgent(store: RemoteStore, board: AgentBoard, live: Boolean, onSta
         SButton(
             if (sending) "Starting…" else "Start",
             {
-                val folder = chosen?.folder
+                val folder = place?.folder?.path ?: chosen?.folder
                 if (folder != null) {
                     sending = true
                     store.launch {
                         val started = try {
-                            store.agent(AgentRequest.Start(folder, text.trim(), board.helpers.firstOrNull { it.name == helper }?.id, copy))
+                            store.agent(AgentRequest.Start(folder, text.trim(), board.helpers.firstOrNull { it.name == helper }?.id, copy, place?.newFolder))
                         } finally {
                             sending = false
                         }
@@ -421,7 +447,7 @@ private fun NewAgent(store: RemoteStore, board: AgentBoard, live: Boolean, onSta
                 }
             },
             Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
-            variant = ButtonVariant.Primary, enabled = live && !sending && chosen != null && text.isNotBlank(),
+            variant = ButtonVariant.Primary, enabled = live && !sending && (chosen != null || place != null) && text.isNotBlank(),
         )
         VSpace(Space.large)
     }
@@ -429,7 +455,7 @@ private fun NewAgent(store: RemoteStore, board: AgentBoard, live: Boolean, onSta
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Choice(title: String, options: List<Pair<String, String>>, chosen: String?, onChoose: (String) -> Unit) {
+private fun Choice(title: String, options: List<Pair<String, String>>, chosen: String?, last: @Composable () -> Unit = {}, onChoose: (String) -> Unit) {
     val p = LocalPalette.current
     Column(verticalArrangement = Arrangement.spacedBy(Space.small)) {
         SText(title, style = Type.label)
@@ -452,9 +478,13 @@ private fun Choice(title: String, options: List<Pair<String, String>>, chosen: S
                     SText(label, style = Type.label, maxLines = 2)
                 }
             }
+            last()
         }
     }
 }
+
+/** Stands for the folder chosen by hand among the projects; no path looks like this. */
+private const val PICKED = "\u0000picked"
 
 /** The way to the agents from the Code tab, with how many wait for the person. */
 @Composable

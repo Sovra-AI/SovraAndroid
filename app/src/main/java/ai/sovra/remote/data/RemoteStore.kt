@@ -10,6 +10,7 @@ package ai.sovra.remote.data
 
 import ai.sovra.remote.protocol.AgentRequest
 import ai.sovra.remote.protocol.ErrorCode
+import ai.sovra.remote.protocol.FolderListing
 import ai.sovra.remote.protocol.InspectResult
 import ai.sovra.remote.protocol.Intent
 import ai.sovra.remote.protocol.Outcome
@@ -367,15 +368,25 @@ class RemoteStore(private val storage: Storage, private val factory: TransportFa
         client?.fetchOutput(chat, item) ?: fail(ErrorCode.Unreachable, "Reconnect to open your result.")
 
     /** Ask one coding agent for something. Refusals ("That was already answered.") show as a notice. */
-    suspend fun agent(request: AgentRequest): Boolean = scope.async {
-        val remote = runCatching { ensureClient() }.getOrNull() ?: return@async false
-        val result = agents.act(remote, request)
+    suspend fun agent(request: AgentRequest): Boolean {
+        val result = ask(request)
         if (result is Outcome.Failed && phaseFor(result.code) == Phase.Connected) {
             _state.update { it.copy(notice = Notice(Tone.Warning, result.message)) }
         }
+        return result is Outcome.Ok
+    }
+
+    /** The same, for a screen that says itself why it did not work. */
+    suspend fun ask(request: AgentRequest): Outcome<Unit> = scope.async {
+        val remote = runCatching { ensureClient() }.getOrNull()
+            ?: return@async fail(ErrorCode.Unreachable, "Your computer is not reachable right now.")
+        val result = agents.act(remote, request)
         scope.launch { refresh() }
-        result is Outcome.Ok
+        result
     }.await()
+
+    suspend fun folders(path: String?): Outcome<FolderListing> =
+        runCatching { ensureClient() }.getOrNull()?.folders(path) ?: fail(ErrorCode.Unreachable, "Your computer is not reachable right now.")
 
     suspend fun perform(task: suspend (RemoteClient) -> Outcome<*>): Boolean = run { task(it) } is Outcome.Ok
 

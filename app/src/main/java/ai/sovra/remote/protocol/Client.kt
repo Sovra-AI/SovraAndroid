@@ -158,6 +158,12 @@ class RemoteClient(private val transport: PhoneTransport, private var desktop: P
         is Outcome.Ok -> parseAgents(result.value)?.let(::ok) ?: fail(ErrorCode.InvalidRequest, "Your computer sent an unreadable list of agents.")
     }
 
+    /** Folders inside `path`, or where the computer suggests to start. A refusal's message is for the person. */
+    suspend fun folders(path: String?): Outcome<FolderListing> = when (val result = readRecord(foldersQuery(path))) {
+        is Outcome.Failed -> result
+        is Outcome.Ok -> parseFolders(result.value)?.let(::ok) ?: fail(ErrorCode.InvalidRequest, "Your computer sent an unreadable list of folders.")
+    }
+
     suspend fun notifications(): Outcome<DesktopInbox> = when (val result = readRecord(notificationsQuery())) {
         is Outcome.Failed -> result
         is Outcome.Ok -> parseNotifications(result.value)?.let(::ok) ?: fail(ErrorCode.InvalidRequest, "Your computer sent unreadable notifications.")

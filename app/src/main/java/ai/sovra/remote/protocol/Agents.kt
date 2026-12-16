@@ -32,7 +32,14 @@ sealed interface AgentRequest {
     data class Reply(val agent: String, val call: String, val answers: List<List<String>>) : AgentRequest
     data class Send(val agent: String, val text: String) : AgentRequest
     data class Stop(val agent: String) : AgentRequest
-    data class Start(val project: String, val text: String, val helper: String?, val ownCopy: Boolean) : AgentRequest
+    /**
+     * @property project any folder of the computer, as it named it.
+     * @property newFolder make this one inside it and work there; then there is nothing to copy.
+     */
+    data class Start(val project: String, val text: String, val helper: String?, val ownCopy: Boolean, val newFolder: String? = null) : AgentRequest
+
+    /** Open a folder as a project, with no task yet. */
+    data class OpenProject(val folder: String, val newFolder: String? = null) : AgentRequest
 
     fun toJson(): JsonObject = buildJsonObject {
         when (val request = this@AgentRequest) {
@@ -46,9 +53,15 @@ sealed interface AgentRequest {
             is Send -> { put("act", "send"); put("agent", request.agent); put("text", request.text) }
             is Stop -> { put("act", "stop"); put("agent", request.agent) }
             is Start -> {
-                put("act", "start"); put("project", request.project); put("text", request.text)
+                put("act", "start"); put("project", request.project)
+                request.newFolder?.let { put("new_folder", it) }
+                put("text", request.text)
                 request.helper?.let { put("helper", it) }
                 put("own_copy", request.ownCopy)
+            }
+            is OpenProject -> {
+                put("act", "open_project"); put("folder", request.folder)
+                request.newFolder?.let { put("new_folder", it) }
             }
         }
     }
@@ -75,7 +88,12 @@ fun validateAgentRequest(request: AgentRequest): String? {
             else -> null
         }
         is AgentRequest.Send -> if (id(request.agent)) words(request.text) else gone
-        is AgentRequest.Start -> if (request.project.isEmpty()) "Choose a project." else words(request.text)
+        is AgentRequest.Start -> when {
+            !isFolderPath(request.project) -> "Choose a project."
+            request.newFolder != null && request.ownCopy -> "A new project has nothing to copy yet."
+            else -> request.newFolder?.let(::folderNameProblem) ?: words(request.text)
+        }
+        is AgentRequest.OpenProject -> if (isFolderPath(request.folder)) request.newFolder?.let(::folderNameProblem) else "Choose a folder."
     }
 }
 

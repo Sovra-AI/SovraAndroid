@@ -46,6 +46,8 @@ same Wi-Fi or over mobile data, end-to-end encrypted.
 - **Agents:** press **Agents** on the Code tab to see every coding agent on the computer:
   who needs you, what couldn't finish, what is finished and what is still working. Allow or
   decline a step, answer a question, send a message, stop one, or start another.
+  **Open a project** and **Choose a folder…** look through the folders on the computer, to open
+  one or make a new project in it.
 - **Notifications:** the bell shows the computer's notifications, and the phone can show them
   as its own. Tap one to go to that agent.
 - **Chats:** browse every chat in Sovra's sidebar, search, show older chats, or start a

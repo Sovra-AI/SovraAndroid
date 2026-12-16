@@ -130,6 +130,18 @@ The phone's key is never replaced because it could not be read (the Keystore fai
 new phone to the computer, which would have to be paired again. A new one is made only when
 there is none, or when no computer is paired.
 
+### Choosing a folder
+
+`ui/FolderPicker.kt` shows one folder at a time from the `folders` read, through `FolderBrowser`
+(`data/`, pure). Paths are opaque: the phone sends back what the computer gave and never builds
+or splits one, so a Windows path works too. A folder that cannot be opened leaves the list as it was, with the
+computer's message and **Try again**. An older computer and a refused folder both answer
+`invalid_request`; before any folder was shown it is taken for an older computer.
+
+A new project is a name inside the folder shown, checked on the phone by the computer's rules
+(`folderNameProblem`). **Open a project** makes it at once (`open_project`); for a new agent the
+computer makes it when the agent starts. **Work in its own copy** is offered only for a repository.
+
 ### Notifications and staying connected
 
 `AgentCenter` reads the computer's notification list every 6 seconds while the app is open

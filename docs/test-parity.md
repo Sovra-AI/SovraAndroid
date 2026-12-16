@@ -94,6 +94,9 @@ arrived with the app closed, its notification opened the agent, **Allow** went t
 the notification went away; a finished agent arrived with the app open on another page. The
 permission question was granted beforehand, so it was not checked.
 
+Folders: `FoldersTest` covers the desktop fixtures, Windows paths, names for a new project, a refused
+folder, an older computer, a lost connection, and that a start is never replayed. The screen itself has no automated test.
+
 SovraiOS-only: the two store tests in `src/state/__tests__/remote.test.ts` (failed tries are
 counted and the route is reported; "Try now" never starts a second try). `RemoteStore` here
 needs an Android `Context` for its storage, so its progress logic was checked on the emulator
