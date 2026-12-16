@@ -6,6 +6,15 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.longOrNull
 
+data class ChatAttachment(val id: String, val name: String, val mime: String)
+
+internal fun chatAttachments(value: JsonElement?): List<ChatAttachment> =
+    (value as? JsonArray).orEmpty().mapNotNull {
+        val row = it as? JsonObject ?: return@mapNotNull null
+        ChatAttachment(row.textField("id") ?: return@mapNotNull null,
+            row.textField("name") ?: return@mapNotNull null, row.textField("mime") ?: return@mapNotNull null)
+    }
+
 data class SavedOutput(val id: String, val title: String, val kind: String, val fileName: String, val version: Long) {
     val isProgressPreview get() = kind == "preview_png" || kind == "preview_html" || kind == "preview_website"
     val isWebsite get() = kind == "webpage" || kind == "static_website"

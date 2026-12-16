@@ -134,9 +134,24 @@ fun ChatPanel(
     val controls = snapshot.elements.filter { it.visible && it.composerAction != null && it.kind == ElementKind.Action }
     val hasFiles = controls.any { it.composerAction == "remove" }
     val sendControl = controls.firstOrNull { it.composerAction == "send" && it.disabled != true }
+    var photoAwaitingModel by remember { mutableStateOf<String?>(null) }
+    val pictureModel = controls.firstOrNull { it.composerAction == "picture_model" && it.disabled != true }
     fun press(item: UiElement) {
         store.launch {
-            if (store.act(Intent.Click(item.ref())) && item.composerAction == "picture_model") onOpenedPage("Models")
+            if (item.composerAction == "picture_model") {
+                val chatId = snapshot.chatSession ?: return@launch
+                onSkillSent()
+                if (store.act(Intent.ChoosePictureModel(chatId))) onOpenedPage("Understand pictures")
+            } else store.act(Intent.Click(item.ref()))
+        }
+    }
+    LaunchedEffect(photoAwaitingModel, pictureModel, snapshot.chatSession, sendControl, live, state.working) {
+        val chatId = photoAwaitingModel ?: return@LaunchedEffect
+        if (chatId != snapshot.chatSession || !live || (hasFiles && sendControl != null && pictureModel == null)) {
+            photoAwaitingModel = null
+        } else if (pictureModel != null && !state.working) {
+            photoAwaitingModel = null
+            press(pictureModel)
         }
     }
     val current = skill
@@ -236,7 +251,12 @@ fun ChatPanel(
                         }
                     }
                     items(chat.messages, key = { it.id }) { entry ->
-                        if (entry.fromYou) Bubble(entry.text) else Box(Modifier.semantics(mergeDescendants = true) { contentDescription = "Sovra: ${entry.text}" }) { Markdown(entry.text) }
+                        if (entry.fromYou) Column(horizontalAlignment = Alignment.End, modifier = Modifier.fillMaxWidth()) {
+                            if (entry.text.isNotEmpty()) Bubble(entry.text)
+                            snapshot.chatSession?.let { session ->
+                                entry.attachments.forEach { file -> AttachmentButton(store, session, file) }
+                            }
+                        } else Box(Modifier.semantics(mergeDescendants = true) { contentDescription = "Sovra: ${entry.text}" }) { Markdown(entry.text) }
                     }
                     pending?.let { item { Bubble(it.text, sending = true) } }
                     item {
@@ -290,8 +310,12 @@ fun ChatPanel(
         chatModelChoices(snapshot.elements)?.let { models -> ModelChoiceCard(store, models, CHAT_MODELS, busy = !live) }
 
         (snapshot.attachmentNotice ?: inputNotice ?: if (attaching) "Adding photo…" else null)?.let { SText(it, style = Type.caption, tone = TextTone.Warning) }
+        pictureModel?.let { item ->
+            SButton("Choose a picture model", { press(item) }, Modifier.fillMaxWidth(),
+                variant = ButtonVariant.Primary, enabled = live && !state.working)
+        }
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Space.small)) {
-            controls.filter { it.composerAction in listOf("helpers", "thinking", "files", "remove", "picture_model") }.forEach { item ->
+            controls.filter { it.composerAction in listOf("helpers", "thinking", "files", "remove") }.forEach { item ->
                 SButton(if (item.composerAction == "files") "Choose files on computer" else item.label.orEmpty(),
                     { press(item) }, compact = true, enabled = live && !state.working && item.disabled != true)
             }
@@ -328,7 +352,10 @@ fun ChatPanel(
                 ChatInputs(live && !state.working && !attaching, snapshot.chatSession.takeIf { snapshot.photoInput },
                     onPhoto = { chatId, jpeg ->
                         inputNotice = null
-                        if (store.act(Intent.AttachPhoto(chatId, jpeg))) store.refresh()
+                        if (store.act(Intent.AttachPhoto(chatId, jpeg))) {
+                            photoAwaitingModel = chatId
+                            store.refresh()
+                        }
                     },
                     onPreparing = { attaching = it },
                     onWords = { words -> draft += (if (draft.isBlank()) "" else " ") + words },

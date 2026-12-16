@@ -220,6 +220,7 @@ data class UiElement(
     val expanded: Boolean?,
     val bounds: Bounds,
     val composerAction: String? = null,
+    val attachments: List<ChatAttachment> = emptyList(),
 )
 
 data class InspectResult(
@@ -254,6 +255,7 @@ fun parseInspect(value: JsonElement): InspectResult? {
     val elements = raw.mapNotNull { item ->
         val element = item as? JsonObject ?: return@mapNotNull null
         UiElement(
+            attachments = chatAttachments(element["attachments"]),
             composerAction = element.string("composer_action"),
             target = element.string("target") ?: return@mapNotNull null,
             label = element.string("label"),

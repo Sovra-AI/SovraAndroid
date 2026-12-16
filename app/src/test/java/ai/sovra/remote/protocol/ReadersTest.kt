@@ -273,6 +273,22 @@ class ReadersTest {
     }
 
     @Test
+    fun virtualModelRowsCanScrollToChoicesOutsideTheDesktopViewport() {
+        val row = element("row", "View details for a model", "Button", 280.0, 722.0)
+        assertEquals(row, openPage(snapshot(row)).scroll)
+    }
+
+    @Test
+    fun revealsChatWhenSidebarIsScrolled() = runTest {
+        val desktop = FakeDesktop()
+        desktop.element("nav-chat", "Chat", "Button", 66.0, visible = false)
+        desktop.element("skills", "Skills", "Button", 100.0)
+        desktop.onDeliver = { if (it.action == "scroll") desktop.elements[0] = desktop.elements[0].copy(visible = true) }
+        assertTrue(openChatPage(desktop.client()) is Outcome.Ok)
+        assertEquals(listOf(Input("scroll", "skills", lines = 8), Input("click", "nav-chat")), desktop.delivered)
+    }
+
+    @Test
     fun bringsUpChatOnlyWhenAnotherPageIsShowing() = runTest {
         val desktop = FakeDesktop()
         desktop.element("nav-chat", "Chat", "Button", 120.0)

@@ -42,6 +42,7 @@ fun UiElement.ref() = ElementRef(target, label, role)
 sealed interface Intent {
     data class Click(val element: ElementRef) : Intent
     data class Scroll(val element: ElementRef, val lines: Int) : Intent
+    data class ChoosePictureModel(val chat: String) : Intent
     class AttachPhoto(val chat: String, val jpeg: String) : Intent
     data class Type(val text: String) : Intent
     data class Key(val key: String) : Intent
@@ -160,6 +161,39 @@ class RemoteClient(private val transport: PhoneTransport, private var desktop: P
         }
     }
 
+    suspend fun fetchAttachment(chat: String, file: ChatAttachment, thumbnail: Boolean = false): Outcome<Pair<String, ByteArray>> {
+        val bytes = java.io.ByteArrayOutputStream()
+        var fileName: String? = null
+        while (true) {
+            val result = readRecord(buildJsonObject {
+                put("kind", "attachment")
+                put("chat", chat)
+                put("id", file.id)
+                put("offset", bytes.size())
+                if (thumbnail) put("thumbnail", true)
+            })
+            val row = when (result) {
+                is Outcome.Failed -> return result
+                is Outcome.Ok -> result.value as? JsonObject
+            }
+            val name = row?.textField("name")
+            val part = row?.textField("data")?.takeIf { it.length <= 65536 }?.let {
+                try { java.util.Base64.getDecoder().decode(it) } catch (_: IllegalArgumentException) { null }
+            }
+            if (name.isNullOrEmpty() || fileName != null && fileName != name || part == null ||
+                row.textField("id") != file.id || row.numberField("offset") != bytes.size().toLong() ||
+                bytes.size() + part.size > (if (thumbnail) 256 * 1024 else 20 * 1024 * 1024)) {
+                return fail(ErrorCode.InvalidRequest, "The file transfer could not be verified.")
+            }
+            fileName = name
+            bytes.write(part)
+            if (row["next"] == kotlinx.serialization.json.JsonNull) return ok(name to bytes.toByteArray())
+            if (part.isEmpty() || row.numberField("next") != bytes.size().toLong()) {
+                return fail(ErrorCode.InvalidRequest, "The file transfer was incomplete.")
+            }
+        }
+    }
+
     suspend fun fetchOutput(chat: String, item: SavedOutput): Outcome<ByteArray> {
         val bytes = java.io.ByteArrayOutputStream()
         while (true) {
@@ -255,6 +289,11 @@ class RemoteClient(private val transport: PhoneTransport, private var desktop: P
     }
 
     private fun requestFor(intent: Intent, snapshot: InspectResult): Outcome<UiRequest> = when (intent) {
+        is Intent.ChoosePictureModel -> {
+            val button = snapshot.elements.firstOrNull { it.visible && it.disabled != true && it.composerAction == "picture_model" }
+            if (snapshot.chatSession == intent.chat && button != null) ok(UiRequest.Click(button.target))
+            else fail(ErrorCode.InvalidRequest, "Reopen the photo draft to choose its model.")
+        }
         is Intent.AttachPhoto -> if (snapshot.chatSession == intent.chat && findComposer(snapshot) != null) {
             ok(UiRequest.AttachPhoto(intent.chat, intent.jpeg))
         } else fail(ErrorCode.InvalidRequest, "Reopen the chat where you chose the photo.")

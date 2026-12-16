@@ -15,6 +15,28 @@ private fun compact(text: String) = Json.parseToJsonElement(text).toString()
 
 class ProtocolTest {
     @Test
+    fun transfersSentFileAsBinaryAcrossChunks() = runTest {
+        val desktop = FakeDesktop()
+        desktop.onRead = { query ->
+            val offset = query.numberField("offset")!!.toInt()
+            assertEquals("attachment", query.textField("kind"))
+            assertEquals("chat-42", query.textField("chat"))
+            if (offset == 0) {
+                assertEquals(compact(fixture("attachment-request.json")), encodeRequest(RemoteOperation.Data("01".repeat(32), "03".repeat(32), 2, query)))
+            }
+            buildJsonObject {
+                put("id", "file-1"); put("name", "test.bin"); put("offset",offset)
+                put("data", if (offset == 0) "/wA=" else "AQ==")
+                put("next", if (offset == 0) JsonPrimitive(2) else JsonNull)
+            }
+        }
+        val result = desktop.client().fetchAttachment("chat-42", ChatAttachment("file-1", "test.bin","application/octet-stream"))
+        val (name, contents) = (result as Outcome.Ok).value
+        assertEquals("test.bin",name)
+        org.junit.Assert.assertArrayEquals(byteArrayOf(-1,0,1),contents)
+    }
+
+    @Test
     fun transfersAnInteractiveWebsiteWithoutLosingUtf8Bytes() = runTest {
         val first = " ".repeat(65532) + "🌱"
         val last = "<button onclick='this.textContent=1'>Count</button>"

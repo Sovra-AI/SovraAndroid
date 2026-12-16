@@ -289,6 +289,9 @@ class RemoteStore(private val storage: Storage, private val factory: TransportFa
     suspend fun outputs(chat: String): Outcome<List<SavedOutput>> =
         client?.outputs(chat) ?: fail(ErrorCode.Unreachable, "Reconnect to open your results.")
 
+    suspend fun fetchAttachment(chat: String, file: ai.sovra.remote.protocol.ChatAttachment, thumbnail: Boolean = false): Outcome<Pair<String, ByteArray>> =
+        client?.fetchAttachment(chat, file, thumbnail) ?: fail(ErrorCode.Unreachable, "Reconnect to open your attachment.")
+
     suspend fun fetchOutput(chat: String, item: SavedOutput): Outcome<ByteArray> =
         client?.fetchOutput(chat, item) ?: fail(ErrorCode.Unreachable, "Reconnect to open your result.")
 

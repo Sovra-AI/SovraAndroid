@@ -114,6 +114,8 @@ fun RemoteScreen(store: RemoteStore, onSettings: () -> Unit, onUnpaired: () -> U
     val p = LocalPalette.current
     var tab by rememberSaveable { mutableStateOf(startTab) }
     // What the phone last opened (a More row or a `/` skill), for pages that do not name themselves.
+    val chatState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+    var picturePickerShown by rememberSaveable { mutableStateOf(false) }
     var pageTitle by rememberSaveable { mutableStateOf<String?>(null) }
     var chosen by remember { mutableStateOf<Skill?>(null) }
     var workspaceSkill by remember { mutableStateOf<Skill?>(null) }
@@ -197,6 +199,12 @@ fun RemoteScreen(store: RemoteStore, onSettings: () -> Unit, onUnpaired: () -> U
         }
     }
 
+    LaunchedEffect(tab, pageTitle, hasComposer) {
+        if (tab == Tab.More && pageTitle == "Understand pictures") {
+            if (!hasComposer) picturePickerShown = true
+            else if (picturePickerShown) tab = Tab.Chat
+        } else picturePickerShown = false
+    }
     val busy = !live || state.working
     val scroll: (UiElement, Int) -> Unit = { element, lines -> store.launch { store.act(Intent.Scroll(element.ref(), lines)) } }
     val newChat: () -> Unit = {
@@ -276,23 +284,25 @@ fun RemoteScreen(store: RemoteStore, onSettings: () -> Unit, onUnpaired: () -> U
                         }
                         Box(Modifier.weight(1f).alpha(if (live) 1f else 0.5f)) {
                             when (tab) {
-                                Tab.Chat -> ProjectOutputs(store, snapshot.chatSession, live && ai.sovra.remote.protocol.findStop(snapshot) == null, ai.sovra.remote.protocol.transcript(snapshot).messages.size) {
-                                    ChatPanel(
-                                    store = store,
-                                    snapshot = snapshot,
-                                    live = live,
-                                    chosen = chosen,
-                                    onChosenUsed = { chosen = null },
-                                    onBrowseSkills = { tab = Tab.Skills },
-                                    onSkillSent = { skillSentAt = System.currentTimeMillis() },
-                                    onOpenedPage = { title ->
-                                        // A `/` command (like /help) opened one of Sovra's pages: show it.
-                                        pageTitle = title
-                                        skillSentAt = 0
-                                        tab = Tab.More
-                                    },
-                                    onScroll = scroll,
-                                )
+                                Tab.Chat -> chatState.SaveableStateProvider(snapshot.chatSession ?: "chat") {
+                                    ProjectOutputs(store, snapshot.chatSession, live && ai.sovra.remote.protocol.findStop(snapshot) == null, ai.sovra.remote.protocol.transcript(snapshot).messages.size) {
+                                        ChatPanel(
+                                            store = store,
+                                            snapshot = snapshot,
+                                            live = live,
+                                            chosen = chosen,
+                                            onChosenUsed = { chosen = null },
+                                            onBrowseSkills = { tab = Tab.Skills },
+                                            onSkillSent = { skillSentAt = System.currentTimeMillis() },
+                                            onOpenedPage = { title ->
+                                                // A `/` command (like /help) opened one of Sovra's pages: show it.
+                                                pageTitle = title
+                                                skillSentAt = 0
+                                                tab = Tab.More
+                                            },
+                                            onScroll = scroll,
+                                        )
+                                    }
                                 }
                                 Tab.Code -> CodePanel(store = store, snapshot = snapshot, live = live, onScroll = scroll)
                                 Tab.Chats -> ChatsView(

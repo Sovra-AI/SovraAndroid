@@ -8,6 +8,12 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ## [Unreleased]
 
+- Sent photos and documents stay on their message. Tap the picture or filename to open the copy saved by your computer.
+
+- A newly attached photo opens the picture-model picker when setup is needed. **Choose a picture model** stays visible on a narrow screen.
+
+- Chat can reopen the desktop message box when the sidebar has scrolled past Chat.
+
 - Use the Chat **+** menu to take or attach a photo and reach the desktop chat options. The microphone lets you dictate a message and edit it before sending.
 
 - See the latest visual preview in the Code conversation while your paired computer works, including over the internet.

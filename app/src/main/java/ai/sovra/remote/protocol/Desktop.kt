@@ -102,7 +102,7 @@ fun windowSize(snapshot: InspectResult): Pair<Double, Double> {
     return maxOf(width, 1.0) to maxOf(height, 1.0)
 }
 
-data class Message(val id: String, val fromYou: Boolean, val text: String)
+data class Message(val id: String, val fromYou: Boolean, val text: String, val attachments: List<ChatAttachment> = emptyList())
 
 data class Transcript(
     val messages: List<Message>,
@@ -116,10 +116,10 @@ fun transcript(snapshot: InspectResult): Transcript {
     val area = conversationArea(snapshot)
     // Overlap, not containment: a long reply can be partly scrolled out of the conversation.
     val shown = snapshot.visible().filter { area == null || overlaps(area, it) }
-    val bubbles = shown.filter { (it.role == "Comment" || it.role == "Article") && !it.label.isNullOrBlank() }.sortedWith(byReadingOrder)
+    val bubbles = shown.filter { (it.role == "Comment" || it.role == "Article") && (!it.label.isNullOrBlank() || it.attachments.isNotEmpty()) }.sortedWith(byReadingOrder)
     val earlier = area != null && bubbles.isNotEmpty() && bubbles[0].bounds.y < area.bounds.y - 1
     val status = shown.firstOrNull { it.role == "Status" && !it.label.isNullOrBlank() }
-    return Transcript(bubbles.map { Message(it.target, it.role == "Comment", it.label!!.trim()) }, earlier, status?.label?.trim())
+    return Transcript(bubbles.map { Message(it.target, it.role == "Comment", it.label.orEmpty().trim(), it.attachments) }, earlier, status?.label?.trim())
 }
 
 data class ChatEntry(val title: String, val element: UiElement, /** On screen in Sovra's sidebar. */ val shown: Boolean)
@@ -147,8 +147,8 @@ fun findNavigation(snapshot: InspectResult, label: String): UiElement? = snapsho
  * Sovra's sidebar pages (Chat, Skills, Team, Artifacts, Schedules, Groups, Models, …,
  * Settings): buttons laid out exactly like the "Chat" entry — same column, width and row height.
  */
-fun pages(snapshot: InspectResult): List<UiElement> {
-    val chat = findNavigation(snapshot, "Chat") ?: return emptyList()
+fun pages(snapshot: InspectResult, alignedWith: UiElement? = null): List<UiElement> {
+    val chat = alignedWith ?: findNavigation(snapshot, "Chat") ?: return emptyList()
     fun same(a: Double, b: Double) = kotlin.math.abs(a - b) <= 1
     return snapshot.visible().filter {
         it.role == "Button" && !it.label.isNullOrBlank() && same(it.bounds.x, chat.bounds.x) &&
@@ -278,7 +278,9 @@ internal fun pageOf(onPage: List<UiElement>, named: String?, pickers: Boolean = 
             lastText = (item as? PageItem.Text)?.text ?: (item as? PageItem.Heading)?.text
         }
     }
-    val scroll = onPage.filter { it.kind == ElementKind.Scroll }.maxByOrNull { it.bounds.width * it.bounds.height }
+    // The virtual model list exposes its rows as controls, even when the list itself has no scroll role.
+    val modelRow = onPage.firstOrNull { it.role == "Button" && it.label?.startsWith("View details for ") == true }
+    val scroll = modelRow ?: onPage.filter { it.kind == ElementKind.Scroll }.maxByOrNull { it.bounds.width * it.bounds.height }
     val title = named ?: items.firstNotNullOfOrNull { (it as? PageItem.Heading)?.text }
     // The title is shown above the page; do not repeat it as the first heading.
     val first = items.firstOrNull()

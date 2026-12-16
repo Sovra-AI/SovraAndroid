@@ -114,11 +114,21 @@ suspend fun openConversation(client: RemoteClient, title: String): Outcome<Unit>
 
 /** Show Sovra's chat (the conversation and its chat box) if another page is open. */
 suspend fun openChatPage(client: RemoteClient): Outcome<InspectResult> {
-    val view = client.inspect().orReturn { return it }
-    if (findComposer(view) != null) return ok(view)
-    val nav = findNavigation(view, "Chat") ?: return fail(ErrorCode.InvalidRequest, "Chat is not reachable from this screen on your computer.")
-    client.act(Intent.Click(nav.ref())).orReturn { return it }
-    return client.inspect()
+    for (attempt in 0..MAX_CHAT_SCROLLS) {
+        val view = client.inspect().orReturn { return it }
+        if (findComposer(view) != null) return ok(view)
+        findNavigation(view, "Chat")?.let { nav ->
+            client.act(Intent.Click(nav.ref())).orReturn { return it }
+            return client.inspect()
+        }
+        if (attempt == MAX_CHAT_SCROLLS) break
+        val hidden = view.elements.firstOrNull { !it.visible && it.role == "Button" && it.label == "Chat" } ?: break
+        val anchor = pages(view, alignedWith = hidden).firstOrNull {
+            it.disabled != true && it.bounds.y > hidden.bounds.y && !covered(view, it)
+        } ?: break
+        client.act(Intent.Scroll(anchor.ref(), 8)).orReturn { return it }
+    }
+    return fail(ErrorCode.InvalidRequest, "Open Chat in the sidebar on your computer, then try again.")
 }
 
 /** Split text into typeable chunks: newlines become Shift+Enter, chunks fit the 4 KiB limit. */
