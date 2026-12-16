@@ -88,7 +88,11 @@ Coding agents and notifications: `AgentsTest` (fixtures, request limits, refusal
 reply is never replayed, an older computer), `NotificationsTest` (fixtures, and when a
 notification is shown, updated, removed or kept quiet) and `KeepConnectedTest` (what the
 ongoing notification says and when it ends). The notification shade, the permission question
-and the service itself need a device and have no automated test.
+and the service itself need a device and have no automated test. They were checked by hand on
+an Android 15 emulator paired with Sovra on a computer (2026-12-16): a step that needs an OK
+arrived with the app closed, its notification opened the agent, **Allow** went through and
+the notification went away; a finished agent arrived with the app open on another page. The
+permission question was granted beforehand, so it was not checked.
 
 SovraiOS-only: the two store tests in `src/state/__tests__/remote.test.ts` (failed tries are
 counted and the route is reported; "Try now" never starts a second try). `RemoteStore` here

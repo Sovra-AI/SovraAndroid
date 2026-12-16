@@ -118,7 +118,10 @@ data class AgentCard(
     val sharedFiles: Long,
     val lastWords: String,
     val asks: List<AgentAsk>,
-)
+) {
+    /** The one thing to say about it: what it is doing, or once it stops, what it said last. */
+    val news: String get() = if (state == AgentState.Working || lastWords.isBlank()) doing else lastWords
+}
 
 data class AgentProject(val folder: String, val name: String, val busy: Boolean)
 

@@ -241,8 +241,7 @@ private fun Agent(store: RemoteStore, agent: AgentCard, live: Boolean, now: Long
             }
         }
         // An ask says the same thing in full below.
-        if (agent.asks.isEmpty() && agent.doing.isNotBlank() && agent.doing != agent.lastWords) SText(agent.doing, maxLines = 3)
-        if (agent.asks.isEmpty() && agent.lastWords.isNotBlank()) SText(agent.lastWords, tone = TextTone.Secondary, maxLines = 6)
+        if (agent.asks.isEmpty() && agent.news.isNotBlank()) SText(agent.news, maxLines = 6)
         val facts = listOfNotNull(
             agent.plan?.let { (done, total) -> "Step $done of $total done" },
             when (agent.filesChanged) { 0L -> null; 1L -> "1 file changed"; else -> "${agent.filesChanged} files changed" },

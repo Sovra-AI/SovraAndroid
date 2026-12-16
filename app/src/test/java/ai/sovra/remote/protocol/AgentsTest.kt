@@ -93,6 +93,14 @@ class AgentsTest {
     }
 
     @Test
+    fun saysOneThingAboutEachAgent() {
+        val one = board.agents[0].copy(doing = "All tests pass.", lastWords = "All tests pass.\nI changed two files.")
+        assertEquals(one.lastWords, one.copy(state = AgentState.Finished).news)
+        assertEquals("All tests pass.", one.copy(state = AgentState.Working).news)
+        assertEquals("All tests pass.", one.copy(state = AgentState.Finished, lastWords = "").news)
+    }
+
+    @Test
     fun putsThoseWhoNeedThePersonFirst() {
         assertEquals(
             listOf(AgentGroup.NeedsYou to listOf("login", "prices"), AgentGroup.Finished to listOf("tests"), AgentGroup.Working to listOf("search")),
