@@ -137,7 +137,7 @@ data class AgentBoard(
 )
 
 internal fun JsonObject.flag(key: String) = (get(key) as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull
-private fun JsonObject.rows(key: String) = (get(key) as? JsonArray)?.map { it as? JsonObject ?: return null }
+private fun JsonObject.rows(key: String): List<JsonObject>? = (get(key) as? JsonArray)?.map { it as? JsonObject ?: return null }
 
 private fun parseAsk(row: JsonObject): AgentAsk? {
     val call = row.textField("call") ?: return null
