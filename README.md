@@ -48,6 +48,8 @@ same Wi-Fi or over mobile data, end-to-end encrypted.
   decline a step, answer a question, send a message, stop one, or start another.
   **Open a project** and **Choose a folder…** look through the folders on the computer, to open
   one or make a new project in it.
+- **What needs you:** opening the app shows it at the top of the page, with one **Open** button
+  that goes straight to the agent's question or step.
 - **Notifications:** the bell shows the computer's notifications, and the phone can show them
   as its own. Tap one to go to that agent.
 - **Chats:** browse every chat in Sovra's sidebar, search, show older chats, or start a
@@ -118,12 +120,12 @@ the [documentation](docs/README.md) for current behavior.
 - The phone key is encrypted with an Android Keystore key and excluded from backups and
   device transfer.
 - Notifications come from your computer over the paired connection, not from a push service.
-  They arrive while the app is open. To get them with the app closed, turn on **Settings →
-  Keep connected for notifications**: the phone then stays connected and says so in a quiet
-  notification with a **Stop** button. It uses some battery, Android may delay notifications
-  while the phone sleeps, and no other phone can use Sovra on that computer meanwhile.
-- Without that setting the app connects only while it is on screen. It cannot wake a
-  sleeping computer.
+  **Turn on notifications** is one switch: Android asks for permission, and the phone stays
+  connected so they arrive with the app closed too. It says so in a quiet notification with a
+  **Stop** button. It uses some battery, Android may delay notifications while the phone
+  sleeps, and no other phone can use Sovra on that computer meanwhile.
+- With it off, what needs you is at the top of the app when you open it, and the app connects
+  only while it is on screen. It cannot wake a sleeping computer.
 - Replies are read from the labels Sovra gives each message, so they show as text with
   Sovra's formatting. Desktops without those labels fall back to the plain text inside the
   conversation.

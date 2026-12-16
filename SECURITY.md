@@ -70,8 +70,8 @@ before, and input whose outcome is unknown is never replayed. See
 The phone can show the computer's notifications. On a locked screen they say only that there
 is something, unless the person allows details in Android's settings. To avoid repeating
 one, the app keeps the title and text of the current notifications in its private
-preferences and removes them when the computer is forgotten. With **Keep connected for
-notifications** on (off by default), the connection stays open after the app is left and
+preferences and removes them when the computer is forgotten. With **Notifications**
+on in Settings (off by default), the connection stays open after the app is left and
 reads only the notification list. An agent started from the phone asks before it changes
 anything, and the phone offers no way to allow a step permanently.
 

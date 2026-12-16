@@ -1,5 +1,5 @@
 /*
- * The opt-in "Keep connected for notifications": a foreground service that holds the
+ * The part of "Turn on notifications" that works with the app closed: a foreground service that holds the
  * connection to the paired computer while the app is closed, with a quiet notification
  * that says so and a Stop button. It only reads the notification list. Off by default.
  */

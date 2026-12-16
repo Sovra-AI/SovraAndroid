@@ -19,6 +19,8 @@ import android.content.Intent
 import android.net.Uri
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 
 /** Where a tapped notification leads. */
 data class NoticeLink(val key: String, val agent: String?)
@@ -41,6 +43,16 @@ class PhoneNotifier(private val context: Context, private val storage: Storage) 
 
     /** What the person is looking at in the app; set by the remote screen, false while it is closed. */
     var onScreen: (DesktopNotice) -> Boolean = { false }
+
+    private val _told = MutableStateFlow(storage.loadTold())
+
+    /** What this phone did about each item, also what the person put aside. */
+    val told: StateFlow<Map<String, Told>?> = _told
+
+    private fun remember(told: Map<String, Told>?) {
+        storage.saveTold(told)
+        _told.value = told
+    }
 
     val allowed: Boolean get() = manager.areNotificationsEnabled()
 
@@ -69,16 +81,22 @@ class PhoneNotifier(private val context: Context, private val storage: Storage) 
     fun sync(inbox: DesktopInbox) {
         // Nothing is recorded as told while the phone may not show it.
         if (!allowed) return
-        val told = storage.loadTold()
+        val told = _told.value
         val plan = planNotifications(inbox, told, System.currentTimeMillis(), onScreen)
         // Saved first: if the app dies here, one notification is lost rather than repeated.
-        if (plan.told != told) storage.saveTold(plan.told)
+        if (plan.told != told) remember(plan.told)
         plan.cancel.forEach { manager.cancel(notificationTag(it), ITEM) }
         for (post in plan.post) {
             // New words for one the person swiped away do not bring it back.
             if (!post.alert && !isShown(post.item.key)) continue
             show(post)
         }
+    }
+
+    /** Put aside in the app: it also leaves the notification shade. */
+    fun dismiss(items: List<DesktopNotice>, inbox: DesktopInbox) {
+        remember(dismiss(items, inbox, _told.value, System.currentTimeMillis()))
+        items.forEach { manager.cancel(notificationTag(it.key), ITEM) }
     }
 
     private fun isShown(key: String) = context.getSystemService(NotificationManager::class.java)
@@ -121,8 +139,8 @@ class PhoneNotifier(private val context: Context, private val storage: Storage) 
 
     /** The computer was forgotten: nothing of it stays on this phone. */
     fun clear() {
-        storage.loadTold().orEmpty().keys.forEach { manager.cancel(notificationTag(it), ITEM) }
-        storage.saveTold(null)
+        _told.value.orEmpty().keys.forEach { manager.cancel(notificationTag(it), ITEM) }
+        remember(null)
     }
 
     companion object {

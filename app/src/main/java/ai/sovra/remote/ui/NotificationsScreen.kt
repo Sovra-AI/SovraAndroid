@@ -5,7 +5,11 @@
 package ai.sovra.remote.ui
 
 import ai.sovra.remote.data.AgentsState
+import ai.sovra.remote.data.RemoteStore
+import ai.sovra.remote.notify.Alerts
+import ai.sovra.remote.notify.KeepConnectedService
 import ai.sovra.remote.notify.PhoneNotifier
+import ai.sovra.remote.notify.alerts
 import ai.sovra.remote.protocol.DesktopNotice
 import ai.sovra.remote.protocol.NoticePriority
 import android.Manifest
@@ -36,9 +40,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -85,11 +91,15 @@ private tailrec fun Context.activity(): Activity? = when (this) {
 fun rememberNotificationAccess(notifier: PhoneNotifier, onAllowed: () -> Unit = {}): NotificationAccess {
     val context = LocalContext.current
     var allowed by remember { mutableStateOf(notifier.allowed) }
+    // Sent to Android's settings page to say yes there: coming back with a yes counts as one.
+    var asked by rememberSaveable { mutableStateOf(false) }
     LifecycleResumeEffect(notifier) {
         allowed = notifier.allowed
+        if (asked && allowed) { asked = false; onAllowed() }
         onPauseOrDispose { }
     }
     val openSettings = {
+        asked = true
         context.startActivity(
             Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
         )
@@ -107,15 +117,34 @@ fun rememberNotificationAccess(notifier: PhoneNotifier, onAllowed: () -> Unit = 
     }
 }
 
-/** The offer to show the computer's notifications on this phone; nothing once they are on. */
+/** The one switch for notifications: Android's permission and staying connected, together. */
+class NotificationSwitch(val alerts: Alerts, val turn: (Boolean) -> Unit)
+
+/** What turning it on costs, wherever it can be turned on. */
+const val NOTIFICATIONS_COST =
+    "Notifications arrive even when Sovra is closed: your phone stays connected to your computer, which uses a little battery, and another phone can’t use that computer meanwhile."
+
+/** Never turned on by anything but `turn(true)`: a permission given earlier does not count as asking for this. */
 @Composable
-fun NotificationOffer(notifier: PhoneNotifier) {
-    val access = rememberNotificationAccess(notifier)
-    if (access.allowed) return
+fun rememberNotificationSwitch(store: RemoteStore, notifier: PhoneNotifier): NotificationSwitch {
+    val context = LocalContext.current
+    val state by store.state.collectAsState()
+    val keep: (Boolean) -> Unit = {
+        store.setPreferences(store.state.value.preferences.copy(keepConnected = it))
+        KeepConnectedService.match(context, it)
+    }
+    val access = rememberNotificationAccess(notifier, onAllowed = { keep(true) })
+    return NotificationSwitch(alerts(access.allowed, state.preferences.keepConnected)) { if (it) access.ask() else keep(false) }
+}
+
+/** The offer to show the computer's notifications on this phone; nothing once they are allowed. */
+@Composable
+fun NotificationOffer(notifications: NotificationSwitch) {
+    if (notifications.alerts != Alerts.Off) return
     Card {
         SText("Know when an agent needs you", style = Type.label)
-        SText("Sovra can show your computer’s notifications on this phone.", style = Type.caption, tone = TextTone.Secondary)
-        SButton("Turn on notifications", access.ask, variant = ButtonVariant.Primary)
+        SText(NOTIFICATIONS_COST, style = Type.caption, tone = TextTone.Secondary)
+        SButton("Turn on notifications", { notifications.turn(true) }, variant = ButtonVariant.Primary)
     }
 }
 
@@ -124,7 +153,7 @@ fun NotificationOffer(notifier: PhoneNotifier) {
  * @param onAgent one about an agent was tapped.
  */
 @Composable
-fun NotificationsScreen(state: AgentsState, focus: String?, keepConnected: Boolean, onBack: () -> Unit, onSettings: () -> Unit, onAgent: (String) -> Unit, offer: @Composable () -> Unit) {
+fun NotificationsScreen(state: AgentsState, focus: String?, notifications: NotificationSwitch?, onBack: () -> Unit, onAgent: (String) -> Unit) {
     BackHandler(onBack = onBack)
     val inbox = state.inbox
     val now = rememberNow()
@@ -134,7 +163,7 @@ fun NotificationsScreen(state: AgentsState, focus: String?, keepConnected: Boole
             SText("Notifications", Modifier.weight(1f).semantics { heading() }, style = Type.sectionTitle, maxLines = 1)
         }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = Space.large), verticalArrangement = Arrangement.spacedBy(Space.small)) {
-            item("offer") { offer() }
+            item("offer") { notifications?.let { NotificationOffer(it) } }
             if (inbox == null || inbox.items.isEmpty()) item("empty") {
                 Column(Modifier.fillMaxWidth().padding(vertical = Space.extra), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.small)) {
                     if (inbox == null && !state.inboxTooOld) CircularProgressIndicator(color = LocalPalette.current.ring)
@@ -149,10 +178,11 @@ fun NotificationsScreen(state: AgentsState, focus: String?, keepConnected: Boole
                 }
             }
             items(inbox?.items.orEmpty(), key = { it.key }) { Item(it, now, it.key == focus, onAgent) }
-            if (!keepConnected && !state.inboxTooOld) item("closed") {
-                Column(horizontalAlignment = Alignment.Start) {
-                    SText("These reach your phone only while the app is open.", style = Type.caption, tone = TextTone.Muted)
-                    SButton("Get them with the app closed", onSettings, variant = ButtonVariant.Ghost, hint = "Open Settings")
+            if (notifications?.alerts == Alerts.WhileOpen && !state.inboxTooOld) item("closed") {
+                Column(Modifier.padding(top = Space.medium), verticalArrangement = Arrangement.spacedBy(Space.small)) {
+                    SText("Notifications show only while Sovra is open.", style = Type.label)
+                    SText(NOTIFICATIONS_COST, style = Type.caption, tone = TextTone.Muted)
+                    SButton("Turn on notifications", { notifications.turn(true) })
                 }
             }
         }

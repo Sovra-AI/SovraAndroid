@@ -1,9 +1,14 @@
 package ai.sovra.remote.notify
 
+import ai.sovra.remote.data.Preferences
+import ai.sovra.remote.protocol.AgentBoard
+import ai.sovra.remote.protocol.AgentState
 import ai.sovra.remote.protocol.DesktopInbox
 import ai.sovra.remote.protocol.DesktopNotice
 import ai.sovra.remote.protocol.NoticePriority
+import ai.sovra.remote.protocol.parseAgents
 import ai.sovra.remote.protocol.parseNotifications
+import ai.sovra.remote.ui.needsYouTitle
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -101,6 +106,68 @@ class NotificationsTest {
         )
         assertEquals(listOf("agent:waits", "agent:just"), first.post.map { it.item.key })
         assertTrue(plan(inbox(item("agent:done", at = old, priority = NoticePriority.Normal)), first.told).post.isEmpty())
+    }
+
+    private fun waiting(inbox: DesktopInbox?, told: Map<String, Told>? = null, board: AgentBoard? = null, seen: Boolean = false) =
+        waitingForYou(inbox, board, told) { seen }.map { it.key }
+
+    @Test
+    fun openingTheAppShowsWhatNeedsThePerson() {
+        assertTrue(waiting(null).isEmpty())
+        assertTrue(waiting(inbox()).isEmpty())
+        val done = item("agent:done", priority = NoticePriority.Normal)
+        assertTrue(waiting(inbox(done, item("agent:old", read = true))).isEmpty())
+        assertEquals(listOf("agent:login"), waiting(inbox(done, item())))
+        assertEquals(listOf("agent:b", "agent:a"), waiting(inbox(item("agent:a"), item("agent:b", at = NOW + 1), done)))
+        // It is already in front of them.
+        assertTrue(waiting(inbox(item()), seen = true).isEmpty())
+        // Being told in the notification shade does not take it off the page.
+        assertEquals(listOf("agent:login"), waiting(inbox(item()), plan(inbox(item()), emptyMap()).told))
+        assertEquals("Fix the login page needs your OK", needsYouTitle(listOf(item())))
+        assertEquals("3 things need you", needsYouTitle(List(3) { item("agent:$it") }))
+    }
+
+    @Test
+    fun itGoesOnceTheAgentHasMovedOn() {
+        val text = checkNotNull(javaClass.getResource("/fixtures/agents-response.json")).readText()
+        val board = parseAgents(Json.parseToJsonElement(text))!!
+        fun with(state: AgentState) = board.copy(agents = board.agents.map { if (it.id == "login") it.copy(state = state) else it })
+        assertEquals(listOf("agent:login"), waiting(inbox(item()), board = with(AgentState.NeedsYou)))
+        assertEquals(listOf("agent:login"), waiting(inbox(item()), board = with(AgentState.Stuck)))
+        // Answered: the board knows before the list does.
+        assertTrue(waiting(inbox(item()), board = with(AgentState.Working)).isEmpty())
+        assertEquals(listOf("agent:gone"), waiting(inbox(item("agent:gone")), board = board))
+    }
+
+    @Test
+    fun whatWasPutAsideStaysAsideUntilThereIsNews() {
+        val list = inbox(item(), item("agent:other"))
+        val told = decodeTold(encodeTold(dismiss(listOf(item()), list, plan(list, emptyMap()).told, NOW)))
+        assertEquals(listOf("agent:other"), waiting(list, told))
+        // Reading the list again keeps it aside, and does not alert.
+        val again = plan(list, told)
+        assertTrue(again.post.isEmpty())
+        assertEquals(listOf("agent:other"), waiting(list, again.told))
+        val news = inbox(item(at = NOW + 1), item("agent:other"))
+        assertEquals(listOf("agent:login", "agent:other"), waiting(news, again.told))
+        assertEquals(listOf("agent:login", "agent:other"), waiting(news, plan(news, again.told).told))
+    }
+
+    @Test
+    fun puttingOneAsideBeforeNotificationsAreOnBringsNoBurstLater() {
+        val list = inbox(item(), item("agent:done", at = NOW - 3_600_000, priority = NoticePriority.Normal))
+        val told = dismiss(listOf(item()), list, null, NOW)
+        assertTrue(plan(list, told).post.isEmpty())
+        assertEquals(listOf("agent:new"), plan(inbox(item("agent:new")), told).post.map { it.item.key })
+    }
+
+    @Test
+    fun oneSwitchNeverClaimsMoreThanWasAskedFor() {
+        assertEquals(Alerts.Off, alerts(allowed = false, keepConnected = false))
+        assertEquals(Alerts.Off, alerts(allowed = false, keepConnected = true))
+        assertEquals(Alerts.Always, alerts(allowed = true, keepConnected = true))
+        // Allowed before there was one switch: it stays as it was until they turn it on.
+        assertEquals(Alerts.WhileOpen, alerts(allowed = true, keepConnected = Preferences().keepConnected))
     }
 
     @Test

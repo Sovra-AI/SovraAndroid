@@ -15,9 +15,11 @@ import ai.sovra.remote.data.describeProblem
 import ai.sovra.remote.data.developerLog
 import ai.sovra.remote.data.routeLabel
 import ai.sovra.remote.data.showConnectionCard
+import ai.sovra.remote.notify.Alerts
 import ai.sovra.remote.notify.KeepConnectedService
 import ai.sovra.remote.notify.NoticeLink
 import ai.sovra.remote.notify.PhoneNotifier
+import ai.sovra.remote.notify.waitingForYou
 import ai.sovra.remote.protocol.ErrorCode
 import ai.sovra.remote.protocol.Intent
 import ai.sovra.remote.protocol.NEW_CHAT_LABEL
@@ -141,11 +143,14 @@ fun RemoteScreen(
         onNoticeUsed()
     }
     val context = LocalContext.current
-    // The setting asks to stay connected: the service starts while the app is on screen, as
+    val notifications = notifier?.let { rememberNotificationSwitch(store, it) }
+    // Notifications are on: the service that stays connected starts while the app is on screen, as
     // Android requires, and starts again after it ended for a computer that needed the person.
-    val stay = state.preferences.keepConnected && state.phase != Phase.Unpaired && state.phase != Phase.Revoked && state.phase != Phase.Incompatible
-    LaunchedEffect(stay, notifier) {
-        if (stay && notifier != null) KeepConnectedService.match(context, true)
+    val stay = notifications?.alerts == Alerts.Always && state.phase != Phase.Unpaired && state.phase != Phase.Revoked && state.phase != Phase.Incompatible
+    LaunchedEffect(stay, notifications?.alerts) {
+        if (stay) KeepConnectedService.match(context, true)
+        // Blocked in Android's settings since: staying connected would only cost battery.
+        else if (notifications?.alerts == Alerts.Off) KeepConnectedService.match(context, false)
     }
     val p = LocalPalette.current
     var tab by rememberSaveable { mutableStateOf(startTab) }
@@ -207,6 +212,11 @@ fun RemoteScreen(
             onStopOrDispose { notifier.onScreen = { false } }
         }
     }
+
+    // What needs the person, on whichever page they land; the pages over the tabs show it themselves.
+    val told = notifier?.told?.collectAsState()?.value
+    val waiting = if (notifier == null || over != null) emptyList()
+    else waitingForYou(agents.inbox, agents.board, told) { it.agent != null && tab == Tab.Code && it.agent == state.snapshot?.codeSession }
 
     val snapshot = state.snapshot
     val live = state.phase == Phase.Connected && snapshot != null
@@ -336,6 +346,17 @@ fun RemoteScreen(
                             val view = if (progress != null && showConnectionCard(progress, now)) connectionView(state, now) else null
                             if (view != null) ConnectionBanner(view, computer, act)
                         }
+                        val inbox = agents.inbox
+                        if (waiting.isNotEmpty() && inbox != null) NeedsYouCard(
+                            waiting,
+                            onOpen = {
+                                val one = waiting.singleOrNull()
+                                focus = if (one == null) null else one.agent ?: one.key
+                                // The agents page answers them on the spot; the bell also lists what is about no agent.
+                                over = if (waiting.all { it.agent != null }) Over.Agents else Over.Bell
+                            },
+                            onDismiss = { notifier?.dismiss(waiting, inbox) },
+                        )
                         if (state.preferences.developer) {
                             DeveloperPanel(state.phase.name.lowercase(), state.route?.name?.lowercase(), ::developerLog)
                         }
@@ -344,13 +365,12 @@ fun RemoteScreen(
                                 store, live, focus,
                                 onBack = { close(); tab = Tab.Code },
                                 onOpened = { close(); tab = Tab.Code },
-                                alerts = { notifier?.let { NotificationOffer(it) } },
+                                alerts = { notifications?.let { NotificationOffer(it) } },
                             )
                             else if (over == Over.Bell) NotificationsScreen(
-                                agents, focus, state.preferences.keepConnected,
-                                onBack = close, onSettings = onSettings,
+                                agents, focus, notifications,
+                                onBack = close,
                                 onAgent = { focus = it; over = Over.Agents },
-                                offer = { notifier?.let { NotificationOffer(it) } },
                             )
                             else when (tab) {
                                 Tab.Chat -> chatState.SaveableStateProvider(snapshot.chatSession ?: "chat") {

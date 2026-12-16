@@ -14,7 +14,9 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 - The bell shows your computer's notifications, and this phone can show them as its own. Tap one to go to that agent. A notification goes away once it is read on the computer, and a locked screen shows only that there is something. Your phone asks for permission when you press **Turn on notifications**, not when the app opens.
 
-- **Settings → Keep connected for notifications** (off by default) keeps the phone connected after you leave the app, so notifications still arrive. It shows a quiet notification with a **Stop** button while it is on. It uses some battery, and no other phone can use Sovra on that computer meanwhile.
+- When you open the app and something on your computer needs you, it is at the top of the page, for example "Fix the login page needs your OK". **Open** goes straight to that agent's step, with **Allow** and **Don't allow**. Several are counted and open as a list. The card goes once you have answered, and the cross hides it until there is something new.
+
+- **Turn on notifications** is one switch, also in Settings. It keeps the phone connected after you leave the app, so notifications still arrive, and shows a quiet notification with a **Stop** button meanwhile. It uses a little battery, and no other phone can use Sovra on that computer meanwhile. It is off until you turn it on.
 
 - The Code tab works with Sovra's new Code page. It comes back from the computer's agents page to the conversation, starts a new project from the projects list, and leaves that list open on the computer when it is not in the way. Older versions of Sovra still work.
 

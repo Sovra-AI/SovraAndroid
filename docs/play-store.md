@@ -66,7 +66,7 @@ by Play.
 ### Foreground service
 
 The app declares a `connectedDevice` foreground service, so Play Console asks for a
-declaration: **Keep connected for notifications**, off by default, keeps the connection to
+declaration: **Turn on notifications**, off by default, asks for permission and keeps the connection to
 the person's own paired computer so its notifications arrive. It shows an ongoing
 notification with **Stop**. Play also asks for a short video of turning it on.
 

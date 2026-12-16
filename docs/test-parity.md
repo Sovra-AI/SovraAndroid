@@ -88,14 +88,19 @@ Coding agents and notifications: `AgentsTest` (fixtures, request limits, refusal
 reply is never replayed, an older computer), `NotificationsTest` (fixtures, and when a
 notification is shown, updated, removed or kept quiet) and `KeepConnectedTest` (what the
 ongoing notification says and when it ends). The notification shade, the permission question
-and the service itself need a device and have no automated test. They were checked by hand on
+and the service itself need a device. They were checked by hand on
 an Android 15 emulator paired with Sovra on a computer (2026-12-16): a step that needs an OK
 arrived with the app closed, its notification opened the agent, **Allow** went through and
-the notification went away; a finished agent arrived with the app open on another page. The
-permission question was granted beforehand, so it was not checked.
+the notification went away; a finished agent arrived with the app open on another page.
+
+`NeedsYouTest` runs on a device against the in-memory desktop: opening with one, several or
+nothing waiting, landing on the step, gone once answered, put aside after opening again, the one
+switch, and choosing a folder for a new agent. Android's own question is tested after
+`adb shell pm revoke ai.sovra.remote.native android.permission.POST_NOTIFICATIONS`, with
+`-e permission ask -e class ai.sovra.remote.ui.NeedsYouTest#oneButtonAsksAndroidAndKeepsThePhoneConnected`.
 
 Folders: `FoldersTest` covers the desktop fixtures, Windows paths, names for a new project, a refused
-folder, an older computer, a lost connection, and that a start is never replayed. The screen itself has no automated test.
+folder, an older computer, a lost connection, and that a start is never replayed. `NeedsYouTest` uses the screen.
 
 SovraiOS-only: the two store tests in `src/state/__tests__/remote.test.ts` (failed tries are
 counted and the route is reported; "Try now" never starts a second try). `RemoteStore` here

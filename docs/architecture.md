@@ -149,7 +149,15 @@ and hands it to `PhoneNotifier`. `notify/Plan.kt` decides what to do with it: on
 notification per key, new news once (what was shown is saved, so a restart does not repeat
 it), nothing for an item already on screen, and removal once the item is read or gone.
 
-**Settings → Keep connected for notifications** is off by default. It runs a foreground
+`waitingForYou` (the same file) picks what `NeedsYouCard` shows above the tabs: unread,
+important, not put aside, and not an agent that has moved on since. Putting one aside is kept
+in the same saved record as what was shown, and newer news about it counts again. This
+needs no permission.
+
+**Turn on notifications** is the one switch, off by default. It asks Android's permission and
+sets `keepConnected`; only pressing it does, so a phone that had the permission before stays
+as it was. Turning it off ends the connection in the background; Android's own permission
+stays, so notifications then show only while the app is open. While it is on, it runs a foreground
 service of type `connectedDevice`, which reads only the notification list, every 20 seconds.
 An unreachable computer is tried less and less often, up to every 10 minutes. A computer
 that no longer knows this phone ends the service. The desktop serves one phone at a time,

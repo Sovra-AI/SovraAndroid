@@ -275,7 +275,7 @@ private fun Agent(store: RemoteStore, agent: AgentCard, live: Boolean, now: Long
                 if (waiting.shortened) SText("This is only the start of the step. Open it to see the whole step before you allow it.", style = Type.caption, tone = TextTone.Warning)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.small), verticalArrangement = Arrangement.spacedBy(Space.small)) {
                     SButton("Allow", { ask(AgentRequest.Answer(agent.id, waiting.call, true)) {} }, variant = ButtonVariant.Primary, enabled = enabled, hint = "Allow this step once")
-                    SButton("Decline", { ask(AgentRequest.Answer(agent.id, waiting.call, false)) {} }, enabled = enabled)
+                    SButton("Don’t allow", { ask(AgentRequest.Answer(agent.id, waiting.call, false)) {} }, enabled = enabled)
                 }
             }
             is AgentAsk.Question -> Questions(waiting, enabled) { answers -> ask(AgentRequest.Reply(agent.id, waiting.call, answers)) {} }

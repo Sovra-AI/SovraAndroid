@@ -64,7 +64,7 @@ data class Preferences(
     val relayOnly: Boolean = false,
     /** Show the transport's own log and a Copy details button on the remote screen. */
     val developer: Boolean = false,
-    /** Stay connected while the app is closed, so notifications arrive. Opt-in: it uses the battery. */
+    /** Notifications were turned on: stay connected while the app is closed. Opt-in: it uses the battery. */
     val keepConnected: Boolean = false,
 ) {
     /** Same Wi-Fi only wins if old saved settings somehow have both. */
