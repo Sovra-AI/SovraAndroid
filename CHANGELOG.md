@@ -8,6 +8,8 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-16
+
 - Sent photos and documents stay on their message. Tap the picture or filename to open the copy saved by your computer.
 
 - A newly attached photo opens the picture-model picker when setup is needed. **Choose a picture model** stays visible on a narrow screen.
