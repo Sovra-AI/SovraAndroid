@@ -276,8 +276,20 @@
       "bounds": {
         "x": 882.0,
         "y": 104.0,
-        "width": 290.0,
+        "width": 250.0,
         "height": 22.5
+      }
+    },
+    {
+      "target": "56039d0f527c158e",
+      "label": "Close More",
+      "role": "Button",
+      "visible": true,
+      "bounds": {
+        "x": 1140.0,
+        "y": 106.0,
+        "width": 32.0,
+        "height": 36.0
       }
     },
     {
@@ -434,18 +446,6 @@
         "x": 882.0,
         "y": 196.5,
         "width": 91.0,
-        "height": 36.0
-      }
-    },
-    {
-      "target": "56039d0f527c158e",
-      "label": "Close More",
-      "role": "Button",
-      "visible": true,
-      "bounds": {
-        "x": 981.0,
-        "y": 196.5,
-        "width": 32.0,
         "height": 36.0
       }
     },
@@ -1069,7 +1069,7 @@
       }
     },
     {
-      "target": "131053e7de3e3774",
+      "target": "ddbc9be085b4d951",
       "label": "Describe your next code change",
       "role": "MultilineTextInput",
       "visible": true,
@@ -1081,7 +1081,7 @@
       }
     },
     {
-      "target": "3ba112d52745e911",
+      "target": "e7833936b910bb92",
       "visible": true,
       "bounds": {
         "x": 289.0,
@@ -1671,6 +1671,6 @@
   "interface_scale_percent": 100,
   "chat_session": "chat-00000000000000000000000000000000-0",
   "code_session": "garden",
-  "revision": "82d10023039d0e39",
-  "view": "280fdcdfe563868e"
+  "revision": "a6f8163555d11cb3",
+  "view": "fce8a172bc3c6f6d"
 }
