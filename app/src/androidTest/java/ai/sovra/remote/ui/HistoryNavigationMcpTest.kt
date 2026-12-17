@@ -50,6 +50,10 @@ class HistoryNavigationMcpTest {
         runBlocking(Dispatchers.Main) {
             showRows()
             desktop.onDeliver = { input ->
+                if (input.action == "type" && input.text == "/" && desktop.elements.none { it.target == "find" }) {
+                    repeat(8) { desktop.element("match$it", "/match-$it. Find a matching item.", "Button") }
+                    desktop.element("find", "/find-and-open. Read a connected file. <filename>", "Button")
+                }
                 if (input.target == "expand") showRows()
                 if (input.target == "c1") showRows("A reply from the older chat.")
             }

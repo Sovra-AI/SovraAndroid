@@ -433,10 +433,10 @@ fun PullToUpdate(
         isRefreshing = refreshing,
         onRefresh = ::begin,
         modifier = modifier.semantics {
-            customActions = customActions + CustomAccessibilityAction("Update", action = {
+            customActions = listOf(CustomAccessibilityAction("Update", action = {
                 begin()
                 true
-            })
+            }))
         },
         state = refreshState,
         indicator = {
