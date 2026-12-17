@@ -2,6 +2,7 @@ package ai.sovra.remote.protocol
 
 import ai.sovra.remote.data.FolderBrowser
 import ai.sovra.remote.ui.ChosenFolder
+import ai.sovra.remote.ui.suggestedProject
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
@@ -175,5 +176,18 @@ class FoldersTest {
         val lost = client.agent(AgentRequest.Start("/home/me", "Build", null, false, "My shop"))
         assertEquals(ErrorCode.OutcomeUnknown, (lost as Outcome.Failed).code)
         assertEquals(3, asked.size)
+    }
+
+    @Test
+    fun theNextAgentGoesToTheProjectJustOpened() {
+        fun board(vararg folders: String) = AgentBoard(emptyList(), 0, 0, 0, folders.map { AgentProject(it, it, false) }, emptyList(), false)
+        val made = ChosenFolder(Folder("/code", "code", false), "My shop").path
+        assertEquals("/code/My shop", made)
+        assertEquals("/a", suggestedProject(board("/a"), made)) // not listed yet
+        assertEquals(made, suggestedProject(board("/a", made), made))
+        assertEquals("/a", suggestedProject(board("/a", "/b"), null))
+        assertNull(suggestedProject(board(), made))
+        assertEquals("C:\\code\\My shop", ChosenFolder(Folder("C:\\code", "code", false), "My shop").path)
+        assertEquals("/shop", ChosenFolder(Folder("/", "/", false), "shop").path)
     }
 }

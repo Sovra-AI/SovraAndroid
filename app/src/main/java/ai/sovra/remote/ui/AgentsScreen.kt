@@ -107,6 +107,8 @@ fun AgentsScreen(
     var starting by rememberSaveable { mutableStateOf(false) }
     // Choosing a folder: for the agent being written, or to open as a project.
     var browsing by rememberSaveable { mutableStateOf(false) }
+    // The project just opened from here: the next agent most likely goes there.
+    var opened by rememberSaveable { mutableStateOf<String?>(null) }
     BackHandler { if (starting) starting = false else onBack() }
     DisposableEffect(store) {
         store.agents.watching = true
@@ -118,6 +120,7 @@ fun AgentsScreen(
             is Outcome.Failed -> result.message
             is Outcome.Ok -> {
                 browsing = false
+                opened = chosen.path
                 store.setNotice(Notice(Tone.Success, "“${chosen.newFolder ?: chosen.folder.name}” is open on your computer. Press New agent to start work in it."))
                 null
             }
@@ -134,7 +137,7 @@ fun AgentsScreen(
         }
         when {
             board == null -> NoBoard(state)
-            starting -> NewAgent(store, board, live, browsing, { browsing = it }) { starting = false }
+            starting -> NewAgent(store, board, opened, live, browsing, { browsing = it }) { starting = false }
             else -> AgentList(store, state, board, live, focus, onOpened, { browsing = true }, alerts)
         }
     }
@@ -382,10 +385,16 @@ internal fun WordsBox(value: String, onChange: (String) -> Unit, placeholder: St
     }
 }
 
+/** Where a new agent goes until the person picks: the project just opened, or the first one listed. */
+internal fun suggestedProject(board: AgentBoard, opened: String?): String? =
+    (board.projects.firstOrNull { it.folder == opened } ?: board.projects.firstOrNull())?.folder
+
 @Composable
-private fun NewAgent(store: RemoteStore, board: AgentBoard, live: Boolean, browsing: Boolean, onBrowse: (Boolean) -> Unit, onStarted: () -> Unit) {
+private fun NewAgent(store: RemoteStore, board: AgentBoard, opened: String?, live: Boolean, browsing: Boolean, onBrowse: (Boolean) -> Unit, onStarted: () -> Unit) {
     val p = LocalPalette.current
-    var project by rememberSaveable { mutableStateOf(board.projects.firstOrNull()?.folder) }
+    // Null until one is picked: then it is the project just opened, once the computer lists it, or the first.
+    var decided by rememberSaveable { mutableStateOf<String?>(null) }
+    val project = decided ?: suggestedProject(board, opened)
     // A folder chosen by hand. It stays on offer when a project is picked instead.
     var picked by rememberSaveable(stateSaver = ChosenFolder.Saver) { mutableStateOf(null) }
     var helper by rememberSaveable { mutableStateOf(board.helpers.firstOrNull()?.name) }
@@ -397,7 +406,7 @@ private fun NewAgent(store: RemoteStore, board: AgentBoard, live: Boolean, brows
     if (browsing) return FolderPicker(store, live, madeLater = true, onClose = { onBrowse(false) }) { folder ->
         val known = folder.newFolder == null && board.projects.any { it.folder == folder.folder.path }
         if (!known) picked = folder
-        project = if (known) folder.folder.path else PICKED
+        decided = if (known) folder.folder.path else PICKED
         ownCopy = null
         onBrowse(false)
         null
@@ -417,7 +426,7 @@ private fun NewAgent(store: RemoteStore, board: AgentBoard, live: Boolean, brows
             board.projects.map { it.folder to (it.name + if (it.busy) " · an agent is working here" else "") } + listOfNotNull(picked?.let { PICKED to it.label }),
             project,
             last = { SButton("Choose a folder…", { onBrowse(true) }, enabled = live, hint = "Look through the folders on your computer") },
-        ) { project = it; ownCopy = null }
+        ) { decided = it; ownCopy = null }
         if (board.helpers.size > 1) Choice("Helper", board.helpers.map { it.name to it.name }, helper) { helper = it }
         if (canCopy) Row(
             Modifier.fillMaxWidth().heightIn(min = Layout.control),

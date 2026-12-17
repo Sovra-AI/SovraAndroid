@@ -48,6 +48,12 @@ import androidx.compose.ui.unit.dp
 data class ChosenFolder(val folder: Folder, val newFolder: String?) {
     val label: String get() = if (newFolder == null) folder.name else "$newFolder · new, in ${folder.name}"
 
+    /** The folder the project is in, also when it was still to be made. The computer may be a Windows one. */
+    val path: String get() = if (newFolder == null) folder.path else {
+        val separator = if ('/' in folder.path) "/" else "\\"
+        folder.path.removeSuffix(separator) + separator + newFolder
+    }
+
     /** Only a repository can be copied, and there is nothing yet in a folder still to be made. */
     val canCopy: Boolean get() = newFolder == null && folder.repository
 
