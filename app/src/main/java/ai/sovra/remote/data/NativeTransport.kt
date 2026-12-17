@@ -32,7 +32,7 @@ fun phoneSecret(storage: Storage): String {
     val read = storage.readPhoneSecret()
     if (read is SecretRead.Found) return read.secret
     check(mayCreatePhoneKey(read, paired = storage.loadDesktop() != null)) {
-        "This phone’s key cannot be read right now. Restart the phone and try again. If that does not help, forget this computer in Settings and pair again."
+        "This phone’s key cannot be read right now. Restart the phone and try again. If that does not help, choose Disconnect in Settings and pair again."
     }
     val created = generatePhoneSecret()
     storage.savePhoneSecret(created)
@@ -50,6 +50,7 @@ private class Connection(private val inner: NativeConnection) : DesktopConnectio
         "relay" -> Route.Relay
         else -> Route.Unknown
     }
+    override fun wasRevoked() = inner.wasRevoked()
     override fun isClosed() = inner.isClosed()
     override suspend fun request(json: String): String = try {
         inner.request(json)

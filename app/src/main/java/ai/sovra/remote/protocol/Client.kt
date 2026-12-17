@@ -139,6 +139,22 @@ class RemoteClient(private val transport: PhoneTransport, private var desktop: P
         }
     }
 
+    /** Settings may have closed the live session. No need to claim control with Hello. */
+    suspend fun disconnectPhone(): Boolean = lock.withLock {
+        if (session?.connection?.wasRevoked() == true) return@withLock true
+        val address = desktop ?: return@withLock false
+        val connection = when (val result = connect(address)) {
+            is Outcome.Ok -> result.value
+            is Outcome.Failed -> return@withLock false
+        }
+        try {
+            val reply = exchange(connection, RemoteOperation.Disconnect)
+            connection.wasRevoked() || (reply is RemoteResponse.Error && reply.code == ErrorCode.NotPaired)
+        } finally {
+            connection.close()
+        }
+    }
+
     suspend fun inspect(): Outcome<InspectResult> = lock.withLock { inspectLocked() }
 
     suspend fun workspaceSkills(): Outcome<List<Skill>> = lock.withLock {
@@ -375,6 +391,9 @@ class RemoteClient(private val transport: PhoneTransport, private var desktop: P
 
     private suspend fun sendLocked(read: Boolean, operation: (Session) -> RemoteOperation): Outcome<JsonElement> {
         for (attempt in 0 until 2) {
+            if (session?.connection?.wasRevoked() == true) {
+                return fail(ErrorCode.NotPaired, "Your computer disconnected this phone.")
+            }
             session?.let { if (it.next > MAX_SESSION_REQUESTS || it.connection.isClosed()) disconnect() }
             if (session == null) {
                 if (!read) return fail(ErrorCode.StaleSession, "Reconnected. Look at the screen again before sending input.")
@@ -387,6 +406,9 @@ class RemoteClient(private val transport: PhoneTransport, private var desktop: P
             current.next += 1
             val response = exchange(current.connection, request)
             if (response == null) {
+                if (current.connection.wasRevoked()) {
+                    return fail(ErrorCode.NotPaired, "Your computer disconnected this phone.")
+                }
                 disconnect()
                 if (read && attempt == 0) continue
                 return if (read) {

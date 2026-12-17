@@ -54,6 +54,7 @@ data class RemoteState(
     val detail: String? = null,
     val notice: Notice? = null,
     val working: Boolean = false,
+    val disconnecting: Boolean = false,
     /** Sovra's `/` skills, refreshed from the paired computer (null until loaded). */
     val skills: List<Skill>? = null,
     val preferences: Preferences = Preferences(),
@@ -253,7 +254,9 @@ class RemoteStore(private val storage: Storage, private val factory: TransportFa
             return
         } ?: return
         if (reconnecting) reaching(ConnectionProgress.Step.Reaching)
-        when (val view = remote.inspect()) {
+        val view = remote.inspect()
+        if (client !== remote || _state.value.desktop == null || _state.value.disconnecting) return
+        when (view) {
             is Outcome.Ok -> {
                 backoff.reset()
                 _state.update {
@@ -267,6 +270,10 @@ class RemoteStore(private val storage: Storage, private val factory: TransportFa
                 schedule(_state.value.preferences.refreshMs)
             }
             is Outcome.Failed -> {
+                if (view.code == ErrorCode.NotPaired) {
+                    clearPairing(confirmed = true)
+                    return
+                }
                 val phase = phaseFor(view.code)
                 _state.update { it.copy(phase = if (phase == Phase.Connected) it.phase else phase, detail = view.message, route = remote.route) }
                 if (phase == Phase.Revoked || phase == Phase.Incompatible) {
@@ -285,7 +292,7 @@ class RemoteStore(private val storage: Storage, private val factory: TransportFa
     private suspend fun refreshKept() {
         val remote = runCatching { ensureClient() }.getOrNull()
         val result = if (remote == null) fail(ErrorCode.Unreachable, "Could not start a secure connection.") else agents.pollInbox(remote)
-        if (foreground) return // the screen came back meanwhile and has its own refresh
+        if (foreground || _state.value.desktop == null || _state.value.disconnecting) return // the screen came back and has its own refresh, or the phone was disconnected
         when (result) {
             is Outcome.Ok -> {
                 keptBackoff.reset()
@@ -294,6 +301,7 @@ class RemoteStore(private val storage: Storage, private val factory: TransportFa
                 schedule(if (agents.state.value.inboxTooOld) KEPT_MAX_MS else KEPT_MS)
             }
             is Outcome.Failed -> {
+                if (result.code == ErrorCode.NotPaired) return clearPairing(confirmed = true)
                 val phase = phaseFor(result.code)
                 _state.update { it.copy(phase = if (phase == Phase.Connected) it.phase else phase, detail = result.message) }
                 if (phase == Phase.Revoked || phase == Phase.Incompatible) return // needs the person
@@ -501,7 +509,26 @@ class RemoteStore(private val storage: Storage, private val factory: TransportFa
         }
     }
 
-    suspend fun forget() {
+    suspend fun disconnectPhone() {
+        val saved = _state.value.desktop ?: return
+        if (_state.value.disconnecting) return
+        _state.update { it.copy(disconnecting = true) }
+        try {
+            closing?.join()
+            val confirmed = try {
+                ensureClient()?.disconnectPhone() == true
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                false
+            }
+            if (_state.value.desktop == saved) clearPairing(confirmed)
+        } finally {
+            _state.update { it.copy(disconnecting = false) }
+        }
+    }
+
+    private fun clearPairing(confirmed: Boolean) {
         foreground = false
         kept = false
         shut()
@@ -510,9 +537,10 @@ class RemoteStore(private val storage: Storage, private val factory: TransportFa
         agents.reset()
         onComputerGone?.invoke()
         _state.update {
-            it.copy(
-                desktop = null, phase = Phase.Unpaired, snapshot = null, detail = null, skills = null,
-                notice = Notice(Tone.Info, "Forgotten on this phone. Also choose Forget on your computer to revoke access there."),
+            RemoteState(
+                phase = Phase.Unpaired, preferences = it.preferences,
+                notice = if (confirmed) Notice(Tone.Info, "Disconnected. Scan a new code to reconnect.")
+                else Notice(Tone.Warning, "Disconnected on this phone. Your computer didn’t confirm. If the phone is still listed there, choose Disconnect beside its name."),
             )
         }
     }
