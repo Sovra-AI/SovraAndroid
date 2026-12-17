@@ -288,9 +288,11 @@ fun RemoteScreen(
     val keyboard = WindowInsets.isImeVisible
     val select: (Tab) -> Unit = { tab = it; over = null; focus = null }
     val close: () -> Unit = { over = null; focus = null }
+    // The agents belong to Code, from whichever page they were opened.
+    val shownTab = if (over == Over.Agents) Tab.Code else tab
 
     Row(Modifier.fillMaxSize().background(p.canvas)) {
-        if (wide && !blocked) NavRail(tab, select, Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Start + WindowInsetsSides.Vertical)))
+        if (wide && !blocked) NavRail(shownTab, select, Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Start + WindowInsetsSides.Vertical)))
         Column(
             Modifier
                 .weight(1f)
@@ -436,7 +438,7 @@ fun RemoteScreen(
                 }
             }
             // The keyboard covers the tab bar anyway; keep the chat box right above it.
-            if (!wide && !keyboard && !blocked) BottomBar(tab, select)
+            if (!wide && !keyboard && !blocked) BottomBar(shownTab, select)
         }
     }
 }
