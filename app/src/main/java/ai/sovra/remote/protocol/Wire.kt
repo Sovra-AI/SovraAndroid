@@ -229,6 +229,9 @@ data class UiElement(
     val bounds: Bounds,
     val composerAction: String? = null,
     val attachments: List<ChatAttachment> = emptyList(),
+    val messageId: String? = null,
+    val activityCards: List<ActivityCard> = emptyList(),
+    val speaker: ChatSpeaker? = null,
 )
 
 data class InspectResult(
@@ -248,6 +251,7 @@ data class InspectResult(
     val chatSession: String? = null,
     val photoInput: Boolean = false,
     val attachmentNotice: String? = null,
+    val liveTeam: Message? = null,
 )
 
 private fun bounds(value: JsonElement?): Bounds? {
@@ -264,6 +268,9 @@ fun parseInspect(value: JsonElement): InspectResult? {
         val element = item as? JsonObject ?: return@mapNotNull null
         UiElement(
             attachments = chatAttachments(element["attachments"]),
+            messageId = element.string("message_id"),
+            activityCards = chatActivityCards(element["activity_cards"]),
+            speaker = chatSpeaker(element["speaker"]),
             composerAction = element.string("composer_action"),
             target = element.string("target") ?: return@mapNotNull null,
             label = element.string("label"),
@@ -276,6 +283,11 @@ fun parseInspect(value: JsonElement): InspectResult? {
             bounds = bounds(element["bounds"]) ?: return@mapNotNull null,
         )
     }
+    val liveTeam = (view["live_team"] as? JsonObject)?.let { team ->
+        val id = team.string("message_id") ?: return@let null
+        val cards = chatActivityCards(team["activity_cards"]).takeIf { it.isNotEmpty() } ?: return@let null
+        Message(id, fromYou = false, text = "", activityCards = cards)
+    }
     return InspectResult(
         elements = elements,
         total = view.int("total") ?: elements.size,
@@ -284,6 +296,7 @@ fun parseInspect(value: JsonElement): InspectResult? {
         interfaceScalePercent = view.int("interface_scale_percent") ?: 100,
         revision = revision,
         view = view.string("view")?.takeIf(::isViewName),
+        liveTeam = liveTeam,
         photoInput = view.bool("photo_input") == true, attachmentNotice = view.string("attachment_notice"),
         codeSession = view.string("code_session"), chatSession = view.string("chat_session"),
     )

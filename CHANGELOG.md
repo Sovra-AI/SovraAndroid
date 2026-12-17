@@ -22,6 +22,14 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 - With an older Sovra on the computer, the Agents page says to update it. Everything else works as before.
 
+## [0.7.0] - 2026-12-17
+
+- See team progress, helper names, and research or work steps in Chat while the computer is working.
+
+## [0.6.2] - 2026-12-17
+
+- Android builds use Gradle 9.9.4.
+
 ## [0.6.1] - 2026-12-17
 
 - **Disconnect a phone in one tap.** Choose Disconnect on either device to remove the pairing. Disconnecting the last phone also turns off phone control.

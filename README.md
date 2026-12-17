@@ -64,6 +64,8 @@ same Wi-Fi or over mobile data, end-to-end encrypted.
   `/` command opens, such as `/help`, rebuilt as phone screens: text, buttons as rows,
   switches as switches, and a typing bar for text boxes. No pictures of the computer.
 
+Chat shows team progress, helper names, and research or work steps as they update on a compatible computer.
+
 Pull down on Chat, Code, Chats, Skills, More, or the connection page to ask the computer
 for a new view. Settings, the tour, pairing, and an open workspace do not, because a pull
 would not load a new list and reloading a workspace would drop unsaved writing.

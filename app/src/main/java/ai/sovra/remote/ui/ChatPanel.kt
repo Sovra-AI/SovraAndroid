@@ -7,6 +7,7 @@ package ai.sovra.remote.ui
 
 import ai.sovra.remote.data.RemoteStore
 import ai.sovra.remote.protocol.CHAT_MODELS
+import ai.sovra.remote.protocol.ActivityCard
 import ai.sovra.remote.protocol.InspectResult
 import ai.sovra.remote.protocol.ElementKind
 import ai.sovra.remote.protocol.kind
@@ -71,6 +72,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
@@ -287,7 +289,18 @@ fun ChatPanel(
                             snapshot.chatSession?.let { session ->
                                 entry.attachments.forEach { file -> AttachmentButton(store, session, file) }
                             }
-                        } else Box(Modifier.semantics(mergeDescendants = true) { contentDescription = "Sovra: ${entry.text}" }) { Markdown(entry.text) }
+                        } else Column(verticalArrangement = Arrangement.spacedBy(Space.small)) {
+                            entry.speaker?.let { speaker ->
+                                val label = listOf(speaker.name, speaker.role).filter { it.isNotBlank() }.joinToString(" · ")
+                                SText(label, style = Type.caption, tone = TextTone.Secondary)
+                            }
+                            entry.activityCards.forEach { activity -> ChatActivityCard(activity) }
+                            if (entry.text.isNotBlank()) {
+                                Box(Modifier.semantics(mergeDescendants = true) {
+                                    contentDescription = "${entry.speaker?.name ?: "Sovra"}: ${entry.text}"
+                                }) { Markdown(entry.text) }
+                            }
+                        }
                     }
                     pending?.let { item { Bubble(it.text, sending = true) } }
                     item {
@@ -426,6 +439,21 @@ fun ChatPanel(
                         tint = if (canSend) p.sendReadyForeground else p.mutedText,
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChatActivityCard(activity: ActivityCard) {
+    Card(Modifier.fillMaxWidth()) {
+        SText(activity.title, Modifier.semantics { heading() }, style = Type.label)
+        if (activity.status.isNotBlank()) SText(activity.status, tone = TextTone.Secondary)
+        activity.rows.forEach { row ->
+            Column(verticalArrangement = Arrangement.spacedBy(Space.compact)) {
+                SText(row.title, style = Type.label)
+                val detail = listOf(row.state, row.detail).filter { it.isNotBlank() }.joinToString(" · ")
+                if (detail.isNotBlank()) SText(detail, style = Type.caption, tone = TextTone.Secondary)
             }
         }
     }

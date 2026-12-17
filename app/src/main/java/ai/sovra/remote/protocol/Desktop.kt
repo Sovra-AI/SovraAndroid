@@ -102,7 +102,14 @@ fun windowSize(snapshot: InspectResult): Pair<Double, Double> {
     return maxOf(width, 1.0) to maxOf(height, 1.0)
 }
 
-data class Message(val id: String, val fromYou: Boolean, val text: String, val attachments: List<ChatAttachment> = emptyList())
+data class Message(
+    val id: String,
+    val fromYou: Boolean,
+    val text: String,
+    val attachments: List<ChatAttachment> = emptyList(),
+    val activityCards: List<ActivityCard> = emptyList(),
+    val speaker: ChatSpeaker? = null,
+)
 
 data class Transcript(
     val messages: List<Message>,
@@ -116,10 +123,14 @@ fun transcript(snapshot: InspectResult): Transcript {
     val area = conversationArea(snapshot)
     // Overlap, not containment: a long reply can be partly scrolled out of the conversation.
     val shown = snapshot.visible().filter { area == null || overlaps(area, it) }
-    val bubbles = shown.filter { (it.role == "Comment" || it.role == "Article") && (!it.label.isNullOrBlank() || it.attachments.isNotEmpty()) }.sortedWith(byReadingOrder)
+    val bubbles = shown.filter { (it.role == "Comment" || it.role == "Article") && (!it.label.isNullOrBlank() || it.attachments.isNotEmpty() || it.activityCards.isNotEmpty()) }.sortedWith(byReadingOrder)
     val earlier = area != null && bubbles.isNotEmpty() && bubbles[0].bounds.y < area.bounds.y - 1
     val status = shown.firstOrNull { it.role == "Status" && !it.label.isNullOrBlank() }
-    return Transcript(bubbles.map { Message(it.target, it.role == "Comment", it.label.orEmpty().trim(), it.attachments) }, earlier, status?.label?.trim())
+    val messages = bubbles.map {
+        Message(it.messageId ?: it.target, it.role == "Comment", it.label.orEmpty().trim(), it.attachments, it.activityCards, it.speaker)
+    }
+    val dock = snapshot.liveTeam?.takeUnless { team -> messages.any { it.id == team.id } }
+    return Transcript(messages + listOfNotNull(dock), earlier, status?.label?.trim())
 }
 
 data class ChatEntry(val title: String, val element: UiElement, /** On screen in Sovra's sidebar. */ val shown: Boolean)
