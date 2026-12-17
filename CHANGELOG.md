@@ -8,6 +8,8 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-12-17
+
 - Opening the app while it stays connected for notifications no longer sometimes leaves it on "Connecting" until it is restarted.
 
 ## [0.9.0] - 2026-12-17
