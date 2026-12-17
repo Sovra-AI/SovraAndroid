@@ -22,6 +22,16 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 - With an older Sovra on the computer, the Agents page says to update it. Everything else works as before.
 
+## [0.6.0] - 2026-12-17
+
+- Fixed a crash when opening screens with pull-to-refresh.
+
+- Chat refreshes the full list of enabled skills from the paired computer and shows slash commands alongside their titles. Search also recognizes aliases supplied by the computer.
+
+- Open files from connected computer folders with `/find-and-open`. Tap the filename in Artifacts to open it in an installed app or save a copy.
+
+- Pull down on Chat, Code, Chats, Skills, More, or the connection page to ask the computer for a new view now.
+
 ## [0.5.0] - 2026-12-16
 
 - Sent photos and documents stay on their message. Tap the picture or filename to open the copy saved by your computer.

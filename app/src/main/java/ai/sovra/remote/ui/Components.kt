@@ -25,6 +25,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -44,19 +45,30 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import kotlinx.coroutines.launch
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -387,6 +399,57 @@ fun Readable(modifier: Modifier = Modifier, maxWidth: androidx.compose.ui.unit.D
     Box(modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
         Box(Modifier.widthIn(max = maxWidth).fillMaxWidth()) { content() }
     }
+}
+
+/**
+ * Pull down to ask the computer for a new view of this screen.
+ * The content has to scroll (`LazyColumn` or `verticalScroll`) so the gesture is recognized,
+ * including when the page is shorter than the screen.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun PullToUpdate(
+    onUpdate: suspend () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    val latest by rememberUpdatedState(onUpdate)
+    val palette = LocalPalette.current
+    val refreshState = rememberPullToRefreshState()
+    var refreshing by remember { mutableStateOf(false) }
+    fun begin() {
+        if (refreshing) return
+        refreshing = true
+        scope.launch {
+            try {
+                latest()
+            } finally {
+                refreshing = false
+            }
+        }
+    }
+    PullToRefreshBox(
+        isRefreshing = refreshing,
+        onRefresh = ::begin,
+        modifier = modifier.semantics {
+            customActions = listOf(CustomAccessibilityAction("Update", action = {
+                begin()
+                true
+            }))
+        },
+        state = refreshState,
+        indicator = {
+            PullToRefreshDefaults.Indicator(
+                state = refreshState,
+                isRefreshing = refreshing,
+                modifier = Modifier.align(Alignment.TopCenter),
+                containerColor = palette.surface,
+                color = palette.link,
+            )
+        },
+        content = content,
+    )
 }
 
 /** A round icon-only button with a full 44 dp touch target and a spoken label. */

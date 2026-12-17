@@ -76,3 +76,5 @@ reads only the notification list. An agent started from the phone asks before it
 anything, and the phone offers no way to allow a step permanently.
 
 Chat shares the photo you explicitly capture or select with the paired computer. The phone re-encodes it as a smaller JPEG without the original location metadata. Dictation uses the operating system’s speech recognition service, which may process audio online. The chat draft receives the recognized text.
+
+A paired phone can request files up to 20 MB from folders connected in Sovra without further desktop approval. The computer keeps the copy in chat and Artifacts even after the folder is disconnected. Tap the file to download it and open a compatible app.

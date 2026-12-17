@@ -13,6 +13,17 @@ private fun FakeDesktop.openMenu() {
 
 class ScreensTest {
     @Test
+    fun fullCatalogIncludesAliasesAndTrailingSpace() {
+        val skills = (1..20).map { Skill("find-$it", "Find $it", "", "") } +
+            Skill("find-and-open", "Find and open a file", "", "<file>", aliases = listOf("find", "open-file"))
+        assertEquals(21, matchSkills(skills, "/find").size)
+        assertEquals("find-and-open", matchSkills(skills, "/find").first().name)
+        assertEquals("find-and-open", matchSkills(skills, "/open-fi").single().name)
+        assertEquals("find", slashQuery("/find "))
+        assertEquals(null, slashQuery("/find notes.pdf"))
+    }
+
+    @Test
     fun readsEverySkillAndRanksLikeTheDesktop() {
         val desktop = FakeDesktop().apply { openMenu() }
         val skills = readSkillMenu(desktop.snapshot())

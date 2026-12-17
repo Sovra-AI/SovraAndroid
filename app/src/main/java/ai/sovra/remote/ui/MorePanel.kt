@@ -90,17 +90,19 @@ fun MorePanel(
     // what else there is instead of rebuilding that page.
     val onChatPage = remember(snapshot) { findComposer(snapshot) != null || showsCode(snapshot) }
     val press: (UiElement) -> Unit = { store.launch { store.act(Intent.Click(it.ref())) } }
-    if (onChatPage) {
-        Directory(snapshot, disabled, onOpen = { page ->
-            val label = page.label?.trim().orEmpty()
-            if (label.lowercase() == "chat") onChat() else if (label.lowercase() == "code") onCode() else {
-                onOpened(label)
-                press(page)
-            }
-        })
-    } else {
-        val read = remember(snapshot) { openPage(snapshot) }
-        PageView(store, read, disabled, press, title, onBack = { store.launch { store.perform { openChatPage(it) } } }, onScroll)
+    PullToUpdate(onUpdate = { store.pullScreen() }, modifier = Modifier.fillMaxSize()) {
+        if (onChatPage) {
+            Directory(snapshot, disabled, onOpen = { page ->
+                val label = page.label?.trim().orEmpty()
+                if (label.lowercase() == "chat") onChat() else if (label.lowercase() == "code") onCode() else {
+                    onOpened(label)
+                    press(page)
+                }
+            })
+        } else {
+            val read = remember(snapshot) { openPage(snapshot) }
+            PageView(store, read, disabled, press, title, onBack = { store.launch { store.perform { openChatPage(it) } } }, onScroll)
+        }
     }
 }
 

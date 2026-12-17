@@ -13,6 +13,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import ai.sovra.remote.data.RemoteStore
+import ai.sovra.remote.protocol.ChatAttachment
 import ai.sovra.remote.protocol.Outcome
 import ai.sovra.remote.protocol.SavedOutput
 import kotlinx.coroutines.Dispatchers
@@ -22,12 +23,25 @@ import java.io.IOException
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
+/** A pull on the conversation asks saved files to be read again, even when the message count did not change. */
+internal val LocalReloadOutputs = staticCompositionLocalOf<(() -> Unit)?> { null }
+
 @Composable
-internal fun ProjectOutputs(store: RemoteStore, session: String?, settled: Boolean, revision: Int?, livePreview: String? = null, conversation: @Composable (List<SavedOutput>) -> Unit) {
+internal fun ProjectOutputs(
+    store: RemoteStore,
+    session: String?,
+    settled: Boolean,
+    revision: Int?,
+    livePreview: String? = null,
+    externalReload: Int = 0,
+    conversation: @Composable (List<SavedOutput>) -> Unit,
+) {
     var items by remember(session) { mutableStateOf(emptyList<SavedOutput>()) }
     var selected by remember(session) { mutableStateOf<SavedOutput?>(null) }
     var choosing by remember { mutableStateOf(false) }
-    LaunchedEffect(session, if (settled) revision else null, settled, livePreview) {
+    var reload by remember(session) { mutableIntStateOf(0) }
+    val generation = externalReload + reload
+    LaunchedEffect(session, if (settled) revision else null, settled, livePreview, generation) {
         if (session == null || (!settled && livePreview == null)) return@LaunchedEffect
         do {
             val results = store.outputs(session)
@@ -39,10 +53,11 @@ internal fun ProjectOutputs(store: RemoteStore, session: String?, settled: Boole
     val files = items.filterNot { it.isProgressPreview }
     val latest = files.firstOrNull()?.takeIf { settled }
     var preview by remember(latest) { mutableStateOf<String?>(null) }
+    CompositionLocalProvider(LocalReloadOutputs provides { reload += 1 }) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val split = latest != null && maxWidth >= 740.dp * androidx.compose.ui.platform.LocalDensity.current.fontScale
         LaunchedEffect(split, latest, session) {
-            if (split && latest != null && session != null) {
+            if (split && latest != null && latest.kind != "file" && session != null) {
                 val result = store.fetchOutput(session, latest)
                 if (result is Outcome.Ok) {
                     val text = result.value.toString(Charsets.UTF_8)
@@ -71,6 +86,7 @@ internal fun ProjectOutputs(store: RemoteStore, session: String?, settled: Boole
             }
         }
     }
+    }
     if (session == null) return
     if (choosing) AlertDialog(
         onDismissRequest = { choosing = false },
@@ -79,7 +95,21 @@ internal fun ProjectOutputs(store: RemoteStore, session: String?, settled: Boole
         } },
         confirmButton = { SButton("Close", { choosing = false }) },
     )
-    selected?.let { item -> key(item) { ResultDetail(store, session, item) { selected = null } } }
+    selected?.let { item -> key(item) {
+        if (item.kind == "file") {
+            FileArtifact(store, session, ChatAttachment(item.id, item.fileName, "application/octet-stream")) { selected = null }
+        } else ResultDetail(store, session, item) { selected = null }
+    } }
+}
+
+@Composable
+internal fun FileArtifact(store: RemoteStore, session: String, file: ChatAttachment, close: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = close,
+        title = { SText("Artifacts") },
+        text = { AttachmentButton(store, session, file) },
+        confirmButton = { SButton("Close", close) },
+    )
 }
 
 /** Only the placement changes when a fold opens. Both slots keep their drafts and scroll state. */

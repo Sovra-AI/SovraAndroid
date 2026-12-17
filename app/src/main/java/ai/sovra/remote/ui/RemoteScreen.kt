@@ -251,12 +251,11 @@ fun RemoteScreen(
         store.perform { openChatPage(it) }
     }
 
-    // The Skills tab lists Sovra's skills, read once from the computer.
+    // Refresh on entry and while browsing.
     LaunchedEffect(tab, live) {
         if (tab != Tab.Skills || !live) return@LaunchedEffect
-        if (state.skills == null) store.fetchSkills()
         while (true) {
-            store.refreshWorkspaceSkills()
+            store.refreshSkillMenu()
             kotlinx.coroutines.delay(10_000)
         }
     }
@@ -332,11 +331,13 @@ fun RemoteScreen(
                     }
                     val computer = state.desktop?.name ?: "your computer"
                     if (snapshot == null || blocked) {
-                        val view = connectionView(state, rememberNow())
-                        if (view != null) {
-                            ConnectionScreen(view, state.phase, state.route?.name?.lowercase(), state.preferences.developer, act, Modifier.weight(1f))
-                        } else {
-                            Waiting(computer)
+                        PullToUpdate({ store.pullConnection() }, Modifier.weight(1f).fillMaxWidth()) {
+                            val view = connectionView(state, rememberNow())
+                            if (view != null) {
+                                ConnectionScreen(view, state.phase, state.route?.name?.lowercase(), state.preferences.developer, act, Modifier.fillMaxSize())
+                            } else {
+                                Waiting(computer)
+                            }
                         }
                     } else {
                         if (!live) {
@@ -374,7 +375,10 @@ fun RemoteScreen(
                             )
                             else when (tab) {
                                 Tab.Chat -> chatState.SaveableStateProvider(snapshot.chatSession ?: "chat") {
-                                    ProjectOutputs(store, snapshot.chatSession, live && ai.sovra.remote.protocol.findStop(snapshot) == null, ai.sovra.remote.protocol.transcript(snapshot).messages.size) {
+                                    val messages = ai.sovra.remote.protocol.transcript(snapshot).messages
+                                    val file = messages.lastOrNull { it.fromYou }?.attachments?.firstOrNull()
+                                    ProjectOutputs(store, snapshot.chatSession, live && ai.sovra.remote.protocol.findStop(snapshot) == null,
+                                        31 * messages.size + file?.id.hashCode()) {
                                         ChatPanel(
                                             store = store,
                                             snapshot = snapshot,
@@ -404,6 +408,7 @@ fun RemoteScreen(
                                     },
                                     onSearch = { query -> store.launch { store.perform { searchChats(it, query) } } },
                                     onMore = { store.launch { store.perform { moreChats(it) } } },
+                                    onRefresh = store::pullChats,
                                 )
                                 Tab.Skills -> SkillsView(
                                     skills = state.skills,
@@ -413,6 +418,7 @@ fun RemoteScreen(
                                         else { chosen = it; tab = Tab.Chat }
                                     },
                                     onReload = { store.launch { store.fetchSkills(force = true) } },
+                                    onRefresh = store::pullSkills,
                                 )
                                 Tab.More -> MorePanel(
                                     store = store,

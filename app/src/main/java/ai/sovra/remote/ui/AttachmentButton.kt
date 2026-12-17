@@ -15,6 +15,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.FileProvider
 import ai.sovra.remote.data.RemoteStore
 import ai.sovra.remote.protocol.ChatAttachment
+import ai.sovra.remote.protocol.ErrorCode
 import ai.sovra.remote.protocol.Outcome
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -22,6 +23,19 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
 import java.util.UUID
+
+// A live file can precede the desktop's saved chat by a few moments.
+private suspend fun readAttachment(store: RemoteStore, chat: String, file: ChatAttachment): Outcome<Pair<String, ByteArray>> {
+    var result = store.fetchAttachment(chat, file)
+    if (file.id.startsWith("found-file-")) {
+        for (wait in listOf(250L, 500L, 1000L, 2000L)) {
+            if (result !is Outcome.Failed || result.code != ErrorCode.InvalidRequest) break
+            kotlinx.coroutines.delay(wait)
+            result = store.fetchAttachment(chat, file)
+        }
+    }
+    return result
+}
 
 @Composable
 internal fun AttachmentButton(store: RemoteStore, chat: String, file: ChatAttachment) {
@@ -62,7 +76,7 @@ internal fun AttachmentButton(store: RemoteStore, chat: String, file: ChatAttach
         problem = null
         scope.launch {
             try {
-                val cached = local?.takeIf { it.isFile } ?: when (val result = store.fetchAttachment(chat, file)) {
+                val cached = local?.takeIf { it.isFile } ?: when (val result = readAttachment(store, chat, file)) {
                     is Outcome.Failed -> { problem = result.message; return@launch }
                     is Outcome.Ok -> withContext(Dispatchers.IO) {
                         val dir = File(context.cacheDir, "sent-attachments")

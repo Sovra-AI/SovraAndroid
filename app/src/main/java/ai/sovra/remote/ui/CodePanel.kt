@@ -88,6 +88,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -143,6 +144,8 @@ fun CodePanel(
     // The Code tab always shows Code: open it on the computer when another page is showing.
     // Once per visit, so a failure is reported instead of retried in a loop.
     var opened by remember { mutableStateOf(false) }
+    // A pull re-reads saved files even when the conversation did not change.
+    var outputReload by remember { mutableIntStateOf(0) }
     LaunchedEffect(code == null, live, state.working) {
         if (code != null) {
             opened = false
@@ -153,7 +156,12 @@ fun CodePanel(
         store.perform { openCodePage(it) }
     }
     if (code == null) {
-        Waiting(if (opened && !state.working) "Code did not open on your computer. Make sure Sovra’s main window is open there." else "Opening Code on your computer…", spinning = !opened || state.working)
+        PullToUpdate(onUpdate = { store.pullScreen() }, Modifier.fillMaxSize()) {
+            Waiting(
+                if (opened && !state.working) "Code did not open on your computer. Make sure Sovra’s main window is open there." else "Opening Code on your computer…",
+                spinning = !opened || state.working,
+            )
+        }
         return
     }
 
@@ -198,11 +206,18 @@ fun CodePanel(
                 code.retry?.let { retry -> SButton("Try again", { press(retry) }, compact = true, enabled = !busy) }
             }
         }
-        Box(Modifier.weight(1f).fillMaxWidth()) {
+        PullToUpdate(
+            onUpdate = {
+                store.pullScreen()
+                outputReload += 1
+            },
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+        ) {
             when (pane) {
                 CodePane.Talk -> ProjectOutputs(store, snapshot.codeSession, live && code.conversation?.working == null && code.conversation?.waiting == null, code.conversation?.entries?.size,
                     livePreview = code.conversation?.entries?.asReversed()?.takeWhile { it !is CodeEntry.Request }
-                        ?.filterIsInstance<CodeEntry.Note>()?.firstOrNull { live && it.text.startsWith("Visual preview · step ") }?.text) { previews ->
+                        ?.filterIsInstance<CodeEntry.Note>()?.firstOrNull { live && it.text.startsWith("Visual preview · step ") }?.text,
+                    externalReload = outputReload) { previews ->
                     Talk(store, code, busy, live, press, snapshot.codeSession, previews, onProjects = { pane = CodePane.Projects })
                 }
                 CodePane.Projects -> Projects(
@@ -252,7 +267,11 @@ fun CodePanel(
 
 @Composable
 private fun Waiting(text: String, spinning: Boolean) {
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small, Alignment.CenterVertically), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(Space.small, Alignment.CenterVertically),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
         if (spinning) CircularProgressIndicator(color = LocalPalette.current.ring)
         SText(text, Modifier.padding(horizontal = Space.large), tone = TextTone.Secondary)
     }
@@ -261,7 +280,11 @@ private fun Waiting(text: String, spinning: Boolean) {
 /** The conversation is not what the computer shows right now: say what is, and offer the way back. */
 @Composable
 private fun Elsewhere(what: String, busy: Boolean, action: String, onReturn: () -> Unit) {
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.medium, Alignment.CenterVertically), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(Space.medium, Alignment.CenterVertically),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
         if (busy) CircularProgressIndicator(color = LocalPalette.current.ring)
         SText(what, Modifier.padding(horizontal = Space.large), tone = TextTone.Secondary)
         SButton(action, onReturn, variant = ButtonVariant.Primary, enabled = !busy)

@@ -16,6 +16,7 @@ data class Skill(
     /** What to write after the command ("<question>"), empty when nothing is needed. */
     val hint: String,
     val workspace: String? = null,
+    val aliases: List<String> = emptyList(),
 )
 
 private val ENTRY = Regex("^/([a-z0-9][a-z0-9-]*)\\.\\s?([\\s\\S]*)$")
@@ -66,8 +67,9 @@ fun matchSkills(skills: List<Skill>, query: String): List<Skill> {
     fun score(skill: Skill): Int? {
         val title = skill.title.lowercase()
         return when {
-            skill.name == wanted -> 0
+            skill.name == wanted || wanted in skill.aliases -> 0
             skill.name.startsWith(wanted) -> 1
+            skill.aliases.any { it.startsWith(wanted) } -> 2
             title.split(Regex("\\s+")).any { it.startsWith(wanted) } -> 3
             skill.name.contains(wanted) || title.contains(wanted) -> 4
             wanted.length >= 3 && skill.description.lowercase().contains(wanted) -> 5
@@ -80,7 +82,7 @@ fun matchSkills(skills: List<Skill>, query: String): List<Skill> {
 }
 
 /** "/web" while still typing the command (no space yet) → "web"; otherwise null. */
-fun slashQuery(draft: String): String? = Regex("^\\s*/([A-Za-z0-9-]*)$").matchEntire(draft)?.groupValues?.get(1)
+fun slashQuery(draft: String): String? = Regex("^\\s*/([A-Za-z0-9-]*)$").matchEntire(draft.trimEnd(' ', '\t'))?.groupValues?.get(1)
 
 /** Sovra's message about the last `/` command ("Usage: /table <what to present>"). */
 fun skillNotice(snapshot: InspectResult): String? =
