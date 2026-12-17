@@ -8,6 +8,8 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ## [Unreleased]
 
+- Opening the app while it stays connected for notifications no longer sometimes leaves it on "Connecting" until it is restarted.
+
 ## [0.9.0] - 2026-12-17
 
 - The Code model picker stays available in the responsive project settings layout.

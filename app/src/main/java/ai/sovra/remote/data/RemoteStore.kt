@@ -90,7 +90,8 @@ class RemoteStore(private val storage: Storage, private val factory: TransportFa
     private val _state = MutableStateFlow(RemoteState())
     val state: StateFlow<RemoteState> = _state
 
-    private var client: RemoteClient? = null
+    private val connection = OnlyOne { RemoteClient(factory(_state.value.preferences.reach), _state.value.desktop?.address) }
+    private val client get() = connection.current
     private var timer: Job? = null
 
     /** The remote screen is showing. */
@@ -132,11 +133,7 @@ class RemoteStore(private val storage: Storage, private val factory: TransportFa
         else -> Phase.Connected
     }
 
-    private suspend fun ensureClient(): RemoteClient? {
-        client?.let { return it }
-        val transport = factory(_state.value.preferences.reach)
-        return RemoteClient(transport, _state.value.desktop?.address).also { client = it }
-    }
+    private suspend fun ensureClient(): RemoteClient = connection.get()
 
     /**
      * The computer moved (another network, another relay): remember where it is now, so
@@ -151,8 +148,7 @@ class RemoteStore(private val storage: Storage, private val factory: TransportFa
     }
 
     private suspend fun resetClient() {
-        val old = client
-        client = null
+        val old = connection.take()
         fetchingSkills = null
         _state.update { it.copy(skills = null) }
         runCatching { old?.close() }
@@ -259,7 +255,7 @@ class RemoteStore(private val storage: Storage, private val factory: TransportFa
             _state.update { it.copy(phase = Phase.Unreachable, detail = error.message) }
             retryLater()
             return
-        } ?: return
+        }
         if (reconnecting) reaching(ConnectionProgress.Step.Reaching)
         val view = remote.inspect()
         if (client !== remote || _state.value.desktop == null || _state.value.disconnecting) return
@@ -472,8 +468,7 @@ class RemoteStore(private val storage: Storage, private val factory: TransportFa
 
     /** Open the installed workspace through the existing paired connection. */
     suspend fun openWorkspace(plugin: String): Outcome<ai.sovra.remote.protocol.PluginWorkspace> = try {
-        ensureClient()?.openWorkspace(plugin)
-            ?: fail(ErrorCode.Unreachable, "Your computer is unavailable. Your saved workspace is kept.")
+        ensureClient().openWorkspace(plugin)
     } catch (error: kotlinx.coroutines.CancellationException) { throw error }
     catch (_: Exception) { ai.sovra.remote.protocol.fail(ai.sovra.remote.protocol.ErrorCode.Unreachable, "Your computer is unavailable. Your saved workspace is kept.") }
 
@@ -497,7 +492,7 @@ class RemoteStore(private val storage: Storage, private val factory: TransportFa
         val computer = _state.value.desktop?.address?.device ?: return
         val remote = try { ensureClient() }
         catch (error: kotlinx.coroutines.CancellationException) { throw error }
-        catch (_: Exception) { return } ?: return
+        catch (_: Exception) { return }
         val result = remote.chats(MAX_DATA_PAGE)
         // A response from a previous pairing must not repopulate a forgotten computer.
         if (client !== remote || _state.value.desktop?.address?.device != computer) return
@@ -541,7 +536,7 @@ class RemoteStore(private val storage: Storage, private val factory: TransportFa
         try {
             closing?.join()
             val confirmed = try {
-                ensureClient()?.disconnectPhone() == true
+                ensureClient().disconnectPhone() == true
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
