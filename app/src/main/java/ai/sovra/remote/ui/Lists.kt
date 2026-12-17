@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -57,6 +59,7 @@ fun ChatsView(
     onOpen: (String) -> Unit,
     onSearch: (String) -> Unit,
     onMore: () -> Unit,
+    onRefresh: suspend () -> Unit,
 ) {
     var query by remember { mutableStateOf("") }
     val current = remember(snapshot) { chatList(snapshot).map { it.title } }
@@ -81,7 +84,8 @@ fun ChatsView(
     val shown = if (searching) current else titles
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
         SearchBox(query, { query = it }, "Search your chats", Modifier.fillMaxWidth())
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(Space.small)) {
+        PullToUpdate(onRefresh, Modifier.weight(1f).fillMaxWidth()) {
+        LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
             if (shown.isEmpty()) {
                 item {
                     SText(
@@ -95,25 +99,39 @@ fun ChatsView(
                 item { SButton("Show older chats", onMore, Modifier.fillMaxWidth(), variant = ButtonVariant.Ghost, enabled = !disabled) }
             }
         }
+        }
     }
 }
 
 @Composable
-fun SkillsView(skills: List<Skill>?, disabled: Boolean, onUse: (Skill) -> Unit, onReload: () -> Unit) {
+fun SkillsView(
+    skills: List<Skill>?,
+    disabled: Boolean,
+    onUse: (Skill) -> Unit,
+    onReload: () -> Unit,
+    onRefresh: suspend () -> Unit,
+) {
     var query by remember { mutableStateOf("") }
     if (skills == null) {
-        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-            CircularProgressIndicator(color = LocalPalette.current.ring)
-            VSpace(Space.small)
-            SText("Getting skills from your computer…", tone = TextTone.Secondary)
-            SButton("Try again", onReload, variant = ButtonVariant.Ghost, enabled = !disabled)
+        PullToUpdate(onRefresh, Modifier.fillMaxSize()) {
+            Column(
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                CircularProgressIndicator(color = LocalPalette.current.ring)
+                VSpace(Space.small)
+                SText("Getting skills from your computer…", tone = TextTone.Secondary)
+                SButton("Try again", onReload, variant = ButtonVariant.Ghost, enabled = !disabled)
+            }
         }
         return
     }
     val shown = remember(skills, query) { matchSkills(skills, query) }
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
         SearchBox(query, { query = it }, "What do you want to do?", Modifier.fillMaxWidth())
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(Space.small)) {
+        PullToUpdate(onRefresh, Modifier.weight(1f).fillMaxWidth()) {
+        LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
             item {
                 SText(
                     "Choose what you want to do.",
@@ -124,6 +142,7 @@ fun SkillsView(skills: List<Skill>?, disabled: Boolean, onUse: (Skill) -> Unit, 
             items(shown, key = { it.name }) { skill ->
                 ListRow(skill.title, skill.description, enabled = !disabled, hint = if (skill.workspace != null) "Open workspace" else "Start a message with this skill", icon = SovraIcons.Skills) { onUse(skill) }
             }
+        }
         }
     }
 }

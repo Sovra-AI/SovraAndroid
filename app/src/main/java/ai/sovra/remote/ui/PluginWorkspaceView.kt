@@ -6,8 +6,11 @@ import android.webkit.*
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
@@ -43,9 +46,16 @@ fun PluginWorkspaceView(skill: Skill, store: RemoteStore, onClose: () -> Unit) {
             }
             val opened = workspace
             if (opened != null) key(opened.id) { WorkspaceBrowser(opened, store, Modifier.weight(1f)) }
-            else Column(Modifier.fillMaxSize().padding(Space.medium), verticalArrangement = Arrangement.Center) {
-                if (problem == null) { CircularProgressIndicator(); Text("Opening your workspace…", color = p.text) }
-                else { Text(problem.orEmpty(), color = p.text); Button(onClick = { attempt++ }) { Text("Try again") } }
+            else PullToUpdate(onUpdate = { attempt++ }, Modifier.weight(1f).fillMaxWidth()) {
+                // A pull retries the open. The live workspace does not: reloading it would drop unsaved writing.
+                Column(
+                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Space.medium),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    if (problem == null) { CircularProgressIndicator(); Text("Opening your workspace…", color = p.text) }
+                    else { Text(problem.orEmpty(), color = p.text); Button(onClick = { attempt++ }) { Text("Try again") } }
+                }
             }
         }
         if (leaving || reopening) AlertDialog(

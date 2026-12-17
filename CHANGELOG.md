@@ -8,6 +8,8 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ## [Unreleased]
 
+- Pull down on Chat, Code, Chats, Skills, More, or the connection page to ask the computer for a new view now.
+
 ## [0.5.0] - 2026-12-16
 
 - Sent photos and documents stay on their message. Tap the picture or filename to open the copy saved by your computer.

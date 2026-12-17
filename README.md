@@ -51,6 +51,10 @@ same Wi-Fi or over mobile data, end-to-end encrypted.
   `/` command opens, such as `/help`, rebuilt as phone screens: text, buttons as rows,
   switches as switches, and a typing bar for text boxes. No pictures of the computer.
 
+Pull down on Chat, Code, Chats, Skills, More, or the connection page to ask the computer
+for a new view. Settings, the tour, pairing, and an open workspace do not, because a pull
+would not load a new list and reloading a workspace would drop unsaved writing.
+
 A short tour runs the first time the app opens; Settings → **Show the tour again** replays it.
 Phones get a bottom tab bar; tablets and wide windows get a side rail and a readable column.
 An open plugin workspace keeps its unfinished notes and reading position when you

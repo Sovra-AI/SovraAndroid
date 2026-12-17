@@ -265,11 +265,13 @@ fun RemoteScreen(store: RemoteStore, onSettings: () -> Unit, onUnpaired: () -> U
                     }
                     val computer = state.desktop?.name ?: "your computer"
                     if (snapshot == null || blocked) {
-                        val view = connectionView(state, rememberNow())
-                        if (view != null) {
-                            ConnectionScreen(view, state.phase, state.route?.name?.lowercase(), state.preferences.developer, act, Modifier.weight(1f))
-                        } else {
-                            Waiting(computer)
+                        PullToUpdate({ store.pullConnection() }, Modifier.weight(1f).fillMaxWidth()) {
+                            val view = connectionView(state, rememberNow())
+                            if (view != null) {
+                                ConnectionScreen(view, state.phase, state.route?.name?.lowercase(), state.preferences.developer, act, Modifier.fillMaxSize())
+                            } else {
+                                Waiting(computer)
+                            }
                         }
                     } else {
                         if (!live) {
@@ -315,6 +317,7 @@ fun RemoteScreen(store: RemoteStore, onSettings: () -> Unit, onUnpaired: () -> U
                                     },
                                     onSearch = { query -> store.launch { store.perform { searchChats(it, query) } } },
                                     onMore = { store.launch { store.perform { moreChats(it) } } },
+                                    onRefresh = store::pullChats,
                                 )
                                 Tab.Skills -> SkillsView(
                                     skills = state.skills,
@@ -324,6 +327,7 @@ fun RemoteScreen(store: RemoteStore, onSettings: () -> Unit, onUnpaired: () -> U
                                         else { chosen = it; tab = Tab.Chat }
                                     },
                                     onReload = { store.launch { store.fetchSkills(force = true) } },
+                                    onRefresh = store::pullSkills,
                                 )
                                 Tab.More -> MorePanel(
                                     store = store,

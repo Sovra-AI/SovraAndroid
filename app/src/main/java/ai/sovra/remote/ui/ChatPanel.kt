@@ -216,10 +216,21 @@ fun ChatPanel(
         if (atBottom || pending != null) list.scrollToItem(maxOf(0, itemCount - 1))
     }
 
+    val reloadOutputs = LocalReloadOutputs.current
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
-        Box(Modifier.weight(1f).fillMaxWidth()) {
+        PullToUpdate(
+            onUpdate = {
+                store.pullConversation()
+                reloadOutputs?.invoke()
+            },
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+        ) {
             when {
-                composer == null -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+                composer == null -> Column(
+                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
                     CircularProgressIndicator(color = p.ring)
                     VSpace(Space.small)
                     SText("Opening the chat…", tone = TextTone.Secondary)

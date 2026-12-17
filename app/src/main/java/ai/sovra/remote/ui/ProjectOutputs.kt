@@ -22,12 +22,25 @@ import java.io.IOException
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
+/** A pull on the conversation asks saved files to be read again, even when the message count did not change. */
+internal val LocalReloadOutputs = staticCompositionLocalOf<(() -> Unit)?> { null }
+
 @Composable
-internal fun ProjectOutputs(store: RemoteStore, session: String?, settled: Boolean, revision: Int?, livePreview: String? = null, conversation: @Composable (List<SavedOutput>) -> Unit) {
+internal fun ProjectOutputs(
+    store: RemoteStore,
+    session: String?,
+    settled: Boolean,
+    revision: Int?,
+    livePreview: String? = null,
+    externalReload: Int = 0,
+    conversation: @Composable (List<SavedOutput>) -> Unit,
+) {
     var items by remember(session) { mutableStateOf(emptyList<SavedOutput>()) }
     var selected by remember(session) { mutableStateOf<SavedOutput?>(null) }
     var choosing by remember { mutableStateOf(false) }
-    LaunchedEffect(session, if (settled) revision else null, settled, livePreview) {
+    var reload by remember(session) { mutableIntStateOf(0) }
+    val generation = externalReload + reload
+    LaunchedEffect(session, if (settled) revision else null, settled, livePreview, generation) {
         if (session == null || (!settled && livePreview == null)) return@LaunchedEffect
         do {
             val results = store.outputs(session)
@@ -39,6 +52,7 @@ internal fun ProjectOutputs(store: RemoteStore, session: String?, settled: Boole
     val files = items.filterNot { it.isProgressPreview }
     val latest = files.firstOrNull()?.takeIf { settled }
     var preview by remember(latest) { mutableStateOf<String?>(null) }
+    CompositionLocalProvider(LocalReloadOutputs provides { reload += 1 }) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val split = latest != null && maxWidth >= 740.dp * androidx.compose.ui.platform.LocalDensity.current.fontScale
         LaunchedEffect(split, latest, session) {
@@ -70,6 +84,7 @@ internal fun ProjectOutputs(store: RemoteStore, session: String?, settled: Boole
                 }
             }
         }
+    }
     }
     if (session == null) return
     if (choosing) AlertDialog(

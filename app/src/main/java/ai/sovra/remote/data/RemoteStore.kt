@@ -183,6 +183,41 @@ class RemoteStore(private val storage: Storage, private val factory: TransportFa
         return Outcome.Ok(Unit)
     }
 
+    /** The person pulled down on the open screen. Read it again now, ahead of the usual wait. */
+    suspend fun pullScreen() {
+        if (_state.value.desktop == null) return
+        timer?.cancel()
+        timer = null
+        refresh()
+    }
+
+    /** Chat and Chats both come from the latest look at the computer. */
+    suspend fun pullConversation() = pullScreen()
+
+    suspend fun pullChats() = pullScreen()
+
+    /** Skills: read the catalogue again, including workspaces installed since the last look. */
+    suspend fun pullSkills() {
+        fetchSkills(force = true)
+        refreshWorkspaceSkills()
+    }
+
+    /** Connection: skip the wait and try again, including after the computer forgot this phone. */
+    suspend fun pullConnection() {
+        if (_state.value.desktop == null) return
+        if (!live) {
+            live = true
+            backoff.reset()
+        }
+        if (_state.value.phase == Phase.Revoked || _state.value.phase == Phase.Incompatible) {
+            _state.update { it.copy(phase = Phase.Connecting) }
+        }
+        backoff.reset()
+        timer?.cancel()
+        timer = null
+        refresh()
+    }
+
     suspend fun refresh() {
         if (_state.value.desktop == null) return
         closing?.join()
