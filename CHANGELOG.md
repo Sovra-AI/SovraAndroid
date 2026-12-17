@@ -8,6 +8,8 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-17
+
 - See team progress, helper names, and research or work steps in Chat while the computer is working.
 
 ## [0.6.2] - 2026-12-17
