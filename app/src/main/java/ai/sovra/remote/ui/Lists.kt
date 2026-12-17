@@ -5,6 +5,8 @@
 package ai.sovra.remote.ui
 
 import ai.sovra.remote.protocol.InspectResult
+import ai.sovra.remote.protocol.ChatList
+import ai.sovra.remote.protocol.matchChats
 import ai.sovra.remote.protocol.Skill
 import ai.sovra.remote.protocol.chatList
 import ai.sovra.remote.protocol.matchSkills
@@ -60,6 +62,10 @@ fun ChatsView(
     onSearch: (String) -> Unit,
     onMore: () -> Unit,
     onRefresh: suspend () -> Unit,
+    records: ChatList? = null,
+    loading: Boolean = false,
+    problem: String? = null,
+    onReload: () -> Unit = {},
 ) {
     var query by remember { mutableStateOf("") }
     val current = remember(snapshot) { chatList(snapshot).map { it.title } }
@@ -73,13 +79,54 @@ fun ChatsView(
         if (!searching) titles = mergeTitles(titles, current)
     }
     // Search on the computer shortly after typing stops; clear it when leaving the tab.
-    LaunchedEffect(query) {
+    LaunchedEffect(query, records != null, loading, problem) {
+        if (records != null || loading || problem != null) {
+            if (applied.isNotEmpty()) { search(""); applied = "" }
+            return@LaunchedEffect
+        }
         delay(SEARCH_DELAY_MS)
         if (applied == query.trim()) return@LaunchedEffect
         applied = query.trim()
         search(applied)
     }
     DisposableEffect(Unit) { onDispose { if (applied.isNotEmpty()) search("") } }
+
+    if (records == null && (loading || problem != null)) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+            if (problem == null) CircularProgressIndicator(color = LocalPalette.current.ring)
+            VSpace(Space.small)
+            SText(problem ?: "Getting your chats…", tone = TextTone.Secondary)
+            if (problem != null) SButton("Try again", onReload, variant = ButtonVariant.Ghost, enabled = !disabled)
+        }
+        return
+    }
+
+    if (records != null) {
+        val shown = remember(records, query) { matchChats(records.chats, query) }
+        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
+            SearchBox(query, { query = it }, "Search your chats", Modifier.fillMaxWidth())
+            PullToUpdate(onRefresh, Modifier.weight(1f).fillMaxWidth()) {
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(Space.small)) {
+                    if (shown.isEmpty()) item {
+                        SText(if (searching) "No chats match “${query.trim()}”." else "No chats yet. Tap the pencil at the top to start one.",
+                            Modifier.padding(Space.small), tone = TextTone.Secondary)
+                    }
+                    items(shown, key = { it.id }) { chat ->
+                        val status = when { chat.pinned -> "Pinned"; chat.scheduled -> "Started by a schedule"; else -> null }
+                        val preview = chat.preview.lineSequence().joinToString(" ").replace("**", "").replace("__", "").replace("`", "").trim()
+                        ListRow(chat.title.ifBlank { "New chat" }, listOfNotNull(status, preview.takeIf { it.isNotBlank() }).joinToString(" · "),
+                            enabled = !disabled, hint = "Open this chat", icon = SovraIcons.Chat,
+                            selected = records.saysWhichIsOpen && records.open == chat.id) { onOpen(chat.title) }
+                    }
+                    if (!searching && records.total > records.chats.size) item {
+                        SText("Showing the newest ${records.chats.size} of ${records.total} chats. Search on your computer for older ones.",
+                            Modifier.padding(Space.small), style = Type.caption, tone = TextTone.Secondary)
+                    }
+                }
+            }
+        }
+        return
+    }
 
     val shown = if (searching) current else titles
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {

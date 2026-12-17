@@ -123,6 +123,9 @@ object Layout {
     val compactControl = 36.dp
     /** Widest a column of text and controls grows on tablets, foldables and landscape. */
     val readable = 640.dp
+    val navigationRail = 88.dp
+    val history = 280.dp
+    val conversationMinimum = 480.dp
     /** From this width (dp) the tabs move to a side rail. */
     const val WIDE = 600
 }
@@ -134,6 +137,7 @@ object Type {
     val sectionTitle = TextStyle(fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold)
     val body = TextStyle(fontSize = 16.sp, lineHeight = 24.sp)
     val label = TextStyle(fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold)
+    val navigation = TextStyle(fontSize = 12.sp, lineHeight = 16.sp)
     val caption = TextStyle(fontSize = 13.sp, lineHeight = 18.sp)
 }
 

@@ -10,6 +10,8 @@ package ai.sovra.remote.data
 
 import ai.sovra.remote.protocol.AgentRequest
 import ai.sovra.remote.protocol.ErrorCode
+import ai.sovra.remote.protocol.ChatList
+import ai.sovra.remote.protocol.MAX_DATA_PAGE
 import ai.sovra.remote.protocol.FolderListing
 import ai.sovra.remote.protocol.InspectResult
 import ai.sovra.remote.protocol.Intent
@@ -57,6 +59,10 @@ data class RemoteState(
     val disconnecting: Boolean = false,
     /** Sovra's `/` skills, refreshed from the paired computer (null until loaded). */
     val skills: List<Skill>? = null,
+    /** Retained across transient failures; null for computers without records support. */
+    val chats: ChatList? = null,
+    val hasReadChats: Boolean = false,
+    val chatsError: String? = null,
     val preferences: Preferences = Preferences(),
     /** Live progress while connecting or retrying; null once connected. */
     val progress: ConnectionProgress? = null,
@@ -203,7 +209,8 @@ class RemoteStore(private val storage: Storage, private val factory: TransportFa
         }
         backoff.reset()
         _state.update {
-            it.copy(desktop = desktop, phase = Phase.Connecting, detail = null, skills = null, notice = Notice(Tone.Success, "Connected to ${desktop.name}."))
+            it.copy(desktop = desktop, phase = Phase.Connecting, detail = null, skills = null, chats = null, hasReadChats = false, chatsError = null,
+                notice = Notice(Tone.Success, "Connected to ${desktop.name}."))
         }
         return Outcome.Ok(Unit)
     }
@@ -219,7 +226,7 @@ class RemoteStore(private val storage: Storage, private val factory: TransportFa
     /** Chat and Chats both come from the latest look at the computer. */
     suspend fun pullConversation() = pullScreen()
 
-    suspend fun pullChats() = pullScreen()
+    suspend fun pullChats() { pullScreen(); fetchChats() }
 
     /** Skills: read the catalogue again, including workspaces installed since the last look. */
     suspend fun pullSkills() {
@@ -484,6 +491,24 @@ class RemoteStore(private val storage: Storage, private val factory: TransportFa
     }
 
     suspend fun closeWorkspace(id: Long) { client?.closeWorkspace(id) }
+
+    /** A quiet history read: never opens the sidebar or changes its search/filter. */
+    suspend fun fetchChats() {
+        val computer = _state.value.desktop?.address?.device ?: return
+        val remote = try { ensureClient() }
+        catch (error: kotlinx.coroutines.CancellationException) { throw error }
+        catch (_: Exception) { return } ?: return
+        val result = remote.chats(MAX_DATA_PAGE)
+        // A response from a previous pairing must not repopulate a forgotten computer.
+        if (client !== remote || _state.value.desktop?.address?.device != computer) return
+        when (result) {
+            is Outcome.Ok -> _state.update { it.copy(chats = result.value, hasReadChats = true, chatsError = null) }
+            is Outcome.Failed -> _state.update {
+                if (remote.readsRecords == false) it.copy(chats = null, hasReadChats = true, chatsError = null)
+                else it.copy(hasReadChats = true, chatsError = result.message)
+            }
+        }
+    }
 
     suspend fun fetchSkills(force: Boolean = false): Boolean {
         if (_state.value.skills != null && !force) return true

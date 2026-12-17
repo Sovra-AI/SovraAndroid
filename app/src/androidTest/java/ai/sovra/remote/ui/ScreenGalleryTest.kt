@@ -26,6 +26,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
@@ -33,6 +35,8 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -288,10 +292,11 @@ class ScreenGalleryTest {
         capture("7-more-help", Shot.Remote(Tab.More))
         capture("8-more-help-dark", Shot.Remote(Tab.More), Appearance.Dark)
         capture("7b-more-typing", Shot.Remote(Tab.More))
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Your display name"))
         compose.onNodeWithText("Your display name").performClick()
         capture("7b-more-typing", Shot.Remote(Tab.More), settle = 500)
         capture("9-settings", Shot.Settings)
-        compose.onNodeWithText("Advanced settings").performClick()
+        compose.onNodeWithText("Advanced settings").performScrollTo().performClick()
         capture("9b-settings-advanced", Shot.Settings, settle = 500)
         capture("10-tour", Shot.Tour)
         capture("11-pair", Shot.Pair)

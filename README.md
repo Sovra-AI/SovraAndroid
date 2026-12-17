@@ -43,7 +43,8 @@ same Wi-Fi or over mobile data, end-to-end encrypted.
   you asked, what it wrote, and each step with the change or output behind it. Allow or
   decline a step, answer its questions, send the next request, **Stop** it, **Undo
   changes**, **Run** the project, read the files and what changed in them, and start in
-  one of your projects or a folder you name.
+  one of your projects or a folder you name. When the keyboard leaves little room,
+  **Review request** reveals the approval without losing your unfinished message.
   Visual progress appears inside the Code conversation as a page or picture changes.
   Tap **Open website** to use a finished HTML app on your phone. A wide Code screen
   shows the result beside the conversation. You can also save a copy.
@@ -56,8 +57,9 @@ same Wi-Fi or over mobile data, end-to-end encrypted.
   that goes straight to the agent's question or step.
 - **Notifications:** the bell shows the computer's notifications, and the phone can show them
   as its own. Tap one to go to that agent.
-- **Chats:** browse every chat in Sovra's sidebar, search, show older chats, or start a
-  new one.
+- **Chats:** browse and search the computer's saved chat list even when its sidebar
+  is closed. On wide screens, history sits beside the conversation; it yields as
+  the window narrows or text grows. Older computers use the sidebar-based list.
 - **Skills:** find a skill and use it directly. Installed plugin workspaces open their own
   interface; chat skills start a message.
 - **More:** every other part of Sovra (Team, Schedules, Models, Settings…) and the pages a

@@ -87,6 +87,14 @@ class RemoteClient(private val transport: PhoneTransport, private var desktop: P
     private var held: InspectResult? = null
     private val lock = Mutex()
     private var closed = false
+    private var recordsGeneration: String? = null
+    private var recordsKnown = false
+
+    /** Learned per activation; an updated computer gets another chance after Hello. */
+    val readsRecords: Boolean? get() {
+        val generation = session?.generation ?: recordsGeneration ?: return null
+        return recordsKnown.takeIf { recordsGeneration == generation }
+    }
 
     val connected: Boolean get() = session?.connection?.isClosed() == false
 
@@ -158,7 +166,7 @@ class RemoteClient(private val transport: PhoneTransport, private var desktop: P
     suspend fun inspect(): Outcome<InspectResult> = lock.withLock { inspectLocked() }
 
     suspend fun workspaceSkills(): Outcome<List<Skill>> = lock.withLock {
-        when (val result = sendLocked(true) { RemoteOperation.Data(it.generation, it.nonce, it.next, buildJsonObject { put("kind", "skills") }) }) {
+        when (val result = dataLocked(DataQuery.Skills)) {
             is Outcome.Failed -> result
             is Outcome.Ok -> parseWorkspaceSkills(result.value)?.let(::ok) ?: fail(ErrorCode.InvalidRequest, "Your computer sent unreadable skills.")
         }
@@ -272,6 +280,37 @@ class RemoteClient(private val transport: PhoneTransport, private var desktop: P
                 return fail(ErrorCode.InvalidRequest, "Your computer sent an incomplete result.")
             }
         }
+    }
+
+    suspend fun chats(limit: Int? = null): Outcome<ChatList> = lock.withLock {
+        val query = DataQuery.Chats(limit)
+        validateDataQuery(query)?.let { return@withLock fail(ErrorCode.InvalidRequest, it) }
+        when (val result = dataLocked(query)) {
+            is Outcome.Failed -> result
+            is Outcome.Ok -> parseChats(result.value)?.let(::ok)
+                ?: fail(ErrorCode.InvalidRequest, "Your computer sent unreadable chats.")
+        }
+    }
+
+    private suspend fun dataLocked(query: DataQuery): Outcome<JsonElement> {
+        val unsupported = "Sovra on your computer is too old to list its records. Update it."
+        if (readsRecords == false) return fail(ErrorCode.InvalidRequest, unsupported)
+        val result = sendLocked(true) { RemoteOperation.Data(it.generation, it.nonce, it.next, query.toJson()) }
+        when (result) {
+            is Outcome.Ok -> {
+                recordsGeneration = session?.generation
+                recordsKnown = true
+            }
+            is Outcome.Failed -> if (result.code == ErrorCode.InvalidRequest && query.isPlain && readsRecords != true) {
+                recordsGeneration = session?.generation
+                recordsKnown = false
+                // Old servers cannot decode `data`, so they do not consume its sequence.
+                // Renew before falling back to inspected controls; never replay input.
+                disconnect()
+                return fail(ErrorCode.InvalidRequest, unsupported)
+            }
+        }
+        return result
     }
 
     suspend fun openWorkspace(plugin: String): Outcome<PluginWorkspace> = lock.withLock {

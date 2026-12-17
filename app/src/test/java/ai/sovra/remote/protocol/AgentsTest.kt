@@ -188,7 +188,7 @@ class AgentsTest {
         assertTrue(center.state.value.agentsTooOld)
         assertTrue(center.state.value.inboxTooOld)
         assertNull(center.state.value.problem)
-        assertEquals(2, desktop.requests.count { it == "data" })
+        assertEquals(2, desktop.requests.count { it.startsWith("data:") })
         // A new connection may be to an updated computer.
         center.poll(desktop.also { it.onRead = desktop().onRead }.client())
         assertFalse(center.state.value.agentsTooOld)
@@ -206,15 +206,15 @@ class AgentsTest {
         center.poll(client)
         now += AgentCenter.WATCHED_MS
         center.poll(client)
-        assertEquals(2, desktop.requests.count { it == "data" })
+        assertEquals(2, desktop.requests.count { it.startsWith("data:") })
         center.watching = true
         center.poll(client)
-        assertEquals(3, desktop.requests.count { it == "data" })
+        assertEquals(3, desktop.requests.count { it.startsWith("data:") })
         assertEquals(1, lists)
         // Away from the screen only the notifications are read.
         assertTrue(center.pollInbox(client) is Outcome.Ok)
         assertEquals(2, lists)
-        assertEquals(4, desktop.requests.count { it == "data" })
+        assertEquals(4, desktop.requests.count { it.startsWith("data:") })
     }
 
     @Test
