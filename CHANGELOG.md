@@ -8,6 +8,8 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-17
+
 - Pairing links and codes can be read on Android 8 to 12.
 
 - See every coding agent on your computer in one place: **Code → Agents**. Those that need you come first, then what couldn't finish, what is finished and what is still working. Allow or decline a step, answer a question, send a message, stop an agent, open it, or start a new one in a project you have opened. The button shows how many need you.
