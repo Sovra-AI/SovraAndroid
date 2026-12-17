@@ -8,6 +8,8 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-17
+
 - **Disconnect a phone in one tap.** Choose Disconnect on either device to remove the pairing. Disconnecting the last phone also turns off phone control.
 
 ## [0.6.0] - 2026-12-17
