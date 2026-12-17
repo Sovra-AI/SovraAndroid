@@ -16,11 +16,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -50,7 +48,6 @@ fun SettingsScreen(store: RemoteStore, storage: Storage, onDone: () -> Unit, onF
     val state by store.state.collectAsState()
     val p = LocalPalette.current
     var advanced by remember { mutableStateOf(false) }
-    var confirming by remember { mutableStateOf(false) }
     val preferences = state.preferences
     val phone = remember { phoneId(storage) }
 
@@ -74,7 +71,13 @@ fun SettingsScreen(store: RemoteStore, storage: Storage, onDone: () -> Unit, onF
                 val desktop = state.desktop
                 if (desktop != null) {
                     SettingRow(desktop.name, "Paired ${DateFormat.getDateInstance().format(Date(desktop.pairedAt))}")
-                    SButton("Forget this computer", { confirming = true }, Modifier.fillMaxWidth(), variant = ButtonVariant.Danger)
+                    SText("Disconnect removes the pairing. Scan a new code to reconnect.", tone = TextTone.Secondary)
+                    SButton(if (state.disconnecting) "Disconnecting…" else "Disconnect", {
+                        store.launch {
+                            store.disconnectPhone()
+                            if (store.state.value.desktop == null) onForgotten()
+                        }
+                    }, Modifier.fillMaxWidth(), variant = ButtonVariant.Danger, enabled = !state.disconnecting)
                 } else {
                     SText("None yet.", tone = TextTone.Secondary)
                 }
@@ -117,23 +120,5 @@ fun SettingsScreen(store: RemoteStore, storage: Storage, onDone: () -> Unit, onF
                 }
             }
         }
-    }
-
-    if (confirming) {
-        AlertDialog(
-            onDismissRequest = { confirming = false },
-            title = { Text("Forget this computer?") },
-            text = { Text("This phone stops connecting to it. To revoke access completely, also choose Forget for this phone in Sovra on your computer.") },
-            confirmButton = {
-                TextButton({
-                    confirming = false
-                    store.launch {
-                        store.forget()
-                        onForgotten()
-                    }
-                }) { Text("Forget", color = p.danger) }
-            },
-            dismissButton = { TextButton({ confirming = false }) { Text("Cancel") } },
-        )
     }
 }

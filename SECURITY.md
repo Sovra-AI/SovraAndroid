@@ -62,7 +62,7 @@ computer's operating system, files, or shell beyond what Sovra's own window allo
 Traffic uses Iroh QUIC with the desktop's key pinned, directly or through Iroh's
 encrypted relays and address lookup, which see connection metadata but not
 content. The desktop starts phone access off on every launch and revokes a phone
-with **Forget**. Mutations carry a revision from an inspection taken immediately
+with **Disconnect**. A phone can revoke only its own pairing over an authenticated connection. If the computer cannot confirm removal, check the paired phone list there. Mutations carry a revision from an inspection taken immediately
 before, and input whose outcome is unknown is never replayed. See
 [Architecture](docs/architecture.md) and the
 [desktop contract](https://github.com/Sovra-AI/SovraHarness/blob/main/docs/remote-control.md).

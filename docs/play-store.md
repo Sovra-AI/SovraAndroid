@@ -73,7 +73,7 @@ by Play.
   definition of *collected* covers data sent to the developer or third parties, so this
   traffic is not collection.
 - **Encrypted in transit:** yes.
-- **Deletion:** no data is held off the device. **Settings → Forget this computer** removes
+- **Deletion:** no data is held off the device. **Settings → Disconnect** removes
   the pairing.
 - Note for the owner: Iroh's public relays (run by n0) and address lookup see the phone's IP
   address and connection metadata, not content. If legal counsel treats IP addresses seen by
@@ -113,7 +113,7 @@ Every other part of Sovra, like Team, Schedules and Models, and pages such as /h
 for your phone: tap buttons, flip switches and type into boxes.
 
 The app controls the Sovra window only, not your operating system, files or shell. To
-revoke a phone, choose Forget for it in Sovra on your computer.
+remove a pairing, choose Disconnect on your phone or computer.
 
 Requires Sovra on a Mac or PC.
 ```

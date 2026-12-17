@@ -78,11 +78,12 @@ No Play Store build or APK release is published yet; [build from source](#build-
 2. In the app: **Scan the code**, or open the `sovra://remote-control` link on the phone.
    The code works once and expires after five minutes.
 3. Next time, just open the app: it connects by itself. Phone access stays on across
-   restarts of Sovra until you press **Stop phone control** there. If the app says **Phone
-   control is off**, run the skill again. Your phone stays paired.
+   restarts of Sovra until the last phone disconnects.
 
-To revoke a phone, choose **Forget** for it in Sovra on your computer. **Settings → Forget
-this computer** on the phone only removes the computer from the phone.
+Choose **Settings → Disconnect** on your phone or **Disconnect** beside its name
+on the computer. To reconnect, scan a fresh code. If the computer cannot confirm
+removal, the phone clears its local pairing and asks you to check the computer.
+Disconnect the phone there if it is still listed.
 
 ### Build from source
 

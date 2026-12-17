@@ -13,6 +13,25 @@ class ClientTest {
     private fun Outcome<*>.code() = (this as? Outcome.Failed)?.code
 
     @Test
+    fun desktopDisconnectStopsReconnectEvenAfterListenerStops() = runTest {
+        val desktop = FakeDesktop()
+        val client = desktop.client()
+        assertTrue(client.inspect() is Outcome.Ok)
+        desktop.revokePhone()
+        desktop.unreachable = true
+        assertEquals(ErrorCode.NotPaired, client.inspect().code())
+    }
+
+    @Test
+    fun disconnectFromSettingsWithoutAnOpenSession() = runTest {
+        val desktop = FakeDesktop().apply { paired = true }
+        val client = RemoteClient(desktop.transport(), desktopAddress)
+        assertTrue(client.disconnectPhone())
+        assertTrue(!desktop.paired)
+        assertEquals(listOf("disconnect"), desktop.requests)
+    }
+
+    @Test
     fun pairsOnceThenReconnectsWithHelloWithoutANewInvitation() = runTest {
         val desktop = FakeDesktop()
         val client = RemoteClient(desktop.transport(), null)

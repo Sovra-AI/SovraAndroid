@@ -46,7 +46,12 @@ class FakeDesktop {
     val requests = mutableListOf<String>()
     /** Sequence numbers of control requests, in order. */
     val sequences = mutableListOf<Int>()
-    private val connections = mutableListOf<DesktopConnection>()
+    private val connections = mutableListOf<Connection>()
+
+    fun revokePhone() {
+        paired = false
+        connections.forEach { it.revoked = true; it.close() }
+    }
 
     /** The desktop closes idle connections; the phone must Hello again. */
     fun closeConnections() = connections.forEach { it.close() }
@@ -101,6 +106,8 @@ class FakeDesktop {
 
     private inner class Connection : DesktopConnection {
         var closed = false
+        var revoked = false
+        override fun wasRevoked() = revoked
         var session: Triple<String, String, Int>? = null
 
         override fun peer() = DESKTOP
@@ -116,6 +123,12 @@ class FakeDesktop {
             val action = (operation["request"] as? JsonObject)?.get("action")?.jsonPrimitive?.content
             requests += if (action != null) "control:$action" else operation["op"]!!.jsonPrimitive.content
             if (action != null) sequences += operation["sequence"]!!.jsonPrimitive.int
+            if (operation["op"]!!.jsonPrimitive.content == "disconnect" && paired) {
+                paired = false
+                revoked = true
+                closed = true
+                throw TransportFailure(TransportFailureKind.Closed, "revoked")
+            }
             val reply = handle(request)
             if (dropReplyFor != null && action == dropReplyFor) {
                 dropReplyFor = null

@@ -93,6 +93,7 @@ private fun validateTarget(target: String): String? {
 sealed interface RemoteOperation {
     data class Pair(val secret: String, val name: String) : RemoteOperation
     data object Hello : RemoteOperation
+    data object Disconnect : RemoteOperation
     data class Workspace(val generation: String, val session: String, val sequence: Int, val request: WorkspaceOperation): RemoteOperation
     data class Data(val generation: String, val session: String, val sequence: Int, val query: JsonObject): RemoteOperation
     data class Control(
@@ -106,6 +107,7 @@ sealed interface RemoteOperation {
     fun toJson(): JsonObject = buildJsonObject {
         when (val operation = this@RemoteOperation) {
             is Pair -> { put("op", "pair"); put("secret", operation.secret); put("name", operation.name) }
+            Disconnect -> put("op", "disconnect")
             Hello -> put("op", "hello")
             is Workspace -> {
                 put("op", "workspace"); put("generation", operation.generation); put("session", operation.session)

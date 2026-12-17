@@ -15,6 +15,7 @@ interface DesktopConnection {
     /** The path in use right now; it can change while connected (relay first, then direct). */
     fun route(): Route = Route.Unknown
     fun isClosed(): Boolean
+    fun wasRevoked(): Boolean = false
     suspend fun request(json: String): String
     suspend fun workspaceRequest(json: String): String = request(json)
     fun close()
