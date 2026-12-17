@@ -8,6 +8,10 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ## [Unreleased]
 
+- Chat refreshes the full list of enabled skills from the paired computer and shows slash commands alongside their titles. Search also recognizes aliases supplied by the computer.
+
+- Open files from connected computer folders with `/find-and-open`. Tap the filename in Artifacts to open it in an installed app or save a copy.
+
 - Pull down on Chat, Code, Chats, Skills, More, or the connection page to ask the computer for a new view now.
 
 ## [0.5.0] - 2026-12-16

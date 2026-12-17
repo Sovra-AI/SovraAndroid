@@ -33,6 +33,10 @@ same Wi-Fi or over mobile data, end-to-end encrypted.
 
 ## What you can do
 
+- Type `/` in Chat to browse all enabled skills on your connected computer. Type `/find` to look for **Find and open a file**. The skill must be installed and enabled on that computer.
+
+- **Find and open a file** with `/find-and-open ticket.pdf`. Connect the folder on your computer first. Tap the filename in Artifacts to open it in an installed app or save a copy.
+
 - **Chat:** read the conversation as bubbles with Sovra's formatting, write a message that
   is typed through Sovra's real chat box, pick `/` skills, and press **Stop**. Tap **+** to take a photo, choose from your photo library, or open the computer’s files, helpers and thinking controls. Tap the microphone to dictate into your draft, then review it and press **Send**.
 - **Code:** follow Sovra's coding helper as it works in a project on your computer: what

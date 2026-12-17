@@ -15,6 +15,17 @@ private fun compact(text: String) = Json.parseToJsonElement(text).toString()
 
 class ProtocolTest {
     @Test
+    fun onlyTheNewFileInThisChatOpens() {
+        val file = ChatAttachment("found-file-2", "Notes.odt", "application/octet-stream")
+        val messages = listOf(Message("1", true, "Open Notes.odt", listOf(file)))
+        val request = FileRequest("a", "Open Notes.odt", emptySet())
+        assertEquals(file, request.result(messages, "a"))
+        assertNull(request.result(messages, "b"))
+        assertNull(request.copy(previous = setOf(file.id)).result(messages, "a"))
+        assertNull(request.result(messages + Message("2", true, "Next"), "a"))
+    }
+
+    @Test
     fun transfersSentFileAsBinaryAcrossChunks() = runTest {
         val desktop = FakeDesktop()
         desktop.onRead = { query ->

@@ -39,3 +39,12 @@ internal fun parseOutputs(value: JsonElement): List<SavedOutput>? {
         )
     }
 }
+
+internal data class FileRequest(val session: String, val text: String, val previous: Set<String>) {
+    fun result(messages: List<Message>, current: String?): ChatAttachment? {
+        if (current != session) return null
+        val last = messages.lastOrNull { it.fromYou } ?: return null
+        if (last.text.trim() != text) return null
+        return last.attachments.firstOrNull { it.id.startsWith("found-file-") && it.id !in previous }
+    }
+}

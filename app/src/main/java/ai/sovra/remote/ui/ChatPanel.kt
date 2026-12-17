@@ -49,6 +49,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
+import ai.sovra.remote.protocol.ChatAttachment
+import ai.sovra.remote.protocol.FileRequest
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -74,7 +76,6 @@ import androidx.compose.ui.unit.dp
 
 private data class Pending(val text: String, /** `updatedAt` when sending finished. */ val doneAt: Long?)
 
-private const val MAX_SUGGESTIONS = 6
 
 @Composable
 fun ChatPanel(
@@ -102,6 +103,17 @@ fun ChatPanel(
     val list = rememberLazyListState()
 
     val chat = remember(snapshot) { transcript(snapshot) }
+    var request by remember(snapshot.chatSession) { mutableStateOf<FileRequest?>(null) }
+    var found by remember(snapshot.chatSession) { mutableStateOf<ChatAttachment?>(null) }
+    LaunchedEffect(chat.messages, request) {
+        request?.result(chat.messages, snapshot.chatSession)?.let {
+            found = it
+            request = null
+        }
+    }
+    snapshot.chatSession?.let { session ->
+        found?.let { file -> FileArtifact(store, session, file) { found = null } }
+    }
     val area = remember(snapshot) { conversationArea(snapshot) }
     val composer = remember(snapshot) { findComposer(snapshot) }
     val stop = remember(snapshot) { findStop(snapshot) }
@@ -123,11 +135,15 @@ fun ChatPanel(
     }
 
     val query = if (skill == null) slashQuery(draft) else null
-    LaunchedEffect(query != null, live, state.skills == null) {
-        if (query != null && live && state.skills == null) skillsFailed = !store.fetchSkills()
+    LaunchedEffect(query != null, live) {
+        if (query == null || !live) return@LaunchedEffect
+        while (true) {
+            skillsFailed = !store.refreshSkillMenu()
+            kotlinx.coroutines.delay(10_000)
+        }
     }
     val skills = state.skills
-    val suggestions = if (query != null && skills != null) matchSkills(skills, query).take(MAX_SUGGESTIONS) else emptyList()
+    val suggestions = if (query != null && skills != null) matchSkills(skills, query) else emptyList()
 
     var attaching by remember { mutableStateOf(false) }
     var inputNotice by remember { mutableStateOf<String?>(null) }
@@ -157,7 +173,7 @@ fun ChatPanel(
     val current = skill
     val message = if (current != null) "/${current.name}${if (draft.isNotBlank()) " ${draft.trim()}" else ""}" else draft
     // "/web-search" typed out in full counts as choosing it; "/" or an unknown name does not send.
-    val typedSkill = query?.let { q -> skills?.firstOrNull { it.name == q.lowercase() } }
+    val typedSkill = query?.let { q -> skills?.firstOrNull { it.name == q.lowercase() || q.lowercase() in it.aliases } }
     val ready = when {
         current != null -> !current.needsText() || draft.isNotBlank()
         query != null -> typedSkill != null || (skills == null && query.isNotEmpty())
@@ -181,6 +197,9 @@ fun ChatPanel(
         val attachmentChat = snapshot.chatSession.takeIf { hasFiles }
         val outgoing = message.ifBlank { "Please help me understand these files." }
         val text = outgoing.trim()
+        request = snapshot.chatSession?.let { session ->
+            FileRequest(session, text, chat.messages.flatMap { it.attachments }.map { it.id }.toSet())
+        }
         val sentDraft = draft
         val sentSkill = skill
         pending = Pending(text, null)
@@ -203,6 +222,7 @@ fun ChatPanel(
             } else {
                 // Nothing was lost: put the words back so they can be sent again.
                 pending = null
+                request = null
                 draft = sentDraft
                 skill = sentSkill
             }
@@ -298,8 +318,11 @@ fun ChatPanel(
                         CircularProgressIndicator(Modifier.size(16.dp), color = p.ring, strokeWidth = 2.dp)
                         SText("Getting skills from your computer…", tone = TextTone.Secondary)
                     }
-                    suggestions.isEmpty() -> SText("No skill matches “/$query”.", tone = TextTone.Secondary)
                     else -> Column(Modifier.verticalScroll(rememberScrollState())) {
+                        if (skillsFailed) SButton("Refresh skills", { store.launch { skillsFailed = !store.fetchSkills(force = true) } })
+                        if (query.length >= 4 && "find-and-open".startsWith(query, ignoreCase = true) && skills.none { it.name == "find-and-open" }) {
+                            SText("This computer doesn’t offer /find-and-open. Update Sovra on the computer or enable the skill there.", tone = TextTone.Warning)
+                        } else if (suggestions.isEmpty()) SText("No skill matches “/$query”.", tone = TextTone.Secondary)
                         suggestions.forEach { entry ->
                             Column(
                                 Modifier
@@ -309,7 +332,7 @@ fun ChatPanel(
                                     .clickable(role = Role.Button, onClickLabel = "Use ${entry.title}") { choose(entry) }
                                     .padding(horizontal = 4.dp, vertical = Space.small),
                             ) {
-                                SText(entry.title, style = Type.label)
+                                SText("/${entry.name} · ${entry.title}", style = Type.label)
                                 if (entry.description.isNotEmpty()) SText(entry.description, style = Type.caption, tone = TextTone.Secondary, maxLines = 1)
                             }
                         }

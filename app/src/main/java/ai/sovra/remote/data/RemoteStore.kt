@@ -51,7 +51,7 @@ data class RemoteState(
     val detail: String? = null,
     val notice: Notice? = null,
     val working: Boolean = false,
-    /** Sovra's `/` skills, read once from the computer (null until loaded). */
+    /** Sovra's `/` skills, refreshed from the paired computer (null until loaded). */
     val skills: List<Skill>? = null,
     val preferences: Preferences = Preferences(),
     /** Live progress while connecting or retrying; null once connected. */
@@ -128,6 +128,8 @@ class RemoteStore(private val storage: Storage, private val factory: TransportFa
     private suspend fun resetClient() {
         val old = client
         client = null
+        fetchingSkills = null
+        _state.update { it.copy(skills = null) }
         runCatching { old?.close() }
     }
 
@@ -199,7 +201,6 @@ class RemoteStore(private val storage: Storage, private val factory: TransportFa
     /** Skills: read the catalogue again, including workspaces installed since the last look. */
     suspend fun pullSkills() {
         fetchSkills(force = true)
-        refreshWorkspaceSkills()
     }
 
     /** Connection: skip the wait and try again, including after the computer forgot this phone. */
@@ -335,6 +336,7 @@ class RemoteStore(private val storage: Storage, private val factory: TransportFa
     suspend fun send(text: String, attachmentChat: String? = null): Boolean = scope.async { sendHere(text, attachmentChat) }.await()
 
     private suspend fun sendHere(text: String, attachmentChat: String?): Boolean {
+        fetchingSkills?.await()
         val remote = runCatching { ensureClient() }.getOrNull() ?: return false
         _state.update { it.copy(working = true) }
         val (result, partial) = try {
@@ -373,10 +375,14 @@ class RemoteStore(private val storage: Storage, private val factory: TransportFa
     suspend fun workspaceMessage(workspace: ai.sovra.remote.protocol.PluginWorkspace, message: String): Outcome<kotlinx.serialization.json.JsonElement> =
         client?.workspaceMessage(workspace, message) ?: ai.sovra.remote.protocol.fail(ai.sovra.remote.protocol.ErrorCode.StaleSession, "Reconnect and reopen this workspace. Your draft is still here.")
 
-    suspend fun refreshWorkspaceSkills() {
-        val remote = client ?: return
+    suspend fun refreshSkillMenu(): Boolean {
+        if (_state.value.skills == null) return fetchSkills()
+        val remote = client ?: return false
+        // Poll records only. The legacy fallback edits the visible composer.
         val result = remote.workspaceSkills()
-        if (result is Outcome.Ok) _state.update { it.copy(skills = result.value) }
+        if (client !== remote || result !is Outcome.Ok) return false
+        _state.update { it.copy(skills = result.value) }
+        return true
     }
 
     suspend fun closeWorkspace(id: Long) { client?.closeWorkspace(id) }
@@ -392,6 +398,7 @@ class RemoteStore(private val storage: Storage, private val factory: TransportFa
             } finally {
                 _state.update { it.copy(working = false) }
             }
+            if (client !== remote) return@async false
             if (result is Outcome.Ok) _state.update { it.copy(skills = result.value) }
             launch { refresh() }
             result is Outcome.Ok
@@ -400,7 +407,7 @@ class RemoteStore(private val storage: Storage, private val factory: TransportFa
         return try {
             job.await()
         } finally {
-            fetchingSkills = null
+            if (fetchingSkills === job) fetchingSkills = null
         }
     }
 

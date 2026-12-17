@@ -136,11 +136,15 @@ The wording lives in one pure file (`data/ConnectionStatus.kt`), with the same t
 
 ## Showing Sovra's pages on a phone
 
+Chat and Skills request the catalogue on entry and refresh it every ten seconds while visible on computers that support skill records. The phone displays all matching commands and accepts aliases when supplied. It discards the cache when the client is reset and ignores results from a previous connection. Older computers fall back to their visible slash menu for initial discovery.
+
+The computer saves a found document as a file artifact and chat attachment with the same ID. The phone recognizes a new `found-file-` attachment on its own outgoing message and shows Artifacts over chat. File results use the chat attachment download so the original bytes stay intact.
+
 The phone never shows a picture of the computer. Every screen is rebuilt from the desktop's
 Inspect snapshot: each element's label, role, state and bounds.
 
 - **Chat** reads the conversation's labelled messages and sends through Sovra's own chat box.
-  Typing `/` offers the skills read from Sovra's `/` menu.
+  Typing `/` offers the enabled skills from the paired computer.
 - **Chats** and **Skills** list Sovra's sidebar chats and its `/` skills.
 - **More** lists Sovra's sidebar pages. Whatever page is open there, or one a `/` command
   opened (such as `/help`), is read by `openPage` (`protocol/Desktop.kt`) into phone items in reading order:
