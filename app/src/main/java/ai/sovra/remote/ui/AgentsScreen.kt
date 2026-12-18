@@ -43,6 +43,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.snapshots.SnapshotStateList
+import androidx.compose.runtime.toMutableStateList
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -170,7 +173,7 @@ private fun NoBoard(state: AgentsState) {
 private fun AgentList(store: RemoteStore, state: AgentsState, board: AgentBoard, live: Boolean, focus: String?, onOpened: () -> Unit, onOpenProject: () -> Unit, alerts: @Composable () -> Unit) {
     val groups = remember(board) { groupAgents(board.agents) }
     val list = rememberLazyListState()
-    val now = rememberNow()
+    val now = rememberNow(everyMs = 30_000) // labels change once a minute
     // Go to the agent a notification was about, once, when it is in the list.
     var found by rememberSaveable(focus) { mutableStateOf(false) }
     LaunchedEffect(focus, groups) {
@@ -326,8 +329,16 @@ fun questionAnswers(questions: List<AskQuestion>, chosen: List<Set<String>>, typ
 @Composable
 private fun Questions(ask: AgentAsk.Question, enabled: Boolean, onAnswer: (List<List<String>>) -> Unit) {
     val p = LocalPalette.current
-    val chosen = remember(ask.call) { mutableStateListOf(*Array(ask.questions.size) { emptySet<String>() }) }
-    val typed = remember(ask.call) { mutableStateListOf(*Array(ask.questions.size) { "" }) }
+    // Saved, not only remembered: a half-written answer survives scrolling the card
+    // away to read another agent, and a change of theme or text size.
+    val chosen = rememberSaveable(ask.call, saver = listSaver<SnapshotStateList<Set<String>>, ArrayList<String>>(
+        save = { list -> list.map { ArrayList(it) } },
+        restore = { saved -> saved.map { it.toSet() }.toMutableStateList() },
+    )) { mutableStateListOf(*Array(ask.questions.size) { emptySet<String>() }) }
+    val typed = rememberSaveable(ask.call, saver = listSaver<SnapshotStateList<String>, String>(
+        save = { it.toList() },
+        restore = { it.toMutableStateList() },
+    )) { mutableStateListOf(*Array(ask.questions.size) { "" }) }
     // One question with one answer: the button is the answer. Anything more is sent together.
     val oneTap = ask.questions.size == 1 && !ask.questions[0].multiple
     Column(verticalArrangement = Arrangement.spacedBy(Space.small)) {

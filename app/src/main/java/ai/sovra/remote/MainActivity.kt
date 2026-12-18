@@ -45,7 +45,8 @@ private sealed interface Screen {
     data object Pair : Screen
     data object Scan : Screen
     /** A pairing link from the camera or a deep link: used once, in memory, never saved. */
-    class Link(val link: String) : Screen
+    /** `replacing`: the computer already paired, when the link came from outside the app. */
+    class Link(val link: String, val replacing: String? = null) : Screen
     data object Remote : Screen
     data object Settings : Screen
 }
@@ -66,7 +67,10 @@ class MainActivity : ComponentActivity() {
             app.store.state.value.desktop != null -> Screen.Remote
             else -> Screen.Pair
         }
-        takeLink(intent)
+        // An activity rebuilt by the system, or reopened from Recents, gets its first
+        // intent again: a pairing link is used once and a notification is opened once.
+        val replayed = savedInstanceState != null || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        if (!replayed) takeLink(intent)
         setContent {
             val state by app.store.state.collectAsState()
             SovraTheme(state.preferences.appearance) {
@@ -89,13 +93,11 @@ class MainActivity : ComponentActivity() {
                         BackHandler { screen = Screen.Pair }
                         ScanScreen(onCode = { screen = Screen.Link(it) }, onCancel = { screen = Screen.Pair })
                     }
-                    is Screen.Link -> PairingLink(app.store, app.names, current.link) { paired ->
+                    is Screen.Link -> PairingLink(app.store, app.names, current.link, current.replacing) { paired ->
                         // Paired straight from a link on a fresh install: show the tour once, then the chat.
-                        screen = when {
-                            !paired -> Screen.Pair
-                            !app.store.tourSeen -> Screen.Tour(Screen.Remote)
-                            else -> Screen.Remote
-                        }
+                        // Not paired: back to the computer this phone still has, if it has one.
+                        if (!paired) home()
+                        else screen = if (!app.store.tourSeen) Screen.Tour(Screen.Remote) else Screen.Remote
                     }
                     Screen.Remote -> RemoteScreen(
                         app.store, onSettings = { screen = Screen.Settings }, onUnpaired = { screen = Screen.Pair },
@@ -128,7 +130,11 @@ class MainActivity : ComponentActivity() {
             }
         }
         val data = intent?.data ?: return
-        if (data.scheme == "sovra" && data.host == "remote-control") screen = Screen.Link(data.toString())
+        if (data.scheme == "sovra" && data.host == "remote-control") {
+            // Any web page or app can open this link. With a computer already paired, the
+            // person is asked first, so a link cannot quietly move the phone to another one.
+            screen = Screen.Link(data.toString(), replacing = (application as SovraApp).store.state.value.desktop?.name)
+        }
         intent.data = null
     }
 }

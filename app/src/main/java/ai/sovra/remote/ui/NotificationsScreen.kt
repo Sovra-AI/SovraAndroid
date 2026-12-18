@@ -156,7 +156,7 @@ fun NotificationOffer(notifications: NotificationSwitch) {
 fun NotificationsScreen(state: AgentsState, focus: String?, notifications: NotificationSwitch?, onBack: () -> Unit, onAgent: (String) -> Unit) {
     BackHandler(onBack = onBack)
     val inbox = state.inbox
-    val now = rememberNow()
+    val now = rememberNow(everyMs = 30_000) // labels change once a minute
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.compact)) {
             IconAction(SovraIcons.Back, "Back", onBack)
