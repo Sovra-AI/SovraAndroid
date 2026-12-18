@@ -8,6 +8,12 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ## [Unreleased]
 
+### Added
+
+- Screens you build on your computer with `/build-ui` show up on the phone in plain words:
+  the questions Sovra asks before building arrive as a message you can answer, and a saved
+  screen opens as a short description. Open it in Sovra on your computer to use it.
+
 ## [0.9.1] - 2026-12-17
 
 - Opening the app while it stays connected for notifications no longer sometimes leaves it on "Connecting" until it is restarted.
