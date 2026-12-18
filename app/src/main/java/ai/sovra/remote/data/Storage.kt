@@ -6,6 +6,9 @@
  */
 package ai.sovra.remote.data
 
+import ai.sovra.remote.notify.Told
+import ai.sovra.remote.notify.decodeTold
+import ai.sovra.remote.notify.encodeTold
 import ai.sovra.remote.protocol.PeerAddress
 import ai.sovra.remote.protocol.parseAddress
 import android.content.Context
@@ -61,6 +64,8 @@ data class Preferences(
     val relayOnly: Boolean = false,
     /** Show the transport's own log and a Copy details button on the remote screen. */
     val developer: Boolean = false,
+    /** Notifications were turned on: stay connected while the app is closed. Opt-in: it uses the battery. */
+    val keepConnected: Boolean = false,
 ) {
     /** Same Wi-Fi only wins if old saved settings somehow have both. */
     val reach: Reach get() = when {
@@ -136,6 +141,7 @@ class Storage(context: Context) {
         localOnly = prefs.getBoolean(LOCAL_ONLY, false),
         relayOnly = prefs.getBoolean(RELAY_ONLY, false),
         developer = prefs.getBoolean(DEVELOPER, false),
+        keepConnected = prefs.getBoolean(KEEP_CONNECTED, false),
     )
 
     fun savePreferences(preferences: Preferences) {
@@ -144,8 +150,16 @@ class Storage(context: Context) {
             .putBoolean(LOCAL_ONLY, preferences.localOnly)
             .putBoolean(RELAY_ONLY, preferences.relayOnly)
             .putBoolean(DEVELOPER, preferences.developer)
+            .putBoolean(KEEP_CONNECTED, preferences.keepConnected)
             .remove(SCREENSHOTS)
             .apply()
+    }
+
+    /** Which of the computer's notifications this phone has shown, so none is shown twice. Null: never looked. */
+    fun loadTold(): Map<String, Told>? = decodeTold(prefs.getString(TOLD, null))
+
+    fun saveTold(told: Map<String, Told>?) {
+        prefs.edit().apply { if (told == null) remove(TOLD) else putString(TOLD, encodeTold(told)) }.commit()
     }
 
     fun loadOnboarded(): Boolean = prefs.getBoolean(ONBOARDED, false)
@@ -165,6 +179,8 @@ class Storage(context: Context) {
         const val LOCAL_ONLY = "sovra.local-only"
         const val RELAY_ONLY = "sovra.relay-only"
         const val DEVELOPER = "sovra.developer"
+        const val KEEP_CONNECTED = "sovra.keep-connected"
+        const val TOLD = "sovra.told.v1"
         /** No longer used: the phone never shows pictures of the computer. Removed on save. */
         const val SCREENSHOTS = "sovra.screenshots"
         const val ONBOARDED = "sovra.onboarded"

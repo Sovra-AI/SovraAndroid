@@ -49,8 +49,8 @@ policy.
   byte-for-byte against fixtures copied from the desktop.
 - Generated Kotlin bindings (`app/src/main/java/uniffi/`) and built native
   libraries (`app/src/main/jniLibs/`) are not committed.
-- CI builds the shared transport and runs the unit tests on every pull request;
-  Dependabot proposes GitHub Actions and Gradle updates.
+- The shared transport build and the unit tests run locally before every merge;
+  Dependabot proposes Gradle updates.
 
 ## Data and execution boundaries
 
@@ -66,6 +66,14 @@ with **Disconnect**. A phone can revoke only its own pairing over an authenticat
 before, and input whose outcome is unknown is never replayed. See
 [Architecture](docs/architecture.md) and the
 [desktop contract](https://github.com/Sovra-AI/SovraHarness/blob/main/docs/remote-control.md).
+
+The phone can show the computer's notifications. On a locked screen they say only that there
+is something, unless the person allows details in Android's settings. To avoid repeating
+one, the app keeps the title and text of the current notifications in its private
+preferences and removes them when the computer is forgotten. With **Notifications**
+on in Settings (off by default), the connection stays open after the app is left and
+reads only the notification list. An agent started from the phone asks before it changes
+anything, and the phone offers no way to allow a step permanently.
 
 Chat shares the photo you explicitly capture or select with the paired computer. The phone re-encodes it as a smaller JPEG without the original location metadata. Dictation uses the operating system’s speech recognition service, which may process audio online. The chat draft receives the recognized text.
 

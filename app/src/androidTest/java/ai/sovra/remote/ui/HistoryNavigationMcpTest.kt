@@ -1,5 +1,6 @@
 package ai.sovra.remote.ui
 
+import ai.sovra.remote.MainActivity
 import ai.sovra.remote.data.Appearance
 import ai.sovra.remote.data.RemoteStore
 import ai.sovra.remote.data.SavedDesktop
@@ -7,18 +8,21 @@ import ai.sovra.remote.data.Storage
 import ai.sovra.remote.protocol.Bounds
 import ai.sovra.remote.protocol.FakeDesktop
 import ai.sovra.remote.protocol.desktopAddress
-import android.view.ViewGroup
-import androidx.activity.ComponentActivity
-import androidx.compose.ui.platform.ComposeView
+import androidx.activity.compose.setContent
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.assertTextEquals
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
@@ -27,16 +31,22 @@ import org.junit.runner.RunWith
 /** The external MCP driver operates the phone; only its paired computer is fake. */
 @RunWith(AndroidJUnit4::class)
 class HistoryNavigationMcpTest {
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+    @get:Rule val compose = createAndroidComposeRule<MainActivity>()
 
     @Test
     fun opensRememberedHistoryAndShowsFailures() {
         assumeTrue(InstrumentationRegistry.getArguments().getString("history-mcp") == "true")
+        val adaptive = InstrumentationRegistry.getArguments().getString("adaptive-history") == "true"
+        val activity = compose.activity
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val folder = File(context.filesDir, "history-mcp").apply { mkdirs() }
         val storage = Storage(context)
         storage.saveDesktop(SavedDesktop(desktopAddress, "History test computer", 1))
         val desktop = FakeDesktop().apply { paired = true }
+        fun records(open: String) {
+            desktop.chatSession = open
+            desktop.records = mapOf("chats" to Json.parseToJsonElement("""{"chats":[{"id":"launch","title":"Plan the launch","kind":"chat","pinned":false,"updated_at_ms":2,"preview":"","messages":2},{"id":"cafe","title":"Quiet café","kind":"chat","pinned":false,"updated_at_ms":1,"preview":"","messages":2}],"total":2,"open":"$open"}"""))
+        }
         fun showRows(reply: String = "The current conversation.") {
             desktop.elements.clear()
             desktop.element("search", "Search chats", "TextInput", 100.0)
@@ -49,13 +59,17 @@ class HistoryNavigationMcpTest {
         }
         runBlocking(Dispatchers.Main) {
             showRows()
+            if (adaptive) records("current")
             desktop.onDeliver = { input ->
                 if (input.action == "type" && input.text == "/" && desktop.elements.none { it.target == "find" }) {
                     repeat(8) { desktop.element("match$it", "/match-$it. Find a matching item.", "Button") }
                     desktop.element("find", "/find-and-open. Read a connected file. <filename>", "Button")
                 }
                 if (input.target == "expand") showRows()
-                if (input.target == "c1") showRows("A reply from the older chat.")
+                if (input.target == "c1") {
+                    showRows("A reply from the older chat.")
+                    if (adaptive) records("launch")
+                }
             }
         }
         val store = runBlocking(Dispatchers.Main) { RemoteStore(storage) { desktop.transport() } }
@@ -63,21 +77,14 @@ class HistoryNavigationMcpTest {
         fun waitFor(name: String) { compose.waitUntil(90_000) { File(folder, name).exists() } }
         try {
             compose.runOnUiThread {
-                val activity = compose.activity
-                val root = activity.findViewById<ViewGroup>(android.R.id.content)
-                // Development mode already added its badge. Keep it above the test content.
-                val overlays = (0 until root.childCount).map(root::getChildAt)
-                val view = ComposeView(activity).apply {
-                    setContent {
-                        SovraTheme(Appearance.Light) {
-                            RemoteScreen(store, onSettings = {}, onUnpaired = {}, startTab = Tab.Chats)
-                        }
+                activity.setContent {
+                    SovraTheme(Appearance.Light) {
+                        RemoteScreen(store, onSettings = {}, onUnpaired = {}, startTab = if (adaptive) Tab.Chat else Tab.Chats)
                     }
                 }
-                activity.addContentView(view, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-                overlays.forEach { it.bringToFront() }
             }
             compose.waitUntil(15_000) { store.state.value.snapshot != null }
+            compose.waitUntil(15_000) { store.state.value.hasReadChats }
             compose.onNodeWithText("Plan the launch").assertIsDisplayed()
             runBlocking(Dispatchers.Main) {
                 desktop.elements.clear()
@@ -86,6 +93,27 @@ class HistoryNavigationMcpTest {
                 store.refresh()
             }
             signal("ready")
+            if (adaptive) {
+                waitFor("searched")
+                compose.onNodeWithText("Quiet café").assertIsDisplayed()
+                compose.onNodeWithText("Plan the launch").assertDoesNotExist()
+                assertTrue("Local history search must not type into the computer", desktop.delivered.isEmpty())
+                signal("search-checked")
+                for ((stage, wide) in listOf("narrow" to false, "wide-again" to true)) {
+                    waitFor(stage)
+                    compose.waitUntil(15_000) { (activity.resources.configuration.screenWidthDp >= 1200) == wide }
+                    compose.waitForIdle()
+                    assertSame("Resizing retains the Activity", activity, compose.activity)
+                    val composer = compose.onNodeWithContentDescription("Message to Sovra")
+                    composer.assertTextEquals("Keep this unfinished chat request")
+                    if (wide) compose.onNodeWithText("Your chats").assertIsDisplayed()
+                    else compose.onNodeWithText("Your chats").assertDoesNotExist()
+                    val bounds = composer.fetchSemanticsNode().boundsInWindow
+                    assertTrue("Composer stays inside the resized window", bounds.width > 0 && bounds.height > 0 && bounds.left >= 0 && bounds.right <= activity.window.decorView.width + 1)
+                    assertTrue("Resizing must not send input", desktop.delivered.isEmpty())
+                    signal("$stage-checked")
+                }
+            }
             waitFor("opened")
             compose.onNodeWithText("A reply from the older chat.").assertIsDisplayed()
             assertEquals(1, desktop.delivered.count { it.target == "expand" })
@@ -103,7 +131,7 @@ class HistoryNavigationMcpTest {
             compose.onNodeWithText("Plan the launch").assertIsDisplayed()
             compose.onNodeWithText("Could not open that chat from your computer’s current screen. Show its chat history and try again.").assertIsDisplayed()
         } finally {
-            compose.runOnUiThread { store.stopLive() }
+            compose.runOnUiThread { activity.setContent {}; store.stopLive() }
             folder.deleteRecursively()
         }
     }

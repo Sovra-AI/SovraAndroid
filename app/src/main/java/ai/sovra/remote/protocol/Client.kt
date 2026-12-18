@@ -87,6 +87,14 @@ class RemoteClient(private val transport: PhoneTransport, private var desktop: P
     private var held: InspectResult? = null
     private val lock = Mutex()
     private var closed = false
+    private var recordsGeneration: String? = null
+    private var recordsKnown = false
+
+    /** Learned per activation; an updated computer gets another chance after Hello. */
+    val readsRecords: Boolean? get() {
+        val generation = session?.generation ?: recordsGeneration ?: return null
+        return recordsKnown.takeIf { recordsGeneration == generation }
+    }
 
     val connected: Boolean get() = session?.connection?.isClosed() == false
 
@@ -158,7 +166,7 @@ class RemoteClient(private val transport: PhoneTransport, private var desktop: P
     suspend fun inspect(): Outcome<InspectResult> = lock.withLock { inspectLocked() }
 
     suspend fun workspaceSkills(): Outcome<List<Skill>> = lock.withLock {
-        when (val result = sendLocked(true) { RemoteOperation.Data(it.generation, it.nonce, it.next, buildJsonObject { put("kind", "skills") }) }) {
+        when (val result = dataLocked(DataQuery.Skills)) {
             is Outcome.Failed -> result
             is Outcome.Ok -> parseWorkspaceSkills(result.value)?.let(::ok) ?: fail(ErrorCode.InvalidRequest, "Your computer sent unreadable skills.")
         }
@@ -166,6 +174,43 @@ class RemoteClient(private val transport: PhoneTransport, private var desktop: P
 
     private suspend fun readRecord(query: JsonObject): Outcome<JsonElement> = lock.withLock {
         sendLocked(true) { RemoteOperation.Data(it.generation, it.nonce, it.next, query) }
+    }
+
+    /** Every coding agent on the computer. `invalid_request` from a Sovra that predates them. */
+    suspend fun agents(): Outcome<AgentBoard> = when (val result = readRecord(agentsQuery())) {
+        is Outcome.Failed -> result
+        is Outcome.Ok -> parseAgents(result.value)?.let(::ok) ?: fail(ErrorCode.InvalidRequest, "Your computer sent an unreadable list of agents.")
+    }
+
+    /** Folders inside `path`, or where the computer suggests to start. A refusal's message is for the person. */
+    suspend fun folders(path: String?): Outcome<FolderListing> = when (val result = readRecord(foldersQuery(path))) {
+        is Outcome.Failed -> result
+        is Outcome.Ok -> parseFolders(result.value)?.let(::ok) ?: fail(ErrorCode.InvalidRequest, "Your computer sent an unreadable list of folders.")
+    }
+
+    suspend fun notifications(): Outcome<DesktopInbox> = when (val result = readRecord(notificationsQuery())) {
+        is Outcome.Failed -> result
+        is Outcome.Ok -> parseNotifications(result.value)?.let(::ok) ?: fail(ErrorCode.InvalidRequest, "Your computer sent unreadable notifications.")
+    }
+
+    /**
+     * Ask something of one agent. It is sent once and never replayed, like every input. It
+     * names its agent and step and not a place on screen, so a fresh connection may be made
+     * first: nothing seen in the old session has to still be true.
+     */
+    suspend fun agent(request: AgentRequest): Outcome<Unit> = lock.withLock {
+        validateAgentRequest(request)?.let { return@withLock fail(ErrorCode.InvalidRequest, it) }
+        if (session?.let { it.next > MAX_SESSION_REQUESTS || it.connection.isClosed() } == true) disconnect()
+        if (session == null) {
+            val hello = hello()
+            if (hello is Outcome.Failed) return@withLock hello
+        }
+        when (val result = sendLocked(false) { RemoteOperation.Agent(it.generation, it.nonce, it.next, request) }) {
+            is Outcome.Failed ->
+                if (result.code == ErrorCode.OutcomeUnknown) fail(result.code, "The connection dropped before your computer replied. Look at the agent before trying again.")
+                else result
+            is Outcome.Ok -> ok(Unit)
+        }
     }
 
     suspend fun outputs(chat: String): Outcome<List<SavedOutput>> {
@@ -235,6 +280,37 @@ class RemoteClient(private val transport: PhoneTransport, private var desktop: P
                 return fail(ErrorCode.InvalidRequest, "Your computer sent an incomplete result.")
             }
         }
+    }
+
+    suspend fun chats(limit: Int? = null): Outcome<ChatList> = lock.withLock {
+        val query = DataQuery.Chats(limit)
+        validateDataQuery(query)?.let { return@withLock fail(ErrorCode.InvalidRequest, it) }
+        when (val result = dataLocked(query)) {
+            is Outcome.Failed -> result
+            is Outcome.Ok -> parseChats(result.value)?.let(::ok)
+                ?: fail(ErrorCode.InvalidRequest, "Your computer sent unreadable chats.")
+        }
+    }
+
+    private suspend fun dataLocked(query: DataQuery): Outcome<JsonElement> {
+        val unsupported = "Sovra on your computer is too old to list its records. Update it."
+        if (readsRecords == false) return fail(ErrorCode.InvalidRequest, unsupported)
+        val result = sendLocked(true) { RemoteOperation.Data(it.generation, it.nonce, it.next, query.toJson()) }
+        when (result) {
+            is Outcome.Ok -> {
+                recordsGeneration = session?.generation
+                recordsKnown = true
+            }
+            is Outcome.Failed -> if (result.code == ErrorCode.InvalidRequest && query.isPlain && readsRecords != true) {
+                recordsGeneration = session?.generation
+                recordsKnown = false
+                // Old servers cannot decode `data`, so they do not consume its sequence.
+                // Renew before falling back to inspected controls; never replay input.
+                disconnect()
+                return fail(ErrorCode.InvalidRequest, unsupported)
+            }
+        }
+        return result
     }
 
     suspend fun openWorkspace(plugin: String): Outcome<PluginWorkspace> = lock.withLock {

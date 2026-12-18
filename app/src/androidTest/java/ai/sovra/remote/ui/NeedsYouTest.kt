@@ -1,0 +1,264 @@
+package ai.sovra.remote.ui
+
+import ai.sovra.remote.MainActivity
+import ai.sovra.remote.data.Appearance
+import ai.sovra.remote.data.RemoteStore
+import ai.sovra.remote.data.SavedDesktop
+import ai.sovra.remote.data.Storage
+import ai.sovra.remote.notify.PhoneNotifier
+import ai.sovra.remote.protocol.FakeDesktop
+import ai.sovra.remote.protocol.desktopAddress
+import android.content.Context
+import android.content.ContextWrapper
+import android.graphics.Bitmap
+import android.view.accessibility.AccessibilityNodeInfo
+import androidx.activity.compose.setContent
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import java.io.File
+import java.util.UUID
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+private fun json(text: String) = Json.parseToJsonElement(text).jsonObject
+
+/** Opening the app with one, several or no things waiting, the one notifications switch, and choosing a folder. */
+@RunWith(AndroidJUnit4::class)
+class NeedsYouTest {
+    @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+
+    /** Agents that wait for an OK; answering one takes it off both lists, as on the computer. */
+    private val waiting = CopyOnWriteArrayList<String>()
+    private val asked = CopyOnWriteArrayList<JsonObject>()
+    private val prefs = "needs-you-" + UUID.randomUUID()
+    private val look = if (InstrumentationRegistry.getArguments().getString("look") == "dark") Appearance.Dark else Appearance.Light
+
+    /** With `-e permission ask`, after `adb shell pm revoke`: Android puts its own question. */
+    private val asksAndroid = InstrumentationRegistry.getArguments().getString("permission") == "ask"
+    private lateinit var context: Context
+    private lateinit var storage: Storage
+    private lateinit var store: RemoteStore
+    private lateinit var notifier: PhoneNotifier
+
+    private fun agent(id: String, needs: Boolean) = """{"id":"$id","title":"Shop $id","project":"shop","helper":"Claude","state":"${if (needs) "needs_you" else "working"}","label":"${if (needs) "Needs you" else "Working"}","since_ms":1,"doing":"Working on it","asks":[${if (needs) """{"kind":"step","call":"c-$id","summary":"Edit $id.md"}""" else ""}]}"""
+    private fun notice(id: String) = """{"key":"agent:$id","kind":"agent","priority":"high","title":"Shop $id needs your OK","body":"Edit $id.md","at_ms":5,"read":false,"count":1,"action":{"label":"Open","detail":{"type":"open_agent","session_id":"$id"}}}"""
+
+    private val desktop = FakeDesktop().apply {
+        paired = true
+        element("w", "Workspace", "Group")
+        onRead = { query ->
+            when (query["kind"]?.jsonPrimitive?.content) {
+                // Enough others that the one that waits is not simply the only card.
+                "agents" -> json("""{"agents":[${(waiting.map { agent(it, true) } + List(6) { agent("busy$it", false) }).joinToString(",")}],"total":${waiting.size + 6},"needs_you":${waiting.size},"working":6,"projects":[{"folder":"/home/me/code","name":"code","busy":false}],"helpers":[{"id":null,"name":"Sovra"}],"loading":false}""")
+                "notifications" -> json("""{"notifications":[${waiting.joinToString(",") { notice(it) }}],"unread":${waiting.size},"total":${waiting.size},"update":null}""")
+                "folders" -> if (query["path"]?.jsonPrimitive?.content == "/home/me/shop") json("""{"path":"/home/me/shop","name":"shop","parent":"/home/me","repository":true,"folders":[],"more":false,"places":[{"path":"/home/me","name":"Home"}]}""")
+                else json("""{"path":"/home/me","name":"me","parent":"/home","repository":false,"folders":[{"path":"/home/me/shop","name":"shop","repository":true}],"more":false,"places":[{"path":"/home/me","name":"Home"}]}""")
+                else -> null
+            }
+        }
+        onAgent = { request ->
+            asked += request
+            if (request["act"]!!.jsonPrimitive.content == "answer") waiting.remove(request["agent"]!!.jsonPrimitive.content)
+            null
+        }
+    }
+
+    @Before
+    fun setUp() {
+        if (!asksAndroid) InstrumentationRegistry.getInstrumentation().uiAutomation.grantRuntimePermission(compose.activity.packageName, "android.permission.POST_NOTIFICATIONS")
+        context = object : ContextWrapper(compose.activity) {
+            override fun getSharedPreferences(ignored: String, mode: Int) = super.getSharedPreferences(prefs, mode)
+        }
+        storage = Storage(context)
+        assertTrue(storage.saveDesktop(SavedDesktop(desktopAddress, "Studio", 1)))
+    }
+
+    @After
+    fun tearDown() {
+        if (!::store.isInitialized) return
+        compose.runOnUiThread { compose.activity.setContent {}; store.stopLive(); notifier.clear() }
+        context.getSharedPreferences(prefs, Context.MODE_PRIVATE).edit().clear().commit()
+    }
+
+    /** The app as it opens, with what it remembers from before. */
+    private fun open(tab: Tab = Tab.Chats) {
+        compose.runOnUiThread { compose.activity.setContent {} }
+        compose.waitForIdle() // the screen that was open is gone before the next one starts
+        notifier = PhoneNotifier(context, storage)
+        store = runBlocking(Dispatchers.Main) { RemoteStore(storage) { desktop.transport() } }
+        store.agents.onInbox = notifier::sync
+        compose.runOnUiThread {
+            compose.activity.setContent { SovraTheme(look) { RemoteScreen(store, onSettings = {}, onUnpaired = {}, startTab = tab, notifier = notifier) } }
+        }
+        compose.waitUntil(15_000) { store.agents.state.value.inbox != null }
+        compose.waitForIdle()
+    }
+
+    /** With `-e gallery true`, keep a picture for review. */
+    private fun picture(name: String) {
+        if (InstrumentationRegistry.getArguments().getString("gallery") != "true") return
+        compose.waitForIdle()
+        Thread.sleep(500) // until the last frame is on the screen
+        val out = File(compose.activity.getExternalFilesDir(null), "gallery").apply { mkdirs() }
+        val image = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
+        File(out, "$name.png").outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    private fun shown(text: String) = compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+    private fun appears(text: String) = compose.waitUntil(15_000) { shown(text) }
+
+    @Test
+    fun oneLandsOnItsStepAndGoesOnceAnswered() {
+        waiting += "a"
+        open()
+        appears("Shop a needs your OK")
+        picture("needs-one")
+        compose.onNodeWithText("Open").performClick()
+        appears("Allow")
+        picture("needs-step")
+        compose.onNodeWithText("Edit a.md").assertIsDisplayed()
+        compose.onNodeWithText("Allow").assertIsDisplayed()
+        compose.onNodeWithText("Don’t allow").assertIsDisplayed()
+        compose.onNodeWithText("Allow").performClick()
+        compose.waitUntil(15_000) { asked.isNotEmpty() && !shown("Allow") }
+        assertEquals("c-a", asked.single()["call"]!!.jsonPrimitive.content)
+        compose.onNodeWithContentDescription("Back to Code").performClick()
+        compose.waitForIdle()
+        assertFalse(shown("Shop a needs your OK"))
+    }
+
+    @Test
+    fun severalAreCountedAndLeadToTheList() {
+        waiting += listOf("a", "b", "c")
+        open(Tab.Skills)
+        appears("3 things need you")
+        picture("needs-several")
+        compose.onNodeWithText("Open").performClick()
+        appears("Needs you · 3")
+    }
+
+    @Test
+    fun nothingWaitingShowsNothing() {
+        open()
+        assertFalse(shown("Open"))
+    }
+
+    @Test
+    fun whatWasPutAsideStaysAsideAfterOpeningAgain() {
+        waiting += "a"
+        open()
+        appears("Shop a needs your OK")
+        compose.onNodeWithContentDescription("Hide this").performClick()
+        compose.waitUntil(15_000) { !shown("Shop a needs your OK") }
+        compose.runOnUiThread { store.stopLive() }
+        open()
+        assertFalse(shown("Shop a needs your OK"))
+        compose.runOnUiThread { store.stopLive() }
+        waiting += "b"
+        open()
+        appears("Shop b needs your OK")
+    }
+
+    @Test
+    fun onePermissionGivenEarlierDoesNotTurnTheSwitchOn() {
+        open()
+        assertFalse(store.state.value.preferences.keepConnected)
+        compose.runOnUiThread {
+            compose.activity.setContent { SovraTheme(look) { SettingsScreen(store, storage, onDone = {}, onForgotten = {}, onTour = {}, notifier = notifier) } }
+        }
+        appears("Now only while Sovra is open.")
+        val switch = compose.onNodeWithContentDescription("Notifications")
+        switch.performScrollTo().assertIsOff()
+        switch.performClick()
+        appears("On, also when Sovra is closed.")
+        picture("switch-on")
+        switch.assertIsOn()
+        assertTrue(storage.loadPreferences().keepConnected)
+        switch.performClick()
+        appears("Now only while Sovra is open.")
+        assertFalse(storage.loadPreferences().keepConnected)
+    }
+
+    @Test
+    fun oneButtonAsksAndroidAndKeepsThePhoneConnected() {
+        assumeTrue(asksAndroid)
+        waiting += "a"
+        open()
+        // What needs the person shows without any permission.
+        appears("Shop a needs your OK")
+        compose.onNodeWithContentDescription("Notifications", substring = true).performClick()
+        appears("Turn on notifications")
+        picture("offer")
+        assertFalse(store.state.value.preferences.keepConnected)
+        compose.onNodeWithText("Turn on notifications").performClick()
+        val android = InstrumentationRegistry.getInstrumentation().uiAutomation
+        val until = System.currentTimeMillis() + 15_000
+        while (System.currentTimeMillis() < until) {
+            val yes = android.rootInActiveWindow?.findAccessibilityNodeInfosByViewId("com.android.permissioncontroller:id/permission_allow_button")?.firstOrNull()
+            if (yes != null && yes.performAction(AccessibilityNodeInfo.ACTION_CLICK)) break
+            Thread.sleep(200)
+        }
+        compose.waitUntil(15_000) { notifier.allowed && store.state.value.preferences.keepConnected }
+        compose.waitUntil(15_000) { !shown("Turn on notifications") }
+    }
+
+    @Test
+    fun choosingAFolderKeepsWhatWasWritten() {
+        waiting += "a"
+        open()
+        appears("Open")
+        compose.onNodeWithText("Open").performClick()
+        appears("New agent")
+        compose.onNodeWithText("New agent").performClick()
+        compose.onNodeWithContentDescription("What the agent should do").performTextInput("Add a search box")
+        compose.onNodeWithText("Choose a folder…").performScrollTo().performClick()
+        appears("shop")
+        compose.onNodeWithText("Project").assertIsDisplayed()
+        picture("folders")
+        compose.onNodeWithText("shop").performClick()
+        appears("There are no folders in here.")
+        compose.onNodeWithText("Open this folder").performClick()
+        appears("Add a search box")
+        compose.onNodeWithContentDescription("Work in its own copy").performScrollTo().assertIsOff()
+        // A new project has nothing to copy yet.
+        compose.onNodeWithText("Choose a folder…").performScrollTo().performClick()
+        appears("New project here")
+        compose.onNodeWithText("New project here").performClick()
+        compose.onNodeWithContentDescription("Name of the new project").performTextInput("a/b")
+        compose.waitForIdle()
+        assertTrue(shown("A name can’t contain / \\ : * ? \" < > or |"))
+        picture("folder-name")
+        compose.onNodeWithText("Cancel").performClick()
+        compose.onNodeWithText("Open this folder").performClick()
+        appears("Add a search box")
+        compose.waitForIdle()
+        assertFalse(shown("Work in its own copy"))
+        compose.onNodeWithText("Start").performScrollTo().performClick()
+        compose.waitUntil(15_000) { asked.isNotEmpty() }
+        assertEquals("""{"act":"start","project":"/home/me","text":"Add a search box","own_copy":false}""", asked.single().toString())
+    }
+}

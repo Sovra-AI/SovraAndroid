@@ -63,6 +63,13 @@ by Play.
 | Health | None |
 | Data safety | See below |
 
+### Foreground service
+
+The app declares a `connectedDevice` foreground service, so Play Console asks for a
+declaration: **Turn on notifications**, off by default, asks for permission and keeps the connection to
+the person's own paired computer so its notifications arrive. It shows an ongoing
+notification with **Stop**. Play also asks for a short video of turning it on.
+
 ### Data safety
 
 - **Data collected:** none. The app has no account, no analytics, and no crash reporting,

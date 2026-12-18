@@ -8,6 +8,7 @@ package ai.sovra.remote.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -26,6 +27,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -70,22 +72,29 @@ fun OnboardingScreen(onDone: () -> Unit) {
         }
         HorizontalPager(pager, Modifier.weight(1f).fillMaxWidth()) { index ->
             val page = TOUR[index]
-            Readable(Modifier.fillMaxSize()) {
-                Column(
-                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Space.large),
-                    verticalArrangement = Arrangement.spacedBy(Space.large, Alignment.CenterVertically),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Box(
-                        Modifier.size(112.dp).clip(RoundedCornerShape(32.dp)).background(p.primaryGradient),
-                        contentAlignment = Alignment.Center,
-                    ) { SIcon(page.icon, null, tint = p.primaryForeground, size = 56.dp) }
-                    SText(page.title, style = Type.pageTitle.copy(textAlign = TextAlign.Center))
-                    SText(page.body, style = Type.body.copy(textAlign = TextAlign.Center), tone = TextTone.Secondary)
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+                // In a short pane, give the explanation priority over decoration.
+                val showIllustration = maxHeight >= 320.dp * LocalDensity.current.fontScale
+                Readable(Modifier.fillMaxSize()) {
+                    Column(
+                        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Space.large),
+                        verticalArrangement = Arrangement.spacedBy(
+                            Space.large,
+                            if (maxHeight < 320.dp * LocalDensity.current.fontScale) Alignment.Top else Alignment.CenterVertically,
+                        ),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        if (showIllustration) Box(
+                            Modifier.size(112.dp).clip(RoundedCornerShape(32.dp)).background(p.primaryGradient),
+                            contentAlignment = Alignment.Center,
+                        ) { SIcon(page.icon, null, tint = p.primaryForeground, size = 56.dp) }
+                        SText(page.title, style = Type.pageTitle.copy(textAlign = TextAlign.Center))
+                        SText(page.body, style = Type.body.copy(textAlign = TextAlign.Center), tone = TextTone.Secondary)
+                    }
                 }
             }
         }
-        Readable {
+        Readable(Modifier.verticalScroll(rememberScrollState())) {
             Column(Modifier.padding(Space.large), verticalArrangement = Arrangement.spacedBy(Space.large), horizontalAlignment = Alignment.CenterHorizontally) {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(Space.small),

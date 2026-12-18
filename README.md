@@ -43,17 +43,30 @@ same Wi-Fi or over mobile data, end-to-end encrypted.
   you asked, what it wrote, and each step with the change or output behind it. Allow or
   decline a step, answer its questions, send the next request, **Stop** it, **Undo
   changes**, **Run** the project, read the files and what changed in them, and start in
-  one of your projects or a folder you name.
+  one of your projects or a folder you name. When the keyboard leaves little room,
+  **Review request** reveals the approval without losing your unfinished message.
   Visual progress appears inside the Code conversation as a page or picture changes.
   Tap **Open website** to use a finished HTML app on your phone. A wide Code screen
   shows the result beside the conversation. You can also save a copy.
-- **Chats:** browse every chat in Sovra's sidebar, search, show older chats, or start a
-  new one.
+- **Agents:** press **Agents** on the Code tab to see every coding agent on the computer:
+  who needs you, what couldn't finish, what is finished and what is still working. Allow or
+  decline a step, answer a question, send a message, stop one, or start another.
+  **Open a project** and **Choose a folder…** look through the folders on the computer, to open
+  one or make a new project in it.
+- **What needs you:** opening the app shows it at the top of the page, with one **Open** button
+  that goes straight to the agent's question or step.
+- **Notifications:** the bell shows the computer's notifications, and the phone can show them
+  as its own. Tap one to go to that agent.
+- **Chats:** browse and search the computer's saved chat list even when its sidebar
+  is closed. On wide screens, history sits beside the conversation; it yields as
+  the window narrows or text grows. Older computers use the sidebar-based list.
 - **Skills:** find a skill and use it directly. Installed plugin workspaces open their own
   interface; chat skills start a message.
 - **More:** every other part of Sovra (Team, Schedules, Models, Settings…) and the pages a
   `/` command opens, such as `/help`, rebuilt as phone screens: text, buttons as rows,
   switches as switches, and a typing bar for text boxes. No pictures of the computer.
+
+Chat shows team progress, helper names, and research or work steps as they update on a compatible computer.
 
 Pull down on Chat, Code, Chats, Skills, More, or the connection page to ask the computer
 for a new view. Settings, the tour, pairing, and an open workspace do not, because a pull
@@ -119,8 +132,13 @@ the [documentation](docs/README.md) for current behavior.
   drops it from the launching intent once read.
 - The phone key is encrypted with an Android Keystore key and excluded from backups and
   device transfer.
-- The app works only while it is open on screen. It cannot wake a closed app or a sleeping
-  computer, and there are no push notifications.
+- Notifications come from your computer over the paired connection, not from a push service.
+  **Turn on notifications** is one switch: Android asks for permission, and the phone stays
+  connected so they arrive with the app closed too. It says so in a quiet notification with a
+  **Stop** button. It uses some battery, Android may delay notifications while the phone
+  sleeps, and no other phone can use Sovra on that computer meanwhile.
+- With it off, what needs you is at the top of the app when you open it, and the app connects
+  only while it is on screen. It cannot wake a sleeping computer.
 - Replies are read from the labels Sovra gives each message, so they show as text with
   Sovra's formatting. Desktops without those labels fall back to the plain text inside the
   conversation.
@@ -197,5 +215,5 @@ connection keeps your draft and never automatically retries a write. The plugin
 template's market example offers candlesticks, volume, a watchlist and notes using
 clearly labelled fictional sample prices.
 
-The native build pins its shared transport in `transport-revision.txt`. CI checks out that
-revision automatically; local builds verify it before generating bindings.
+The native build pins its shared transport in `transport-revision.txt`. Builds verify that
+revision before generating bindings.

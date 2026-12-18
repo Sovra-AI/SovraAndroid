@@ -5,6 +5,8 @@ import ai.sovra.remote.data.Appearance
 import ai.sovra.remote.data.RemoteStore
 import ai.sovra.remote.data.Storage
 import ai.sovra.remote.data.phoneId
+import ai.sovra.remote.notify.Alerts
+import ai.sovra.remote.notify.PhoneNotifier
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -27,6 +29,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import java.text.DateFormat
 import java.util.Date
 
@@ -43,8 +47,35 @@ private fun SettingRow(title: String, detail: String? = null, trailing: @Composa
     }
 }
 
+/** One switch, what it does now, and what it costs. */
 @Composable
-fun SettingsScreen(store: RemoteStore, storage: Storage, onDone: () -> Unit, onForgotten: () -> Unit, onTour: () -> Unit) {
+private fun NotificationsCard(notifications: NotificationSwitch, blocked: Boolean) {
+    val p = LocalPalette.current
+    Card {
+        SettingRow(
+            "Notifications",
+            when (notifications.alerts) {
+                Alerts.Off -> "Off. You see what needs you when you open Sovra."
+                Alerts.WhileOpen -> "Now only while Sovra is open."
+                Alerts.Always -> "On, also when Sovra is closed."
+            },
+        ) {
+            Switch(
+                notifications.alerts == Alerts.Always, notifications.turn,
+                Modifier.semantics { contentDescription = "Notifications" },
+                colors = SwitchDefaults.colors(checkedTrackColor = p.primary, uncheckedTrackColor = p.hover),
+            )
+        }
+        SText(NOTIFICATIONS_COST, style = Type.caption, tone = TextTone.Muted)
+        if (notifications.alerts == Alerts.Always) {
+            SText("Your computer must be awake, and Android may delay them while the phone sleeps. After restarting the phone, open Sovra once.", style = Type.caption, tone = TextTone.Muted)
+        }
+        if (blocked) SText("Android is blocking notifications from Sovra. Turn them on here to allow them.", style = Type.caption, tone = TextTone.Danger)
+    }
+}
+
+@Composable
+fun SettingsScreen(store: RemoteStore, storage: Storage, onDone: () -> Unit, onForgotten: () -> Unit, onTour: () -> Unit, notifier: PhoneNotifier? = null) {
     val state by store.state.collectAsState()
     val p = LocalPalette.current
     var advanced by remember { mutableStateOf(false) }
@@ -54,7 +85,7 @@ fun SettingsScreen(store: RemoteStore, storage: Storage, onDone: () -> Unit, onF
     // Connection options apply on the next connection.
     val toggle: (ai.sovra.remote.data.Preferences) -> Unit = {
         store.setPreferences(it)
-        store.stopLive()
+        store.reconnect()
     }
 
     Readable(Modifier.fillMaxSize().background(p.canvas).safeDrawingPadding()) {
@@ -81,6 +112,10 @@ fun SettingsScreen(store: RemoteStore, storage: Storage, onDone: () -> Unit, onF
                 } else {
                     SText("None yet.", tone = TextTone.Secondary)
                 }
+            }
+            if (state.desktop != null && notifier != null) {
+                val notifications = rememberNotificationSwitch(store, notifier)
+                NotificationsCard(notifications, blocked = preferences.keepConnected && notifications.alerts == Alerts.Off)
             }
             Card {
                 SText("Appearance", style = Type.sectionTitle)

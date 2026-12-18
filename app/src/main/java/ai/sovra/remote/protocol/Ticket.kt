@@ -24,7 +24,8 @@ class PairingTicket(val address: PeerAddress, val secret: String) {
 }
 
 /** `application/x-www-form-urlencoded` decoding, as Rust's `url::Url::query_pairs`. */
-private fun formDecode(text: String): String? = runCatching { URLDecoder.decode(text, Charsets.UTF_8) }.getOrNull()
+// The overload taking a `Charset` needs Android 13; on older phones every link looked unreadable.
+private fun formDecode(text: String): String? = runCatching { URLDecoder.decode(text, "UTF-8") }.getOrNull()
 
 private fun isPort(text: String): Boolean = Regex("^\\d{1,5}$").matches(text) && text.toInt() in 0..65535
 

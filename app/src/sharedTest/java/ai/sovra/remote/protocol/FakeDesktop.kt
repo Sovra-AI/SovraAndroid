@@ -6,6 +6,7 @@
 package ai.sovra.remote.protocol
 
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -33,8 +34,11 @@ class FakeDesktop {
     /** A computer that names each view and answers "unchanged"; false is an older one. */
     var namesViews = false
     var unchangedReplies = 0
-    val generation = nonce()
+    var generation = nonce()
+    /** Null models a desktop predating records; otherwise replies by query kind. */
+    var records: Map<String, JsonElement>? = null
     val elements = mutableListOf<UiElement>()
+    var chatSession: String? = null
     var revision = 1
     val delivered = mutableListOf<Input>()
     /** Execute the next request with this action, then lose its reply. */
@@ -57,6 +61,8 @@ class FakeDesktop {
     fun closeConnections() = connections.forEach { it.close() }
     var onRead: ((JsonObject) -> JsonObject?)? = null
     var onDeliver: ((Input) -> Unit)? = null
+    /** Answers one coding agent request: null takes it, words refuse it. Unset is an older computer. */
+    var onAgent: ((JsonObject) -> String?)? = null
 
     fun element(target: String, label: String?, role: String?, y: Double = 0.0, visible: Boolean = true): UiElement {
         val element = UiElement(target, label, role, visible, false, null, null, null, Bounds(0.0, y, 100.0, 20.0))
@@ -120,8 +126,10 @@ class FakeDesktop {
             if (closed) throw TransportFailure(TransportFailureKind.Closed, "closed")
             val request = kotlinx.serialization.json.Json.parseToJsonElement(json).jsonObject
             val operation = request["operation"]!!.jsonObject
+            val op = operation["op"]!!.jsonPrimitive.content
             val action = (operation["request"] as? JsonObject)?.get("action")?.jsonPrimitive?.content
-            requests += if (action != null) "control:$action" else operation["op"]!!.jsonPrimitive.content
+                ?: (operation["query"] as? JsonObject)?.get("kind")?.jsonPrimitive?.content
+            requests += if (action != null) "$op:$action" else op
             if (action != null) sequences += operation["sequence"]!!.jsonPrimitive.int
             if (operation["op"]!!.jsonPrimitive.content == "disconnect" && paired) {
                 paired = false
@@ -130,7 +138,7 @@ class FakeDesktop {
                 throw TransportFailure(TransportFailureKind.Closed, "revoked")
             }
             val reply = handle(request)
-            if (dropReplyFor != null && action == dropReplyFor) {
+            if (dropReplyFor != null && (action ?: operation["op"]!!.jsonPrimitive.content) == dropReplyFor) {
                 dropReplyFor = null
                 closed = true
                 throw TransportFailure(TransportFailureKind.Timeout, "lost")
@@ -164,16 +172,23 @@ class FakeDesktop {
                     address?.let { put("address", it.toJson()) }
                 }
             }
+            // A server predating `data` cannot decode it and never consumes a sequence.
+            if (op["op"]!!.jsonPrimitive.content == "data" && records == null && onRead == null) return error("invalid_request")
             val current = session
             val sequence = op["sequence"]!!.jsonPrimitive.int
             if (current == null || op["generation"]!!.jsonPrimitive.content != current.first ||
                 op["session"]!!.jsonPrimitive.content != current.second || sequence != current.third
             ) return error("stale_session")
             session = current.copy(third = current.third + 1)
-            // This fixture models older desktops, which explicitly reject the data operation.
             if (op["op"]!!.jsonPrimitive.content == "data") {
-                val value = onRead?.invoke(op["query"]!!.jsonObject) ?: return error("invalid_request")
+                val kind = op["query"]!!.jsonObject["kind"]!!.jsonPrimitive.content
+                val value = onRead?.invoke(op["query"]!!.jsonObject) ?: records?.get(kind) ?: return error("invalid_request")
                 return buildJsonObject { put("status", "result"); put("value", value) }
+            }
+            if (op["op"]!!.jsonPrimitive.content == "agent") {
+                val answer = onAgent ?: return error("invalid_request")
+                answer(op["request"]!!.jsonObject)?.let { return error("stale_observation", it) }
+                return buildJsonObject { put("status", "result"); put("value", buildJsonObject { put("accepted", true) }) }
             }
             val action = op["request"]!!.jsonObject
             return when (action["action"]!!.jsonPrimitive.content) {
@@ -188,6 +203,7 @@ class FakeDesktop {
                             put("elements", JsonArray(elements.map(::elementJson)))
                             put("total", elements.size); put("truncated", false); put("appearance", "dark")
                             put("interface_scale_percent", 100); put("revision", "r$revision")
+                            chatSession?.let { put("chat_session", it) }
                             if (namesViews) put("view", "v$revision")
                         })
                     }

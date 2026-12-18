@@ -15,6 +15,23 @@ private fun compact(text: String) = Json.parseToJsonElement(text).toString()
 
 class ProtocolTest {
     @Test
+    fun teamProgressIsVisibleBeforeAnyHelperHasWritten() {
+        val snapshot = checkNotNull(parseInspect(Json.parseToJsonElement(fixture("chat-activity-inspect.json"))))
+        val (board, reply) = transcript(snapshot).messages
+        assertEquals("team-board", board.id)
+        assertEquals("", board.text)
+        assertEquals(ActivityRow("Priya", "Working", "Researcher"), board.activityCards.single().rows.single())
+        assertEquals(ChatSpeaker("Priya", "Researcher"), reply.speaker)
+        val scrolled = snapshot.copy(elements = snapshot.elements.filter { it.messageId != board.id })
+        assertEquals(board, transcript(scrolled).messages.last())
+        val older = snapshot.copy(
+            elements = snapshot.elements.map { it.copy(activityCards = emptyList()) },
+            liveTeam = null,
+        )
+        assertEquals(listOf("priya-reply"), transcript(older).messages.map { it.id })
+    }
+
+    @Test
     fun onlyTheNewFileInThisChatOpens() {
         val file = ChatAttachment("found-file-2", "Notes.odt", "application/octet-stream")
         val messages = listOf(Message("1", true, "Open Notes.odt", listOf(file)))
@@ -99,6 +116,10 @@ class ProtocolTest {
         assertEquals(
             compact(fixture("inspect-request.json")),
             encodeRequest(RemoteOperation.Control("01".repeat(32), "03".repeat(32), 1, null, UiRequest.Inspect)),
+        )
+        assertEquals(
+            compact(fixture("data-request.json")),
+            encodeRequest(RemoteOperation.Data("01".repeat(32), "03".repeat(32), 2, DataQuery.Messages("chat-42", 150, 50).toJson())),
         )
     }
 

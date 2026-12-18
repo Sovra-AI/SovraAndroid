@@ -1,13 +1,18 @@
 /*
  * App-wide remote-control state. Owns one RemoteClient for the paired computer,
- * refreshes only while the remote screen is in the foreground (the desktop keeps an idle
- * connection for 90 s, and the contract forbids polling while suspended), remembers where
+ * refreshes the view only while the remote screen is in the foreground (the desktop keeps an
+ * idle connection for 90 s, and the contract forbids polling while suspended), reads only
+ * the notifications while the person asked to stay connected in the background, remembers where
  * the computer says it is after every Hello, and maps each desktop error to its own
  * recovery path.
  */
 package ai.sovra.remote.data
 
+import ai.sovra.remote.protocol.AgentRequest
 import ai.sovra.remote.protocol.ErrorCode
+import ai.sovra.remote.protocol.ChatList
+import ai.sovra.remote.protocol.MAX_DATA_PAGE
+import ai.sovra.remote.protocol.FolderListing
 import ai.sovra.remote.protocol.InspectResult
 import ai.sovra.remote.protocol.Intent
 import ai.sovra.remote.protocol.Outcome
@@ -54,6 +59,10 @@ data class RemoteState(
     val disconnecting: Boolean = false,
     /** Sovra's `/` skills, refreshed from the paired computer (null until loaded). */
     val skills: List<Skill>? = null,
+    /** Retained across transient failures; null for computers without records support. */
+    val chats: ChatList? = null,
+    val hasReadChats: Boolean = false,
+    val chatsError: String? = null,
     val preferences: Preferences = Preferences(),
     /** Live progress while connecting or retrying; null once connected. */
     val progress: ConnectionProgress? = null,
@@ -81,14 +90,30 @@ class RemoteStore(private val storage: Storage, private val factory: TransportFa
     private val _state = MutableStateFlow(RemoteState())
     val state: StateFlow<RemoteState> = _state
 
-    private var client: RemoteClient? = null
+    private val connection = OnlyOne { RemoteClient(factory(_state.value.preferences.reach), _state.value.desktop?.address) }
+    private val client get() = connection.current
     private var timer: Job? = null
-    private var live = false
+
+    /** The remote screen is showing. */
+    private var foreground = false
+
+    /** The person asked to stay connected, and the service that does it is running. */
+    private var kept = false
+    private val live get() = foreground || kept
+
+    /** The computer's coding agents and its notifications. */
+    val agents = AgentCenter()
+
+    /** The paired computer was forgotten or replaced: drop what was shown of it. */
+    var onComputerGone: (() -> Unit)? = null
 
     /** The endpoint being closed after the screen was left; a new try waits for it, so the close can never land on the connection that replaces it. */
     private var closing: Job? = null
     private var fetchingSkills: Deferred<Boolean>? = null
     private val backoff = Backoff()
+
+    /** Nobody is looking: give an unreachable computer much longer between tries. */
+    private val keptBackoff = Backoff(KEPT_MS, KEPT_MAX_MS)
 
     init {
         val desktop = storage.loadDesktop()
@@ -108,11 +133,7 @@ class RemoteStore(private val storage: Storage, private val factory: TransportFa
         else -> Phase.Connected
     }
 
-    private suspend fun ensureClient(): RemoteClient? {
-        client?.let { return it }
-        val transport = factory(_state.value.preferences.reach)
-        return RemoteClient(transport, _state.value.desktop?.address).also { client = it }
-    }
+    private suspend fun ensureClient(): RemoteClient = connection.get()
 
     /**
      * The computer moved (another network, another relay): remember where it is now, so
@@ -127,8 +148,7 @@ class RemoteStore(private val storage: Storage, private val factory: TransportFa
     }
 
     private suspend fun resetClient() {
-        val old = client
-        client = null
+        val old = connection.take()
         fetchingSkills = null
         _state.update { it.copy(skills = null) }
         runCatching { old?.close() }
@@ -175,13 +195,18 @@ class RemoteStore(private val storage: Storage, private val factory: TransportFa
         runCatching { remote.close() }
         if (result is Outcome.Failed) return result
         resetClient()
+        if (_state.value.desktop?.address?.device?.let { it != (result as Outcome.Ok).value.device } == true) {
+            agents.reset()
+            onComputerGone?.invoke()
+        }
         val desktop = SavedDesktop((result as Outcome.Ok).value, desktopName.trim().ifEmpty { "My computer" }, System.currentTimeMillis())
         if (!storage.saveDesktop(desktop)) {
             return fail(ErrorCode.StorageUnavailable, "Your computer paired this phone, but it could not be remembered. Pair again before closing the app.")
         }
         backoff.reset()
         _state.update {
-            it.copy(desktop = desktop, phase = Phase.Connecting, detail = null, skills = null, notice = Notice(Tone.Success, "Connected to ${desktop.name}."))
+            it.copy(desktop = desktop, phase = Phase.Connecting, detail = null, skills = null, chats = null, hasReadChats = false, chatsError = null,
+                notice = Notice(Tone.Success, "Connected to ${desktop.name}."))
         }
         return Outcome.Ok(Unit)
     }
@@ -197,7 +222,7 @@ class RemoteStore(private val storage: Storage, private val factory: TransportFa
     /** Chat and Chats both come from the latest look at the computer. */
     suspend fun pullConversation() = pullScreen()
 
-    suspend fun pullChats() = pullScreen()
+    suspend fun pullChats() { pullScreen(); fetchChats() }
 
     /** Skills: read the catalogue again, including workspaces installed since the last look. */
     suspend fun pullSkills() {
@@ -207,10 +232,7 @@ class RemoteStore(private val storage: Storage, private val factory: TransportFa
     /** Connection: skip the wait and try again, including after the computer forgot this phone. */
     suspend fun pullConnection() {
         if (_state.value.desktop == null) return
-        if (!live) {
-            live = true
-            backoff.reset()
-        }
+        foreground = true // pulling on the screen means it is showing
         if (_state.value.phase == Phase.Revoked || _state.value.phase == Phase.Incompatible) {
             _state.update { it.copy(phase = Phase.Connecting) }
         }
@@ -224,6 +246,7 @@ class RemoteStore(private val storage: Storage, private val factory: TransportFa
         if (_state.value.desktop == null) return
         closing?.join()
         closing = null
+        if (!foreground && kept) return refreshKept()
         val reconnecting = client?.connected != true
         if (reconnecting) reaching(if (client == null) ConnectionProgress.Step.Starting else ConnectionProgress.Step.Reaching)
         val remote = try {
@@ -232,7 +255,7 @@ class RemoteStore(private val storage: Storage, private val factory: TransportFa
             _state.update { it.copy(phase = Phase.Unreachable, detail = error.message) }
             retryLater()
             return
-        } ?: return
+        }
         if (reconnecting) reaching(ConnectionProgress.Step.Reaching)
         val view = remote.inspect()
         if (client !== remote || _state.value.desktop == null || _state.value.disconnecting) return
@@ -246,6 +269,7 @@ class RemoteStore(private val storage: Storage, private val factory: TransportFa
                     )
                 }
                 follow(remote.address)
+                scope.launch { agents.poll(remote) }
                 schedule(_state.value.preferences.refreshMs)
             }
             is Outcome.Failed -> {
@@ -267,9 +291,42 @@ class RemoteStore(private val storage: Storage, private val factory: TransportFa
         }
     }
 
+    /** The app is closed and the person asked to stay connected: only the notifications are read. */
+    private suspend fun refreshKept() {
+        val remote = runCatching { ensureClient() }.getOrNull()
+        val result = if (remote == null) fail(ErrorCode.Unreachable, "Could not start a secure connection.") else agents.pollInbox(remote)
+        if (foreground || _state.value.desktop == null || _state.value.disconnecting) return // the screen came back and has its own refresh, or the phone was disconnected
+        when (result) {
+            is Outcome.Ok -> {
+                keptBackoff.reset()
+                _state.update { it.copy(phase = Phase.Connected, detail = null, progress = null, route = remote?.route) }
+                follow(remote?.address)
+                schedule(if (agents.state.value.inboxTooOld) KEPT_MAX_MS else KEPT_MS)
+            }
+            is Outcome.Failed -> {
+                if (result.code == ErrorCode.NotPaired) return clearPairing(confirmed = true)
+                val phase = phaseFor(result.code)
+                _state.update { it.copy(phase = if (phase == Phase.Connected) it.phase else phase, detail = result.message) }
+                if (phase == Phase.Revoked || phase == Phase.Incompatible) return // needs the person
+                if (result.code == ErrorCode.Unreachable) resetClient()
+                schedule(keptBackoff.next())
+            }
+        }
+    }
+
+    /** Hold the connection while the app is closed. Owned by `KeepConnectedService`. */
+    fun keepLive(on: Boolean) {
+        if (kept == on) return
+        kept = on
+        if (foreground) return
+        keptBackoff.reset()
+        if (on) scope.launch { refresh() } else shut()
+    }
+
     fun startLive() {
-        if (live) return
-        live = true
+        if (foreground) return
+        foreground = true
+        timer?.cancel()
         backoff.reset()
         // The old session ended when the screen was left: say so until a new one answers.
         _state.update { it.copy(progress = null, phase = if (it.phase == Phase.Connected) Phase.Connecting else it.phase) }
@@ -281,7 +338,7 @@ class RemoteStore(private val storage: Storage, private val factory: TransportFa
      * itself (the computer said it does not know this phone, or needs an update).
      */
     fun retryNow() {
-        if (!live) return startLive()
+        if (!foreground) return startLive()
         val progress = _state.value.progress
         if (progress != null && progress.step != ConnectionProgress.Step.Waiting) return // a try is already running
         _state.update { if (it.phase == Phase.Revoked || it.phase == Phase.Incompatible) it.copy(phase = Phase.Connecting) else it }
@@ -292,10 +349,26 @@ class RemoteStore(private val storage: Storage, private val factory: TransportFa
     }
 
     fun stopLive() {
-        live = false
+        if (!foreground && kept) return
+        foreground = false
+        if (!kept) return shut()
+        _state.update { it.copy(progress = null) }
+        schedule(KEPT_MS)
+    }
+
+    /** Connection options changed: the next connection uses them. */
+    fun reconnect() {
+        stopLive()
+        if (kept) scope.launch {
+            resetClient()
+            refresh()
+        }
+    }
+
+    private fun shut() {
         timer?.cancel()
         timer = null
-        // Leaving the foreground closes the endpoint: no background traffic.
+        // Leaving closes the endpoint: no background traffic unless it was asked for.
         val earlier = closing
         closing = scope.launch {
             earlier?.join()
@@ -338,6 +411,27 @@ class RemoteStore(private val storage: Storage, private val factory: TransportFa
     suspend fun fetchOutput(chat: String, item: SavedOutput): Outcome<ByteArray> =
         client?.fetchOutput(chat, item) ?: fail(ErrorCode.Unreachable, "Reconnect to open your result.")
 
+    /** Ask one coding agent for something. Refusals ("That was already answered.") show as a notice. */
+    suspend fun agent(request: AgentRequest): Boolean {
+        val result = ask(request)
+        if (result is Outcome.Failed && phaseFor(result.code) == Phase.Connected) {
+            _state.update { it.copy(notice = Notice(Tone.Warning, result.message)) }
+        }
+        return result is Outcome.Ok
+    }
+
+    /** The same, for a screen that says itself why it did not work. */
+    suspend fun ask(request: AgentRequest): Outcome<Unit> = scope.async {
+        val remote = runCatching { ensureClient() }.getOrNull()
+            ?: return@async fail(ErrorCode.Unreachable, "Your computer is not reachable right now.")
+        val result = agents.act(remote, request)
+        scope.launch { refresh() }
+        result
+    }.await()
+
+    suspend fun folders(path: String?): Outcome<FolderListing> =
+        runCatching { ensureClient() }.getOrNull()?.folders(path) ?: fail(ErrorCode.Unreachable, "Your computer is not reachable right now.")
+
     suspend fun perform(task: suspend (RemoteClient) -> Outcome<*>): Boolean = run { task(it) } is Outcome.Ok
 
     suspend fun send(text: String, attachmentChat: String? = null): Boolean = scope.async { sendHere(text, attachmentChat) }.await()
@@ -374,8 +468,7 @@ class RemoteStore(private val storage: Storage, private val factory: TransportFa
 
     /** Open the installed workspace through the existing paired connection. */
     suspend fun openWorkspace(plugin: String): Outcome<ai.sovra.remote.protocol.PluginWorkspace> = try {
-        ensureClient()?.openWorkspace(plugin)
-            ?: fail(ErrorCode.Unreachable, "Your computer is unavailable. Your saved workspace is kept.")
+        ensureClient().openWorkspace(plugin)
     } catch (error: kotlinx.coroutines.CancellationException) { throw error }
     catch (_: Exception) { ai.sovra.remote.protocol.fail(ai.sovra.remote.protocol.ErrorCode.Unreachable, "Your computer is unavailable. Your saved workspace is kept.") }
 
@@ -393,6 +486,24 @@ class RemoteStore(private val storage: Storage, private val factory: TransportFa
     }
 
     suspend fun closeWorkspace(id: Long) { client?.closeWorkspace(id) }
+
+    /** A quiet history read: never opens the sidebar or changes its search/filter. */
+    suspend fun fetchChats() {
+        val computer = _state.value.desktop?.address?.device ?: return
+        val remote = try { ensureClient() }
+        catch (error: kotlinx.coroutines.CancellationException) { throw error }
+        catch (_: Exception) { return }
+        val result = remote.chats(MAX_DATA_PAGE)
+        // A response from a previous pairing must not repopulate a forgotten computer.
+        if (client !== remote || _state.value.desktop?.address?.device != computer) return
+        when (result) {
+            is Outcome.Ok -> _state.update { it.copy(chats = result.value, hasReadChats = true, chatsError = null) }
+            is Outcome.Failed -> _state.update {
+                if (remote.readsRecords == false) it.copy(chats = null, hasReadChats = true, chatsError = null)
+                else it.copy(hasReadChats = true, chatsError = result.message)
+            }
+        }
+    }
 
     suspend fun fetchSkills(force: Boolean = false): Boolean {
         if (_state.value.skills != null && !force) return true
@@ -425,7 +536,7 @@ class RemoteStore(private val storage: Storage, private val factory: TransportFa
         try {
             closing?.join()
             val confirmed = try {
-                ensureClient()?.disconnectPhone() == true
+                ensureClient().disconnectPhone() == true
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -438,8 +549,13 @@ class RemoteStore(private val storage: Storage, private val factory: TransportFa
     }
 
     private fun clearPairing(confirmed: Boolean) {
-        stopLive()
+        foreground = false
+        kept = false
+        shut()
         storage.deleteDesktop()
+        setPreferences(_state.value.preferences.copy(keepConnected = false))
+        agents.reset()
+        onComputerGone?.invoke()
         _state.update {
             RemoteState(
                 phase = Phase.Unpaired, preferences = it.preferences,
@@ -465,4 +581,10 @@ class RemoteStore(private val storage: Storage, private val factory: TransportFa
     fun setNotice(notice: Notice?) = _state.update { it.copy(notice = notice) }
 
     fun launch(block: suspend CoroutineScope.() -> Unit) = scope.launch(block = block)
+
+    private companion object {
+        /** Well inside the 90 s after which the computer closes an idle connection. */
+        const val KEPT_MS = 20_000L
+        const val KEPT_MAX_MS = 10 * 60_000L
+    }
 }

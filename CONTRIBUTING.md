@@ -73,10 +73,9 @@ before `main` moves.
 
 Do not force-push `main`.
 
-## Continuous integration
+## Tests run locally
 
-[.github/workflows/ci.yml](.github/workflows/ci.yml) runs on every pull request and push
-to `main`: it checks out SovraiOS for the shared Rust crate, builds it, runs
-`./gradlew :app:testDebugUnitTest`, and builds the debug app. CI must be green. It does not
-run `./gradlew :app:connectedDebugAndroidTest`, which needs a device or emulator, so say in
-the pull request which one you used for UI changes.
+There is no GitHub pipeline. Before merging, run `./gradlew :app:testDebugUnitTest` and
+build the debug app, then open that build paired with a local Sovra and try the change. A
+UI change also needs `./gradlew :app:connectedDebugAndroidTest` on a device or emulator.
+Say in the pull request what you ran and on which device.

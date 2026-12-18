@@ -10,6 +10,9 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
+import android.os.ParcelFileDescriptor
+import android.provider.Settings
+import android.view.Surface
 import android.view.View
 import android.view.ViewGroup
 import android.view.inspector.WindowInspector
@@ -59,7 +62,21 @@ class WorkspaceContinuityTest {
                 }
             }
         }
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        fun shell(command: String) {
+            ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(command)).use { it.readBytes() }
+        }
+        val originalAutoRotation = Settings.System.getInt(activity.contentResolver, Settings.System.ACCELEROMETER_ROTATION, 0)
+        val originalRotation = Settings.System.getInt(activity.contentResolver, Settings.System.USER_ROTATION, 0)
+        val initialRotation = activity.window.decorView.display.rotation
+        val quarterTurn = initialRotation == Surface.ROTATION_90 || initialRotation == Surface.ROTATION_270
+        val naturalLandscape = (activity.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) != quarterTurn
         try {
+            // Let the matrix's actual display profile choose its starting orientation.
+            // A portrait request would keep compact screens in portrait and prevent the
+            // display rotation below from delivering a real Activity configuration change.
+            compose.runOnUiThread { activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
+            shell("settings put system accelerometer_rotation 0")
             compose.waitUntil(15_000) { browser() != null }
             val original = checkNotNull(browser())
             compose.waitUntil(15_000) { script(original, "document.getElementById('notes') !== null") == "true" }
@@ -71,11 +88,12 @@ class WorkspaceContinuityTest {
             }
             assertEquals("\"Unfinished trading note\"", script(original, "document.getElementById('notes').value"))
             val baseline = script(original, "JSON.stringify({text:document.getElementById('notes').value,focus:document.activeElement.id,scroll:scrollY})")
-            for ((orientation, expected) in listOf(
-                ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE to Configuration.ORIENTATION_LANDSCAPE,
-                ActivityInfo.SCREEN_ORIENTATION_PORTRAIT to Configuration.ORIENTATION_PORTRAIT,
-            )) {
-                compose.runOnUiThread { activity.requestedOrientation = orientation }
+            for (expected in listOf(Configuration.ORIENTATION_LANDSCAPE, Configuration.ORIENTATION_PORTRAIT)) {
+                val landscape = expected == Configuration.ORIENTATION_LANDSCAPE
+                val rotation = if (landscape == naturalLandscape) Surface.ROTATION_0 else Surface.ROTATION_90
+                shell("settings put system user_rotation $rotation")
+                shell("cmd window user-rotation -d 0 lock $rotation")
+                compose.waitUntil(15_000) { compose.activity.window.decorView.display.rotation == rotation }
                 compose.waitUntil(15_000) { compose.activity.resources.configuration.orientation == expected }
                 compose.waitForIdle()
                 assertSame("Rotation must retain the Activity hosting the workspace", activity, compose.activity)
@@ -89,6 +107,9 @@ class WorkspaceContinuityTest {
                 }
             }
         } finally {
+            shell("settings put system user_rotation $originalRotation")
+            shell("settings put system accelerometer_rotation $originalAutoRotation")
+            shell(if (originalAutoRotation == 1) "cmd window user-rotation -d 0 free" else "cmd window user-rotation -d 0 lock $originalRotation")
             compose.runOnUiThread { activity.setContent {}; store.stopLive() }
             context.getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear().commit()
             control.deleteRecursively()

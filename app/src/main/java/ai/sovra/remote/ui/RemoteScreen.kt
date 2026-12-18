@@ -1,5 +1,5 @@
 /*
- * The remote screen: four tabs — Chat, Chats, Skills and More — over Sovra on the paired
+ * The remote screen: five tabs — Chat, Code, Chats, Skills and More — over Sovra on the paired
  * computer, as a bottom bar on phones and a side rail on tablets and in landscape. Every
  * tap becomes a real, revision-guarded action there.
  */
@@ -15,6 +15,11 @@ import ai.sovra.remote.data.describeProblem
 import ai.sovra.remote.data.developerLog
 import ai.sovra.remote.data.routeLabel
 import ai.sovra.remote.data.showConnectionCard
+import ai.sovra.remote.notify.Alerts
+import ai.sovra.remote.notify.KeepConnectedService
+import ai.sovra.remote.notify.NoticeLink
+import ai.sovra.remote.notify.PhoneNotifier
+import ai.sovra.remote.notify.waitingForYou
 import ai.sovra.remote.protocol.ErrorCode
 import ai.sovra.remote.protocol.Intent
 import ai.sovra.remote.protocol.NEW_CHAT_LABEL
@@ -34,10 +39,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -46,9 +51,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -71,6 +75,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
@@ -79,6 +85,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.delay
 
@@ -104,13 +111,47 @@ enum class Tab(val label: String, val icon: ImageVector) {
     More("More", SovraIcons.More),
 }
 
+/** A page that covers the tabs until Back: every agent, or the computer's bell. */
+enum class Over { Agents, Bell }
+
 private const val QUIET_NOTICE_MS = 5000L
 private const val SKILL_PAGE_GRACE_MS = 15_000L
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun RemoteScreen(store: RemoteStore, onSettings: () -> Unit, onUnpaired: () -> Unit, startTab: Tab = Tab.Chat) {
+fun RemoteScreen(
+    store: RemoteStore,
+    onSettings: () -> Unit,
+    onUnpaired: () -> Unit,
+    startTab: Tab = Tab.Chat,
+    /** Shows the computer's notifications on this phone; tests and the gallery go without. */
+    notifier: PhoneNotifier? = null,
+    /** The notification that was just tapped. */
+    notice: NoticeLink? = null,
+    onNoticeUsed: () -> Unit = {},
+    startOver: Over? = null,
+) {
     val state by store.state.collectAsState()
+    val agents by store.agents.state.collectAsState()
+    var over by rememberSaveable { mutableStateOf(startOver) }
+    // What a tapped notification was about, outlined in its list.
+    var focus by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(notice) {
+        val link = notice ?: return@LaunchedEffect
+        over = if (link.agent != null) Over.Agents else Over.Bell
+        focus = link.agent ?: link.key
+        onNoticeUsed()
+    }
+    val context = LocalContext.current
+    val notifications = notifier?.let { rememberNotificationSwitch(store, it) }
+    // Notifications are on: the service that stays connected starts while the app is on screen, as
+    // Android requires, and starts again after it ended for a computer that needed the person.
+    val stay = notifications?.alerts == Alerts.Always && state.phase != Phase.Unpaired && state.phase != Phase.Revoked && state.phase != Phase.Incompatible
+    LaunchedEffect(stay, notifications?.alerts) {
+        if (stay) KeepConnectedService.match(context, true)
+        // Blocked in Android's settings since: staying connected would only cost battery.
+        else if (notifications?.alerts == Alerts.Off) KeepConnectedService.match(context, false)
+    }
     val p = LocalPalette.current
     var tab by rememberSaveable { mutableStateOf(startTab) }
     // What the phone last opened (a More row or a `/` skill), for pages that do not name themselves.
@@ -156,6 +197,27 @@ fun RemoteScreen(store: RemoteStore, onSettings: () -> Unit, onUnpaired: () -> U
         store.setNotice(null)
     }
 
+    // No alert for what is being looked at: the bell shows everything, the Agents page every
+    // agent, and the Code tab the agent it has open.
+    if (notifier != null) {
+        val codeSession = if (tab == Tab.Code && over == null) state.snapshot?.codeSession else null
+        LifecycleStartEffect(notifier, over, codeSession) {
+            notifier.onScreen = { item ->
+                when (over) {
+                    Over.Bell -> true
+                    Over.Agents -> item.agent != null
+                    null -> item.agent != null && item.agent == codeSession
+                }
+            }
+            onStopOrDispose { notifier.onScreen = { false } }
+        }
+    }
+
+    // What needs the person, on whichever page they land; the pages over the tabs show it themselves.
+    val told = notifier?.told?.collectAsState()?.value
+    val waiting = if (notifier == null || over != null) emptyList()
+    else waitingForYou(agents.inbox, agents.board, told) { it.agent != null && tab == Tab.Code && it.agent == state.snapshot?.codeSession }
+
     val snapshot = state.snapshot
     val live = state.phase == Phase.Connected && snapshot != null
     // Nothing from the computer to show, or a problem only the person can fix: the connection
@@ -171,15 +233,15 @@ fun RemoteScreen(store: RemoteStore, onSettings: () -> Unit, onUnpaired: () -> U
     var wasOnCode by remember { mutableStateOf(onCode) }
     val follow = onCode && !wasOnCode && tab == Tab.Chat
     LaunchedEffect(onCode) {
-        if (follow) tab = Tab.Code
+        if (follow && over == null) tab = Tab.Code
         wasOnCode = onCode
     }
 
     // The Chat tab always shows Sovra's chat: bring it up on the computer when another page
     // is open. Once per visit, so a failure is reported instead of retried in a loop.
     var tried by remember { mutableStateOf(false) }
-    LaunchedEffect(tab, live, hasComposer, state.working, follow) {
-        if (tab != Tab.Chat || hasComposer || follow) {
+    LaunchedEffect(tab, over, live, hasComposer, state.working, follow) {
+        if (tab != Tab.Chat || over != null || hasComposer || follow) {
             tried = false
             return@LaunchedEffect
         }
@@ -222,142 +284,221 @@ fun RemoteScreen(store: RemoteStore, onSettings: () -> Unit, onUnpaired: () -> U
         }
     }
 
-    val wide = isWide()
     val keyboard = WindowInsets.isImeVisible
-    val select: (Tab) -> Unit = { tab = it }
+    val select: (Tab) -> Unit = { tab = it; over = null; focus = null }
+    val close: () -> Unit = { over = null; focus = null }
+    val shownTab = if (over == Over.Agents) Tab.Code else tab
+    val openSavedChat: (String) -> Unit = { title ->
+        store.launch {
+            if (store.perform { openConversation(it, title) }) {
+                tab = Tab.Chat
+                store.fetchChats()
+            }
+        }
+    }
 
-    Row(Modifier.fillMaxSize().background(p.canvas)) {
-        if (wide && !blocked) NavRail(tab, select, Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Start + WindowInsetsSides.Vertical)))
-        Column(
-            Modifier
-                .weight(1f)
-                .fillMaxHeight()
-                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.End + if (wide) WindowInsetsSides.Bottom else WindowInsetsSides.Start))
-                .imePadding(),
-        ) {
-            Readable(Modifier.weight(1f), maxWidth = if (tab == Tab.Code) Layout.readable * 2 else Layout.readable) {
-                Column(
-                    Modifier.fillMaxSize().padding(horizontal = Space.medium, vertical = Space.small),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    TopBar(
-                        name = state.desktop?.name ?: "Your computer",
-                        current = when {
-                            state.phase == Phase.Connected -> status(Phase.Connected).copy(label = routeLabel(state.route))
-                            state.progress?.let { it.step != ConnectionProgress.Step.Waiting } == true &&
-                                (state.phase == Phase.Connecting || state.phase == Phase.Unreachable) -> status(Phase.Connecting)
-                            else -> status(state.phase)
-                        },
-                        working = state.working,
-                        onNewChat = if (live && (tab == Tab.Chat || tab == Tab.Chats)) newChat else null,
-                        newChatEnabled = !busy,
-                        onSettings = onSettings,
-                    )
+    // Measure the usable pane after cutouts and system bars, including when the
+    // connection page hides navigation. Keep the content at the same composition
+    // position across rail changes so an unfinished message survives resizing.
+    BoxWithConstraints(Modifier.fillMaxSize().background(p.canvas).safeDrawingPadding()) {
+        val wide = maxWidth >= Layout.WIDE.dp
+        val tightKeyboard = keyboard && maxHeight < Layout.control * 5
+        val fontScale = LocalDensity.current.fontScale
+        val historyWidth = Layout.history * fontScale.coerceIn(1f, 1.5f)
+        val conversationMinimum = Layout.conversationMinimum * fontScale.coerceIn(1f, 1.25f)
+        val showHistory = tab == Tab.Chat && snapshot != null && !blocked &&
+            maxWidth >= Layout.navigationRail + Space.hair + Space.medium * 3 + historyWidth + conversationMinimum &&
+            maxHeight >= Layout.control * 5
+        LaunchedEffect(showHistory || tab == Tab.Chats, live) {
+            if (!live || !(showHistory || tab == Tab.Chats)) return@LaunchedEffect
+            while (true) {
+                store.fetchChats()
+                delay(10_000)
+            }
+        }
+        Row(Modifier.fillMaxSize()) {
+            if (wide && !blocked) NavRail(shownTab, select)
+            Column(
+                Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .imePadding(),
+            ) {
+                Readable(Modifier.weight(1f), maxWidth = if (showHistory) Layout.readable + historyWidth + Space.medium else Layout.readable) {
+                    Column(
+                        Modifier.fillMaxSize().padding(horizontal = Space.medium, vertical = if (tightKeyboard) Space.compact else Space.small),
+                        verticalArrangement = Arrangement.spacedBy(if (tightKeyboard) Space.compact else 12.dp),
+                    ) {
+                        TopBar(
+                            name = state.desktop?.name ?: "Your computer",
+                            current = when {
+                                state.phase == Phase.Connected -> status(Phase.Connected).copy(label = routeLabel(state.route))
+                                state.progress?.let { it.step != ConnectionProgress.Step.Waiting } == true &&
+                                    (state.phase == Phase.Connecting || state.phase == Phase.Unreachable) -> status(Phase.Connecting)
+                                else -> status(state.phase)
+                            },
+                            working = state.working,
+                            onNewChat = if (live && over == null && (tab == Tab.Chat || tab == Tab.Chats)) newChat else null,
+                            newChatEnabled = !busy,
+                            onSettings = onSettings,
+                            agentsNeedYou = if (tab == Tab.Code && over == null) agents.board?.needsYou ?: 0 else null,
+                            onAgents = { over = Over.Agents },
+                            unread = agents.inbox?.unread ?: 0,
+                            onBell = { focus = null; over = if (over == Over.Bell) null else Over.Bell },
+                            compact = tightKeyboard,
+                        )
 
-                    state.notice?.let { NoticeBanner(it.tone, it.text) { store.setNotice(null) } }
+                        state.notice?.let { NoticeBanner(it.tone, it.text) { store.setNotice(null) } }
 
-                    val act: (ConnectionAction) -> Unit = { action ->
-                        when (action) {
-                            ConnectionAction.TryNow, ConnectionAction.TryAgain -> store.retryNow()
-                            ConnectionAction.PairAgain -> onUnpaired()
-                        }
-                    }
-                    val computer = state.desktop?.name ?: "your computer"
-                    if (snapshot == null || blocked) {
-                        PullToUpdate({ store.pullConnection() }, Modifier.weight(1f).fillMaxWidth()) {
-                            val view = connectionView(state, rememberNow())
-                            if (view != null) {
-                                ConnectionScreen(view, state.phase, state.route?.name?.lowercase(), state.preferences.developer, act, Modifier.fillMaxSize())
-                            } else {
-                                Waiting(computer)
+                        val act: (ConnectionAction) -> Unit = { action ->
+                            when (action) {
+                                ConnectionAction.TryNow, ConnectionAction.TryAgain -> store.retryNow()
+                                ConnectionAction.PairAgain -> onUnpaired()
                             }
                         }
-                    } else {
-                        if (!live) {
-                            // Quiet for the first moment, so a quick return from another app shows nothing at all.
-                            val now = rememberNow()
-                            val progress = state.progress
-                            val view = if (progress != null && showConnectionCard(progress, now)) connectionView(state, now) else null
-                            if (view != null) ConnectionBanner(view, computer, act)
-                        }
-                        if (state.preferences.developer) {
-                            DeveloperPanel(state.phase.name.lowercase(), state.route?.name?.lowercase(), ::developerLog)
-                        }
-                        Box(Modifier.weight(1f).alpha(if (live) 1f else 0.5f)) {
-                            when (tab) {
-                                Tab.Chat -> chatState.SaveableStateProvider(snapshot.chatSession ?: "chat") {
-                                    val messages = ai.sovra.remote.protocol.transcript(snapshot).messages
-                                    val file = messages.lastOrNull { it.fromYou }?.attachments?.firstOrNull()
-                                    ProjectOutputs(store, snapshot.chatSession, live && ai.sovra.remote.protocol.findStop(snapshot) == null,
-                                        31 * messages.size + file?.id.hashCode()) {
-                                        ChatPanel(
-                                            store = store,
-                                            snapshot = snapshot,
-                                            live = live,
-                                            chosen = chosen,
-                                            onChosenUsed = { chosen = null },
-                                            onBrowseSkills = { tab = Tab.Skills },
-                                            onSkillSent = { skillSentAt = System.currentTimeMillis() },
-                                            onOpenedPage = { title ->
-                                                // A `/` command (like /help) opened one of Sovra's pages: show it.
-                                                pageTitle = title
-                                                skillSentAt = 0
-                                                tab = Tab.More
-                                            },
-                                            onScroll = scroll,
-                                        )
-                                    }
+                        val computer = state.desktop?.name ?: "your computer"
+                        if (snapshot == null || blocked) {
+                            PullToUpdate({ store.pullConnection() }, Modifier.weight(1f).fillMaxWidth()) {
+                                val view = connectionView(state, rememberNow())
+                                if (view != null) {
+                                    ConnectionScreen(view, state.phase, state.route?.name?.lowercase(), state.preferences.developer, act, Modifier.fillMaxSize())
+                                } else {
+                                    Waiting(computer)
                                 }
-                                Tab.Code -> CodePanel(store = store, snapshot = snapshot, live = live, onScroll = scroll)
-                                Tab.Chats -> ChatsView(
-                                    snapshot = snapshot,
-                                    disabled = busy,
-                                    onOpen = { title ->
-                                        store.launch {
-                                            if (store.perform { openConversation(it, title) }) tab = Tab.Chat
+                            }
+                        } else {
+                            if (!live) {
+                                // Quiet for the first moment, so a quick return from another app shows nothing at all.
+                                val now = rememberNow()
+                                val progress = state.progress
+                                val view = if (progress != null && showConnectionCard(progress, now)) connectionView(state, now) else null
+                                if (view != null) ConnectionBanner(view, computer, act)
+                            }
+                            val inbox = agents.inbox
+                            if (waiting.isNotEmpty() && inbox != null) NeedsYouCard(
+                                waiting,
+                                onOpen = {
+                                    val one = waiting.singleOrNull()
+                                    focus = if (one == null) null else one.agent ?: one.key
+                                    // The agents page answers them on the spot; the bell also lists what is about no agent.
+                                    over = if (waiting.all { it.agent != null }) Over.Agents else Over.Bell
+                                },
+                                onDismiss = { notifier?.dismiss(waiting, inbox) },
+                            )
+                            if (state.preferences.developer) {
+                                DeveloperPanel(state.phase.name.lowercase(), state.route?.name?.lowercase(), ::developerLog)
+                            }
+                            Box(Modifier.weight(1f).alpha(if (live) 1f else 0.5f)) {
+                                if (over == Over.Agents) AgentsScreen(
+                                    store, live, focus,
+                                    onBack = { close(); tab = Tab.Code },
+                                    onOpened = { close(); tab = Tab.Code },
+                                    alerts = { notifications?.let { NotificationOffer(it) } },
+                                )
+                                else if (over == Over.Bell) NotificationsScreen(
+                                    agents, focus, notifications,
+                                    onBack = close,
+                                    onAgent = { focus = it; over = Over.Agents },
+                                )
+                                else when (tab) {
+                                    Tab.Chat -> Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(Space.medium)) {
+                                        if (showHistory) {
+                                            Column(Modifier.width(historyWidth).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
+                                                SText("Your chats", style = Type.sectionTitle)
+                                                ChatsView(snapshot, busy, openSavedChat,
+                                                    onSearch = { query -> store.launch { store.perform { searchChats(it, query) } } },
+                                                    onMore = { store.launch { store.perform { moreChats(it) } } },
+                                                    onRefresh = store::pullChats, records = state.chats, loading = !state.hasReadChats, problem = state.chatsError,
+                                                    onReload = { store.launch { store.fetchChats() } })
+                                            }
                                         }
-                                    },
-                                    onSearch = { query -> store.launch { store.perform { searchChats(it, query) } } },
-                                    onMore = { store.launch { store.perform { moreChats(it) } } },
-                                    onRefresh = store::pullChats,
-                                )
-                                Tab.Skills -> SkillsView(
-                                    skills = state.skills,
-                                    disabled = busy,
-                                    onUse = {
-                                        if (it.workspace != null) workspaceSkill = it
-                                        else { chosen = it; tab = Tab.Chat }
-                                    },
-                                    onReload = { store.launch { store.fetchSkills(force = true) } },
-                                    onRefresh = store::pullSkills,
-                                )
-                                Tab.More -> MorePanel(
-                                    store = store,
-                                    snapshot = snapshot,
-                                    disabled = busy,
-                                    onChat = { tab = Tab.Chat },
-                                    onScroll = scroll,
-                                    title = pageTitle,
-                                    onOpened = { pageTitle = it },
-                                    onCode = { tab = Tab.Code },
-                                )
+                                        // The composer remains at the same call site as the history pane yields.
+                                        Box(Modifier.weight(1f).fillMaxHeight()) {
+                                            chatState.SaveableStateProvider(snapshot.chatSession ?: "chat") {
+                                                val messages = ai.sovra.remote.protocol.transcript(snapshot).messages
+                                                val file = messages.lastOrNull { it.fromYou }?.attachments?.firstOrNull()
+                                                ProjectOutputs(store, snapshot.chatSession, live && ai.sovra.remote.protocol.findStop(snapshot) == null,
+                                                    31 * messages.size + file?.id.hashCode()) {
+                                                    ChatPanel(
+                                                        store = store,
+                                                        snapshot = snapshot,
+                                                        live = live,
+                                                        chosen = chosen,
+                                                        onChosenUsed = { chosen = null },
+                                                        onBrowseSkills = { tab = Tab.Skills },
+                                                        onSkillSent = { skillSentAt = System.currentTimeMillis() },
+                                                        onOpenedPage = { title ->
+                                                            // A `/` command (like /help) opened one of Sovra's pages: show it.
+                                                            pageTitle = title
+                                                            skillSentAt = 0
+                                                            tab = Tab.More
+                                                        },
+                                                        onScroll = scroll,
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                    Tab.Code -> CodePanel(store = store, snapshot = snapshot, live = live, onScroll = scroll)
+                                    Tab.Chats -> ChatsView(
+                                        snapshot = snapshot,
+                                        disabled = busy,
+                                        onOpen = openSavedChat,
+                                        onSearch = { query -> store.launch { store.perform { searchChats(it, query) } } },
+                                        onMore = { store.launch { store.perform { moreChats(it) } } },
+                                        onRefresh = store::pullChats, records = state.chats,
+                                        loading = !state.hasReadChats,
+                                        problem = state.chatsError,
+                                        onReload = { store.launch { store.fetchChats() } },
+                                    )
+                                    Tab.Skills -> SkillsView(
+                                        skills = state.skills, onRefresh = store::pullSkills,
+                                        disabled = busy,
+                                        onUse = {
+                                            if (it.workspace != null) workspaceSkill = it
+                                            else { chosen = it; tab = Tab.Chat }
+                                        },
+                                        onReload = { store.launch { store.fetchSkills(force = true) } },
+                                    )
+                                    Tab.More -> MorePanel(
+                                        store = store,
+                                        snapshot = snapshot,
+                                        disabled = busy,
+                                        onChat = { tab = Tab.Chat },
+                                        onScroll = scroll,
+                                        title = pageTitle,
+                                        onOpened = { pageTitle = it },
+                                        onCode = { tab = Tab.Code },
+                                    )
+                                }
                             }
                         }
                     }
                 }
+                // The keyboard covers the tab bar anyway; keep the chat box right above it.
+                if (!wide && !keyboard && !blocked) BottomBar(shownTab, select)
             }
-            // The keyboard covers the tab bar anyway; keep the chat box right above it.
-            if (!wide && !keyboard && !blocked) BottomBar(tab, select)
         }
     }
 }
 
 /** The computer's name and how it is connected, with New chat and Settings. */
 @Composable
-private fun TopBar(name: String, current: Status, working: Boolean, onNewChat: (() -> Unit)?, newChatEnabled: Boolean, onSettings: () -> Unit) {
+private fun TopBar(
+    name: String, current: Status, working: Boolean, onNewChat: (() -> Unit)?, newChatEnabled: Boolean, onSettings: () -> Unit,
+    /** How many agents wait for the person; null where the way to them is not offered. */
+    agentsNeedYou: Long?, onAgents: () -> Unit, unread: Long, onBell: () -> Unit, compact: Boolean = false,
+) {
     val p = LocalPalette.current
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.compact)) {
-        Column(Modifier.weight(1f).semantics(mergeDescendants = true) { contentDescription = "$name. Status: ${current.label}" }) {
+        if (compact) {
+            Row(Modifier.weight(1f).semantics(mergeDescendants = true) { contentDescription = "$name. Status: ${current.label}" },
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.small)) {
+                SText(name, Modifier.weight(1f), style = Type.sectionTitle, maxLines = 1)
+                StatusDot(current.color())
+                SText(current.label, style = Type.caption, tone = TextTone.Secondary, maxLines = 1)
+            }
+        } else Column(Modifier.weight(1f).semantics(mergeDescendants = true) { contentDescription = "$name. Status: ${current.label}" }) {
             SText(name, style = Type.sectionTitle, maxLines = 1)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.snug)) {
                 StatusDot(current.color())
@@ -366,6 +507,8 @@ private fun TopBar(name: String, current: Status, working: Boolean, onNewChat: (
             }
         }
         if (onNewChat != null) IconAction(SovraIcons.Compose, "New chat", onNewChat, enabled = newChatEnabled)
+        if (agentsNeedYou != null) AgentsButton(agentsNeedYou, onAgents)
+        BellButton(unread, onBell)
         IconAction(SovraIcons.Settings, "Settings", onSettings)
     }
 }
@@ -400,7 +543,7 @@ private fun TabButton(tab: Tab, chosen: Boolean, onSelect: (Tab) -> Unit, modifi
             Modifier.width(56.dp).height(30.dp).clip(RoundedCornerShape(999.dp)).background(if (chosen) p.selection else androidx.compose.ui.graphics.Color.Transparent),
             contentAlignment = Alignment.Center,
         ) { SIcon(tab.icon, null, tint = if (chosen) p.link else p.secondaryText, size = 22.dp) }
-        SText(tab.label, style = Type.caption.copy(fontWeight = if (chosen) androidx.compose.ui.text.font.FontWeight.SemiBold else null), tone = if (chosen) TextTone.Primary else TextTone.Secondary, maxLines = 1)
+        SText(tab.label, style = Type.navigation.copy(fontWeight = if (chosen) androidx.compose.ui.text.font.FontWeight.SemiBold else null), tone = if (chosen) TextTone.Primary else TextTone.Secondary, maxLines = 1)
     }
 }
 
@@ -411,7 +554,7 @@ private fun BottomBar(tab: Tab, onSelect: (Tab) -> Unit) {
     Column(Modifier.fillMaxWidth().background(p.surface)) {
         Box(Modifier.fillMaxWidth().height(1.dp).background(p.border))
         Row(
-            Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars).padding(horizontal = Space.small, vertical = Space.compact),
+            Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars).padding(vertical = Space.compact),
         ) {
             Tab.entries.forEach { TabButton(it, it == tab, onSelect, Modifier.weight(1f)) }
         }
@@ -422,21 +565,23 @@ private fun BottomBar(tab: Tab, onSelect: (Tab) -> Unit) {
 @Composable
 private fun NavRail(tab: Tab, onSelect: (Tab) -> Unit, modifier: Modifier = Modifier) {
     val p = LocalPalette.current
-    Row(modifier.fillMaxHeight().background(p.surface)) {
-        // Five tabs do not fit a phone on its side: the logo steps aside there, and the
-        // rail scrolls rather than cut a tab off.
-        val roomy = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp >= 480
-        Column(
-            Modifier.fillMaxHeight().width(88.dp).verticalScroll(rememberScrollState()).padding(vertical = if (roomy) Space.medium else Space.compact),
-            verticalArrangement = Arrangement.spacedBy(if (roomy) Space.small else Space.hair),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            if (roomy) {
-                Logo(40.dp)
-                Box(Modifier.height(Space.small))
+    BoxWithConstraints(modifier.fillMaxHeight().background(p.surface)) {
+        val roomy = maxHeight >= 480.dp
+        Row(Modifier.fillMaxHeight()) {
+            // Five tabs do not fit a phone on its side: the logo steps aside there, and the
+            // rail scrolls rather than cut a tab off.
+            Column(
+                Modifier.fillMaxHeight().width(Layout.navigationRail).verticalScroll(rememberScrollState()).padding(vertical = if (roomy) Space.medium else Space.compact),
+                verticalArrangement = Arrangement.spacedBy(if (roomy) Space.small else Space.hair),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                if (roomy) {
+                    Logo(40.dp)
+                    Box(Modifier.height(Space.small))
+                }
+                Tab.entries.forEach { TabButton(it, it == tab, onSelect, Modifier.width(80.dp)) }
             }
-            Tab.entries.forEach { TabButton(it, it == tab, onSelect, Modifier.width(80.dp)) }
+            Box(Modifier.fillMaxHeight().width(1.dp).background(p.border))
         }
-        Box(Modifier.fillMaxHeight().width(1.dp).background(p.border))
     }
 }

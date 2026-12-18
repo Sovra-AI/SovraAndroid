@@ -11,6 +11,46 @@ Add entries under **Unreleased** as part of the change that introduces them.
 - **Leaving a plugin page only asks when something is unsaved.** Close and Reopen work at once when the page has saved everything. The computer needs Sovra 0.24.2 or newer; with an older one the phone always asks.
 - **Plugin pages fill the whole screen.** The top and bottom of the screen no longer turn grey around a plugin page.
 
+## [0.9.1] - 2026-12-17
+
+- Opening the app while it stays connected for notifications no longer sometimes leaves it on "Connecting" until it is restarted.
+
+## [0.9.0] - 2026-12-17
+
+- The Code model picker stays available in the responsive project settings layout.
+
+- Wide Chat windows show searchable history beside the conversation. The history pane yields when the window or text size needs more room, without replacing the chat composer during resizing.
+- Chat lists read the computer's saved records independently of its sidebar, matching iOS. Search is local, failed refreshes keep the last list, and older computers retain the sidebar fallback.
+
+- Recovery banners and appearance choices adapt to large text in narrow panes. Navigation keeps Chats readable, and the first-use tour prioritizes its explanation in short landscape windows.
+
+- Code approvals reserve room for the composer and Stop action in very short panes; the full request and its choices scroll when they cannot fit above the message box.
+- With a landscape keyboard open, the header becomes one row and Code project controls yield to the draft and full-size Stop action. Review request dismisses the keyboard to reveal an approval without losing unfinished text.
+- Navigation adapts to the usable pane in split windows and landscape. Connection screens keep clear of cutouts and system bars even while navigation is hidden.
+- Long action labels wrap at larger text sizes instead of ending in an ellipsis. Compact buttons keep a 44 dp touch target.
+
+## [0.8.0] - 2026-12-17
+
+- Pairing links and codes can be read on Android 8 to 12.
+
+- See every coding agent on your computer in one place: **Code → Agents**. Those that need you come first, then what couldn't finish, what is finished and what is still working. Allow or decline a step, answer a question, send a message, stop an agent, open it, or start a new one in a project you have opened. The button shows how many need you.
+
+- Choose any folder on your computer for a project. **Open a project** on the Agents page, and **Choose a folder…** when you start an agent, show your computer's folders: go into one, go up, or jump to your home folder or another disk. Then press **Open this folder**, or **New project here** to make a new one. What you had written for the agent stays. An older Sovra on the computer is asked to update.
+
+- The bell shows your computer's notifications, and this phone can show them as its own. Tap one to go to that agent. A notification goes away once it is read on the computer, and a locked screen shows only that there is something. Your phone asks for permission when you press **Turn on notifications**, not when the app opens.
+
+- When you open the app and something on your computer needs you, it is at the top of the page, for example "Fix the login page needs your OK". **Open** goes straight to that agent's step, with **Allow** and **Don't allow**. Several are counted and open as a list. The card goes once you have answered, and the cross hides it until there is something new.
+
+- **Turn on notifications** is one switch, also in Settings. It keeps the phone connected after you leave the app, so notifications still arrive, and shows a quiet notification with a **Stop** button meanwhile. It uses a little battery, and no other phone can use Sovra on that computer meanwhile. It is off until you turn it on.
+
+- The Code tab works with Sovra's new Code page. It comes back from the computer's agents page to the conversation, starts a new project from the projects list, and leaves that list open on the computer when it is not in the way. Older versions of Sovra still work.
+
+- With an older Sovra on the computer, the Agents page says to update it. Everything else works as before.
+
+## [0.7.0] - 2026-12-17
+
+- See team progress, helper names, and research or work steps in Chat while the computer is working.
+
 ## [0.6.2] - 2026-12-17
 
 - Android builds use Gradle 9.9.4.

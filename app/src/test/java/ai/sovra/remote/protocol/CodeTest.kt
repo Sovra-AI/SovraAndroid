@@ -76,12 +76,17 @@ class CodeTest {
         val projects = checkNotNull(screen("code-projects").projects)
         assertEquals(listOf("Garden site", "Recipe box"), projects.rows.map { it.title })
         assertTrue(projects.rows.none { it.archived || it.working })
-        assertTrue(projects.rows.first().open)
+        // Nothing is open while Sovra asks where the new project goes.
+        assertTrue(projects.rows.none { it.open })
         assertEquals("Remove Garden site from the list", projects.rows.first().remove?.label)
         assertEquals(CODE_PROJECT_SEARCH_LABEL, projects.search?.label)
         assertEquals(true, projects.recent?.chosen)
         assertEquals(false, projects.archived?.chosen)
         assertNotNull(projects.close)
+        // The way to the Start page, now that the top bar has no New project.
+        assertEquals("Start something new", projects.startNew?.label)
+        assertNull(screen("code-projects").bar.newProject)
+        assertEquals("Agents", screen("code-projects").bar.agents?.label)
         // The Start page is still there beside the list in a wide window.
         assertEquals(REQUEST, screen("code-projects").start?.request)
     }
@@ -209,8 +214,9 @@ class CodeTest {
         assertEquals(true, files.changed?.chosen)
         assertEquals(listOf("app.js"), files.changes.map { it.label })
         assertEquals(CODE_FILE_SEARCH_LABEL, files.search?.label)
-        // Nothing is open in the viewer yet, and the conversation is beside it.
-        assertEquals(true, code.viewer?.empty)
+        // No file is open, so there is no viewer; the conversation is beside the files.
+        assertNull(code.viewer)
+        assertEquals("Agents: 1 finished", code.bar.agents?.label)
         assertNotNull(code.conversation)
     }
 
@@ -269,6 +275,135 @@ class CodeTest {
         assertFalse(showsCode(chat))
         assertNull(codeScreen(chat))
         assertNotNull(findComposer(chat))
+    }
+
+    /** Sovra showing every agent, or New agent, with the projects list beside it in a wide window. */
+    private fun overview(page: String, wide: Boolean = true): FakeDesktop {
+        val desktop = FakeDesktop()
+        desktop.elements += box("root", CODE_WORKSPACE, "Group", 256.0, 34.0, 1024.0, 760.0)
+        desktop.elements += box("projects", "Projects", "Button", 264.0, 42.0, 32.0, 36.0)
+        if (wide) {
+            desktop.elements += box("agents", "Agents: 1 working", "Button", 304.0, 42.0, 107.0, 36.0).copy(checked = page == "All agents")
+            desktop.elements += box("new", "New agent", "Button", 419.0, 42.0, 132.0, 36.0)
+            desktop.elements += box("list", "Projects", "List", 256.0, 87.0, 255.0, 707.0)
+            desktop.elements += box("close", "Close", "Button", 471.0, 95.0, 32.0, 36.0)
+        }
+        desktop.elements += box("page", page, "Group", if (wide) 512.0 else 256.0, 87.0, if (wide) 768.0 else 1024.0, 707.0)
+        desktop.elements += box("summary", "1 working", "Status", 540.0, 130.0, 300.0, 20.0)
+        desktop.elements += box("stop", "Stop", "Button", 560.0, 300.0, 60.0, 36.0)
+        desktop.onDeliver = { input ->
+            if (input.target == "agents") {
+                val shown = desktop.elements.first { it.target == "page" }
+                desktop.elements.remove(shown)
+                if (shown.label == "All agents") {
+                    desktop.elements.removeAll { it.target == "summary" || it.target == "stop" }
+                    desktop.elements += box("files-button", "Files", "Button", 559.0, 42.0, 32.0, 36.0).copy(checked = false)
+                    desktop.elements += box("log", CODE_CONVERSATION, "Log", 512.0, 87.0, 768.0, 552.0)
+                } else desktop.elements += shown.copy(label = "All agents")
+            }
+            if (input.target == "files-button") desktop.elements += box("files", "Files", "Group", 256.0, 87.0, 255.0, 707.0)
+        }
+        return desktop
+    }
+
+    @Test
+    fun theComputersAgentsPageIsNotTakenForAConversation() = runTest {
+        for (page in listOf("All agents", "New agent")) {
+            val code = checkNotNull(codeScreen(overview(page).snapshot()))
+            assertEquals(page, code.overview?.label)
+            assertNull(code.conversation)
+            // What it says of the agents is not Sovra being busy, and an agent's Stop is not the message box's.
+            assertNull(code.busy)
+            assertNull(code.composer)
+        }
+        assertNull(screen("code-working").overview)
+    }
+
+    @Test
+    fun comesBackFromTheAgentsToTheConversationLeavingTheListAlone() = runTest {
+        for ((page, presses) in listOf("All agents" to 1, "New agent" to 2)) {
+            val desktop = overview(page)
+            val result = showCodeConversation(desktop.client())
+            assertNotNull(codeScreen((result as Outcome.Ok).value)?.conversation)
+            assertEquals(List(presses) { Input("click", "agents") }, desktop.delivered)
+        }
+        // A narrow window has no way back but choosing a project: nothing is pressed at random.
+        val narrow = overview("All agents", wide = false)
+        assertTrue(showCodeConversation(narrow.client()) is Outcome.Ok)
+        assertTrue(narrow.delivered.isEmpty())
+    }
+
+    @Test
+    fun opensTheFilesWithoutClosingAListThatStandsBesideTheConversation() = runTest {
+        val desktop = overview("New agent")
+        val result = showCodeFiles(desktop.client())
+        assertNotNull(codeScreen((result as Outcome.Ok).value)?.files)
+        assertEquals(listOf("agents", "agents", "files-button"), desktop.delivered.map { it.target })
+    }
+
+    @Test
+    fun closesAListThatHidesTheFilesOnAnOlderComputer() = runTest {
+        val desktop = FakeDesktop()
+        desktop.elements += box("root", CODE_WORKSPACE, "Group", 256.0, 34.0, 1024.0, 760.0)
+        desktop.elements += box("files-button", "Files", "Button", 559.0, 42.0, 32.0, 36.0).copy(checked = true)
+        desktop.elements += box("list", "Projects", "List", 256.0, 87.0, 255.0, 707.0)
+        desktop.elements += box("close", "Close", "Button", 471.0, 95.0, 32.0, 36.0)
+        desktop.elements += box("log", CODE_CONVERSATION, "Log", 865.0, 87.0, 415.0, 460.0)
+        desktop.onDeliver = { input ->
+            if (input.target == "close") {
+                desktop.elements.removeAll { it.target == "list" || it.target == "close" }
+                desktop.elements += box("files", "Files", "Group", 256.0, 87.0, 255.0, 707.0)
+            }
+        }
+        assertTrue(showCodeFiles(desktop.client()) is Outcome.Ok)
+        assertEquals(listOf(Input("click", "close")), desktop.delivered)
+    }
+
+    @Test
+    fun leavesTheProjectsListOpenBesideTheStartPage() = runTest {
+        val desktop = FakeDesktop().also { it.show(observed("code-projects")) }
+        assertTrue(showCodeConversation(desktop.client()) is Outcome.Ok)
+        assertTrue(desktop.delivered.isEmpty())
+    }
+
+    @Test
+    fun reachesTheStartPageThroughTheProjectsList() = runTest {
+        val desktop = FakeDesktop().also { it.show(observed("code-done")) }
+        desktop.onDeliver = { input ->
+            when (desktop.elements.firstOrNull { it.target == input.target }?.label) {
+                "Projects" -> {
+                    desktop.elements += box("list", "Projects", "List", 256.0, 87.0, 255.0, 707.0)
+                    desktop.elements += box("start-new", "Start something new", "Button", 435.0, 95.0, 32.0, 36.0)
+                }
+                "Start something new" -> desktop.show(observed("code-start-request"))
+            }
+        }
+        assertTrue(openCodeFolder(desktop.client(), SUGGESTED) is Outcome.Ok)
+        assertEquals(3, desktop.delivered.size)
+    }
+
+    @Test
+    fun pressesASettingWhereverTheSettingsStand() = runTest {
+        // Beside the conversation, as in a wide window now: what shows is pressed at once.
+        val beside = FakeDesktop().also { it.show(observed(CodeFixtures.MORE)) }
+        val rename = beside.elements.first { it.label == "Rename" }
+        assertTrue(pressInCode(beside.client(), rename.ref()) is Outcome.Ok)
+        assertEquals(listOf(Input("click", rename.target)), beside.delivered)
+        // Above it, as before: one drawn under the conversation is scrolled to first.
+        val above = FakeDesktop()
+        above.elements += box("root", CODE_WORKSPACE, "Group", 256.0, 34.0, 1024.0, 760.0)
+        above.elements += box("more", "More for this project", "Group", 256.0, 87.0, 1024.0, 700.0)
+        above.elements += box("log", CODE_CONVERSATION, "Log", 256.0, 300.0, 1024.0, 300.0)
+        above.elements += box("setting", "Archive", "Button", 270.0, 400.0, 90.0, 36.0)
+        above.onDeliver = { input ->
+            if (input.action == "scroll") {
+                val now = above.elements.first { it.target == "setting" }
+                above.replace(now, now.copy(bounds = now.bounds.copy(y = now.bounds.y + input.lines!! * 20.0)))
+            }
+        }
+        assertTrue(pressInCode(above.client(), above.elements.last().ref()) is Outcome.Ok)
+        assertEquals(listOf("scroll", "click"), above.delivered.map { it.action })
+        assertEquals("more", above.delivered.first().target)
     }
 
     @Test
