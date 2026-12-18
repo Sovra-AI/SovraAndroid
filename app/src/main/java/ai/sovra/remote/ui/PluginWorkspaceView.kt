@@ -13,10 +13,13 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import ai.sovra.remote.data.RemoteStore
@@ -51,7 +54,8 @@ fun PluginWorkspaceView(skill: Skill, store: RemoteStore, onClose: () -> Unit) {
         }
     }
     fun close() = leave({ leaving = true }, onClose)
-    Dialog(onDismissRequest = ::close, properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false)) {
+    Dialog(onDismissRequest = ::close, properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false, decorFitsSystemWindows = false)) {
+        SystemBarsMatch(p.dark)
         BackHandler { close() }
         Column(Modifier.fillMaxSize().background(p.canvas).safeDrawingPadding()) {
             Row(Modifier.fillMaxWidth().padding(Space.small), horizontalArrangement = Arrangement.spacedBy(Space.small)) {
@@ -89,6 +93,19 @@ fun PluginWorkspaceView(skill: Skill, store: RemoteStore, onClose: () -> Unit) {
         when (val result = store.openWorkspace(skill.workspace ?: return@LaunchedEffect)) {
             is Outcome.Ok -> workspace = result.value
             is Outcome.Failed -> problem = result.message
+        }
+    }
+}
+
+/** The page reaches behind the system bars, so their icons must stay readable on its colour. */
+@Composable
+private fun SystemBarsMatch(dark: Boolean) {
+    val view = LocalView.current
+    val window = (view.parent as? DialogWindowProvider)?.window ?: return
+    SideEffect {
+        WindowCompat.getInsetsController(window, view).apply {
+            isAppearanceLightStatusBars = !dark
+            isAppearanceLightNavigationBars = !dark
         }
     }
 }
