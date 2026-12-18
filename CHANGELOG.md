@@ -8,6 +8,8 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ## [Unreleased]
 
+- **Leaving a plugin page only asks when something is unsaved.** Close and Reopen work at once when the page has saved everything. The computer needs Sovra 0.24.2 or newer; with an older one the phone always asks.
+
 ## [0.6.2] - 2026-12-17
 
 - Android builds use Gradle 9.9.4.

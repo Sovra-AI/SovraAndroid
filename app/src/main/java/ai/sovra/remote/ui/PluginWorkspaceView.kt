@@ -34,18 +34,33 @@ fun PluginWorkspaceView(skill: Skill, store: RemoteStore, onClose: () -> Unit) {
     var attempt by remember { mutableIntStateOf(0) }
     var leaving by remember { mutableStateOf(false) }
     var reopening by remember { mutableStateOf(false) }
+    val page = remember { WorkspacePage() }
+    var asking by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     val p = LocalPalette.current
-    fun close() { if (workspace == null) onClose() else leaving = true }
+    fun reopen() { workspace = null; attempt++ }
+    // Leaves at once when everything is saved; otherwise the person decides.
+    fun leave(ask: () -> Unit, go: () -> Unit) {
+        if (workspace == null) return go()
+        if (asking) return
+        asking = true
+        scope.launch {
+            val unsaved = page.unsaved()
+            asking = false
+            if (unsaved) ask() else go()
+        }
+    }
+    fun close() = leave({ leaving = true }, onClose)
     Dialog(onDismissRequest = ::close, properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false)) {
         BackHandler { close() }
         Column(Modifier.fillMaxSize().background(p.canvas).safeDrawingPadding()) {
             Row(Modifier.fillMaxWidth().padding(Space.small), horizontalArrangement = Arrangement.spacedBy(Space.small)) {
                 TextButton(onClick = ::close, modifier = Modifier.heightIn(min = 44.dp)) { Text("Close") }
                 Text(workspace?.title ?: skill.title, modifier = Modifier.weight(1f).padding(vertical = Space.small), color = p.text)
-                if (workspace != null) TextButton(onClick = { reopening = true }, modifier = Modifier.heightIn(min = 44.dp)) { Text("Reopen") }
+                if (workspace != null) TextButton(onClick = { leave({ reopening = true }, ::reopen) }, modifier = Modifier.heightIn(min = 44.dp)) { Text("Reopen") }
             }
             val opened = workspace
-            if (opened != null) key(opened.id) { WorkspaceBrowser(opened, store, Modifier.weight(1f)) }
+            if (opened != null) key(opened.id) { WorkspaceBrowser(opened, store, page, Modifier.weight(1f)) }
             else PullToUpdate(onUpdate = { attempt++ }, Modifier.weight(1f).fillMaxWidth()) {
                 // A pull retries the open. The live workspace does not: reloading it would drop unsaved writing.
                 Column(
@@ -63,7 +78,7 @@ fun PluginWorkspaceView(skill: Skill, store: RemoteStore, onClose: () -> Unit) {
             title = { Text(if (reopening) "Reopen saved workspace?" else "Close this workspace?") },
             text = { Text("Save unfinished changes before continuing. Your saved work stays available on your computer and phone.") },
             confirmButton = { TextButton(onClick = {
-                if (reopening) { workspace = null; attempt++ } else onClose()
+                if (reopening) reopen() else onClose()
                 reopening = false; leaving = false
             }) { Text(if (reopening) "Reopen workspace" else "Close workspace") } },
             dismissButton = { TextButton(onClick = { leaving = false; reopening = false }) { Text("Keep working") } },
@@ -84,7 +99,7 @@ private const val WORKSPACE_POLICY = "default-src 'none'; script-src 'self'; sty
 
 @SuppressLint("SetJavaScriptEnabled") // Only verified installed assets, with a restrictive CSP and origin-bound messages.
 @Composable
-private fun WorkspaceBrowser(workspace: PluginWorkspace, store: RemoteStore, modifier: Modifier) {
+private fun WorkspaceBrowser(workspace: PluginWorkspace, store: RemoteStore, page: WorkspacePage, modifier: Modifier) {
     val scope = rememberCoroutineScope()
     val origin = remember { "https://${UUID.randomUUID()}.sovra-workspace.invalid" }
     var browser by remember { mutableStateOf<WebView?>(null) }
@@ -98,6 +113,7 @@ private fun WorkspaceBrowser(workspace: PluginWorkspace, store: RemoteStore, mod
     DisposableEffect(workspace.id) {
         onDispose {
             closed = true
+            page.evaluate = null
             browser?.apply { stopLoading(); WebViewCompat.removeWebMessageListener(this, "sovraHost"); destroy() }
             store.launch { store.closeWorkspace(workspace.id) }
         }
@@ -114,6 +130,8 @@ private fun WorkspaceBrowser(workspace: PluginWorkspace, store: RemoteStore, mod
                 WebView(context).apply {
                     tag = "sovra-plugin-workspace"
                     browser = this
+                    page.waiting = false
+                    page.evaluate = { script, reply -> evaluateJavascript(script, reply) }
                     settings.javaScriptEnabled = true
                     settings.javaScriptCanOpenWindowsAutomatically = false
                     settings.setSupportMultipleWindows(false)
@@ -152,7 +170,7 @@ private fun WorkspaceBrowser(workspace: PluginWorkspace, store: RemoteStore, mod
                             if (request.isForMainFrame) problem = "This workspace could not finish opening. Reopen to try again; your saved work is kept."
                         }
                         override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
-                            closed = true; problem = "This workspace stopped. Reopen your last saved copy to continue."; return true
+                            closed = true; page.evaluate = null; problem = "This workspace stopped. Reopen your last saved copy to continue."; return true
                         }
                     }
                     WebViewCompat.addWebMessageListener(this, "sovraHost", setOf(origin)) { view, message, source, main, _ ->
@@ -161,7 +179,7 @@ private fun WorkspaceBrowser(workspace: PluginWorkspace, store: RemoteStore, mod
                             val request = runCatching { Json.parseToJsonElement(text) as? JsonObject }.getOrNull()
                             val id = (request?.get("request_id") as? JsonPrimitive)?.longOrNull
                             if (id != null && id in 1..4_294_967_295) {
-                                waiting = true
+                                waiting = true; page.waiting = true
                                 scope.launch {
                                     val result = store.workspaceMessage(workspace, text)
                                     if (!closed) {
@@ -172,7 +190,7 @@ private fun WorkspaceBrowser(workspace: PluginWorkspace, store: RemoteStore, mod
                                                 buildJsonObject { put("version", 1); put("request_id", id); put("status", "error"); put("fatal", true); put("message", result.message) }
                                             }
                                         }
-                                        waiting = false
+                                        waiting = false; page.waiting = false
                                         view.evaluateJavascript("window.__sovraReceive($reply)", null)
                                     }
                                 }

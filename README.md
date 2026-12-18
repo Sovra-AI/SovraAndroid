@@ -192,7 +192,7 @@ their own licenses.
 Install and approve a workspace plugin in Sovra on your computer. On your paired
 phone, open **Skills** and choose its workspace. The same installed page and saved
 data are available without another installation. The computer must be running with
-phone access enabled. Close and Reopen ask before discarding unsaved fields; a failed
+phone access enabled. Close and Reopen ask only when the page has something unsaved; a failed
 connection keeps your draft and never automatically retries a write. The plugin
 template's market example offers candlesticks, volume, a watchlist and notes using
 clearly labelled fictional sample prices.
