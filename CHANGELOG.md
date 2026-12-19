@@ -8,6 +8,8 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ## [Unreleased]
 
+## [0.10.1] - 2026-12-19
+
 ### Fixed
 
 - The app no longer reconnects to your computer every 10 seconds after you leave it on Chats or Skills. With notifications off it now stays quiet in the background, as Settings says.
