@@ -20,6 +20,7 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 - Messages from the computer are read off the screen's thread, so typing and scrolling stay smooth while a large screen or attachment arrives.
 - The agents list and notifications redraw their "5 min ago" labels twice a minute instead of every second.
+- The "Pair with a different computer?" screen scrolls, so both buttons stay reachable on a small screen or with large text.
 
 ## [0.9.1] - 2026-12-17
 

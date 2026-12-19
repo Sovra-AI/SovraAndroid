@@ -189,13 +189,15 @@ fun PairingLink(store: RemoteStore, names: PairingNames, link: String, replacing
     if (!agreed) {
         BackHandler { onDone(false) }
         Column(
-            Modifier.fillMaxSize().background(LocalPalette.current.canvas).safeDrawingPadding().padding(Space.large),
+            // Scrolls: with large text or a small screen the two buttons must stay reachable.
+            Modifier.fillMaxSize().background(LocalPalette.current.canvas).safeDrawingPadding()
+                .verticalScroll(rememberScrollState()).padding(Space.large),
             verticalArrangement = Arrangement.spacedBy(Space.medium, Alignment.CenterVertically),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             SText("Pair with a different computer?", style = Type.pageTitle, modifier = Modifier.semantics { heading() })
             SText(
-                "This phone is paired with $replacing. The link you opened is for another computer. " +
+                "This phone is paired with $replacing. The link you opened may be for another computer. " +
                     "If you pair with it, this phone stops controlling $replacing. Only continue if you opened this link yourself.",
                 tone = TextTone.Secondary,
             )
