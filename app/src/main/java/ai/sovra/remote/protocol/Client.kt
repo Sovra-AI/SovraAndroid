@@ -14,6 +14,8 @@
  */
 package ai.sovra.remote.protocol
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -508,10 +510,13 @@ class RemoteClient(private val transport: PhoneTransport, private var desktop: P
 
     /** null means "no usable reply": transport failure, timeout or malformed message. */
     private suspend fun exchange(connection: DesktopConnection, operation: RemoteOperation): RemoteResponse? {
-        val request = encodeRequest(operation)
+        // Building and reading the messages happens off the screen's thread: a whole
+        // screen or a 20 MB attachment would otherwise freeze typing and scrolling.
+        val request = withContext(Dispatchers.Default) { encodeRequest(operation) }
         if (utf8Length(request) > MAX_REQUEST_BYTES) return null
         return try {
-            decodeResponse(if (operation is RemoteOperation.Workspace) connection.workspaceRequest(request) else connection.request(request))
+            val reply = if (operation is RemoteOperation.Workspace) connection.workspaceRequest(request) else connection.request(request)
+            withContext(Dispatchers.Default) { decodeResponse(reply) }
         } catch (error: CancellationException) {
             throw error
         } catch (_: Exception) {

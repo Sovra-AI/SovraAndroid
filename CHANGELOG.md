@@ -8,6 +8,20 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ## [Unreleased]
 
+### Fixed
+
+- The app no longer reconnects to your computer every 10 seconds after you leave it on Chats or Skills. With notifications off it now stays quiet in the background, as Settings says.
+- A pairing link opened from a web page or another app can no longer move the phone to a different computer without asking. With a computer already paired, the app asks first and keeps your computer unless you agree.
+- A pairing link or a notification is used once. Reopening the app from Recents, or the system rebuilding it, no longer tries the old link again and leaves you on the pairing page.
+- A half-written answer to an agent's question is kept when you scroll away and back, and when the theme or text size changes.
+- After pairing with a new computer, the app can no longer stay connected to the old one.
+
+### Changed
+
+- Messages from the computer are read off the screen's thread, so typing and scrolling stay smooth while a large screen or attachment arrives.
+- The agents list and notifications redraw their "5 min ago" labels twice a minute instead of every second.
+- The "Pair with a different computer?" screen scrolls, so both buttons stay reachable on a small screen or with large text.
+
 ## [0.9.1] - 2026-12-17
 
 - Opening the app while it stays connected for notifications no longer sometimes leaves it on "Connecting" until it is restarted.
