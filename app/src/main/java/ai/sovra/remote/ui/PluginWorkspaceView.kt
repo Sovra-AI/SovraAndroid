@@ -58,7 +58,7 @@ fun PluginWorkspaceView(skill: Skill, store: RemoteStore, onClose: () -> Unit) {
         SystemBarsMatch(p.dark)
         BackHandler { close() }
         Column(Modifier.fillMaxSize().background(p.canvas).safeDrawingPadding()) {
-            Row(Modifier.fillMaxWidth().padding(Space.small), horizontalArrangement = Arrangement.spacedBy(Space.small)) {
+            Row(Modifier.fillMaxWidth().padding(Space.small), horizontalArrangement = Arrangement.spacedBy(Space.small), verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = ::close, modifier = Modifier.heightIn(min = 44.dp)) { Text("Close") }
                 Text(workspace?.title ?: skill.title, modifier = Modifier.weight(1f).padding(vertical = Space.small), color = p.text)
                 if (workspace != null) TextButton(onClick = { leave({ reopening = true }, ::reopen) }, modifier = Modifier.heightIn(min = 44.dp)) { Text("Reopen") }
