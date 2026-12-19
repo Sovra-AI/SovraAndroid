@@ -200,9 +200,32 @@ sealed interface PageItem {
     data class Choice(val element: UiElement, val chosen: Boolean) : PageItem { override val key get() = element.target }
     /** A text box: the phone types into it. */
     data class Field(val element: UiElement) : PageItem { override val key get() = element.target }
+    /** A picker named `<what it sets>: <what it is set to>`. Tapped, it opens its choices. */
+    data class Picker(val element: UiElement, val name: String, val value: String?) : PageItem { override val key get() = element.target }
     /** Where one of the page's cards (a teammate, a model…) ends and the next begins. */
     data class Break(override val key: String) : PageItem
 }
+
+/** One choice of a picker that is open on the computer. */
+data class PickerOption(
+    val label: String,
+    val element: UiElement,
+    /** What the picker is set to now. */
+    val chosen: Boolean,
+)
+
+/**
+ * A picker that is open on the computer. Sovra names each of its choices while it is open
+ * (a `ListBoxOption`); a picker that does not still has its search box, where the choice
+ * can be typed.
+ */
+data class Chooser(
+    val picker: UiElement,
+    val name: String,
+    val value: String?,
+    val options: List<PickerOption>,
+    val search: UiElement?,
+)
 
 /** The open Sovra page, rebuilt for the phone: never a picture of the window. */
 data class SovraPage(
@@ -211,22 +234,69 @@ data class SovraPage(
     val items: List<PageItem>,
     /** The page's main scrolling region, for "Show more". */
     val scroll: UiElement?,
+    /** A picker on the page whose choices are open on the computer. */
+    val chooser: Chooser? = null,
 )
+
+/** Splits `Chat AI thinking: Think hard` into what a picker sets and what it is set to. */
+fun pickerName(label: String): Pair<String, String?> {
+    val at = label.indexOf(": ")
+    if (at < 0) return label to null
+    val value = label.substring(at + 2).trim()
+    return label.substring(0, at).trim() to value.ifEmpty { null }
+}
+
+/** Where Sovra's sidebar ends; the open page is right of it. */
+private fun sidebarEnd(snapshot: InspectResult): Double =
+    findNavigation(snapshot, "Chat")?.let { it.bounds.x + it.bounds.width } ?: 0.0
+
+/**
+ * The part of the open page that scrolls, when the page names it (My AIs does). Such a
+ * page is read whole: what is under the window's edge is listed too, and scrolled into
+ * the window before it is pressed.
+ */
+fun pageScroller(snapshot: InspectResult): UiElement? {
+    val edge = sidebarEnd(snapshot)
+    return snapshot.visible()
+        .filter { it.role == "ScrollView" && !it.label.isNullOrBlank() && it.bounds.x >= edge && it.bounds.width > 0 && it.bounds.height > 0 }
+        .maxByOrNull { it.bounds.width * it.bounds.height }
+}
+
+/** The picker that is open on the computer, with the choices it shows. */
+fun openChooser(snapshot: InspectResult): Chooser? {
+    val shown = snapshot.visible()
+    val picker = shown.firstOrNull { it.role == "ComboBox" && it.expanded == true && !it.label.isNullOrBlank() } ?: return null
+    val (name, value) = pickerName(picker.label!!.trim())
+    val options = shown.filter { it.role == "ListBoxOption" && !it.label.isNullOrBlank() && it.disabled != true }
+        .sortedWith(byReadingOrder)
+        .map { PickerOption(it.label!!.trim(), it, it.label.trim() == value) }
+    return Chooser(picker, name, value, options, shown.firstOrNull { it.label == PICKER_SEARCH_LABEL })
+}
 
 /**
  * Read the open page: everything right of Sovra's sidebar and below its window bar, in
  * reading order. Text inside a control is that control's label, so it is not repeated.
  */
 fun openPage(snapshot: InspectResult): SovraPage {
-    val chat = findNavigation(snapshot, "Chat")
-    val sidebarEnd = chat?.let { it.bounds.x + it.bounds.width } ?: 0.0
+    val edge = sidebarEnd(snapshot)
     val shortcuts = pages(snapshot)
     val shortcutTargets = shortcuts.map { it.target }.toSet()
-    val onPage = snapshot.visible().filter {
-        it.bounds.width > 0 && it.bounds.height > 0 && it.bounds.x >= sidebarEnd &&
-            it.bounds.y >= WINDOW_BAR_HEIGHT && it.target !in shortcutTargets
-    }
-    return pageOf(onPage, shortcuts.firstOrNull { it.selected == true }?.label?.trim())
+    fun sized(element: UiElement) =
+        element.bounds.width > 0 && element.bounds.height > 0 && element.bounds.x >= edge && element.target !in shortcutTargets
+    val onPage = snapshot.visible().filter { sized(it) && it.bounds.y >= WINDOW_BAR_HEIGHT }
+    // A page that names the part that scrolls is read whole: what has scrolled out of its
+    // window, above or below, is in the same column and is listed too.
+    val scroller = pageScroller(snapshot)
+    val outOfView = scroller?.let { frame ->
+        snapshot.elements.filter {
+            !it.visible && sized(it) && it.bounds.x >= frame.bounds.x - 0.5 &&
+                it.bounds.x + it.bounds.width <= frame.bounds.x + frame.bounds.width + 0.5
+        }
+    }.orEmpty()
+    // The part that scrolls carries the page's name when the sidebar does not say which is open.
+    val named = shortcuts.firstOrNull { it.selected == true }?.label?.trim() ?: scroller?.label?.trim()
+    val page = pageOf(onPage + outOfView, named, choosers = true)
+    return page.copy(scroll = if (scroller != null) null else page.scroll, chooser = openChooser(snapshot))
 }
 
 /**
@@ -235,7 +305,7 @@ fun openPage(snapshot: InspectResult): SovraPage {
  * With `pickers`, a box that offers a list of choices is something to press, not to
  * type into: pressing it opens its choices on the computer.
  */
-internal fun pageOf(onPage: List<UiElement>, named: String?, pickers: Boolean = false): SovraPage {
+internal fun pageOf(onPage: List<UiElement>, named: String?, pickers: Boolean = false, choosers: Boolean = false): SovraPage {
     val controls = onPage.filter { it.kind == ElementKind.Action || it.kind == ElementKind.Text }
     // Innermost unlabelled boxes holding a control and something else to read: the page's cards
     // (a teammate, a service…). Cards are read one by one: their text, then buttons, then
@@ -263,12 +333,19 @@ internal fun pageOf(onPage: List<UiElement>, named: String?, pickers: Boolean = 
     for (element in ordered) {
         val label = element.label?.trim().orEmpty()
         val item: PageItem? = when {
+            // A picker says what it is set to; its choices open in the phone's chooser.
+            choosers && element.role == "ComboBox" ->
+                if (label.isEmpty()) null else pickerName(label).let { (name, value) -> PageItem.Picker(element, name, value) }
+            // An open picker's choices and its search box are offered by the chooser.
+            choosers && (element.role == "ListBoxOption" || element.label == PICKER_SEARCH_LABEL) -> null
             pickers && element.role == "ComboBox" -> if (label.isEmpty()) null else PageItem.Action(element)
             element.kind == ElementKind.Text -> PageItem.Field(element)
             element.kind == ElementKind.Scroll -> null
             label.isEmpty() -> null
             element.role in TOGGLE_ROLES -> PageItem.Toggle(element, element.checked == true)
             element.role in CHOICE_ROLES -> PageItem.Choice(element, element.selected == true || element.checked == true)
+            // A button that says whether it is the chosen one (Quick rules or Laya) is a choice.
+            choosers && element.role == "Button" && element.checked != null -> PageItem.Choice(element, element.checked == true)
             // A button already offered on the page or in the same card (a header and an empty
             // state) is one choice; the same button in different cards (Edit per teammate) is not.
             element.kind == ElementKind.Action -> {

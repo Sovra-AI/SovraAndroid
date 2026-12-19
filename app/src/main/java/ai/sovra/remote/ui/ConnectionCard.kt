@@ -61,11 +61,11 @@ import kotlinx.coroutines.delay
 
 /** The current time, updated once a second while composed. */
 @Composable
-fun rememberNow(): Long {
+fun rememberNow(everyMs: Long = 1000): Long {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) {
+    LaunchedEffect(everyMs) {
         while (true) {
-            delay(1000)
+            delay(everyMs)
             now = System.currentTimeMillis()
         }
     }

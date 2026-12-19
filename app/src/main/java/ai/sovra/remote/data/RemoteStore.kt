@@ -208,6 +208,9 @@ class RemoteStore(private val storage: Storage, private val factory: TransportFa
             it.copy(desktop = desktop, phase = Phase.Connecting, detail = null, skills = null, chats = null, hasReadChats = false, chatsError = null,
                 notice = Notice(Tone.Success, "Connected to ${desktop.name}."))
         }
+        // A background refresh that ran while the old connection closed may have opened
+        // one to the computer just replaced. Drop it; the next refresh dials the new one.
+        resetClient()
         return Outcome.Ok(Unit)
     }
 
@@ -244,6 +247,9 @@ class RemoteStore(private val storage: Storage, private val factory: TransportFa
 
     suspend fun refresh() {
         if (_state.value.desktop == null) return
+        // The app was left and was not asked to stay connected: an action that ends
+        // now must not open the connection again, where nothing would close it.
+        if (!live) return
         closing?.join()
         closing = null
         if (!foreground && kept) return refreshKept()
@@ -489,6 +495,7 @@ class RemoteStore(private val storage: Storage, private val factory: TransportFa
 
     /** A quiet history read: never opens the sidebar or changes its search/filter. */
     suspend fun fetchChats() {
+        if (!foreground) return // nobody is looking: never connect to fill a list
         val computer = _state.value.desktop?.address?.device ?: return
         val remote = try { ensureClient() }
         catch (error: kotlinx.coroutines.CancellationException) { throw error }
@@ -507,6 +514,7 @@ class RemoteStore(private val storage: Storage, private val factory: TransportFa
 
     suspend fun fetchSkills(force: Boolean = false): Boolean {
         if (_state.value.skills != null && !force) return true
+        if (!foreground) return false // nobody is looking: never connect to fill a list
         fetchingSkills?.let { return it.await() }
         val job = scope.async {
             val remote = runCatching { ensureClient() }.getOrNull() ?: return@async false

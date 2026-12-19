@@ -57,7 +57,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.activity.compose.BackHandler
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -181,8 +183,29 @@ fun PairScreen(store: RemoteStore, names: PairingNames, onScan: () -> Unit, onPa
 
 /** Pairs with a link from the camera or a `sovra://remote-control` deep link, once. */
 @Composable
-fun PairingLink(store: RemoteStore, names: PairingNames, link: String, onDone: (Boolean) -> Unit) {
+fun PairingLink(store: RemoteStore, names: PairingNames, link: String, replacing: String? = null, onDone: (Boolean) -> Unit) {
     var failure by remember { mutableStateOf<String?>(null) }
+    var agreed by remember(link) { mutableStateOf(replacing == null) }
+    if (!agreed) {
+        BackHandler { onDone(false) }
+        Column(
+            // Scrolls: with large text or a small screen the two buttons must stay reachable.
+            Modifier.fillMaxSize().background(LocalPalette.current.canvas).safeDrawingPadding()
+                .verticalScroll(rememberScrollState()).padding(Space.large),
+            verticalArrangement = Arrangement.spacedBy(Space.medium, Alignment.CenterVertically),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            SText("Pair with a different computer?", style = Type.pageTitle, modifier = Modifier.semantics { heading() })
+            SText(
+                "This phone is paired with $replacing. The link you opened may be for another computer. " +
+                    "If you pair with it, this phone stops controlling $replacing. Only continue if you opened this link yourself.",
+                tone = TextTone.Secondary,
+            )
+            SButton("Keep $replacing", { onDone(false) }, Modifier.fillMaxWidth(), variant = ButtonVariant.Primary)
+            SButton("Pair with the other computer", { agreed = true }, Modifier.fillMaxWidth(), variant = ButtonVariant.Secondary)
+        }
+        return
+    }
     LaunchedEffect(link) {
         when (val result = store.pair(link, names.phoneName, names.desktopName)) {
             is Outcome.Ok -> onDone(true)

@@ -11,6 +11,32 @@ Add entries under **Unreleased** as part of the change that introduces them.
 - **Leaving a plugin page only asks when something is unsaved.** Close and Reopen work at once when the page has saved everything. The computer needs Sovra 0.24.2 or newer; with an older one the phone always asks.
 - **Plugin pages fill the whole screen.** The top and bottom of the screen no longer turn grey around a plugin page.
 
+## [0.10.1] - 2026-12-19
+
+### Fixed
+
+- The app no longer reconnects to your computer every 10 seconds after you leave it on Chats or Skills. With notifications off it now stays quiet in the background, as Settings says.
+- A pairing link opened from a web page or another app can no longer move the phone to a different computer without asking. With a computer already paired, the app asks first and keeps your computer unless you agree.
+- A pairing link or a notification is used once. Reopening the app from Recents, or the system rebuilding it, no longer tries the old link again and leaves you on the pairing page.
+- A half-written answer to an agent's question is kept when you scroll away and back, and when the theme or text size changes.
+- After pairing with a new computer, the app can no longer stay connected to the old one.
+
+### Changed
+
+- Messages from the computer are read off the screen's thread, so typing and scrolling stay smooth while a large screen or attachment arrives.
+- The agents list and notifications redraw their "5 min ago" labels twice a minute instead of every second.
+- The "Pair with a different computer?" screen scrolls, so both buttons stay reachable on a small screen or with large text.
+
+## [0.10.0] - 2026-12-19
+
+### Added
+
+- Screens you build on your computer with `/build-ui` show up on the phone in plain words:
+  the questions Sovra asks before building arrive as a message you can answer, and a saved
+  screen opens as a short description. Open it in Sovra on your computer to use it.
+
+- Every button on **More → My AIs** works like it does on the computer. Each picker shows what it is set to; tap it to see its choices and tap one to choose it. Switches, the way questions are sorted, Laya's download and the question tester work too, including what is below the edge of the computer's window. **Chat** there opens the chat on the phone.
+
 ## [0.9.1] - 2026-12-17
 
 - Opening the app while it stays connected for notifications no longer sometimes leaves it on "Connecting" until it is restarted.
