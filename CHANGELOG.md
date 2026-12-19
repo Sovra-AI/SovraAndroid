@@ -8,6 +8,12 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ## [Unreleased]
 
+### Added
+
+- Screens you build on your computer with `/build-ui` show up on the phone in plain words:
+  the questions Sovra asks before building arrive as a message you can answer, and a saved
+  screen opens as a short description. Open it in Sovra on your computer to use it.
+
 - Every button on **More → My AIs** works like it does on the computer. Each picker shows what it is set to; tap it to see its choices and tap one to choose it. Switches, the way questions are sorted, Laya's download and the question tester work too, including what is below the edge of the computer's window. **Chat** there opens the chat on the phone.
 
 ## [0.9.1] - 2026-12-17

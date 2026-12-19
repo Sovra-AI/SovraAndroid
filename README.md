@@ -205,6 +205,13 @@ Files with `.ee.` in their name or `.ee` in their directory name are covered sep
 [LICENSE_EE.md](LICENSE_EE.md). Third-party components, such as the Gradle wrapper, retain
 their own licenses.
 
+## Screens from your computer
+
+A screen you build in Sovra on your computer with `/build-ui` runs only there. On the
+phone, the questions Sovra asks before building arrive as a message you can answer in your
+own words, and a saved screen opens as a short description of what it shows. Open it in
+Sovra on your computer to use it.
+
 ## Installed plugin workspaces
 
 Install and approve a workspace plugin in Sovra on your computer. On your paired

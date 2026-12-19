@@ -101,6 +101,17 @@ class ProtocolTest {
     }
 
     @Test
+    fun aScreenFromTheComputerOpensAsWordsNeverAsAPage() {
+        // A screen built with /build-ui runs only in Sovra on the computer. The phone gets a
+        // plain-words document about it, so it must never be treated as a website here.
+        val item = parseOutputs(Json.parseToJsonElement(fixture("screen-outputs-response.json")))!!.single()
+        assertEquals("document", item.kind)
+        assertEquals("screen.md", item.fileName)
+        assertEquals(false, item.isWebsite)
+        assertEquals(false, item.isProgressPreview)
+    }
+
+    @Test
     fun readsTheDesktopWebsiteResult() {
         val outputs = parseOutputs(Json.parseToJsonElement(fixture("outputs-response.json")))
         assertEquals(listOf(SavedOutput("result", "Counter", "webpage", "Counter.html", 12)), outputs)
