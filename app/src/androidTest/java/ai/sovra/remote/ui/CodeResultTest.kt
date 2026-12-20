@@ -89,7 +89,7 @@ class CodeResultTest {
         val store = RemoteStore(storage) { desktop.transport() }
         desktop.show(snapshot)
         try {
-            runBlocking(Dispatchers.Main) { store.refresh() }
+            runBlocking(Dispatchers.Main) { store.pullConnection() }
             compose.runOnUiThread {
                 activity.setContent {
                     SovraTheme(Appearance.Light) { CodePanel(store, snapshot, true, { _, _ -> }) }
@@ -149,7 +149,7 @@ class CodeResultTest {
         }
         instrumentation.addMonitor(browser)
         try {
-            runBlocking(Dispatchers.Main) { store.refresh() }
+            runBlocking(Dispatchers.Main) { store.pullConnection() }
             compose.runOnUiThread {
                 activity.setContent {
                     SovraTheme(Appearance.Light) {
