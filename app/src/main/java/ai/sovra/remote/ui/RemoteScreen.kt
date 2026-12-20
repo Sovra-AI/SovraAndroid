@@ -10,6 +10,8 @@ import ai.sovra.remote.data.ConnectionProgress
 import ai.sovra.remote.data.Phase
 import ai.sovra.remote.data.RemoteStore
 import ai.sovra.remote.data.Tone
+import ai.sovra.remote.data.WINDOW_CLOSED
+import ai.sovra.remote.data.WINDOW_CLOSED_HELP
 import ai.sovra.remote.data.connectionView
 import ai.sovra.remote.data.describeProblem
 import ai.sovra.remote.data.developerLog
@@ -20,6 +22,7 @@ import ai.sovra.remote.notify.KeepConnectedService
 import ai.sovra.remote.notify.NoticeLink
 import ai.sovra.remote.notify.PhoneNotifier
 import ai.sovra.remote.notify.waitingForYou
+import ai.sovra.remote.protocol.AgentBoard
 import ai.sovra.remote.protocol.ErrorCode
 import ai.sovra.remote.protocol.Intent
 import ai.sovra.remote.protocol.NEW_CHAT_LABEL
@@ -79,6 +82,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -96,6 +100,7 @@ private fun status(phase: Phase): Status = when (phase) {
     Phase.Unpaired -> Status("Not paired") { LocalPalette.current.mutedText }
     Phase.Connecting -> Status("Connecting…") { LocalPalette.current.link }
     Phase.Connected -> Status("Connected") { LocalPalette.current.success }
+    Phase.WindowClosed -> Status("Sovra’s window is closed") { LocalPalette.current.link }
     Phase.Unreachable -> Status("Can’t reach your computer") { LocalPalette.current.warning }
     Phase.Disabled -> Status("Phone control is off") { LocalPalette.current.warning }
     Phase.Busy -> Status("Busy") { LocalPalette.current.warning }
@@ -197,10 +202,14 @@ fun RemoteScreen(
         store.setNotice(null)
     }
 
+    // Sovra runs on the computer with its window closed. The agents and the bell work as
+    // usual; the pages that show the computer's screen wait, and the last view is not shown.
+    val windowClosed = state.phase == Phase.WindowClosed
+
     // No alert for what is being looked at: the bell shows everything, the Agents page every
     // agent, and the Code tab the agent it has open.
     if (notifier != null) {
-        val codeSession = if (tab == Tab.Code && over == null) state.snapshot?.codeSession else null
+        val codeSession = if (tab == Tab.Code && over == null && !windowClosed) state.snapshot?.codeSession else null
         LifecycleStartEffect(notifier, over, codeSession) {
             notifier.onScreen = { item ->
                 when (over) {
@@ -216,14 +225,14 @@ fun RemoteScreen(
     // What needs the person, on whichever page they land; the pages over the tabs show it themselves.
     val told = notifier?.told?.collectAsState()?.value
     val waiting = if (notifier == null || over != null) emptyList()
-    else waitingForYou(agents.inbox, agents.board, told) { it.agent != null && tab == Tab.Code && it.agent == state.snapshot?.codeSession }
+    else waitingForYou(agents.inbox, agents.board, told) { it.agent != null && tab == Tab.Code && !windowClosed && it.agent == state.snapshot?.codeSession }
 
     val snapshot = state.snapshot
     val live = state.phase == Phase.Connected && snapshot != null
     // Nothing from the computer to show, or a problem only the person can fix: the connection
     // gets the page to itself. With the last view still here, it stays and a banner says it is
     // reconnecting.
-    val blocked = !live && (snapshot == null || describeProblem(state.phase, "", null) != null)
+    val blocked = !live && !windowClosed && (snapshot == null || describeProblem(state.phase, "", null) != null)
     val hasComposer = snapshot?.let { findComposer(it) != null } == true
 
     // The phone follows the computer into Code. A request to build something, typed in
@@ -359,7 +368,42 @@ fun RemoteScreen(
                             }
                         }
                         val computer = state.desktop?.name ?: "your computer"
-                        if (snapshot == null || blocked) {
+                        val needsYou: @Composable () -> Unit = {
+                            val inbox = agents.inbox
+                            if (waiting.isNotEmpty() && inbox != null) NeedsYouCard(
+                                waiting,
+                                onOpen = {
+                                    val one = waiting.singleOrNull()
+                                    focus = if (one == null) null else one.agent ?: one.key
+                                    // The agents page answers them on the spot; the bell also lists what is about no agent.
+                                    over = if (waiting.all { it.agent != null }) Over.Agents else Over.Bell
+                                },
+                                onDismiss = { notifier?.dismiss(waiting, inbox) },
+                            )
+                        }
+                        if (windowClosed) {
+                            needsYou()
+                            // Said once on every page: as the page itself, or above the agents and the bell.
+                            if (over != null && !tightKeyboard) NoticeBanner(Tone.Info, WINDOW_CLOSED)
+                            Box(Modifier.weight(1f)) {
+                                when (over) {
+                                    Over.Agents -> AgentsScreen(
+                                        store, live = true, focus = focus,
+                                        onBack = close,
+                                        // Nothing to show an opened agent in: Open is not offered there.
+                                        onOpened = {},
+                                        alerts = { notifications?.let { NotificationOffer(it) } },
+                                        windowClosed = true,
+                                    )
+                                    Over.Bell -> NotificationsScreen(
+                                        agents, focus, notifications,
+                                        onBack = close,
+                                        onAgent = { focus = it; over = Over.Agents },
+                                    )
+                                    null -> WindowClosedPage(agents.board) { over = Over.Agents }
+                                }
+                            }
+                        } else if (snapshot == null || blocked) {
                             PullToUpdate({ store.pullConnection() }, Modifier.weight(1f).fillMaxWidth()) {
                                 val view = connectionView(state, rememberNow())
                                 if (view != null) {
@@ -376,17 +420,7 @@ fun RemoteScreen(
                                 val view = if (progress != null && showConnectionCard(progress, now)) connectionView(state, now) else null
                                 if (view != null) ConnectionBanner(view, computer, act)
                             }
-                            val inbox = agents.inbox
-                            if (waiting.isNotEmpty() && inbox != null) NeedsYouCard(
-                                waiting,
-                                onOpen = {
-                                    val one = waiting.singleOrNull()
-                                    focus = if (one == null) null else one.agent ?: one.key
-                                    // The agents page answers them on the spot; the bell also lists what is about no agent.
-                                    over = if (waiting.all { it.agent != null }) Over.Agents else Over.Bell
-                                },
-                                onDismiss = { notifier?.dismiss(waiting, inbox) },
-                            )
+                            needsYou()
                             if (state.preferences.developer) {
                                 DeveloperPanel(state.phase.name.lowercase(), state.route?.name?.lowercase(), ::developerLog)
                             }
@@ -529,6 +563,25 @@ private fun TopBar(
         if (agentsNeedYou != null) AgentsButton(agentsNeedYou, onAgents)
         BellButton(unread, onBell)
         IconAction(SovraIcons.Settings, "Settings", onSettings)
+    }
+}
+
+/**
+ * In place of a page that shows the computer's screen while Sovra's window is closed there:
+ * what is going on, what still works, and the way to it.
+ */
+@Composable
+private fun WindowClosedPage(board: AgentBoard?, onAgents: () -> Unit) {
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Space.large),
+        verticalArrangement = Arrangement.spacedBy(Space.medium, Alignment.CenterVertically),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        SIcon(SovraIcons.Computer, null, tint = LocalPalette.current.link, size = 36.dp)
+        SText(WINDOW_CLOSED, Modifier.semantics { heading() }, style = Type.sectionTitle.copy(textAlign = TextAlign.Center))
+        SText(WINDOW_CLOSED_HELP, style = Type.body.copy(textAlign = TextAlign.Center), tone = TextTone.Secondary)
+        board?.let { SText(agentsSummary(it), style = Type.caption.copy(textAlign = TextAlign.Center), tone = TextTone.Secondary) }
+        SButton("See your agents", onAgents, variant = ButtonVariant.Primary, hint = "Answer, message, stop or start agents")
     }
 }
 

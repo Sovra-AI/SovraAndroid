@@ -179,7 +179,12 @@ sealed interface RemoteResponse {
     ) : RemoteResponse
 
     data class Result(val value: JsonElement) : RemoteResponse
-    data class Error(val code: ErrorCode, val message: String) : RemoteResponse
+    /**
+     * @property windowClosed the request needed Sovra's window and the window is closed, while
+     * Sovra and its agents are still running. Only ever true with `disabled`; without it,
+     * `disabled` means access was switched off. A computer from before the flag never sends it.
+     */
+    data class Error(val code: ErrorCode, val message: String, val windowClosed: Boolean = false) : RemoteResponse
 }
 
 internal val json = Json { ignoreUnknownKeys = true }
@@ -208,7 +213,9 @@ fun decodeResponse(text: String): RemoteResponse? {
         "error" -> {
             val code = ErrorCode.fromWire(value.string("code"))
             val message = value.string("message")
-            if (code != null && message != null) RemoteResponse.Error(code, message) else null
+            // `detail` is optional and may grow: only a JSON `true` beside `disabled` counts.
+            val closed = code == ErrorCode.Disabled && (value["detail"] as? JsonObject)?.bool("window_closed") == true
+            if (code != null && message != null) RemoteResponse.Error(code, message, closed) else null
         }
         else -> null
     }

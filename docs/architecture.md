@@ -137,6 +137,23 @@ The connection page explains how to recover when phone control is off, the
 computer is busy or an update is needed. After a confirmed disconnect, the
 pairing screen offers to scan a fresh code.
 
+### Sovra's window is closed on the computer
+
+Sovra goes on running after its window is closed, and so do its agents. A look at the window is
+then refused with `disabled`, the code that also means phone access was switched off. The phone
+tells the two apart in `onlyWindowClosed` (`data/AgentCenter.kt`, pure):
+
+- A computer on Sovra 0.46.0 or later adds `detail.window_closed` to the refusal. The session is kept.
+- An older computer does not. Its agents are read once: they answer only while access is on. If
+  they answer, the window is closed, and later refused looks keep the session too
+  (`RemoteClient.sawWindowClosed`). If they do not, the **Phone control is off** page shows as before.
+
+The phase is then `WindowClosed`, not `Disabled`. Agents, the bell, Allow, Don't allow, answers,
+messages, Stop and New agent work as when connected. Chat, Code, Chats, Skills and More show one
+line in place of the page: "Sovra’s window is closed on your computer. Your agents are still
+running." **Open** is left off the agent cards, because it shows the agent in that window. The
+phone keeps looking, so the pages come back by themselves when the window opens.
+
 The connection lives while the app is on screen, or while `KeepConnectedService` holds it. Losing focus for a moment (a permission prompt, another window in split screen)
 keeps it; leaving the screen closes it unless the service holds it, and a new try waits for that close to finish, so it
 can never land on the connection that replaces it.
@@ -156,6 +173,13 @@ computer's message and **Try again**. An older computer and a refused folder bot
 A new project is a name inside the folder shown, checked on the phone by the computer's rules
 (`folderNameProblem`). **Open a project** makes it at once (`open_project`); for a new agent the
 computer makes it when the agent starts. **Work in its own copy** is offered only for a repository.
+For a listed project the computer may say `can_copy`: when it is false the switch is replaced by
+a line saying the project cannot give agents their own copy yet, and that starting one from the
+computer offers to set that up. A computer that does not say is offered the switch as before.
+
+Helpers the computer lists in `helpers_to_set_up` show under the ones that can be chosen, each
+with the computer's label and "Set this up on your computer first." They are never a choice, and
+a helper kept with the form that is no longer ready is not sent (`chosenHelper`).
 
 ### What is kept on the Agents page
 

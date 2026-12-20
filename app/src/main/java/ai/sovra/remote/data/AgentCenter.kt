@@ -31,6 +31,20 @@ data class AgentsState(
     val problem: String? = null,
 )
 
+/**
+ * Whether a refused look at the computer's window means only that the window is closed,
+ * with Sovra and its agents still running. A current computer says so itself. An older one
+ * answers `disabled` as it does for a phone whose access was switched off, so its agents are
+ * read once: they answer only while access is on.
+ */
+suspend fun onlyWindowClosed(refused: Outcome.Failed, client: RemoteClient, agents: AgentCenter): Boolean {
+    if (refused.code != ErrorCode.Disabled) return false
+    if (refused.windowClosed) return true
+    if (!agents.answers(client)) return false
+    client.sawWindowClosed()
+    return true
+}
+
 class AgentCenter(private val now: () -> Long = System::currentTimeMillis) {
     private val _state = MutableStateFlow(AgentsState())
     val state: StateFlow<AgentsState> = _state
@@ -98,20 +112,35 @@ class AgentCenter(private val now: () -> Long = System::currentTimeMillis) {
         return readInbox(client)
     }
 
-    private suspend fun readAgents(client: RemoteClient) {
+    /**
+     * The computer refused a look at its window the way it refuses a phone whose access was
+     * switched off, and is too old to say which it is. One read of the agents tells: they
+     * answer only while access is on, so then just the window is closed.
+     */
+    suspend fun answers(client: RemoteClient): Boolean {
+        meet(client)
+        return !_state.value.agentsTooOld && readAgents(client)
+    }
+
+    /** True when the computer answered with its agents. */
+    private suspend fun readAgents(client: RemoteClient): Boolean {
         agentsAt = now()
-        when (val result = client.agents()) {
+        return when (val result = client.agents()) {
             is Outcome.Ok -> {
                 _state.update { it.copy(board = result.value, agentsTooOld = false, problem = null) }
                 settle()
+                true
             }
-            is Outcome.Failed -> _state.update {
-                when (result.code) {
-                    ErrorCode.InvalidRequest -> it.copy(board = null, agentsTooOld = true, problem = null)
-                    ErrorCode.StorageUnavailable -> it.copy(problem = result.message)
-                    // The connection itself: the remote screen already says so.
-                    else -> it
+            is Outcome.Failed -> {
+                _state.update {
+                    when (result.code) {
+                        ErrorCode.InvalidRequest -> it.copy(board = null, agentsTooOld = true, problem = null)
+                        ErrorCode.StorageUnavailable -> it.copy(problem = result.message)
+                        // The connection itself: the remote screen already says so.
+                        else -> it
+                    }
                 }
+                false
             }
         }
     }

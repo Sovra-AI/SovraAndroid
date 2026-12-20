@@ -58,7 +58,7 @@ private val TOUR = listOf(
     ),
     TourPage(
         SovraIcons.Lock, "Private by design",
-        "Everything is encrypted between your phone and your computer. It works on Wi-Fi or mobile data while your computer is awake and Sovra is open.",
+        "Everything is encrypted between your phone and your computer. It works on Wi-Fi or mobile data while your computer is awake and Sovra is running.",
     ),
 )
 

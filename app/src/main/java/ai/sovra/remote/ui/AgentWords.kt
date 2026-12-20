@@ -8,6 +8,7 @@ package ai.sovra.remote.ui
 
 import ai.sovra.remote.protocol.AgentBoard
 import ai.sovra.remote.protocol.AgentCard
+import ai.sovra.remote.protocol.AgentProject
 import ai.sovra.remote.protocol.AgentState
 
 /**
@@ -47,3 +48,22 @@ fun startBlocker(connected: Boolean, projects: Int, placed: Boolean, words: Stri
     words.isBlank() -> "Write what the agent should do first."
     else -> null
 }
+
+/**
+ * Whether "work in its own copy" is offered for a listed project: unless the computer says
+ * it cannot be copied yet. One that does not say (an older computer) is offered as before.
+ */
+fun offersOwnCopy(project: AgentProject?): Boolean = project != null && project.canCopy != false
+
+/** Said in New agent in place of the own-copy switch, for a project the computer cannot copy yet. */
+const val NO_COPY_YET = "This project can’t give agents their own copy yet. Start an agent in it from your computer, and Sovra will offer to set that up."
+
+/** Under each helper the computer lists as not ready. */
+const val SET_UP_FIRST = "Set this up on your computer first."
+
+/**
+ * The helper a new agent starts with: the one picked, while the computer still lists it as
+ * ready, else the first ready one. A helper that stopped being ready is never sent.
+ */
+fun chosenHelper(board: AgentBoard, picked: String?): String? =
+    picked?.takeIf { name -> board.helpers.any { it.name == name } } ?: board.helpers.firstOrNull()?.name

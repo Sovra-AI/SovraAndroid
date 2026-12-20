@@ -8,6 +8,10 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ## [Unreleased]
 
+- **Agents stay reachable when Sovra's window is closed on the computer.** The app no longer says "Phone control is off" in that case. Agents and the bell keep working: allow or decline a step, answer a question, send a message, stop an agent or start a new one. The other pages show one line, "Sovra’s window is closed on your computer. Your agents are still running.", and come back by themselves when the window opens. **Open** is not offered meanwhile, because it shows the agent in that window. Switching phone access off still shows "Phone control is off". The computer says its window is closed from Sovra 0.46.0; with an older one the phone asks for the agents once to find out.
+- **New agent says when a project cannot have its own copy yet.** Where the computer says so, the own-copy switch is replaced by a line explaining that starting an agent from the computer offers to set it up.
+- **New agent lists helpers that are not ready**, under the ones you can choose, each with the computer's reason and "Set this up on your computer first." They cannot be chosen. A helper that stopped being ready is no longer started with.
+- **The pairing page, the tour and the connection page say "Sovra is running"**, not "Sovra is open": the phone works with the window closed.
 - **Agents is one tap away from every page.** The **Agents** button is at the top of Chat, Chats, Skills and More as well as Code, and Back returns to the page you came from.
 - **Stop asks first.** Stopping an agent now asks "Stop this agent?", as the iPhone app does, so a slip next to Open and Message does not end a running agent.
 - **Running agents come before finished ones.** The list reads Needs you, Working, Couldn’t finish, Finished, Earlier.

@@ -67,7 +67,8 @@ private fun seconds(ms: Long): Long = maxOf(0L, (ms / 1000.0).roundToLong())
 /** What to look at on the computer when it does not answer. */
 fun connectionChecks(computer: String): List<String> = listOf(
     "$computer is switched on and awake",
-    "Sovra is open on it",
+    // Sovra goes on running, and answering this phone, after its window is closed.
+    "Sovra is running on it",
     "It is connected to the internet",
 )
 
@@ -126,9 +127,16 @@ fun describeProblem(phase: Phase, computer: String, detail: String?): Connection
             "It may have been forgotten there, or Sovra was reset. Try again first; if it still says no, pair again. Nothing on your computer is lost.",
             ConnectionAction.PairAgain,
         )
-        Phase.Loading, Phase.Unpaired, Phase.Connecting, Phase.Connected, Phase.Unreachable -> null
+        // A closed window is no problem to fix: the agents and the bell go on working.
+        Phase.Loading, Phase.Unpaired, Phase.Connecting, Phase.Connected, Phase.WindowClosed, Phase.Unreachable -> null
     }
 }
+
+/** The one line said while Sovra's window is closed on the computer and Sovra itself still runs. */
+const val WINDOW_CLOSED = "Sovra’s window is closed on your computer. Your agents are still running."
+
+/** Under it, on a page that needs the computer's screen: what still works and how to get the rest back. */
+const val WINDOW_CLOSED_HELP = "You can still see your agents here, answer them, message them, stop them and start new ones. To use this page, open Sovra on your computer."
 
 /** The label on a connection button. */
 fun actionLabel(action: ConnectionAction): String = when (action) {

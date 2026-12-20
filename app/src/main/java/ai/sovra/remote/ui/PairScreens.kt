@@ -184,7 +184,7 @@ fun PairScreen(store: RemoteStore, names: PairingNames, onScan: () -> Unit, onPa
             }
             SButton("How does this work?", onTour, Modifier.fillMaxWidth(), variant = ButtonVariant.Ghost, compact = true)
             SText(
-                "Private and encrypted from end to end. Works on Wi-Fi or mobile data while your computer is awake and Sovra is open.",
+                "Private and encrypted from end to end. Works on Wi-Fi or mobile data while your computer is awake and Sovra is running.",
                 style = Type.caption.copy(textAlign = TextAlign.Center), tone = TextTone.Muted, modifier = Modifier.fillMaxWidth(),
             )
         }

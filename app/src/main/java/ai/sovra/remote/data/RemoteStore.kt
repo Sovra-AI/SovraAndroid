@@ -42,7 +42,11 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 
-enum class Phase { Loading, Unpaired, Connecting, Connected, Unreachable, Disabled, Busy, Revoked, Incompatible }
+/**
+ * [WindowClosed]: connected, and Sovra runs on the computer, but its window is closed. The
+ * agents and the bell work as when [Connected]; only what shows the computer's screen waits.
+ */
+enum class Phase { Loading, Unpaired, Connecting, Connected, WindowClosed, Unreachable, Disabled, Busy, Revoked, Incompatible }
 
 enum class Tone { Info, Success, Warning, Danger }
 
@@ -342,6 +346,20 @@ class RemoteStore(private val storage: Storage, private val factory: TransportFa
                     clearPairing(confirmed = true)
                     return
                 }
+                // Only the window is closed: stay connected for the agents and the bell, and
+                // keep looking, so the pages come back by themselves when the window does.
+                if (view.code == ErrorCode.Disabled) {
+                    val closed = onlyWindowClosed(view, remote, agents)
+                    if (retired || pairing || client !== remote || _state.value.desktop == null || _state.value.disconnecting) return
+                    if (closed) {
+                        backoff.reset()
+                        _state.update { it.copy(phase = Phase.WindowClosed, updatedAt = System.currentTimeMillis(), detail = null, progress = null, route = remote.route) }
+                        follow(remote.address)
+                        scope.launch { agents.poll(remote) }
+                        schedule(_state.value.preferences.refreshMs)
+                        return
+                    }
+                }
                 val phase = phaseFor(view.code)
                 _state.update { it.copy(phase = if (phase == Phase.Connected) it.phase else phase, detail = view.message, route = remote.route) }
                 if (phase == Phase.Revoked || phase == Phase.Incompatible) {
@@ -394,7 +412,7 @@ class RemoteStore(private val storage: Storage, private val factory: TransportFa
         timer?.cancel()
         backoff.reset()
         // The old session ended when the screen was left: say so until a new one answers.
-        _state.update { it.copy(progress = null, phase = if (it.phase == Phase.Connected) Phase.Connecting else it.phase) }
+        _state.update { it.copy(progress = null, phase = if (it.phase == Phase.Connected || it.phase == Phase.WindowClosed) Phase.Connecting else it.phase) }
         scope.launch { refresh() }
     }
 

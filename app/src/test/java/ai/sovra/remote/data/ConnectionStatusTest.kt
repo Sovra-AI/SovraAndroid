@@ -38,7 +38,7 @@ class ConnectionStatusTest {
         assertEquals("Can’t reach Mac", view.title)
         assertEquals("Trying again in 5 s.", view.message)
         assertEquals(ConnectionAction.TryNow, view.primary)
-        assertEquals(listOf("Mac is switched on and awake", "Sovra is open on it", "It is connected to the internet"), view.checks)
+        assertEquals(listOf("Mac is switched on and awake", "Sovra is running on it", "It is connected to the internet"), view.checks)
         assertEquals(listOf("Trying for 10 s, try 2", "Last answer: Your computer took too long to answer."), view.details)
     }
 
@@ -82,9 +82,18 @@ class ConnectionStatusTest {
 
     @Test
     fun statesThatConnectByThemselvesAreNotProblems() {
-        for (phase in listOf(Phase.Loading, Phase.Unpaired, Phase.Connecting, Phase.Connected, Phase.Unreachable)) {
+        for (phase in listOf(Phase.Loading, Phase.Unpaired, Phase.Connecting, Phase.Connected, Phase.WindowClosed, Phase.Unreachable)) {
             assertNull(phase.name, describeProblem(phase, "Mac", null))
         }
+    }
+
+    @Test
+    fun aClosedWindowIsNotPhoneControlSwitchedOff() {
+        // Nothing to fix and nothing to wait for: no connection page, only the one line.
+        assertNull(connectionView(RemoteState(phase = Phase.WindowClosed), 0))
+        assertEquals("Sovra’s window is closed on your computer. Your agents are still running.", WINDOW_CLOSED)
+        // Access switched off still gets its own page, with what to do about it.
+        assertEquals("Phone control is off", connectionView(RemoteState(phase = Phase.Disabled), 0)?.title)
     }
 
     @Test

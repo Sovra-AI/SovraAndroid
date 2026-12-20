@@ -11,7 +11,11 @@ import ai.sovra.remote.data.sentNote
 import ai.sovra.remote.data.sentTo
 import ai.sovra.remote.data.settleDrafts
 import ai.sovra.remote.data.startMark
+import ai.sovra.remote.ui.NO_COPY_YET
+import ai.sovra.remote.ui.SET_UP_FIRST
 import ai.sovra.remote.ui.ago
+import ai.sovra.remote.ui.chosenHelper
+import ai.sovra.remote.ui.offersOwnCopy
 import ai.sovra.remote.ui.agentsSummary
 import ai.sovra.remote.ui.openAgentLine
 import ai.sovra.remote.ui.spoken
@@ -102,8 +106,63 @@ class AgentsTest {
         assertEquals(listOf("Dirham", "Dollar"), question.options.map { it.label })
         assertEquals(1L to 2L, board.agents[3].plan)
         assertEquals(listOf(null, "claude", "codex"), board.helpers.map { it.id })
-        assertEquals(AgentProject("/home/me/shop", "shop", false), board.projects.single())
+        assertEquals(AgentProject("/home/me/shop", "shop", false, canCopy = true), board.projects.single())
         assertNull(parseAgents(json("""{"agents":"none"}""")))
+    }
+
+    private fun boardWith(extra: String) = parseAgents(json("""{"agents":[],"total":0,"needs_you":0,"working":0$extra}"""))!!
+
+    @Test
+    fun offersACopyUnlessTheComputerSaysTheProjectCannotBeCopied() {
+        fun project(extra: String) = boardWith(""","projects":[{"folder":"/p","name":"p","busy":false$extra}]""").projects.single()
+        assertEquals(true, project(""","can_copy":true""").canCopy)
+        assertEquals(false, project(""","can_copy":false""").canCopy)
+        // An older computer does not say, and one that says something else is not believed.
+        assertNull(project("").canCopy)
+        assertNull(project(""","can_copy":"false"""").canCopy)
+        assertNull(project(""","can_copy":null""").canCopy)
+        assertTrue(offersOwnCopy(project(""","can_copy":true""")))
+        assertTrue(offersOwnCopy(project("")))
+        assertFalse(offersOwnCopy(project(""","can_copy":false""")))
+        assertFalse(offersOwnCopy(null))
+        assertEquals(
+            "This project can’t give agents their own copy yet. Start an agent in it from your computer, and Sovra will offer to set that up.",
+            NO_COPY_YET,
+        )
+    }
+
+    @Test
+    fun listsHelpersThatAreNotReadyApartFromTheOnesToChoose() {
+        // The computer's fixture: three ready, two to set up.
+        assertEquals(listOf("Sovra", "Claude", "Codex"), board.helpers.map { it.name })
+        assertEquals(
+            listOf(HelperToSetUp("grok", "Grok", "not_installed", "Not on this computer"), HelperToSetUp("opencode", "OpenCode", "not_installed", "Not on this computer")),
+            board.helpersToSetUp,
+        )
+        assertEquals("Set this up on your computer first.", SET_UP_FIRST)
+        // An older computer sends no such list: nothing more is shown, and the read still works.
+        assertEquals(emptyList<HelperToSetUp>(), boardWith(""","helpers":[{"id":null,"name":"Sovra"}]""").helpersToSetUp)
+        assertEquals(emptyList<HelperToSetUp>(), boardWith(""","helpers_to_set_up":"none"""").helpersToSetUp)
+        // The computer's own words are shown; ours only when it sent none. A row that cannot be read is left out.
+        val read = boardWith(""","helpers":[{"id":null,"name":"Sovra"}],"helpers_to_set_up":[
+            {"id":"claude","name":"Claude","state":"needs_sign_in","label":"Sign in first"},
+            {"id":"codex","name":"Codex","state":"needs_sign_in"},
+            {"id":"grok","name":"Grok","state":"not_installed","label":""},
+            {"id":"later","name":"Later","state":"something_new"},
+            {"name":"No id","state":"not_installed"},
+            {"id":"x","state":"not_installed"}]""")
+        assertEquals(listOf("Sign in first", "Needs sign-in", "Not on this computer", "Not ready yet"), read.helpersToSetUp.map { it.label })
+        // None of them is ever among the choices.
+        assertEquals(listOf("Sovra"), read.helpers.map { it.name })
+    }
+
+    @Test
+    fun aHelperThatStoppedBeingReadyIsNotStartedWith() {
+        assertEquals("Sovra", chosenHelper(board, null))
+        assertEquals("Codex", chosenHelper(board, "Codex"))
+        // Picked earlier and kept with the form, but the computer now lists it as not ready.
+        assertEquals("Sovra", chosenHelper(board, "Grok"))
+        assertNull(chosenHelper(board.copy(helpers = emptyList()), "Codex"))
     }
 
     @Test

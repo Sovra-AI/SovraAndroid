@@ -46,6 +46,10 @@ class FakeDesktop {
     /** Change the window between inspect and the next mutation this many times. */
     var churn = 0
     var unreachable = false
+    /** Sovra runs but its window is closed: looks at the window are refused, everything else answers. */
+    var windowClosed = false
+    /** A computer that says its window is closed; false is an older one, which only answers `disabled`. */
+    var saysWindowClosed = true
     /** Every request received, as `op` or `control:action`. */
     val requests = mutableListOf<String>()
     /** Sequence numbers of control requests, in order. */
@@ -189,6 +193,11 @@ class FakeDesktop {
                 val answer = onAgent ?: return error("invalid_request")
                 answer(op["request"]!!.jsonObject)?.let { return error("stale_observation", it) }
                 return buildJsonObject { put("status", "result"); put("value", buildJsonObject { put("accepted", true) }) }
+            }
+            if (windowClosed) return buildJsonObject {
+                put("status", "error"); put("code", "disabled")
+                put("message", "Sovra's window is closed on the computer. Open Sovra there to see and use its screen.")
+                if (saysWindowClosed) put("detail", buildJsonObject { put("window_closed", true) })
             }
             val action = op["request"]!!.jsonObject
             return when (action["action"]!!.jsonPrimitive.content) {
