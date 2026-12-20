@@ -5,10 +5,15 @@
  */
 package ai.sovra.remote.ui
 
+import ai.sovra.remote.data.AgentDrafts
 import ai.sovra.remote.data.AgentsState
+import ai.sovra.remote.data.FailedStart
+import ai.sovra.remote.data.NewAgentForm
 import ai.sovra.remote.data.Notice
+import ai.sovra.remote.data.PendingStart
 import ai.sovra.remote.data.RemoteStore
 import ai.sovra.remote.data.Tone
+import ai.sovra.remote.data.startMark
 import ai.sovra.remote.protocol.AgentAsk
 import ai.sovra.remote.protocol.AgentBoard
 import ai.sovra.remote.protocol.AgentCard
@@ -113,14 +118,9 @@ fun AgentsScreen(
     var browsing by rememberSaveable { mutableStateOf(false) }
     // The project just opened from here: the next agent most likely goes there.
     var opened by rememberSaveable { mutableStateOf<String?>(null) }
-    // What the new agent should do. Kept here, above the form, so the words outlive it:
-    // going Back keeps them, and so does a start the computer could not finish.
-    var words by rememberSaveable { mutableStateOf("") }
-    // A start the computer accepted whose agent is not on the list yet.
-    var pending by rememberSaveable(stateSaver = listSaver<PendingStart?, String>(save = { it?.save().orEmpty() }, restore = PendingStart::restore)) { mutableStateOf(null) }
-    val clock = rememberNow(everyMs = 30_000)
-    val outcome = pending?.let { startOutcome(it, state.board, state.inbox, clock) }
-    LaunchedEffect(outcome) { if (outcome == StartOutcome.Started) pending = null }
+    // The New agent form, starts that did not finish, and what was written or sent to an
+    // agent are kept with the computer's agents, not here: they outlive this page.
+    val drafts by store.agents.drafts.collectAsState()
     BackHandler { if (starting) starting = false else onBack() }
     DisposableEffect(store) {
         store.agents.watching = true
@@ -150,18 +150,13 @@ fun AgentsScreen(
         }
         when {
             board == null -> NoBoard(state)
-            starting -> NewAgent(store, state, board, opened, live, browsing, { browsing = it }, words, { words = it }) { accepted ->
-                pending = accepted
-                words = ""
-                starting = false
-            }
-            else -> AgentList(store, state, board, live, focus, onOpened, { browsing = true }) {
+            starting -> NewAgent(store, state, board, drafts.form, opened, live, browsing, { browsing = it }) { starting = false }
+            else -> AgentList(store, state, board, drafts, live, focus, onOpened, { browsing = true }) {
                 alerts()
-                val held = pending
-                if (held != null && outcome is StartOutcome.Failed) StartFailed(
-                    outcome,
-                    onAgain = { words = held.text; pending = null; starting = true },
-                    onDismiss = { pending = null },
+                for (failed in drafts.failed) StartFailed(
+                    failed,
+                    onAgain = { store.agents.tryAgain(failed); starting = true },
+                    onDismiss = { store.agents.dismiss(failed) },
                 )
             }
         }
@@ -192,7 +187,7 @@ private fun NoBoard(state: AgentsState) {
 }
 
 @Composable
-private fun AgentList(store: RemoteStore, state: AgentsState, board: AgentBoard, live: Boolean, focus: String?, onOpened: () -> Unit, onOpenProject: () -> Unit, alerts: @Composable () -> Unit) {
+private fun AgentList(store: RemoteStore, state: AgentsState, board: AgentBoard, drafts: AgentDrafts, live: Boolean, focus: String?, onOpened: () -> Unit, onOpenProject: () -> Unit, alerts: @Composable () -> Unit) {
     val groups = remember(board) { groupAgents(board.agents) }
     val list = rememberLazyListState()
     val now = rememberNow(everyMs = 30_000) // labels change once a minute
@@ -235,7 +230,7 @@ private fun AgentList(store: RemoteStore, state: AgentsState, board: AgentBoard,
             item("group:${group.name}") {
                 SText("${group.title} · ${agents.size}", Modifier.padding(top = Space.small).semantics { heading() }, style = Type.label, tone = TextTone.Secondary)
             }
-            items(agents, key = { "agent:${it.id}" }) { agent -> Agent(store, agent, live, now, focused = agent.id == focus, onOpened) }
+            items(agents, key = { "agent:${it.id}" }) { agent -> Agent(store, agent, drafts.messages[agent.id], drafts.sent[agent.id]?.note, live, now, focused = agent.id == focus, onOpened) }
         }
         if (board.total > board.agents.size) item("more") {
             SText("Showing ${board.agents.size} of ${board.total}. The rest are on your computer.", style = Type.caption, tone = TextTone.Muted)
@@ -257,13 +252,13 @@ private fun stateColor(state: AgentState) = LocalPalette.current.let { p ->
 /** A start the computer accepted and then could not finish: its reason, and the way back to the words. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun StartFailed(failed: StartOutcome.Failed, onAgain: () -> Unit, onDismiss: () -> Unit) {
+private fun StartFailed(failed: FailedStart, onAgain: () -> Unit, onDismiss: () -> Unit) {
     Card(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
         SText(failed.title, Modifier.semantics { heading() }, style = Type.label, tone = TextTone.Warning)
         if (failed.reason.isNotBlank()) SText(failed.reason)
-        SText("What you wrote is kept.", style = Type.caption, tone = TextTone.Secondary)
+        SText("What you wrote and chose is kept.", style = Type.caption, tone = TextTone.Secondary)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.small), verticalArrangement = Arrangement.spacedBy(Space.small)) {
-            SButton("Try again", onAgain, variant = ButtonVariant.Primary, hint = "Open New agent with what you wrote")
+            SButton("Try again", onAgain, variant = ButtonVariant.Primary, hint = "Open New agent with what you wrote and chose")
             SButton("Dismiss", onDismiss, variant = ButtonVariant.Ghost, hint = "Put this aside and drop what you wrote")
         }
     }
@@ -271,17 +266,15 @@ private fun StartFailed(failed: StartOutcome.Failed, onAgain: () -> Unit, onDism
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Agent(store: RemoteStore, agent: AgentCard, live: Boolean, now: Long, focused: Boolean, onOpened: () -> Unit) {
+private fun Agent(store: RemoteStore, agent: AgentCard, kept: String?, sent: String?, live: Boolean, now: Long, focused: Boolean, onOpened: () -> Unit) {
     val p = LocalPalette.current
     val shape = RoundedCornerShape(Radius.card)
     var sending by remember { mutableStateOf(false) }
-    var writing by rememberSaveable(agent.id) { mutableStateOf(false) }
-    var draft by rememberSaveable(agent.id) { mutableStateOf("") }
+    // A half-written message is kept with the agents, so it is still here after leaving the
+    // page. The box itself holds what is typed: a field fed from elsewhere can drop letters.
+    var writing by remember(agent.id) { mutableStateOf(kept != null) }
+    var draft by remember(agent.id) { mutableStateOf(kept.orEmpty()) }
     var stopping by rememberSaveable(agent.id) { mutableStateOf(false) }
-    // The last message sent from here, and what the agent had said then: the trace stays
-    // until the agent says something new.
-    var sent by rememberSaveable(agent.id) { mutableStateOf<String?>(null) }
-    var saidThen by rememberSaveable(agent.id) { mutableStateOf("") }
     val who = spoken(agent)
     val enabled = live && !sending
     val ask: (AgentRequest, () -> Unit) -> Unit = { request, then ->
@@ -295,7 +288,8 @@ private fun Agent(store: RemoteStore, agent: AgentCard, live: Boolean, now: Long
     if (stopping) AlertDialog(
         onDismissRequest = { stopping = false },
         title = { SText("Stop this agent?", style = Type.sectionTitle) },
-        text = { SText("“${agent.title}” stops where it is. What it has done so far stays, and you can message it to carry on.") },
+        // A long name at a large text size is taller than the dialog: it scrolls.
+        text = { Column(Modifier.verticalScroll(rememberScrollState())) { SText("“${agent.title}” stops where it is. What it has done so far stays, and you can message it to carry on.") } },
         confirmButton = { SButton("Stop", { stopping = false; ask(AgentRequest.Stop(agent.id)) {} }, variant = ButtonVariant.Danger, hint = "Stop ${agent.title} now", says = "Stop $who") },
         dismissButton = { SButton("Cancel", { stopping = false }, variant = ButtonVariant.Ghost, says = "Cancel, keep $who going") },
     )
@@ -339,22 +333,22 @@ private fun Agent(store: RemoteStore, agent: AgentCard, live: Boolean, now: Long
             is AgentAsk.Question -> Questions(waiting, enabled, who) { answers -> ask(AgentRequest.Reply(agent.id, waiting.call, answers)) {} }
         }
         if (writing) {
-            WordsBox(draft, { draft = it }, "Message to ${agent.title}")
+            WordsBox(draft, { draft = it; store.agents.message(agent.id, it) }, "Message to ${agent.title}")
             Row(horizontalArrangement = Arrangement.spacedBy(Space.small)) {
                 SButton(
                     "Send",
                     {
                         val text = draft.trim()
-                        val state = agent.state
-                        ask(AgentRequest.Send(agent.id, text)) { sent = sentNote(state, text); saidThen = agent.lastWords; draft = ""; writing = false }
+                        // The agent as it was when Send was pressed: the answer can come after it has moved on.
+                        ask(AgentRequest.Send(agent.id, text)) { store.agents.sent(agent, text); draft = ""; writing = false }
                     },
                     variant = ButtonVariant.Primary, enabled = enabled && draft.isNotBlank(), says = "Send to $who",
                 )
-                SButton("Cancel", { writing = false }, variant = ButtonVariant.Ghost, says = "Cancel the message to $who")
+                SButton("Cancel", { writing = false; store.agents.message(agent.id, null) }, variant = ButtonVariant.Ghost, says = "Cancel the message to $who")
             }
         }
         // The card looks the same after a message went, so it says so itself.
-        sent?.takeIf { agent.lastWords == saidThen }?.let { note ->
+        sent?.let { note ->
             Row(Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.snug)) {
                 SIcon(SovraIcons.Check, null, tint = p.success, size = 16.dp)
                 SText(note, Modifier.weight(1f), style = Type.caption, tone = TextTone.Secondary)
@@ -362,7 +356,7 @@ private fun Agent(store: RemoteStore, agent: AgentCard, live: Boolean, now: Long
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.small), verticalArrangement = Arrangement.spacedBy(Space.small)) {
             SButton("Open", { ask(AgentRequest.Open(agent.id), onOpened) }, enabled = enabled, hint = "Open ${agent.title} on your computer and here")
-            if (!writing) SButton("Message", { writing = true }, enabled = enabled, hint = "Write to ${agent.title}")
+            if (!writing) SButton("Message", { writing = true; store.agents.message(agent.id, draft) }, enabled = enabled, hint = "Write to ${agent.title}")
             if (agent.state == AgentState.Working || agent.state == AgentState.NeedsYou) {
                 SButton("Stop", { stopping = true }, variant = ButtonVariant.Danger, enabled = enabled, hint = "Stop ${agent.title}", says = "Stop $who")
             }
@@ -465,27 +459,30 @@ internal fun suggestedProject(board: AgentBoard, opened: String?): String? =
 
 @Composable
 private fun NewAgent(
-    store: RemoteStore, state: AgentsState, board: AgentBoard, opened: String?, live: Boolean, browsing: Boolean, onBrowse: (Boolean) -> Unit,
-    text: String, onText: (String) -> Unit, onStarted: (PendingStart) -> Unit,
+    store: RemoteStore, state: AgentsState, board: AgentBoard, form: NewAgentForm, opened: String?, live: Boolean, browsing: Boolean, onBrowse: (Boolean) -> Unit,
+    onStarted: () -> Unit,
 ) {
     val p = LocalPalette.current
-    // Null until one is picked: then it is the project just opened, once the computer lists it, or the first.
-    var decided by rememberSaveable { mutableStateOf<String?>(null) }
-    val project = decided ?: suggestedProject(board, opened)
+    // Every choice is kept with the agents, so closing this form, leaving the page or a start
+    // that fails loses none of them. The box itself holds what is typed: a field fed from
+    // elsewhere can drop letters.
+    val edit = store.agents::edit
+    // Read from the agents themselves: on Try again this form opens before the page has heard of the change.
+    var text by remember { mutableStateOf(store.agents.drafts.value.form.text) }
+    // Not picked yet: the project just opened, once the computer lists it, or the first.
+    val project = form.project ?: suggestedProject(board, opened)
     // A folder chosen by hand. It stays on offer when a project is picked instead.
-    var picked by rememberSaveable(stateSaver = ChosenFolder.Saver) { mutableStateOf(null) }
-    var helper by rememberSaveable { mutableStateOf(board.helpers.firstOrNull()?.name) }
-    // Null follows the project: a busy one suggests a copy, so two agents don't meet in the same files.
-    var ownCopy by rememberSaveable { mutableStateOf<Boolean?>(null) }
+    val picked = form.picked?.let { ChosenFolder(it, form.newFolder) }
+    val helper = form.helper ?: board.helpers.firstOrNull()?.name
     var sending by remember { mutableStateOf(false) }
-    // Why the computer refused the last Start, in its words. The form and its words stay.
-    var refused by rememberSaveable { mutableStateOf<String?>(null) }
     // What was written above stays while a folder is chosen.
     if (browsing) return FolderPicker(store, live, madeLater = true, onClose = { onBrowse(false) }) { folder ->
         val known = folder.newFolder == null && board.projects.any { it.folder == folder.folder.path }
-        if (!known) picked = folder
-        decided = if (known) folder.folder.path else PICKED
-        ownCopy = null
+        edit {
+            // A busy project suggests a copy again, so two agents don't meet in the same files.
+            if (known) it.copy(project = folder.folder.path, ownCopy = null)
+            else it.copy(project = PICKED, picked = folder.folder, newFolder = folder.newFolder, ownCopy = null)
+        }
         onBrowse(false)
         null
     }
@@ -493,19 +490,19 @@ private fun NewAgent(
     val place = picked.takeIf { project == PICKED }
     // The list of projects does not say which can be copied; the computer answers that when it starts.
     val canCopy = place?.canCopy ?: (chosen != null)
-    val copy = canCopy && (ownCopy ?: (chosen?.busy == true))
+    val copy = canCopy && (form.ownCopy ?: (chosen?.busy == true))
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.medium)) {
         Column(verticalArrangement = Arrangement.spacedBy(Space.small)) {
             SText("What should it do?", style = Type.label)
-            WordsBox(text, onText, "For example: add a search box to the shop page", "What the agent should do", minHeight = 96.dp)
+            WordsBox(text, { words -> text = words; edit { it.copy(text = words) } }, "For example: add a search box to the shop page", "What the agent should do", minHeight = 96.dp)
         }
         Choice(
             "Project",
             board.projects.map { it.folder to (it.name + if (it.busy) " · an agent is working here" else "") } + listOfNotNull(picked?.let { PICKED to it.label }),
             project,
             last = { SButton("Choose a folder…", { onBrowse(true) }, enabled = live, hint = "Look through the folders on your computer") },
-        ) { decided = it; ownCopy = null }
-        if (board.helpers.size > 1) Choice("Helper", board.helpers.map { it.name to it.name }, helper) { helper = it }
+        ) { chosen -> edit { it.copy(project = chosen, ownCopy = null) } }
+        if (board.helpers.size > 1) Choice("Helper", board.helpers.map { it.name to it.name }, helper) { chosen -> edit { it.copy(helper = chosen) } }
         if (canCopy) Row(
             Modifier.fillMaxWidth().heightIn(min = Layout.control),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.medium),
@@ -514,13 +511,13 @@ private fun NewAgent(
                 SText("Work in its own copy", style = Type.label)
                 SText("Its changes stay apart from your project and from other agents until you bring them in.", style = Type.caption, tone = TextTone.Secondary)
             }
-            Switch(copy, { ownCopy = it }, Modifier.semantics { contentDescription = "Work in its own copy" }, colors = SwitchDefaults.colors(checkedTrackColor = p.primary, uncheckedTrackColor = p.hover))
+            Switch(copy, { on -> edit { it.copy(ownCopy = on) } }, Modifier.semantics { contentDescription = "Work in its own copy" }, colors = SwitchDefaults.colors(checkedTrackColor = p.primary, uncheckedTrackColor = p.hover))
         }
         SText("It asks you before it changes anything.", style = Type.caption, tone = TextTone.Secondary)
-        refused?.let { why ->
+        form.refused?.let { why ->
             Column(Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }, verticalArrangement = Arrangement.spacedBy(Space.snug)) {
                 NoticeBanner(Tone.Warning, "The agent did not start. $why")
-                SText("What you wrote is still here. Change it or press Start to try again.", style = Type.caption, tone = TextTone.Secondary)
+                SText("What you wrote and chose is still here. Change it or press Start to try again.", style = Type.caption, tone = TextTone.Secondary)
             }
         }
         // A grey button with no reason is a dead end: say what is missing.
@@ -532,9 +529,11 @@ private fun NewAgent(
                 val folder = place?.folder?.path ?: chosen?.folder
                 if (folder != null) {
                     sending = true
-                    refused = null
+                    edit { it.copy(refused = null) }
                     // Taken before asking: the reply can arrive after the new agent is already listed.
-                    val accepted = PendingStart(text.trim(), board.agents.map { it.id }, startMark(state.inbox), System.currentTimeMillis())
+                    // Every choice as it was sent, so Try again runs the same thing in the same place.
+                    val sent = form.copy(text = text.trim(), project = project, helper = helper, ownCopy = copy, refused = null)
+                    val accepted = PendingStart(sent, board.agents.map { it.id }, startMark(state.inbox), System.currentTimeMillis())
                     store.launch {
                         val result = try {
                             store.ask(AgentRequest.Start(folder, text.trim(), board.helpers.firstOrNull { it.name == helper }?.id, copy, place?.newFolder))
@@ -542,8 +541,8 @@ private fun NewAgent(
                             sending = false
                         }
                         when (result) {
-                            is Outcome.Ok -> onStarted(accepted)
-                            is Outcome.Failed -> refused = result.message
+                            is Outcome.Ok -> { store.agents.started(accepted); onStarted() }
+                            is Outcome.Failed -> edit { it.copy(refused = result.message) }
                         }
                     }
                 }
@@ -586,8 +585,7 @@ private fun Choice(title: String, options: List<Pair<String, String>>, chosen: S
     }
 }
 
-/** Stands for the folder chosen by hand among the projects; no path looks like this. */
-private const val PICKED = "\u0000picked"
+private const val PICKED = NewAgentForm.PICKED
 
 /** The way to the agents from the Code tab, with how many wait for the person. */
 @Composable

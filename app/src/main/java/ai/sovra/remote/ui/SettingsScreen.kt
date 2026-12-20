@@ -92,7 +92,8 @@ fun SettingsScreen(store: RemoteStore, storage: Storage, onDone: () -> Unit, onF
     if (disconnecting && leaving != null) AlertDialog(
         onDismissRequest = { disconnecting = false },
         title = { SText("Disconnect from ${leaving.name}?", style = Type.sectionTitle) },
-        text = { SText(disconnectWarning(leaving.name)) },
+        // At a large text size this is taller than the dialog, which does not scroll by itself.
+        text = { Column(Modifier.verticalScroll(rememberScrollState())) { SText(disconnectWarning(leaving.name)) } },
         confirmButton = {
             SButton("Disconnect", {
                 disconnecting = false

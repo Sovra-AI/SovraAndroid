@@ -53,7 +53,8 @@ same Wi-Fi or over mobile data, end-to-end encrypted.
   decline a step, answer a question, send a message, stop one, or start another.
   A card keeps a line saying what you sent. An open agent's conversation says which agent it is.
   **New agent** says what is missing while **Start** is unavailable, and keeps what you wrote
-  when the computer cannot start the agent, with the computer's reason.
+  and chose when the computer cannot start the agent, with the computer's reason. What you
+  wrote on Agents is still there when you leave the page and come back.
   **Open a project** and **Choose a folder…** look through the folders on the computer, to open
   one or make a new project in it.
 - **What needs you:** opening the app shows it at the top of the page, with one **Open** button

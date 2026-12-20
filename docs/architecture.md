@@ -157,6 +157,21 @@ A new project is a name inside the folder shown, checked on the phone by the com
 (`folderNameProblem`). **Open a project** makes it at once (`open_project`); for a new agent the
 computer makes it when the agent starts. **Work in its own copy** is offered only for a repository.
 
+### What is kept on the Agents page
+
+`data/AgentDrafts.kt` (pure) holds what the person wrote or sent that the computer has not
+answered for: the New agent form with every choice, starts the computer accepted, starts it
+then could not finish, half-written messages and the "Sent" line of a card. `AgentCenter`
+owns it beside the board, so it outlives the Agents page, and clears it for another
+computer. It is in memory only: closing the app drops it.
+
+`settleDrafts` runs after every read. A new agent answers the oldest waiting start whose task
+it is named after (`namesTask` follows the desktop's `title_for`); the `agent-start` notice
+goes to the start whose task it names. A failed start stays until **Try again** or
+**Dismiss**. A "Sent" line for a working or waiting agent stays until the agent stops or its
+`steps` count starts again, which is its next turn; `last_words` changes between steps and
+says nothing about that. For any other agent it stays until `last_words` changes.
+
 ### Notifications and staying connected
 
 A notification carries an identifier for the current selection. Switching computers

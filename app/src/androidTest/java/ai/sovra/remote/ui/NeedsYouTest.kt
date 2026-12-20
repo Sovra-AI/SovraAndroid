@@ -16,6 +16,7 @@ import androidx.activity.compose.setContent
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -37,6 +38,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Before
@@ -54,6 +56,10 @@ class NeedsYouTest {
     /** Agents that wait for an OK; answering one takes it off both lists, as on the computer. */
     private val waiting = CopyOnWriteArrayList<String>()
     private val asked = CopyOnWriteArrayList<JsonObject>()
+
+    /** The computer accepts a new agent and then cannot start it. */
+    @Volatile private var startFails = false
+    @Volatile private var couldNotStart: String? = null
     private val prefs = "needs-you-" + UUID.randomUUID()
     private val look = if (InstrumentationRegistry.getArguments().getString("look") == "dark") Appearance.Dark else Appearance.Light
 
@@ -74,7 +80,7 @@ class NeedsYouTest {
             when (query["kind"]?.jsonPrimitive?.content) {
                 // Enough others that the one that waits is not simply the only card.
                 "agents" -> json("""{"agents":[${(waiting.map { agent(it, true) } + List(6) { agent("busy$it", false) }).joinToString(",")}],"total":${waiting.size + 6},"needs_you":${waiting.size},"working":6,"projects":[{"folder":"/home/me/code","name":"code","busy":false}],"helpers":[{"id":null,"name":"Sovra"}],"loading":false}""")
-                "notifications" -> json("""{"notifications":[${waiting.joinToString(",") { notice(it) }}],"unread":${waiting.size},"total":${waiting.size},"update":null}""")
+                "notifications" -> json("""{"notifications":[${(waiting.map { notice(it) } + listOfNotNull(couldNotStart)).joinToString(",")}],"unread":${waiting.size},"total":${waiting.size},"update":null}""")
                 "folders" -> if (query["path"]?.jsonPrimitive?.content == "/home/me/shop") json("""{"path":"/home/me/shop","name":"shop","parent":"/home/me","repository":true,"folders":[],"more":false,"places":[{"path":"/home/me","name":"Home"}]}""")
                 else json("""{"path":"/home/me","name":"me","parent":"/home","repository":false,"folders":[{"path":"/home/me/shop","name":"shop","repository":true}],"more":false,"places":[{"path":"/home/me","name":"Home"}]}""")
                 else -> null
@@ -83,6 +89,9 @@ class NeedsYouTest {
         onAgent = { request ->
             asked += request
             if (request["act"]!!.jsonPrimitive.content == "answer") waiting.remove(request["agent"]!!.jsonPrimitive.content)
+            if (request["act"]!!.jsonPrimitive.content == "start" && startFails) {
+                couldNotStart = """{"key":"agent-start","kind":"agent","priority":"high","title":"${request["text"]!!.jsonPrimitive.content} couldn’t start","body":"This folder has nothing saved to copy yet.","at_ms":9,"read":false,"count":1,"action":null}"""
+            }
             null
         }
     }
@@ -260,5 +269,111 @@ class NeedsYouTest {
         compose.onNodeWithText("Start").performScrollTo().performClick()
         compose.waitUntil(15_000) { asked.isNotEmpty() }
         assertEquals("""{"act":"start","project":"/home/me","text":"Add a search box","own_copy":false}""", asked.single().toString())
+    }
+
+    @Test
+    fun buttonsSayWhichAgentTheyActOn() {
+        waiting += "a"
+        open()
+        appears("Shop a needs your OK")
+        compose.onNodeWithText("Open").performClick()
+        appears("Allow")
+        compose.onNodeWithContentDescription("Allow, Shop a").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Don’t allow, Shop a").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Stop Shop a").assertIsDisplayed()
+    }
+
+    @Test
+    fun aSentMessageKeepsItsLineAfterLeavingThePage() {
+        open()
+        compose.onNodeWithContentDescription("Agents").performClick()
+        appears("Working · 6")
+        compose.onAllNodesWithText("Message")[0].performClick()
+        compose.onNodeWithContentDescription("Message to Shop busy0").performTextInput("also add tests")
+        compose.onNodeWithContentDescription("Send to Shop busy0").performClick()
+        val line = "Sent: “also add tests”. It reads this when its current step ends."
+        appears(line)
+        assertEquals("""{"act":"send","agent":"busy0","text":"also add tests"}""", asked.single().toString())
+        // Half a message to another agent, then away and back: both are still there.
+        compose.onAllNodesWithText("Message")[1].performClick()
+        compose.onNodeWithContentDescription("Message to Shop busy1").performTextInput("and the")
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.waitForIdle()
+        assertFalse(shown(line))
+        compose.onNodeWithContentDescription("Agents").performClick()
+        appears(line)
+        assertTrue(shown("and the"))
+    }
+
+    @Test
+    fun aStartThatFailsLaterBringsEverythingBack() {
+        startFails = true
+        open()
+        compose.onNodeWithContentDescription("Agents").performClick()
+        appears("New agent")
+        compose.onNodeWithText("New agent").performClick()
+        compose.onNodeWithContentDescription("What the agent should do").performTextInput("Add a search box")
+        // Not the first project, and not the switch as it stands by itself.
+        compose.onNodeWithText("Choose a folder…").performScrollTo().performClick()
+        appears("shop")
+        compose.onNodeWithText("shop").performClick()
+        appears("There are no folders in here.")
+        compose.onNodeWithText("Open this folder").performClick()
+        appears("Add a search box")
+        compose.onNodeWithContentDescription("Work in its own copy").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Work in its own copy").assertIsOn()
+        compose.onNodeWithText("Start").performScrollTo().performClick()
+        compose.waitUntil(15_000) { asked.isNotEmpty() }
+        val sent = """{"act":"start","project":"/home/me/shop","text":"Add a search box","own_copy":true}"""
+        assertEquals(sent, asked.single().toString())
+        // Away from Agents while the computer finds it cannot start it.
+        appears("Working · 6")
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.waitUntil(15_000) { store.agents.drafts.value.failed.isNotEmpty() }
+        compose.onNodeWithContentDescription("Agents").performClick()
+        appears("Try again")
+        picture("start-failed")
+        assertTrue(shown("Add a search box couldn’t start"))
+        compose.onNodeWithText("Try again").performClick()
+        appears("The agent did not start. This folder has nothing saved to copy yet.")
+        assertTrue(shown("Add a search box"))
+        compose.onNodeWithText("shop").performScrollTo().assertIsSelected()
+        compose.onNodeWithContentDescription("Work in its own copy").performScrollTo().assertIsOn()
+        compose.onNodeWithText("Start").performScrollTo().performClick()
+        compose.waitUntil(15_000) { asked.size == 2 }
+        assertEquals(sent, asked[1].toString())
+    }
+
+    @Test
+    fun whatIsWrittenForANewAgentIsKeptAfterLeavingThePage() {
+        open()
+        compose.onNodeWithContentDescription("Agents").performClick()
+        appears("New agent")
+        compose.onNodeWithText("New agent").performClick()
+        compose.onNodeWithContentDescription("What the agent should do").performTextInput("Add a search box")
+        compose.onNodeWithContentDescription("Back to agents").performClick()
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Agents").performClick()
+        appears("New agent")
+        compose.onNodeWithText("New agent").performClick()
+        appears("Add a search box")
+    }
+
+    @Test
+    fun disconnectAsksFirstAndCancelKeepsTheComputer() {
+        open()
+        compose.runOnUiThread {
+            compose.activity.setContent { SovraTheme(look) { SettingsScreen(store, storage, onDone = {}, onForgotten = {}, onTour = {}, notifier = notifier) } }
+        }
+        appears("Disconnect")
+        compose.onNodeWithText("Disconnect").performScrollTo().performClick()
+        appears("Disconnect from Studio?")
+        picture("disconnect-question")
+        assertTrue(shown(disconnectWarning("Studio")))
+        compose.onNodeWithContentDescription("Cancel, stay connected to Studio").performClick()
+        compose.waitUntil(15_000) { !shown("Disconnect from Studio?") }
+        assertNotNull(store.state.value.desktop)
+        assertNotNull(storage.loadDesktop())
     }
 }

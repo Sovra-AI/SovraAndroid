@@ -31,7 +31,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -56,13 +55,6 @@ data class ChosenFolder(val folder: Folder, val newFolder: String?) {
 
     /** Only a repository can be copied, and there is nothing yet in a folder still to be made. */
     val canCopy: Boolean get() = newFolder == null && folder.repository
-
-    companion object {
-        val Saver = listSaver<ChosenFolder?, Any?>(
-            save = { chosen -> chosen?.let { listOf(it.folder.path, it.folder.name, it.folder.repository, it.newFolder) } ?: emptyList() },
-            restore = { row -> if (row.isEmpty()) null else ChosenFolder(Folder(row[0] as String, row[1] as String, row[2] as Boolean), row[3] as String?) },
-        )
-    }
 }
 
 /**
