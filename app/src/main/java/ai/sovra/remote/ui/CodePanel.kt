@@ -88,7 +88,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -97,6 +96,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
@@ -129,9 +129,6 @@ private val SHORT = 420.dp
 
 /** What the message box needs under a pinned card when height is short. */
 private val BOX_ROOM = 76.dp
-
-/** Far enough past the top of the last item to show its end. */
-private const val END = 1_000_000
 
 @Composable
 fun CodePanel(
@@ -457,20 +454,12 @@ private fun Talk(store: RemoteStore, code: CodeScreen, busy: Boolean, live: Bool
 @Composable
 private fun Conversation(talk: CodeConversation, sent: Sent?, partial: Boolean, busy: Boolean, press: (UiElement) -> Unit, store: RemoteStore, session: String?, previews: List<SavedOutput>) {
     val list = rememberLazyListState()
-    val extra = (if (talk.plan.isNotEmpty()) 1 else 0) + (if (sent != null) 1 else 0)
-    val count = talk.entries.size + extra + (if (partial) 1 else 0)
-    val atBottom by remember { derivedStateOf { !list.canScrollForward } }
-    val grows = (talk.entries.lastOrNull() as? CodeEntry.Reply)?.text?.length
     // Open on the latest, then follow it while the reader stays at the end: someone who
     // scrolled up to read a change is left where they are.
-    var shown by remember { mutableStateOf(false) }
-    LaunchedEffect(count, grows) {
-        if (count > 0 && (!shown || atBottom || sent != null)) {
-            list.scrollToItem(count - 1, END)
-            shown = true
-        }
-    }
-    LazyColumn(state = list, verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxSize()) {
+    val follow = rememberFollowEnd(list, session)
+    // Your own request is always shown, wherever you were reading.
+    LaunchedEffect(sent != null) { if (sent != null) follow.resume() }
+    LazyColumn(state = list, verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxSize().nestedScroll(follow)) {
         if (partial) item(key = "partial") {
             SText("This conversation is very long. Its oldest parts are on your computer.", style = Type.caption, tone = TextTone.Muted)
         }
@@ -617,12 +606,12 @@ private fun ChangeView(change: CodeChange, tall: Boolean = false) {
     }
 }
 
-/** What a command printed. */
+/** What a command printed, opened on its newest lines. */
 @Composable
 private fun Output(text: String) {
     val p = LocalPalette.current
     SelectionContainer {
-        Box(Modifier.fillMaxWidth().heightIn(max = 200.dp).clip(RoundedCornerShape(Radius.small)).background(p.codeBackground).verticalScroll(rememberScrollState()).horizontalScroll(rememberScrollState())) {
+        Box(Modifier.fillMaxWidth().heightIn(max = 200.dp).clip(RoundedCornerShape(Radius.small)).background(p.codeBackground).verticalScroll(rememberEndScroll()).horizontalScroll(rememberScrollState())) {
             androidx.compose.material3.Text(text, Modifier.padding(Space.small), color = p.secondaryText, style = Mono, softWrap = false)
         }
     }

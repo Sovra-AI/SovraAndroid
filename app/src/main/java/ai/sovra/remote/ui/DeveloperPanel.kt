@@ -12,7 +12,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
@@ -51,7 +50,7 @@ fun DeveloperPanel(phase: String, route: String?, readLog: () -> List<String>) {
             SText(
                 log.takeLast(LOG_LINES_SHOWN).joinToString("\n", transform = ::shortLogLine).ifEmpty { "Nothing logged yet." },
                 Modifier.fillMaxWidth().heightIn(max = 280.dp).background(p.codeBackground, RoundedCornerShape(Radius.button))
-                    .verticalScroll(rememberScrollState()).padding(Space.small),
+                    .verticalScroll(rememberEndScroll()).padding(Space.small),
                 style = Type.caption.copy(fontFamily = FontFamily.Monospace, fontSize = 10.sp, lineHeight = 13.sp),
                 tone = TextTone.Secondary,
             )
