@@ -135,7 +135,7 @@ class MainActivity : ComponentActivity() {
 
     /** `sovra://remote-control?ticket=…`: pair with it, then drop it from the intent. */
     private fun takeLink(intent: Intent?) {
-        takeNotice(intent)?.let { link ->
+        takeNotice(intent, (application as SovraApp).storage.notificationSelection())?.let { link ->
             // Only someone with a paired computer has anything to go to.
             if ((application as SovraApp).store.state.value.desktop != null) {
                 noticeStore = (application as SovraApp).store

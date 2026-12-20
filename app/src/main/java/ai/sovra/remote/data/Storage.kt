@@ -50,7 +50,11 @@ fun mayCreatePhoneKey(read: SecretRead, paired: Boolean): Boolean = when (read) 
 
 data class SavedDesktop(val address: PeerAddress, val name: String, val pairedAt: Long)
 
-internal data class Computers(val all: List<SavedDesktop> = emptyList(), val active: String? = null) {
+internal data class Computers(
+    val all: List<SavedDesktop> = emptyList(),
+    val active: String? = null,
+    val selection: String? = null,
+) {
     val selected get() = all.singleOrNull { it.address.device == active }
 
     fun select(desktop: SavedDesktop): Computers {
@@ -59,13 +63,17 @@ internal data class Computers(val all: List<SavedDesktop> = emptyList(), val act
         var name = base
         var number = 2
         while (others.any { it.name.equals(name, ignoreCase = true) }) name = "$base (${number++})"
-        return Computers(listOf(desktop.copy(name = name)) + others, desktop.address.device)
+        // A moved address keeps its notifications. A switch invalidates pending taps.
+        val same = active == desktop.address.device && selected?.pairedAt == desktop.pairedAt
+        val token = if (same && selection != null) selection else java.util.UUID.randomUUID().toString()
+        return Computers(listOf(desktop.copy(name = name)) + others, desktop.address.device, token)
     }
 
     fun removeSelected() = Computers(all.filterNot { it.address.device == active })
 
     fun encode(): String = buildJsonObject {
         active?.let { put("active", it) }
+        selection?.let { put("selection", it) }
         put("computers", JsonArray(all.map { desktop ->
             buildJsonObject {
                 put("address", desktop.address.toJson())
@@ -90,7 +98,8 @@ internal data class Computers(val all: List<SavedDesktop> = emptyList(), val act
             }
             require(all.distinctBy { it.address.device }.size == all.size)
             val active = if (legacy) all.single().address.device else (root["active"] as? JsonPrimitive)?.content
-            return Computers(all, active).also { require(active == null || it.selected != null) }
+            val token = if (active == null) null else (root["selection"] as? JsonPrimitive)?.content ?: "initial"
+            return Computers(all, active, token).also { require(active == null || it.selected != null) }
         }
     }
 }
@@ -166,6 +175,8 @@ class Storage(context: Context) {
     }
 
     fun loadDesktop(): SavedDesktop? = computers()?.selected
+
+    fun notificationSelection(): String? = computers()?.selection
 
     fun savedComputers(): List<SavedDesktop> = computers()?.all.orEmpty()
 

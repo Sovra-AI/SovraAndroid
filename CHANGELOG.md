@@ -8,6 +8,7 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ## [Unreleased]
 
+- Switching computers also dismisses old notifications. Tapping a delayed alert cannot open a task on the new computer.
 - Pair several computers and switch by name in Settings. Pairing a second computer keeps the first one available. Disconnect removes just the selected pairing.
 
 ## [0.11.0] - 2026-12-20

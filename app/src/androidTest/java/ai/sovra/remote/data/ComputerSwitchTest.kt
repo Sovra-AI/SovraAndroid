@@ -13,6 +13,18 @@ import org.junit.Test
 
 class ComputerSwitchTest {
     @Test
+    fun oldNotificationCannotOpenTheSameItemOnAnotherComputer() {
+        fun tap() = android.content.Intent()
+            .putExtra("ai.sovra.remote.notice", "same-key")
+            .putExtra("ai.sovra.remote.selection", "work")
+        assertNull(ai.sovra.remote.notify.takeNotice(tap(), "personal"))
+        assertNull(ai.sovra.remote.notify.takeNotice(tap(), null))
+        val valid = tap()
+        assertEquals("same-key", ai.sovra.remote.notify.takeNotice(valid, "work")?.key)
+        assertNull(ai.sovra.remote.notify.takeNotice(valid, "work"))
+    }
+
+    @Test
     fun lateConnectionCannotReturnToTheOldComputer() = runBlocking(Dispatchers.Main) {
         val name = "computer-switch-${UUID.randomUUID()}"
         val context = object : ContextWrapper(InstrumentationRegistry.getInstrumentation().targetContext) {

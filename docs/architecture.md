@@ -159,6 +159,11 @@ computer makes it when the agent starts. **Work in its own copy** is offered onl
 
 ### Notifications and staying connected
 
+A notification carries an identifier for the current selection. Switching computers
+changes this identifier in the same save as the active pairing. The phone ignores
+late taps from an earlier selection, even if both computers have the same task ID.
+An address change for the same pairing keeps the identifier.
+
 `AgentCenter` reads the computer's notification list every 6 seconds while the app is open
 and hands it to `PhoneNotifier`. `notify/Plan.kt` decides what to do with it: one
 notification per key, new news once (what was shown is saved, so a restart does not repeat
