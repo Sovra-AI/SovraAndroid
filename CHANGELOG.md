@@ -8,6 +8,11 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ## [Unreleased]
 
+- **Agents is one tap away from every page.** The **Agents** button is at the top of Chat, Chats, Skills and More as well as Code, and Back returns to the page you came from.
+- **Stop asks first.** Stopping an agent now asks "Stop this agent?", as the iPhone app does, so a slip next to Open and Message does not end a running agent.
+- **Running agents come before finished ones.** The list reads Needs you, Working, Couldn’t finish, Finished, Earlier.
+- **An agent's number and model show on its card** when the computer sends them. Computers that send neither show the card as before.
+
 ## [0.11.0] - 2026-12-20
 
 - **Leaving a plugin page only asks when something is unsaved.** Close and Reopen work at once when the page has saved everything. The computer needs Sovra 0.24.2 or newer; with an older one the phone always asks.

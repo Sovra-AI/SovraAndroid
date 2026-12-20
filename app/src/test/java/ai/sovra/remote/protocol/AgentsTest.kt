@@ -93,6 +93,20 @@ class AgentsTest {
     }
 
     @Test
+    fun readsANumberAndModelWhenTheComputerSendsThem() {
+        // An older computer sends neither; the card is the same without them.
+        assertNull(board.agents[0].number)
+        assertNull(board.agents[0].model)
+        val row = """{"id":"a","number":3,"model":"anthropic/claude-haiku-5.5","title":"Fix login","state":"working","label":"Working","since_ms":1}"""
+        val card = parseAgents(json("""{"agents":[$row],"total":1,"needs_you":0,"working":1}"""))!!.agents.single()
+        assertEquals(3L, card.number)
+        assertEquals("anthropic/claude-haiku-5.5", card.model)
+        val unnumbered = parseAgents(json("""{"agents":[${row.replace("\"number\":3", "\"number\":0").replace("anthropic/claude-haiku-5.5", " ")}],"total":1,"needs_you":0,"working":1}"""))!!.agents.single()
+        assertNull(unnumbered.number)
+        assertNull(unnumbered.model)
+    }
+
+    @Test
     fun saysOneThingAboutEachAgent() {
         val one = board.agents[0].copy(doing = "All tests pass.", lastWords = "All tests pass.\nI changed two files.")
         assertEquals(one.lastWords, one.copy(state = AgentState.Finished).news)
@@ -103,7 +117,7 @@ class AgentsTest {
     @Test
     fun putsThoseWhoNeedThePersonFirst() {
         assertEquals(
-            listOf(AgentGroup.NeedsYou to listOf("login", "prices"), AgentGroup.Finished to listOf("tests"), AgentGroup.Working to listOf("search")),
+            listOf(AgentGroup.NeedsYou to listOf("login", "prices"), AgentGroup.Working to listOf("search"), AgentGroup.Finished to listOf("tests")),
             groupAgents(board.agents).map { (group, agents) -> group to agents.map { it.id } },
         )
         assertEquals("2 need you · 1 working", agentsSummary(board))

@@ -40,6 +40,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -131,7 +132,7 @@ fun AgentsScreen(
     }
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
         if (!browsing) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.compact)) {
-            IconAction(SovraIcons.Back, if (starting) "Back to agents" else "Back to Code", { if (starting) starting = false else onBack() })
+            IconAction(SovraIcons.Back, if (starting) "Back to agents" else "Back", { if (starting) starting = false else onBack() })
             Column(Modifier.weight(1f)) {
                 SText(if (starting) "New agent" else "Agents", Modifier.semantics { heading() }, style = Type.sectionTitle, maxLines = 1)
                 if (!starting && board != null) SText(agentsSummary(board), style = Type.caption, tone = TextTone.Secondary, maxLines = 1)
@@ -234,12 +235,20 @@ private fun stateColor(state: AgentState) = LocalPalette.current.let { p ->
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
+/** The title with the agent's number in front, as the computer's list shows it. */
+internal fun numbered(agent: AgentCard): String = agent.number?.let { "$it · ${agent.title}" } ?: agent.title
+
+/** The same, said aloud. */
+internal fun spoken(agent: AgentCard): String = agent.number?.let { "Agent $it, ${agent.title}" } ?: agent.title
+
+@Composable
 private fun Agent(store: RemoteStore, agent: AgentCard, live: Boolean, now: Long, focused: Boolean, onOpened: () -> Unit) {
     val p = LocalPalette.current
     val shape = RoundedCornerShape(Radius.card)
     var sending by remember { mutableStateOf(false) }
     var writing by rememberSaveable(agent.id) { mutableStateOf(false) }
     var draft by rememberSaveable(agent.id) { mutableStateOf("") }
+    var stopping by rememberSaveable(agent.id) { mutableStateOf(false) }
     val enabled = live && !sending
     val ask: (AgentRequest, () -> Unit) -> Unit = { request, then ->
         sending = true
@@ -248,11 +257,19 @@ private fun Agent(store: RemoteStore, agent: AgentCard, live: Boolean, now: Long
             if (done) then()
         }
     }
+    // A slip beside Open and Message must not end a running agent: Stop asks first, as on iPhone.
+    if (stopping) AlertDialog(
+        onDismissRequest = { stopping = false },
+        title = { SText("Stop this agent?", style = Type.sectionTitle) },
+        text = { SText("“${agent.title}” stops where it is. What it has done so far stays, and you can message it to carry on.") },
+        confirmButton = { SButton("Stop", { stopping = false; ask(AgentRequest.Stop(agent.id)) {} }, variant = ButtonVariant.Danger, hint = "Stop ${agent.title} now") },
+        dismissButton = { SButton("Cancel", { stopping = false }, variant = ButtonVariant.Ghost) },
+    )
     Card(if (focused) Modifier.border(2.dp, p.ring, shape) else Modifier) {
         Column(verticalArrangement = Arrangement.spacedBy(Space.compact)) {
-            SText(agent.title, style = Type.label, maxLines = 3)
+            SText(numbered(agent), Modifier.semantics { contentDescription = spoken(agent) }, style = Type.label, maxLines = 3)
             SText(
-                listOfNotNull(agent.project.ifEmpty { null }, agent.branch, agent.helper.ifEmpty { null }, if (agent.ownCopy) "own copy" else null).joinToString(" · "),
+                listOfNotNull(agent.project.ifEmpty { null }, agent.branch, agent.helper.ifEmpty { null }, agent.model, if (agent.ownCopy) "own copy" else null).joinToString(" · "),
                 style = Type.caption, tone = TextTone.Secondary, maxLines = 2,
             )
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.snug)) {
@@ -301,7 +318,7 @@ private fun Agent(store: RemoteStore, agent: AgentCard, live: Boolean, now: Long
             SButton("Open", { ask(AgentRequest.Open(agent.id), onOpened) }, enabled = enabled, hint = "Open ${agent.title} on your computer and here")
             if (!writing) SButton("Message", { writing = true }, enabled = enabled, hint = "Write to ${agent.title}")
             if (agent.state == AgentState.Working || agent.state == AgentState.NeedsYou) {
-                SButton("Stop", { ask(AgentRequest.Stop(agent.id)) {} }, variant = ButtonVariant.Danger, enabled = enabled, hint = "Stop ${agent.title}")
+                SButton("Stop", { stopping = true }, variant = ButtonVariant.Danger, enabled = enabled, hint = "Stop ${agent.title}")
             }
             if (agent.state == AgentState.Finished || agent.state == AgentState.Stuck) {
                 SButton("Mark as read", { ask(AgentRequest.Seen(agent.id)) {} }, variant = ButtonVariant.Ghost, enabled = enabled, hint = "Move ${agent.title} to Earlier")
