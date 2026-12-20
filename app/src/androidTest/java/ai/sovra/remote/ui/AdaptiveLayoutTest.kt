@@ -127,7 +127,7 @@ class AdaptiveLayoutTest {
         assertTrue(storage.saveDesktop(SavedDesktop(desktopAddress, "Layout test", 1)))
         val store = runBlocking(Dispatchers.Main) { RemoteStore(storage) { desktop.transport() } }
         try {
-            runBlocking(Dispatchers.Main) { store.refresh() }
+            runBlocking(Dispatchers.Main) { store.pullConnection() }
             val snapshot = checkNotNull(store.state.value.snapshot)
             compose.setContent {
                 SovraTheme(Appearance.Light) {

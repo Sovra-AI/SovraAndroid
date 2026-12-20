@@ -330,6 +330,7 @@ fun RemoteScreen(
                         verticalArrangement = Arrangement.spacedBy(if (tightKeyboard) Space.compact else 12.dp),
                     ) {
                         TopBar(
+                            store = store,
                             name = state.desktop?.name ?: "Your computer",
                             current = when {
                                 state.phase == Phase.Connected -> status(Phase.Connected).copy(label = routeLabel(state.route))
@@ -487,25 +488,41 @@ fun RemoteScreen(
 /** The computer's name and how it is connected, with New chat and Settings. */
 @Composable
 private fun TopBar(
+    store: RemoteStore,
     name: String, current: Status, working: Boolean, onNewChat: (() -> Unit)?, newChatEnabled: Boolean, onSettings: () -> Unit,
     /** How many agents wait for the person; null where the way to them is not offered. */
     agentsNeedYou: Long?, onAgents: () -> Unit, unread: Long, onBell: () -> Unit, compact: Boolean = false,
 ) {
     val p = LocalPalette.current
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.compact)) {
-        if (compact) {
-            Row(Modifier.weight(1f).semantics(mergeDescendants = true) { contentDescription = "$name. Status: ${current.label}" },
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.small)) {
-                SText(name, Modifier.weight(1f), style = Type.sectionTitle, maxLines = 1)
-                StatusDot(current.color())
-                SText(current.label, style = Type.caption, tone = TextTone.Secondary, maxLines = 1)
+        var choosing by remember { mutableStateOf(false) }
+        val computers = remember(store) { store.computers }
+        Box(Modifier.weight(1f)) {
+            if (compact) {
+                SText("$name ▾ · ${current.label}", Modifier.fillMaxWidth().heightIn(min = Layout.control).clickable(onClickLabel = "Switch computers") { choosing = true }, maxLines = 1)
+            } else Column(
+                Modifier.fillMaxWidth().heightIn(min = Layout.control)
+                    .clickable(role = Role.Button, onClickLabel = "Switch computers") { choosing = true }
+                    .semantics(mergeDescendants = true) { contentDescription = "$name. Status: ${current.label}" },
+            ) {
+                SText("$name ▾", style = Type.sectionTitle, maxLines = 1)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.snug)) {
+                    StatusDot(current.color())
+                    SText(current.label, style = Type.caption, tone = TextTone.Secondary, maxLines = 1)
+                    if (working) CircularProgressIndicator(Modifier.padding(start = 2.dp).size(12.dp), color = p.ring, strokeWidth = 2.dp)
+                }
             }
-        } else Column(Modifier.weight(1f).semantics(mergeDescendants = true) { contentDescription = "$name. Status: ${current.label}" }) {
-            SText(name, style = Type.sectionTitle, maxLines = 1)
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.snug)) {
-                StatusDot(current.color())
-                SText(current.label, style = Type.caption, tone = TextTone.Secondary, maxLines = 1)
-                if (working) CircularProgressIndicator(Modifier.padding(start = 2.dp).size(12.dp), color = p.ring, strokeWidth = 2.dp)
+            androidx.compose.material3.DropdownMenu(expanded = choosing, onDismissRequest = { choosing = false }, containerColor = p.surface) {
+                computers.filter { it.address.device != store.state.value.desktop?.address?.device }.forEach { other ->
+                    androidx.compose.material3.DropdownMenuItem(
+                        text = { SText("Switch to ${other.name}") },
+                        onClick = { choosing = false; store.selectComputer(other.address.device) },
+                    )
+                }
+                androidx.compose.material3.DropdownMenuItem(
+                    text = { SText("Manage computers") },
+                    onClick = { choosing = false; onSettings() },
+                )
             }
         }
         if (onNewChat != null) IconAction(SovraIcons.Compose, "New chat", onNewChat, enabled = newChatEnabled)

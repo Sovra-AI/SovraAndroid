@@ -13,6 +13,11 @@ Add entries under **Unreleased** as part of the change that introduces them.
 - **Running agents come before finished ones.** The list reads Needs you, Working, Couldn’t finish, Finished, Earlier.
 - **An agent's number and model show on its card** when the computer sends them. Computers that send neither show the card as before.
 
+## [0.12.0] - 2026-12-20
+
+- Switching computers also dismisses old notifications. Tapping a delayed alert cannot open a task on the new computer.
+- Pair several computers and switch by name in Settings. Pairing a second computer keeps the first one available. Disconnect removes just the selected pairing.
+
 ## [0.11.0] - 2026-12-20
 
 - **Leaving a plugin page only asks when something is unsaved.** Close and Reopen work at once when the page has saved everything. The computer needs Sovra 0.24.2 or newer; with an older one the phone always asks.

@@ -3,7 +3,7 @@
  * `SovraHarness/crates/sovra-core/src/remote_control/wire.rs`.
  *
  * The link is a bearer invitation: never log it, persist it, or put it in analytics.
- * Only `address` (public routing hints) may be saved after pairing succeeds.
+ * Only the public address and label from the invitation may be saved after pairing.
  */
 package ai.sovra.remote.protocol
 
@@ -18,7 +18,7 @@ import kotlinx.serialization.json.intOrNull
 private const val MAX_TICKET_BYTES = 2048
 private const val PREFIX = "sovra://remote-control?"
 
-class PairingTicket(val address: PeerAddress, val secret: String) {
+class PairingTicket(val address: PeerAddress, val secret: String, val computerName: String? = null) {
     // Never print the secret.
     override fun toString() = "PairingTicket(device=${address.device})"
 }
@@ -71,10 +71,18 @@ fun decodeTicket(link: String): PairingTicket? {
     if (separator < 0 || formDecode(pairs[0].substring(0, separator)) != "ticket") return null
     val payload = formDecode(pairs[0].substring(separator + 1)) ?: return null
     val ticket = runCatching { json.parseToJsonElement(payload) }.getOrNull() as? JsonObject ?: return null
-    if (!hasOnlyKeys(ticket, setOf("version", "address", "secret"))) return null
+    val keys = setOf("version", "address", "secret")
+    val name = if ("computer_name" in ticket) {
+        if (!hasOnlyKeys(ticket, keys + "computer_name")) return null
+        (ticket["computer_name"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+            ?.takeIf { it.isNotBlank() && utf8Length(it) <= 80 && it.none(Char::isISOControl) } ?: return null
+    } else {
+        if (!hasOnlyKeys(ticket, keys)) return null
+        null
+    }
     val version = (ticket["version"] as? JsonPrimitive)?.takeIf { !it.isString }?.intOrNull
     val secret = (ticket["secret"] as? JsonPrimitive)?.takeIf { it.isString }?.content
     if (version != PROTOCOL_VERSION || !isHex32(secret)) return null
     val address = parseAddress(ticket["address"]) ?: return null
-    return PairingTicket(address, secret!!)
+    return PairingTicket(address, secret!!, name)
 }

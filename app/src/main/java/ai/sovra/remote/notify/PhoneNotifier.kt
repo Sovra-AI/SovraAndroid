@@ -26,16 +26,19 @@ import kotlinx.coroutines.flow.StateFlow
 data class NoticeLink(val key: String, val agent: String?)
 
 private const val EXTRA_KEY = "ai.sovra.remote.notice"
+private const val EXTRA_SELECTION = "ai.sovra.remote.selection"
 private const val EXTRA_AGENT = "ai.sovra.remote.agent"
 private const val MAX_EXTRA = 512
 
 /** Read and remove the notification an intent came from, so a rotated screen does not open it again. */
-fun takeNotice(intent: Intent?): NoticeLink? {
+fun takeNotice(intent: Intent?, selection: String?): NoticeLink? {
     val key = intent?.getStringExtra(EXTRA_KEY)?.takeIf { it.isNotEmpty() && it.length <= MAX_EXTRA } ?: return null
     val agent = intent.getStringExtra(EXTRA_AGENT)?.takeIf { it.isNotEmpty() && it.length <= MAX_EXTRA }
     intent.removeExtra(EXTRA_KEY)
     intent.removeExtra(EXTRA_AGENT)
-    return NoticeLink(key, agent)
+    val issued = intent.getStringExtra(EXTRA_SELECTION)
+    intent.removeExtra(EXTRA_SELECTION)
+    return if (selection != null && issued == selection) NoticeLink(key, agent) else null
 }
 
 class PhoneNotifier(private val context: Context, private val storage: Storage) {
@@ -106,10 +109,12 @@ class PhoneNotifier(private val context: Context, private val storage: Storage) 
     private fun show(post: Post) {
         val item = post.item
         val channel = if (item.priority == NoticePriority.High) NEEDS_YOU else OTHER
+        val selection = storage.notificationSelection() ?: return
         val open = Intent(context, MainActivity::class.java)
             .setAction(Intent.ACTION_VIEW)
             // Only tells one pending intent from another; the extras say what to open.
-            .setData(Uri.fromParts("sovra-notice", item.key, null))
+            .setData(Uri.fromParts("sovra-notice", item.key, selection))
+            .putExtra(EXTRA_SELECTION, selection)
             .putExtra(EXTRA_KEY, item.key)
             .putExtra(EXTRA_AGENT, item.agent)
         val tap = PendingIntent.getActivity(context, 0, open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)

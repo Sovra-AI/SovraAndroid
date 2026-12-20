@@ -21,6 +21,7 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -49,6 +50,60 @@ fun mayCreatePhoneKey(read: SecretRead, paired: Boolean): Boolean = when (read) 
 
 data class SavedDesktop(val address: PeerAddress, val name: String, val pairedAt: Long)
 
+internal data class Computers(
+    val all: List<SavedDesktop> = emptyList(),
+    val active: String? = null,
+    val selection: String? = null,
+) {
+    val selected get() = all.singleOrNull { it.address.device == active }
+
+    fun select(desktop: SavedDesktop): Computers {
+        val others = all.filterNot { it.address.device == desktop.address.device }
+        val base = desktop.name
+        var name = base
+        var number = 2
+        while (others.any { it.name.equals(name, ignoreCase = true) }) name = "$base (${number++})"
+        // A moved address keeps its notifications. A switch invalidates pending taps.
+        val same = active == desktop.address.device && selected?.pairedAt == desktop.pairedAt
+        val token = if (same && selection != null) selection else java.util.UUID.randomUUID().toString()
+        return Computers(listOf(desktop.copy(name = name)) + others, desktop.address.device, token)
+    }
+
+    fun removeSelected() = Computers(all.filterNot { it.address.device == active })
+
+    fun encode(): String = buildJsonObject {
+        active?.let { put("active", it) }
+        selection?.let { put("selection", it) }
+        put("computers", JsonArray(all.map { desktop ->
+            buildJsonObject {
+                put("address", desktop.address.toJson())
+                put("name", desktop.name)
+                put("pairedAt", desktop.pairedAt)
+            }
+        }))
+    }.toString()
+
+    companion object {
+        fun decode(text: String): Computers {
+            val root = Json.parseToJsonElement(text) as JsonObject
+            val legacy = "computers" !in root
+            val rows = if (legacy) listOf(root) else root["computers"] as JsonArray
+            val all = rows.map {
+                val saved = it as JsonObject
+                SavedDesktop(
+                    requireNotNull(parseAddress(saved["address"])),
+                    (saved["name"] as JsonPrimitive).content,
+                    (saved["pairedAt"] as JsonPrimitive).content.toLong(),
+                )
+            }
+            require(all.distinctBy { it.address.device }.size == all.size)
+            val active = if (legacy) all.single().address.device else (root["active"] as? JsonPrimitive)?.content
+            val token = if (active == null) null else (root["selection"] as? JsonPrimitive)?.content ?: "initial"
+            return Computers(all, active, token).also { require(active == null || it.selected != null) }
+        }
+    }
+}
+
 enum class Appearance { System, Dark, Light }
 
 /** How the phone may reach the computer. */
@@ -76,6 +131,8 @@ data class Preferences(
 }
 
 class Storage(context: Context) {
+    // Unsent writing lives only for this app run and belongs to one paired device.
+    internal val drafts = mutableMapOf<String, MutableMap<String, String>>()
     private val prefs = context.getSharedPreferences("sovra", Context.MODE_PRIVATE)
 
     private fun key(): SecretKey {
@@ -111,29 +168,33 @@ class Storage(context: Context) {
         prefs.edit().putString(PHONE_SECRET, Base64.encodeToString(sealed, Base64.NO_WRAP)).commit()
     }
 
-    /** Damaged storage fails closed (treated as unpaired), it is never "repaired" silently. */
-    fun loadDesktop(): SavedDesktop? {
-        val text = prefs.getString(DESKTOP, null) ?: return null
-        return runCatching {
-            val saved = Json.parseToJsonElement(text) as JsonObject
-            val address = parseAddress(saved["address"]) ?: return null
-            val name = (saved["name"] as JsonPrimitive).content
-            val pairedAt = (saved["pairedAt"] as JsonPrimitive).content.toLong()
-            SavedDesktop(address, name, pairedAt)
-        }.getOrNull()
+    // One atomic record keeps the selected computer and its address together.
+    private fun computers(): Computers? {
+        val text = prefs.getString(DESKTOP, null) ?: return Computers()
+        return runCatching { Computers.decode(text) }.getOrNull()
     }
+
+    fun loadDesktop(): SavedDesktop? = computers()?.selected
+
+    fun notificationSelection(): String? = computers()?.selection
+
+    fun savedComputers(): List<SavedDesktop> = computers()?.all.orEmpty()
+
+    fun hasPairings(): Boolean = computers()?.all?.isNotEmpty() ?: true
 
     fun saveDesktop(desktop: SavedDesktop): Boolean {
-        val text = buildJsonObject {
-            put("address", desktop.address.toJson())
-            put("name", desktop.name)
-            put("pairedAt", desktop.pairedAt)
-        }.toString()
-        return prefs.edit().putString(DESKTOP, text).commit()
+        val current = computers() ?: return false
+        return write(current.select(desktop))
     }
 
-    fun deleteDesktop() {
-        prefs.edit().remove(DESKTOP).commit()
+    private fun write(next: Computers): Boolean =
+        prefs.edit().putString(DESKTOP, next.encode()).commit()
+
+    fun deleteDesktop(): Boolean {
+        val current = computers() ?: return false
+        val removed = write(current.removeSelected())
+        if (removed) current.active?.let { drafts.remove(it) }
+        return removed
     }
 
     fun loadPreferences(): Preferences = Preferences(
