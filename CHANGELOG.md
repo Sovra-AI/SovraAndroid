@@ -8,7 +8,7 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ## [Unreleased]
 
-- Pair several computers and switch by name in Settings. Disconnect removes just the selected pairing.
+- Pair several computers and switch by name in Settings. Pairing a second computer keeps the first one available. Disconnect removes just the selected pairing.
 
 ## [0.11.0] - 2026-12-20
 

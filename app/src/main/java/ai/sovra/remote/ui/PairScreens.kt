@@ -204,10 +204,10 @@ fun PairingLink(store: RemoteStore, names: PairingNames, link: String, replacing
             SText("Pair with a different computer?", style = Type.pageTitle, modifier = Modifier.semantics { heading() })
             SText(
                 "This phone is paired with $replacing. The link you opened may be for another computer. " +
-                    "If you pair with it, this phone stops controlling $replacing. Only continue if you opened this link yourself.",
+                    "You can switch back to $replacing at any time. Only continue if you opened this link yourself.",
                 tone = TextTone.Secondary,
             )
-            SButton("Keep $replacing", { onDone(false) }, Modifier.fillMaxWidth(), variant = ButtonVariant.Primary)
+            SButton("Stay with $replacing", { onDone(false) }, Modifier.fillMaxWidth(), variant = ButtonVariant.Primary)
             SButton("Pair with the other computer", { agreed = true }, Modifier.fillMaxWidth(), variant = ButtonVariant.Secondary)
         }
         return
