@@ -257,7 +257,7 @@ the harness into `app/src/sharedTest/resources/fixtures/code/`.
 
 Phones get a bottom tab bar (Chat, Code, Chats, Skills, More) that steps aside while typing. Wider
 windows get a side rail, and content keeps a readable width of at most 640 dp. A
-four-page tour runs on first launch, once more after pairing from a link on a fresh install,
+five-page tour runs on first launch, once more after pairing from a link on a fresh install,
 and again from Settings or the Pair screen.
 
 ## Tests

@@ -1,6 +1,6 @@
 /*
- * The first-run tour: four short pages on what the app does, how pairing works, how to
- * ask Sovra for things and why it is private. Swipe or tap Next; Skip ends it any time.
+ * The first-run tour: five short pages on what the app does, how pairing works, how to
+ * ask Sovra for things, how to watch coding agents and why it is private. Swipe or tap Next; Skip ends it any time.
  * Shown once, and again from Settings.
  */
 package ai.sovra.remote.ui
@@ -51,6 +51,10 @@ private val TOUR = listOf(
     TourPage(
         SovraIcons.Skills, "Just ask",
         "Type a message and send it. Tap the sparkle to use a skill, like searching the web or making a table. Your chats and the rest of Sovra are in the tabs below.",
+    ),
+    TourPage(
+        SovraIcons.Team, "Watch your coding agents",
+        "Coding agents build things on your computer. Press Agents at the top of any page to see what each one is doing, answer its questions, allow its steps, send it a message or start a new one.",
     ),
     TourPage(
         SovraIcons.Lock, "Private by design",

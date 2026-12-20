@@ -141,6 +141,8 @@ fun CodePanel(
     onScroll: (UiElement, Int) -> Unit,
     /** Test and gallery hook: which part opens first. */
     startPane: CodePane = CodePane.Talk,
+    /** Which agent the open conversation belongs to ("Agent 2 · Fix login · Claude"), when the computer's list holds it. */
+    agent: String? = null,
 ) {
     val state by store.state.collectAsState()
     val code = remember(snapshot) { codeScreen(snapshot) }
@@ -203,6 +205,13 @@ fun CodePanel(
                     onFiles = { pane = CodePane.Files },
                     onMore = { pane = CodePane.More },
                 )
+            }
+            // With several agents going, the conversation says whose it is, even when the keyboard hides the project.
+            if (agent != null && pane == CodePane.Talk && code.conversation != null) {
+                Row(Modifier.semantics(mergeDescendants = true) { heading() }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.snug)) {
+                    SIcon(SovraIcons.Team, null, tint = LocalPalette.current.link, size = 16.dp)
+                    SText(agent, Modifier.weight(1f), style = Type.caption, tone = TextTone.Secondary, maxLines = 2)
+                }
             }
             code.busy?.let { doing ->
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.small)) {

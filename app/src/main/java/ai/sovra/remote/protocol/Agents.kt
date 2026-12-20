@@ -130,7 +130,10 @@ data class AgentCard(
     val state: AgentState,
     /** The computer's own words for the state; always shown instead of ours. */
     val label: String,
+    /** When it entered this state; for an agent that never worked since the computer's Sovra started, only when that started. */
     val sinceMs: Long,
+    /** When it last did something, which the computer keeps across restarts; null when it has no saved time. */
+    val lastActiveMs: Long? = null,
     val doing: String,
     val steps: Long,
     /** Done and total. */
@@ -197,6 +200,7 @@ private fun parseCard(row: JsonObject): AgentCard? {
         state = AgentState.entries.firstOrNull { it.wire == state } ?: AgentState.Quiet,
         label = row.textField("label") ?: return null,
         sinceMs = row.numberField("since_ms") ?: return null,
+        lastActiveMs = row.numberField("last_active_ms"),
         doing = row.textField("doing").orEmpty(),
         steps = row.numberField("steps") ?: 0,
         plan = (row["plan"] as? JsonObject)?.let { plan ->

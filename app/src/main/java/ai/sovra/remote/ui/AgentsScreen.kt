@@ -113,6 +113,14 @@ fun AgentsScreen(
     var browsing by rememberSaveable { mutableStateOf(false) }
     // The project just opened from here: the next agent most likely goes there.
     var opened by rememberSaveable { mutableStateOf<String?>(null) }
+    // What the new agent should do. Kept here, above the form, so the words outlive it:
+    // going Back keeps them, and so does a start the computer could not finish.
+    var words by rememberSaveable { mutableStateOf("") }
+    // A start the computer accepted whose agent is not on the list yet.
+    var pending by rememberSaveable(stateSaver = listSaver<PendingStart?, String>(save = { it?.save().orEmpty() }, restore = PendingStart::restore)) { mutableStateOf(null) }
+    val clock = rememberNow(everyMs = 30_000)
+    val outcome = pending?.let { startOutcome(it, state.board, state.inbox, clock) }
+    LaunchedEffect(outcome) { if (outcome == StartOutcome.Started) pending = null }
     BackHandler { if (starting) starting = false else onBack() }
     DisposableEffect(store) {
         store.agents.watching = true
@@ -135,14 +143,27 @@ fun AgentsScreen(
             IconAction(SovraIcons.Back, if (starting) "Back to agents" else "Back", { if (starting) starting = false else onBack() })
             Column(Modifier.weight(1f)) {
                 SText(if (starting) "New agent" else "Agents", Modifier.semantics { heading() }, style = Type.sectionTitle, maxLines = 1)
-                if (!starting && board != null) SText(agentsSummary(board), style = Type.caption, tone = TextTone.Secondary, maxLines = 1)
+                // Said aloud when it changes, so a new "needs you" is heard while on this page.
+                if (!starting && board != null) SText(agentsSummary(board), Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = Type.caption, tone = TextTone.Secondary, maxLines = 1)
             }
             if (!starting && board != null) SButton("New agent", { starting = true }, variant = ButtonVariant.Primary, enabled = live)
         }
         when {
             board == null -> NoBoard(state)
-            starting -> NewAgent(store, board, opened, live, browsing, { browsing = it }) { starting = false }
-            else -> AgentList(store, state, board, live, focus, onOpened, { browsing = true }, alerts)
+            starting -> NewAgent(store, state, board, opened, live, browsing, { browsing = it }, words, { words = it }) { accepted ->
+                pending = accepted
+                words = ""
+                starting = false
+            }
+            else -> AgentList(store, state, board, live, focus, onOpened, { browsing = true }) {
+                alerts()
+                val held = pending
+                if (held != null && outcome is StartOutcome.Failed) StartFailed(
+                    outcome,
+                    onAgain = { words = held.text; pending = null; starting = true },
+                    onDismiss = { pending = null },
+                )
+            }
         }
     }
 }
@@ -233,14 +254,22 @@ private fun stateColor(state: AgentState) = LocalPalette.current.let { p ->
     }
 }
 
+/** A start the computer accepted and then could not finish: its reason, and the way back to the words. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-/** The title with the agent's number in front, as the computer's list shows it. */
-internal fun numbered(agent: AgentCard): String = agent.number?.let { "$it · ${agent.title}" } ?: agent.title
+private fun StartFailed(failed: StartOutcome.Failed, onAgain: () -> Unit, onDismiss: () -> Unit) {
+    Card(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
+        SText(failed.title, Modifier.semantics { heading() }, style = Type.label, tone = TextTone.Warning)
+        if (failed.reason.isNotBlank()) SText(failed.reason)
+        SText("What you wrote is kept.", style = Type.caption, tone = TextTone.Secondary)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.small), verticalArrangement = Arrangement.spacedBy(Space.small)) {
+            SButton("Try again", onAgain, variant = ButtonVariant.Primary, hint = "Open New agent with what you wrote")
+            SButton("Dismiss", onDismiss, variant = ButtonVariant.Ghost, hint = "Put this aside and drop what you wrote")
+        }
+    }
+}
 
-/** The same, said aloud. */
-internal fun spoken(agent: AgentCard): String = agent.number?.let { "Agent $it, ${agent.title}" } ?: agent.title
-
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Agent(store: RemoteStore, agent: AgentCard, live: Boolean, now: Long, focused: Boolean, onOpened: () -> Unit) {
     val p = LocalPalette.current
@@ -249,6 +278,11 @@ private fun Agent(store: RemoteStore, agent: AgentCard, live: Boolean, now: Long
     var writing by rememberSaveable(agent.id) { mutableStateOf(false) }
     var draft by rememberSaveable(agent.id) { mutableStateOf("") }
     var stopping by rememberSaveable(agent.id) { mutableStateOf(false) }
+    // The last message sent from here, and what the agent had said then: the trace stays
+    // until the agent says something new.
+    var sent by rememberSaveable(agent.id) { mutableStateOf<String?>(null) }
+    var saidThen by rememberSaveable(agent.id) { mutableStateOf("") }
+    val who = spoken(agent)
     val enabled = live && !sending
     val ask: (AgentRequest, () -> Unit) -> Unit = { request, then ->
         sending = true
@@ -262,19 +296,20 @@ private fun Agent(store: RemoteStore, agent: AgentCard, live: Boolean, now: Long
         onDismissRequest = { stopping = false },
         title = { SText("Stop this agent?", style = Type.sectionTitle) },
         text = { SText("“${agent.title}” stops where it is. What it has done so far stays, and you can message it to carry on.") },
-        confirmButton = { SButton("Stop", { stopping = false; ask(AgentRequest.Stop(agent.id)) {} }, variant = ButtonVariant.Danger, hint = "Stop ${agent.title} now") },
-        dismissButton = { SButton("Cancel", { stopping = false }, variant = ButtonVariant.Ghost) },
+        confirmButton = { SButton("Stop", { stopping = false; ask(AgentRequest.Stop(agent.id)) {} }, variant = ButtonVariant.Danger, hint = "Stop ${agent.title} now", says = "Stop $who") },
+        dismissButton = { SButton("Cancel", { stopping = false }, variant = ButtonVariant.Ghost, says = "Cancel, keep $who going") },
     )
     Card(if (focused) Modifier.border(2.dp, p.ring, shape) else Modifier) {
         Column(verticalArrangement = Arrangement.spacedBy(Space.compact)) {
-            SText(numbered(agent), Modifier.semantics { contentDescription = spoken(agent) }, style = Type.label, maxLines = 3)
+            // A heading, so a screen reader can jump from agent to agent.
+            SText(numbered(agent), Modifier.semantics { contentDescription = who; heading() }, style = Type.label, maxLines = 3)
             SText(
                 listOfNotNull(agent.project.ifEmpty { null }, agent.branch, agent.helper.ifEmpty { null }, agent.model, if (agent.ownCopy) "own copy" else null).joinToString(" · "),
                 style = Type.caption, tone = TextTone.Secondary, maxLines = 2,
             )
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.snug)) {
                 StatusDot(stateColor(agent.state))
-                SText("${agent.label} · ${ago(agent.sinceMs, now)}", Modifier.weight(1f), style = Type.caption, tone = TextTone.Secondary, maxLines = 1)
+                SText(stateLine(agent, now), Modifier.weight(1f), style = Type.caption, tone = TextTone.Secondary, maxLines = 1)
                 if (sending) CircularProgressIndicator(Modifier.size(14.dp), color = p.ring, strokeWidth = 2.dp)
             }
         }
@@ -297,28 +332,39 @@ private fun Agent(store: RemoteStore, agent: AgentCard, live: Boolean, now: Long
                 waiting.why?.let { SText(it, style = Type.caption, tone = TextTone.Secondary) }
                 if (waiting.shortened) SText("This is only the start of the step. Open it to see the whole step before you allow it.", style = Type.caption, tone = TextTone.Warning)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.small), verticalArrangement = Arrangement.spacedBy(Space.small)) {
-                    SButton("Allow", { ask(AgentRequest.Answer(agent.id, waiting.call, true)) {} }, variant = ButtonVariant.Primary, enabled = enabled, hint = "Allow this step once")
-                    SButton("Don’t allow", { ask(AgentRequest.Answer(agent.id, waiting.call, false)) {} }, enabled = enabled)
+                    SButton("Allow", { ask(AgentRequest.Answer(agent.id, waiting.call, true)) {} }, variant = ButtonVariant.Primary, enabled = enabled, hint = "Allow this step once", says = "Allow, $who")
+                    SButton("Don’t allow", { ask(AgentRequest.Answer(agent.id, waiting.call, false)) {} }, enabled = enabled, hint = "Refuse this step", says = "Don’t allow, $who")
                 }
             }
-            is AgentAsk.Question -> Questions(waiting, enabled) { answers -> ask(AgentRequest.Reply(agent.id, waiting.call, answers)) {} }
+            is AgentAsk.Question -> Questions(waiting, enabled, who) { answers -> ask(AgentRequest.Reply(agent.id, waiting.call, answers)) {} }
         }
         if (writing) {
             WordsBox(draft, { draft = it }, "Message to ${agent.title}")
             Row(horizontalArrangement = Arrangement.spacedBy(Space.small)) {
                 SButton(
                     "Send",
-                    { ask(AgentRequest.Send(agent.id, draft.trim())) { draft = ""; writing = false } },
-                    variant = ButtonVariant.Primary, enabled = enabled && draft.isNotBlank(),
+                    {
+                        val text = draft.trim()
+                        val state = agent.state
+                        ask(AgentRequest.Send(agent.id, text)) { sent = sentNote(state, text); saidThen = agent.lastWords; draft = ""; writing = false }
+                    },
+                    variant = ButtonVariant.Primary, enabled = enabled && draft.isNotBlank(), says = "Send to $who",
                 )
-                SButton("Cancel", { writing = false }, variant = ButtonVariant.Ghost)
+                SButton("Cancel", { writing = false }, variant = ButtonVariant.Ghost, says = "Cancel the message to $who")
+            }
+        }
+        // The card looks the same after a message went, so it says so itself.
+        sent?.takeIf { agent.lastWords == saidThen }?.let { note ->
+            Row(Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.snug)) {
+                SIcon(SovraIcons.Check, null, tint = p.success, size = 16.dp)
+                SText(note, Modifier.weight(1f), style = Type.caption, tone = TextTone.Secondary)
             }
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.small), verticalArrangement = Arrangement.spacedBy(Space.small)) {
             SButton("Open", { ask(AgentRequest.Open(agent.id), onOpened) }, enabled = enabled, hint = "Open ${agent.title} on your computer and here")
             if (!writing) SButton("Message", { writing = true }, enabled = enabled, hint = "Write to ${agent.title}")
             if (agent.state == AgentState.Working || agent.state == AgentState.NeedsYou) {
-                SButton("Stop", { stopping = true }, variant = ButtonVariant.Danger, enabled = enabled, hint = "Stop ${agent.title}")
+                SButton("Stop", { stopping = true }, variant = ButtonVariant.Danger, enabled = enabled, hint = "Stop ${agent.title}", says = "Stop $who")
             }
             if (agent.state == AgentState.Finished || agent.state == AgentState.Stuck) {
                 SButton("Mark as read", { ask(AgentRequest.Seen(agent.id)) {} }, variant = ButtonVariant.Ghost, enabled = enabled, hint = "Move ${agent.title} to Earlier")
@@ -344,7 +390,7 @@ fun questionAnswers(questions: List<AskQuestion>, chosen: List<Set<String>>, typ
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Questions(ask: AgentAsk.Question, enabled: Boolean, onAnswer: (List<List<String>>) -> Unit) {
+private fun Questions(ask: AgentAsk.Question, enabled: Boolean, who: String, onAnswer: (List<List<String>>) -> Unit) {
     val p = LocalPalette.current
     // Saved, not only remembered: a half-written answer survives scrolling the card
     // away to read another agent, and a change of theme or text size.
@@ -391,8 +437,8 @@ private fun Questions(ask: AgentAsk.Question, enabled: Boolean, onAnswer: (List<
         }
         val answers = questionAnswers(ask.questions, chosen, typed)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.small), verticalArrangement = Arrangement.spacedBy(Space.small)) {
-            SButton("Send answer", { answers?.let(onAnswer) }, variant = ButtonVariant.Primary, enabled = enabled && answers != null)
-            SButton("Skip", { onAnswer(emptyList()) }, variant = ButtonVariant.Ghost, enabled = enabled, hint = "Let the agent decide")
+            SButton("Send answer", { answers?.let(onAnswer) }, variant = ButtonVariant.Primary, enabled = enabled && answers != null, says = "Send answer to $who")
+            SButton("Skip", { onAnswer(emptyList()) }, variant = ButtonVariant.Ghost, enabled = enabled, hint = "Let the agent decide", says = "Skip the question from $who")
         }
     }
 }
@@ -418,7 +464,10 @@ internal fun suggestedProject(board: AgentBoard, opened: String?): String? =
     (board.projects.firstOrNull { it.folder == opened } ?: board.projects.firstOrNull())?.folder
 
 @Composable
-private fun NewAgent(store: RemoteStore, board: AgentBoard, opened: String?, live: Boolean, browsing: Boolean, onBrowse: (Boolean) -> Unit, onStarted: () -> Unit) {
+private fun NewAgent(
+    store: RemoteStore, state: AgentsState, board: AgentBoard, opened: String?, live: Boolean, browsing: Boolean, onBrowse: (Boolean) -> Unit,
+    text: String, onText: (String) -> Unit, onStarted: (PendingStart) -> Unit,
+) {
     val p = LocalPalette.current
     // Null until one is picked: then it is the project just opened, once the computer lists it, or the first.
     var decided by rememberSaveable { mutableStateOf<String?>(null) }
@@ -426,10 +475,11 @@ private fun NewAgent(store: RemoteStore, board: AgentBoard, opened: String?, liv
     // A folder chosen by hand. It stays on offer when a project is picked instead.
     var picked by rememberSaveable(stateSaver = ChosenFolder.Saver) { mutableStateOf(null) }
     var helper by rememberSaveable { mutableStateOf(board.helpers.firstOrNull()?.name) }
-    var text by rememberSaveable { mutableStateOf("") }
     // Null follows the project: a busy one suggests a copy, so two agents don't meet in the same files.
     var ownCopy by rememberSaveable { mutableStateOf<Boolean?>(null) }
     var sending by remember { mutableStateOf(false) }
+    // Why the computer refused the last Start, in its words. The form and its words stay.
+    var refused by rememberSaveable { mutableStateOf<String?>(null) }
     // What was written above stays while a folder is chosen.
     if (browsing) return FolderPicker(store, live, madeLater = true, onClose = { onBrowse(false) }) { folder ->
         val known = folder.newFolder == null && board.projects.any { it.folder == folder.folder.path }
@@ -447,7 +497,7 @@ private fun NewAgent(store: RemoteStore, board: AgentBoard, opened: String?, liv
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.medium)) {
         Column(verticalArrangement = Arrangement.spacedBy(Space.small)) {
             SText("What should it do?", style = Type.label)
-            WordsBox(text, { text = it }, "For example: add a search box to the shop page", "What the agent should do", minHeight = 96.dp)
+            WordsBox(text, onText, "For example: add a search box to the shop page", "What the agent should do", minHeight = 96.dp)
         }
         Choice(
             "Project",
@@ -467,24 +517,40 @@ private fun NewAgent(store: RemoteStore, board: AgentBoard, opened: String?, liv
             Switch(copy, { ownCopy = it }, Modifier.semantics { contentDescription = "Work in its own copy" }, colors = SwitchDefaults.colors(checkedTrackColor = p.primary, uncheckedTrackColor = p.hover))
         }
         SText("It asks you before it changes anything.", style = Type.caption, tone = TextTone.Secondary)
+        refused?.let { why ->
+            Column(Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }, verticalArrangement = Arrangement.spacedBy(Space.snug)) {
+                NoticeBanner(Tone.Warning, "The agent did not start. $why")
+                SText("What you wrote is still here. Change it or press Start to try again.", style = Type.caption, tone = TextTone.Secondary)
+            }
+        }
+        // A grey button with no reason is a dead end: say what is missing.
+        val blocker = if (sending) null else startBlocker(live, board.projects.size, chosen != null || place != null, text)
+        blocker?.let { SText(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = Type.caption, tone = TextTone.Warning) }
         SButton(
             if (sending) "Starting…" else "Start",
             {
                 val folder = place?.folder?.path ?: chosen?.folder
                 if (folder != null) {
                     sending = true
+                    refused = null
+                    // Taken before asking: the reply can arrive after the new agent is already listed.
+                    val accepted = PendingStart(text.trim(), board.agents.map { it.id }, startMark(state.inbox), System.currentTimeMillis())
                     store.launch {
-                        val started = try {
-                            store.agent(AgentRequest.Start(folder, text.trim(), board.helpers.firstOrNull { it.name == helper }?.id, copy, place?.newFolder))
+                        val result = try {
+                            store.ask(AgentRequest.Start(folder, text.trim(), board.helpers.firstOrNull { it.name == helper }?.id, copy, place?.newFolder))
                         } finally {
                             sending = false
                         }
-                        if (started) onStarted()
+                        when (result) {
+                            is Outcome.Ok -> onStarted(accepted)
+                            is Outcome.Failed -> refused = result.message
+                        }
                     }
                 }
             },
             Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
-            variant = ButtonVariant.Primary, enabled = live && !sending && (chosen != null || place != null) && text.isNotBlank(),
+            variant = ButtonVariant.Primary, enabled = !sending && blocker == null,
+            hint = blocker?.let { "Not available yet. $it" },
         )
         VSpace(Space.large)
     }

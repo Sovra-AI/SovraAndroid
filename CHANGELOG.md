@@ -12,6 +12,14 @@ Add entries under **Unreleased** as part of the change that introduces them.
 - **Stop asks first.** Stopping an agent now asks "Stop this agent?", as the iPhone app does, so a slip next to Open and Message does not end a running agent.
 - **Running agents come before finished ones.** The list reads Needs you, Working, Couldn’t finish, Finished, Earlier.
 - **An agent's number and model show on its card** when the computer sends them. Computers that send neither show the card as before.
+- **An open agent's conversation says which agent it is.** Code shows its number, name and helper above the conversation.
+- **A sent message leaves a trace.** The card says "Sent", with your words, until the agent says something new.
+- **A new agent that cannot start keeps what you wrote.** The form stays with the computer's reason. If the computer accepts and then cannot start it, the Agents page says why and **Try again** puts your words back. Going Back from New agent also keeps them.
+- **New agent says why Start is unavailable**, for example that no project is open on the computer yet.
+- **Disconnect asks first** and says what it does: the phone and the computer forget each other, and nothing on the computer is deleted.
+- **Agent times are right after the computer restarts Sovra.** Working and waiting agents show how long they have been so. Others show when they last did something, or no time when the computer has none saved.
+- **Screen readers name the agent.** Allow, Don't allow, Stop, Send and the answer buttons say which agent they act on, each agent's name is a heading, and a new "needs you" count is read out on the Agents page.
+- **The tour and the pairing page say the phone can watch and guide coding agents.**
 
 ## [0.12.0] - 2026-12-20
 
