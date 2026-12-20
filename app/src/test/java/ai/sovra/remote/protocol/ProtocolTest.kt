@@ -163,7 +163,12 @@ class ProtocolTest {
 
     @Test
     fun decodesAPairingLinkFromTheDesktopEncoder() {
+        val named = fixture("named-pairing-link.txt")
+        assertEquals("Work & travel", decodeTicket(named)?.computerName)
+        assertNull(decodeTicket(named.replace("Work", "w".repeat(81))))
+        assertNull(decodeTicket(named.replace("computer_name", "extra")))
         val ticket = decodeTicket(fixture("pairing-link.txt"))!!
+        assertNull(ticket.computerName)
         assertEquals("01".repeat(32), ticket.address.device)
         assertEquals("https://euw1-1.relay.n0.iroh.link./", ticket.address.relay)
         assertEquals(listOf("192.168.1.20:51234", "[fe80::1]:51234"), ticket.address.addrs)

@@ -75,7 +75,7 @@ private fun NotificationsCard(notifications: NotificationSwitch, blocked: Boolea
 }
 
 @Composable
-fun SettingsScreen(store: RemoteStore, storage: Storage, onDone: () -> Unit, onForgotten: () -> Unit, onTour: () -> Unit, notifier: PhoneNotifier? = null) {
+fun SettingsScreen(store: RemoteStore, storage: Storage, onDone: () -> Unit, onForgotten: () -> Unit, onTour: () -> Unit, notifier: PhoneNotifier? = null, onAdd: () -> Unit = {}) {
     val state by store.state.collectAsState()
     val p = LocalPalette.current
     var advanced by remember { mutableStateOf(false) }
@@ -98,11 +98,19 @@ fun SettingsScreen(store: RemoteStore, storage: Storage, onDone: () -> Unit, onF
                 SText("Settings", Modifier.weight(1f), style = Type.pageTitle)
             }
             Card {
-                SText("Your computer", style = Type.sectionTitle)
+                SText("Computers", style = Type.sectionTitle)
+                state.notice?.let { NoticeBanner(it.tone, it.text) { store.setNotice(null) } }
+                val computers = remember(store) { store.computers }
                 val desktop = state.desktop
                 if (desktop != null) {
-                    SettingRow(desktop.name, "Paired ${DateFormat.getDateInstance().format(Date(desktop.pairedAt))}")
-                    SText("Disconnect removes the pairing. Scan a new code to reconnect.", tone = TextTone.Secondary)
+                    SettingRow(desktop.name, "Selected · Paired ${DateFormat.getDateInstance().format(Date(desktop.pairedAt))}")
+                    computers.filter { it.address.device != desktop.address.device }.forEach { other ->
+                        SButton("Switch to ${other.name}", {
+                            if (store.selectComputer(other.address.device)) onDone()
+                        }, Modifier.fillMaxWidth(), enabled = !state.disconnecting)
+                    }
+                    SButton("Add a computer", onAdd, Modifier.fillMaxWidth(), enabled = !state.disconnecting)
+                    SText("Disconnect removes ${desktop.name}. Scan a new code to reconnect.", tone = TextTone.Secondary)
                     SButton(if (state.disconnecting) "Disconnecting…" else "Disconnect", {
                         store.launch {
                             store.disconnectPhone()

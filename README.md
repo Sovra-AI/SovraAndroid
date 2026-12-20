@@ -93,6 +93,18 @@ No Play Store build or APK release is published yet; [build from source](#build-
 3. Next time, just open the app: it connects by itself. Phone access stays on across
    restarts of Sovra until the last phone disconnects.
 
+Give each computer a short **Name on your phone**, like **Work** or **Personal**.
+If a code is already showing, choose **Update pairing code** and scan the new one.
+Leave the name blank for an older phone app.
+
+On your phone, open **Settings → Add a computer** to scan another code.
+Tap the computer name at the top of the screen or open Settings.
+Choose **Switch to Work** or **Switch to Personal** whenever you like.
+Only the selected computer opens. If it is offline, you can still switch back.
+Each computer keeps its own chats and work. Unsent text stays separate while
+the app is running. Computers with the same name get a number, like **Work (2)**.
+To change the name on a paired phone, scan a fresh code with the new name.
+
 Choose **Settings → Disconnect** on your phone or **Disconnect** beside its name
 on the computer. To reconnect, scan a fresh code. If the computer cannot confirm
 removal, the phone clears its local pairing and asks you to check the computer.

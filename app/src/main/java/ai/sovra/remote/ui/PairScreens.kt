@@ -144,9 +144,15 @@ fun PairScreen(store: RemoteStore, names: PairingNames, onScan: () -> Unit, onPa
                 Logo(72.dp)
                 SText("Use Sovra from your phone", style = Type.pageTitle.copy(textAlign = TextAlign.Center))
                 SText(
-                    "Pair once. After that, opening this app connects to your computer by itself — on Wi-Fi or mobile data.",
+                    "Name the computer before scanning. You can add more computers and switch in Settings.",
                     style = Type.body.copy(textAlign = TextAlign.Center), tone = TextTone.Secondary,
                 )
+            }
+            remember(store, state.desktop) { store.computers }.forEach { saved ->
+                val label = if (saved.address.device == state.desktop?.address?.device) "Back to" else "Open"
+                SButton("$label ${saved.name}", {
+                    if (store.selectComputer(saved.address.device)) onPaired()
+                }, Modifier.fillMaxWidth(), enabled = !busy)
             }
             if (state.phase == Phase.Revoked) NoticeBanner(ai.sovra.remote.data.Tone.Warning, state.detail ?: "Your computer no longer recognises this phone. Pair again.")
             state.notice?.let { NoticeBanner(it.tone, it.text) { store.setNotice(null) } }
@@ -168,7 +174,7 @@ fun PairScreen(store: RemoteStore, names: PairingNames, onScan: () -> Unit, onPa
             }
             if (naming) {
                 NameField("This phone's name", names.phoneName, { names.phoneName = it }, "Shown on your computer so you can recognise and forget it.")
-                NameField("Your computer's name", names.desktopName, { names.desktopName = it })
+                NameField("Computer name if the code has none", names.desktopName, { names.desktopName = it })
             } else {
                 SButton("Change names (optional)", { naming = true }, Modifier.fillMaxWidth(), variant = ButtonVariant.Ghost, compact = true)
             }

@@ -37,7 +37,9 @@ policy.
 - The pairing link is a bearer invitation. The activity reads it from the
   launching intent, pairs, and drops it. It is never stored, logged, or sent
   anywhere but the encrypted channel.
-- Only public routing hints and a display name are saved after pairing. Corrupt
+- The phone saves each desktop’s public key, routing hints, label, pairing time
+  and the selected key. A name never grants access. Switching retires the old
+  client. Removing one pairing leaves the phone key and other pairings intact. Corrupt
   saved data fails closed and is treated as unpaired.
 - Secrets, keys, and pairing links must never enter repository files, logs, or
   commit history. If one is committed, treat it as compromised: revoke the phone

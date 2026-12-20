@@ -35,6 +35,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -106,6 +107,44 @@ class RemoteStore(private val storage: Storage, private val factory: TransportFa
 
     /** The paired computer was forgotten or replaced: drop what was shown of it. */
     var onComputerGone: (() -> Unit)? = null
+    private var retired = false
+    private var pairing = false
+    internal var replaceSession: ((RemoteStore) -> Unit)? = null
+    internal val drafts = storage.loadDesktop()?.let {
+        storage.drafts.getOrPut(it.address.device) { mutableMapOf() }
+    } ?: mutableMapOf<String, String>()
+    val computers get() = storage.savedComputers()
+
+    // A new store owns every callback and client for the next computer. Old work
+    // cannot obtain its client, even if an earlier connection finishes binding late.
+    private fun retire() {
+        retired = true
+        foreground = false
+        kept = false
+        shut()
+        agents.onInbox = null
+        agents.reset()
+        onComputerGone?.invoke()
+        onComputerGone = null
+        val replace = replaceSession ?: return
+        replaceSession = null
+        val next = RemoteStore(storage, factory)
+        next.closing = closing
+        next.replaceSession = replace
+        replace(next)
+    }
+
+    fun selectComputer(device: String): Boolean {
+        if (replaceSession == null || retired || pairing || _state.value.disconnecting) return false
+        if (device == _state.value.desktop?.address?.device) return true
+        val next = computers.singleOrNull { it.address.device == device } ?: return false
+        if (!storage.saveDesktop(next)) {
+            setNotice(Notice(Tone.Danger, "Couldn’t switch computers. Check your phone’s storage and try again."))
+            return false
+        }
+        retire()
+        return true
+    }
 
     /** The endpoint being closed after the screen was left; a new try waits for it, so the close can never land on the connection that replaces it. */
     private var closing: Job? = null
@@ -133,7 +172,13 @@ class RemoteStore(private val storage: Storage, private val factory: TransportFa
         else -> Phase.Connected
     }
 
-    private suspend fun ensureClient(): RemoteClient = connection.get()
+    private suspend fun ensureClient(): RemoteClient {
+        closing?.join()
+        check(!retired)
+        val remote = connection.get()
+        check(!retired)
+        return remote
+    }
 
     /**
      * The computer moved (another network, another relay): remember where it is now, so
@@ -156,7 +201,7 @@ class RemoteStore(private val storage: Storage, private val factory: TransportFa
 
     private fun schedule(delayMs: Long) {
         timer?.cancel()
-        timer = if (live) scope.launch { delay(delayMs); refresh() } else null
+        timer = if (live && !retired) scope.launch { delay(delayMs); refresh() } else null
     }
 
     /** Record a step of the current connection attempt. */
@@ -182,31 +227,45 @@ class RemoteStore(private val storage: Storage, private val factory: TransportFa
     }
 
     suspend fun pair(link: String, phoneName: String, desktopName: String): Outcome<Unit> {
+        if (retired || pairing || _state.value.disconnecting) return fail(ErrorCode.Busy, "Please wait and try again.")
+        pairing = true
+        return try {
+            pairOnce(link, phoneName, desktopName)
+        } finally {
+            pairing = false
+            if (!retired && live) schedule(0)
+        }
+    }
+
+    private suspend fun pairOnce(link: String, phoneName: String, desktopName: String): Outcome<Unit> {
         // The link is a bearer credential: it is decoded here and never stored or logged.
         val ticket = decodeTicket(link)
             ?: return fail(ErrorCode.InvalidInvitation, "That is not a Sovra pairing code. Scan the code shown on your computer.")
+        closing?.join()
+        resetClient()
         // A dedicated client: the shared one may be mid-refresh for another computer.
         val remote = try {
             RemoteClient(factory(_state.value.preferences.reach), null)
         } catch (error: Exception) {
             return fail(ErrorCode.Unreachable, "Could not start a secure connection: ${error.message}")
         }
-        val result = remote.pair(ticket, phoneName)
-        runCatching { remote.close() }
-        if (result is Outcome.Failed) return result
-        resetClient()
-        if (_state.value.desktop?.address?.device?.let { it != (result as Outcome.Ok).value.device } == true) {
-            agents.reset()
-            onComputerGone?.invoke()
+        val result = try {
+            remote.pair(ticket, phoneName)
+        } finally {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { runCatching { remote.close() } }
         }
-        val desktop = SavedDesktop((result as Outcome.Ok).value, desktopName.trim().ifEmpty { "My computer" }, System.currentTimeMillis())
+        if (result is Outcome.Failed) return result
+        kotlinx.coroutines.currentCoroutineContext().ensureActive()
+        resetClient()
+        kotlinx.coroutines.currentCoroutineContext().ensureActive()
+        val desktop = SavedDesktop((result as Outcome.Ok).value, ticket.computerName?.trim() ?: desktopName.trim().ifEmpty { "My computer" }, System.currentTimeMillis())
         if (!storage.saveDesktop(desktop)) {
             return fail(ErrorCode.StorageUnavailable, "Your computer paired this phone, but it could not be remembered. Pair again before closing the app.")
         }
-        backoff.reset()
-        _state.update {
-            it.copy(desktop = desktop, phase = Phase.Connecting, detail = null, skills = null, chats = null, hasReadChats = false, chatsError = null,
-                notice = Notice(Tone.Success, "Connected to ${desktop.name}."))
+        if (replaceSession != null) {
+            retire()
+        } else {
+            _state.value = RemoteState(phase = Phase.Connecting, desktop = storage.loadDesktop(), preferences = _state.value.preferences)
         }
         // A background refresh that ran while the old connection closed may have opened
         // one to the computer just replaced. Drop it; the next refresh dials the new one.
@@ -249,7 +308,7 @@ class RemoteStore(private val storage: Storage, private val factory: TransportFa
         if (_state.value.desktop == null) return
         // The app was left and was not asked to stay connected: an action that ends
         // now must not open the connection again, where nothing would close it.
-        if (!live) return
+        if (retired || pairing || !live) return
         closing?.join()
         closing = null
         if (!foreground && kept) return refreshKept()
@@ -264,7 +323,7 @@ class RemoteStore(private val storage: Storage, private val factory: TransportFa
         }
         if (reconnecting) reaching(ConnectionProgress.Step.Reaching)
         val view = remote.inspect()
-        if (client !== remote || _state.value.desktop == null || _state.value.disconnecting) return
+        if (retired || pairing || client !== remote || _state.value.desktop == null || _state.value.disconnecting) return
         when (view) {
             is Outcome.Ok -> {
                 backoff.reset()
@@ -301,7 +360,7 @@ class RemoteStore(private val storage: Storage, private val factory: TransportFa
     private suspend fun refreshKept() {
         val remote = runCatching { ensureClient() }.getOrNull()
         val result = if (remote == null) fail(ErrorCode.Unreachable, "Could not start a secure connection.") else agents.pollInbox(remote)
-        if (foreground || _state.value.desktop == null || _state.value.disconnecting) return // the screen came back and has its own refresh, or the phone was disconnected
+        if (retired || pairing || foreground || _state.value.desktop == null || _state.value.disconnecting) return // the screen came back and has its own refresh, or the phone was disconnected
         when (result) {
             is Outcome.Ok -> {
                 keptBackoff.reset()
@@ -322,7 +381,7 @@ class RemoteStore(private val storage: Storage, private val factory: TransportFa
 
     /** Hold the connection while the app is closed. Owned by `KeepConnectedService`. */
     fun keepLive(on: Boolean) {
-        if (kept == on) return
+        if (retired || kept == on) return
         kept = on
         if (foreground) return
         keptBackoff.reset()
@@ -330,7 +389,7 @@ class RemoteStore(private val storage: Storage, private val factory: TransportFa
     }
 
     fun startLive() {
-        if (foreground) return
+        if (retired || foreground) return
         foreground = true
         timer?.cancel()
         backoff.reset()
@@ -539,7 +598,7 @@ class RemoteStore(private val storage: Storage, private val factory: TransportFa
 
     suspend fun disconnectPhone() {
         val saved = _state.value.desktop ?: return
-        if (_state.value.disconnecting) return
+        if (retired || pairing || _state.value.disconnecting) return
         _state.update { it.copy(disconnecting = true) }
         try {
             closing?.join()
@@ -560,7 +619,11 @@ class RemoteStore(private val storage: Storage, private val factory: TransportFa
         foreground = false
         kept = false
         shut()
-        storage.deleteDesktop()
+        if (retired) return
+        if (!storage.deleteDesktop()) {
+            setNotice(Notice(Tone.Danger, "Couldn’t remove this computer. Check storage and try Disconnect again."))
+            return
+        }
         setPreferences(_state.value.preferences.copy(keepConnected = false))
         agents.reset()
         onComputerGone?.invoke()
