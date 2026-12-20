@@ -382,7 +382,9 @@ class RemoteStore(private val storage: Storage, private val factory: TransportFa
         when (result) {
             is Outcome.Ok -> {
                 keptBackoff.reset()
-                _state.update { it.copy(phase = Phase.Connected, detail = null, progress = null, route = remote?.route) }
+                // The notifications say nothing about the window: one known to be closed stays so
+                // until the screen is back and looks, so the page left open is the page found.
+                _state.update { it.copy(phase = if (it.phase == Phase.WindowClosed) it.phase else Phase.Connected, detail = null, progress = null, route = remote?.route) }
                 follow(remote?.address)
                 schedule(if (agents.state.value.inboxTooOld) KEPT_MAX_MS else KEPT_MS)
             }
@@ -412,7 +414,9 @@ class RemoteStore(private val storage: Storage, private val factory: TransportFa
         timer?.cancel()
         backoff.reset()
         // The old session ended when the screen was left: say so until a new one answers.
-        _state.update { it.copy(progress = null, phase = if (it.phase == Phase.Connected || it.phase == Phase.WindowClosed) Phase.Connecting else it.phase) }
+        // Not with the window closed: nothing of the computer's screen is shown then, and the
+        // agents page the person was on must not be taken away and brought back for one look.
+        _state.update { it.copy(progress = null, phase = if (it.phase == Phase.Connected) Phase.Connecting else it.phase) }
         scope.launch { refresh() }
     }
 

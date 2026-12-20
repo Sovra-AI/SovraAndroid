@@ -154,6 +154,12 @@ line in place of the page: "Sovra’s window is closed on your computer. Your ag
 running." **Open** is left off the agent cards, because it shows the agent in that window. The
 phone keeps looking, so the pages come back by themselves when the window opens.
 
+The phase stays `WindowClosed` when the app is left and opened again (`RemoteStore.startLive`), and
+while only the notifications are read in the background. Agents and the bell are drawn from one
+place in `RemoteScreen` whatever the window does. So a New agent form, a folder being chosen or an
+answer being picked stays open when the person comes back, and when the window opens or closes.
+`WindowClosedStoreTest` drives `RemoteStore` against the in-memory desktop for each of these.
+
 The connection lives while the app is on screen, or while `KeepConnectedService` holds it. Losing focus for a moment (a permission prompt, another window in split screen)
 keeps it; leaving the screen closes it unless the service holds it, and a new try waits for that close to finish, so it
 can never land on the connection that replaces it.

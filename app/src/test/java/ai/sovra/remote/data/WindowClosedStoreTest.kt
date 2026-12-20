@@ -1,0 +1,262 @@
+package ai.sovra.remote.data
+
+import ai.sovra.remote.protocol.FakeDesktop
+import ai.sovra.remote.protocol.desktopAddress
+import ai.sovra.remote.protocol.textField
+import android.content.ContextWrapper
+import android.content.SharedPreferences
+import java.util.concurrent.Executors
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Before
+import org.junit.Test
+
+private fun fixture(name: String) = Json.parseToJsonElement(checkNotNull(WindowClosedStoreTest::class.java.getResource("/fixtures/$name")).readText()).jsonObject
+
+/** The phone's settings file, kept in memory. */
+private class MemoryPreferences : SharedPreferences {
+    private val values = mutableMapOf<String, Any?>()
+
+    override fun getAll(): MutableMap<String, *> = values.toMutableMap()
+    override fun getString(key: String, fallback: String?) = values[key] as? String ?: fallback
+    @Suppress("UNCHECKED_CAST")
+    override fun getStringSet(key: String, fallback: MutableSet<String>?) = values[key] as? MutableSet<String> ?: fallback
+    override fun getInt(key: String, fallback: Int) = values[key] as? Int ?: fallback
+    override fun getLong(key: String, fallback: Long) = values[key] as? Long ?: fallback
+    override fun getFloat(key: String, fallback: Float) = values[key] as? Float ?: fallback
+    override fun getBoolean(key: String, fallback: Boolean) = values[key] as? Boolean ?: fallback
+    override fun contains(key: String) = key in values
+    override fun registerOnSharedPreferenceChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener?) = Unit
+    override fun unregisterOnSharedPreferenceChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener?) = Unit
+
+    override fun edit(): SharedPreferences.Editor = object : SharedPreferences.Editor {
+        private val changes = mutableListOf<() -> Unit>()
+        private fun put(key: String, value: Any?) = apply { changes += { values[key] = value } }
+        override fun putString(key: String, value: String?) = put(key, value)
+        override fun putStringSet(key: String, value: MutableSet<String>?) = put(key, value)
+        override fun putInt(key: String, value: Int) = put(key, value)
+        override fun putLong(key: String, value: Long) = put(key, value)
+        override fun putFloat(key: String, value: Float) = put(key, value)
+        override fun putBoolean(key: String, value: Boolean) = put(key, value)
+        override fun remove(key: String) = apply { changes += { values.remove(key) } }
+        override fun clear() = apply { changes += { values.clear() } }
+        override fun commit(): Boolean {
+            apply()
+            return true
+        }
+        override fun apply() {
+            changes.forEach { it() }
+            changes.clear()
+        }
+    }
+}
+
+/**
+ * What the person ends up seeing is decided where the app sets its phase: a closed window
+ * keeps the agents, switched-off access says "Phone control is off", and a window that
+ * opens again brings the pages back with nothing to do on the phone.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class WindowClosedStoreTest {
+    // The app's own arrangement: everything the store does happens on one thread.
+    private val main = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
+
+    @Before
+    fun setUp() = Dispatchers.setMain(main)
+
+    @After
+    fun tearDown() {
+        Dispatchers.resetMain()
+        main.close()
+    }
+
+    private fun desktop(agents: Boolean = true) = FakeDesktop().also {
+        it.paired = true
+        if (agents) {
+            it.onRead = { query ->
+                when (query.textField("kind")) {
+                    "agents" -> fixture("agents-response.json")
+                    "notifications" -> fixture("notifications-response.json")
+                    else -> null
+                }
+            }
+            it.onAgent = { null }
+        }
+    }
+
+    private fun store(desktop: FakeDesktop): RemoteStore {
+        val prefs = MemoryPreferences()
+        val storage = Storage(object : ContextWrapper(null) {
+            override fun getSharedPreferences(name: String?, mode: Int): SharedPreferences = prefs
+        })
+        check(storage.saveDesktop(SavedDesktop(desktopAddress, "Work", 1)))
+        return RemoteStore(storage) { desktop.transport() }
+    }
+
+    /** Wait for the computer to be asked once more, and for the answer to be taken in. */
+    private suspend fun FakeDesktop.asked(what: String, after: Int) {
+        withTimeout(5_000) { while (requests.drop(after).none { it == what }) delay(5) }
+        delay(100)
+    }
+
+    /** The app comes to the screen and has looked at the computer once. */
+    private suspend fun open(desktop: FakeDesktop, store: RemoteStore, first: String = "control:inspect") {
+        val before = desktop.requests.size
+        store.startLive()
+        desktop.asked(first, before)
+        // A whole look of its own, after whatever the first one started.
+        store.pullScreen()
+    }
+
+    private fun onMain(body: suspend () -> Unit) = runBlocking(Dispatchers.Main) { body() }
+
+    private fun closed(says: Boolean, body: suspend (FakeDesktop, RemoteStore) -> Unit) = onMain {
+        val desktop = desktop().apply { windowClosed = true; saysWindowClosed = says }
+        val store = store(desktop)
+        try {
+            open(desktop, store)
+            assertEquals("says=$says", Phase.WindowClosed, store.state.value.phase)
+            body(desktop, store)
+        } finally {
+            store.keepLive(false)
+            store.stopLive()
+        }
+    }
+
+    @Test
+    fun aClosedWindowKeepsTheAgentsAndClearsItselfWhenTheWindowOpens() {
+        for (says in listOf(true, false)) closed(says) { desktop, store ->
+            // Connected for the agents and the bell, with no old view and no problem to show.
+            assertEquals(4, store.agents.state.value.board?.agents?.size)
+            assertNotNull(store.agents.state.value.inbox)
+            assertNull(store.state.value.snapshot)
+            assertNull(store.state.value.detail)
+            assertNull(store.state.value.progress)
+            // It keeps looking on the same connection, and stays so while the window is closed.
+            val hellos = desktop.requests.count { it == "hello" }
+            store.pullScreen()
+            assertEquals(Phase.WindowClosed, store.state.value.phase)
+            assertEquals(hellos, desktop.requests.count { it == "hello" })
+            // The window opens: the next look shows it, with nothing to do on the phone.
+            desktop.windowClosed = false
+            store.pullScreen()
+            assertEquals(Phase.Connected, store.state.value.phase)
+            assertNotNull(store.state.value.snapshot)
+            assertEquals(hellos, desktop.requests.count { it == "hello" })
+            // And it closes again.
+            desktop.windowClosed = true
+            store.pullScreen()
+            assertEquals(Phase.WindowClosed, store.state.value.phase)
+        }
+    }
+
+    @Test
+    fun theNextLookComesByItself() = closed(true) { desktop, store ->
+        desktop.windowClosed = false
+        // Nobody pulls: the usual wait between two looks is enough.
+        withTimeout(10_000) { while (store.state.value.phase != Phase.Connected) delay(20) }
+        assertNotNull(store.state.value.snapshot)
+    }
+
+    @Test
+    fun accessSwitchedOffWhileTheWindowWasClosedIsPhoneControlOff() {
+        for (says in listOf(true, false)) closed(says) { desktop, store ->
+            desktop.enabled = false
+            store.pullScreen()
+            assertEquals("says=$says", Phase.Disabled, store.state.value.phase)
+            assertNotNull(store.state.value.detail)
+            // It goes on trying, as it always did for access that is off.
+            assertNotNull(store.state.value.progress)
+            // The session was dropped: the next try starts from Hello.
+            val before = desktop.requests.size
+            store.pullScreen()
+            assertEquals(Phase.Disabled, store.state.value.phase)
+            assertEquals("hello", desktop.requests[before])
+            // Access comes back with the window still closed: the agents are reachable again.
+            desktop.enabled = true
+            store.pullScreen()
+            assertEquals("says=$says", Phase.WindowClosed, store.state.value.phase)
+        }
+    }
+
+    @Test
+    fun accessSwitchedOffFromTheStartIsPhoneControlOff() = onMain {
+        val desktop = desktop().apply { enabled = false }
+        val store = store(desktop)
+        // Refused at the first greeting: the window is never asked about.
+        open(desktop, store, first = "hello")
+        assertEquals(Phase.Disabled, store.state.value.phase)
+        assertNull(store.agents.state.value.board)
+        store.stopLive()
+    }
+
+    @Test
+    fun aComputerTooOldForAgentsShowsThePageItAlwaysDid() = onMain {
+        val desktop = desktop(agents = false).apply { windowClosed = true; saysWindowClosed = false }
+        val store = store(desktop)
+        open(desktop, store)
+        assertEquals(Phase.Disabled, store.state.value.phase)
+        assertNotNull(store.state.value.detail)
+        store.stopLive()
+    }
+
+    @Test
+    fun comingBackToTheAppKeepsTheAgentsPage() {
+        for (says in listOf(true, false)) closed(says) { desktop, store ->
+            val phases = mutableListOf<Phase>()
+            val watch = store.launch { store.state.collect { phases += it.phase } }
+            // Another app, or the screen locked, and back.
+            store.stopLive()
+            assertEquals(Phase.WindowClosed, store.state.value.phase)
+            open(desktop, store)
+            assertEquals(Phase.WindowClosed, store.state.value.phase)
+            // Never anything else in between: the page being used is not taken away.
+            assertEquals("says=$says", listOf(Phase.WindowClosed), phases.distinct())
+            // The window was opened meanwhile: back to the pages as usual.
+            store.stopLive()
+            desktop.windowClosed = false
+            open(desktop, store)
+            assertEquals(Phase.Connected, store.state.value.phase)
+            watch.cancel()
+        }
+    }
+
+    @Test
+    fun stayingConnectedInTheBackgroundDoesNotForgetTheWindowIsClosed() = closed(true) { desktop, store ->
+        val phases = mutableListOf<Phase>()
+        val watch = store.launch { store.state.collect { phases += it.phase } }
+        store.stopLive()
+        // Only the notifications are read meanwhile: they say nothing about the window.
+        val before = desktop.requests.size
+        store.keepLive(true)
+        desktop.asked("data:notifications", before)
+        open(desktop, store)
+        assertEquals(listOf(Phase.WindowClosed), phases.distinct())
+        watch.cancel()
+    }
+
+    @Test
+    fun anOpenWindowStillSaysReconnectingOnTheWayBack() = onMain {
+        val desktop = desktop()
+        val store = store(desktop)
+        open(desktop, store)
+        assertEquals(Phase.Connected, store.state.value.phase)
+        store.stopLive()
+        // The last view is not passed off as current while a new connection is made.
+        store.startLive()
+        assertEquals(Phase.Connecting, store.state.value.phase)
+        store.stopLive()
+    }
+}
