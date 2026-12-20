@@ -31,7 +31,7 @@ private fun translate(error: Throwable): TransportFailure = when (error) {
 fun phoneSecret(storage: Storage): String {
     val read = storage.readPhoneSecret()
     if (read is SecretRead.Found) return read.secret
-    check(mayCreatePhoneKey(read, paired = storage.loadDesktop() != null)) {
+    check(mayCreatePhoneKey(read, paired = storage.hasPairings())) {
         "This phone’s key cannot be read right now. Restart the phone and try again. If that does not help, choose Disconnect in Settings and pair again."
     }
     val created = generatePhoneSecret()

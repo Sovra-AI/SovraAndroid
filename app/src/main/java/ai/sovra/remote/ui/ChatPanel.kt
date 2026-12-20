@@ -94,7 +94,11 @@ fun ChatPanel(
 ) {
     val p = LocalPalette.current
     val state by store.state.collectAsState()
-    var draft by rememberSaveable(snapshot.chatSession) { mutableStateOf("") }
+    val draftKey = "chat:${snapshot.chatSession}"
+    var draft by rememberSaveable(draftKey) { mutableStateOf(store.drafts[draftKey].orEmpty()) }
+    androidx.compose.runtime.SideEffect {
+        if (draft.isEmpty()) store.drafts.remove(draftKey) else store.drafts[draftKey] = draft
+    }
     var skill by remember { mutableStateOf<Skill?>(null) }
     var pending by remember { mutableStateOf<Pending?>(null) }
     var focused by remember { mutableStateOf(false) }

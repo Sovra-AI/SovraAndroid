@@ -349,7 +349,11 @@ private fun Talk(store: RemoteStore, code: CodeScreen, busy: Boolean, live: Bool
     val state by store.state.collectAsState()
     val talk = code.conversation
     val composer = code.composer
-    var draft by rememberSaveable { mutableStateOf("") }
+    val draftKey = "code:${session}"
+    var draft by rememberSaveable(draftKey) { mutableStateOf(store.drafts[draftKey].orEmpty()) }
+    androidx.compose.runtime.SideEffect {
+        if (draft.isEmpty()) store.drafts.remove(draftKey) else store.drafts[draftKey] = draft
+    }
     var sent by remember { mutableStateOf<Sent?>(null) }
     val density = LocalDensity.current
     var composerHeight by remember { mutableStateOf(BOX_ROOM) }

@@ -30,12 +30,19 @@ import androidx.compose.runtime.setValue
 class SovraApp : Application() {
     val storage by lazy { Storage(this) }
     val notifier by lazy { PhoneNotifier(this, storage) }
-    val store by lazy {
-        RemoteStore(storage) { reach -> createNativeTransport(storage, reach) }.also {
-            it.agents.onInbox = notifier::sync
-            it.onComputerGone = notifier::clear
+    private fun bind(store: RemoteStore) {
+        store.agents.onInbox = notifier::sync
+        store.onComputerGone = notifier::clear
+        store.replaceSession = { next ->
+            ai.sovra.remote.notify.KeepConnectedService.match(this, false)
+            bind(next)
+            session.value = next
         }
     }
+    private val session: androidx.compose.runtime.MutableState<RemoteStore> by lazy {
+        mutableStateOf(RemoteStore(storage) { reach -> createNativeTransport(storage, reach) }.also(::bind))
+    }
+    val store: RemoteStore get() = session.value
     val names by lazy { PairingNames(Build.MODEL ?: "My phone") }
 }
 
@@ -56,6 +63,7 @@ class MainActivity : ComponentActivity() {
     private var screen by mutableStateOf<Screen>(Screen.Pair)
 
     /** The notification that was tapped, until the remote screen has gone to it. */
+    private var noticeStore: RemoteStore? = null
     private var notice by mutableStateOf<NoticeLink?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -72,43 +80,48 @@ class MainActivity : ComponentActivity() {
         val replayed = savedInstanceState != null || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
         if (!replayed) takeLink(intent)
         setContent {
-            val state by app.store.state.collectAsState()
-            SovraTheme(state.preferences.appearance) {
-                val home: () -> Unit = { screen = if (app.store.state.value.desktop != null) Screen.Remote else Screen.Pair }
-                when (val current = screen) {
-                    is Screen.Tour -> {
-                        val done: () -> Unit = {
-                            app.store.setOnboarded()
-                            val back = current.back
-                            if (back != null) screen = back else home()
+            val store = app.store
+            androidx.compose.runtime.key(store.state.value.desktop?.address?.device) {
+                BackHandler(enabled = screen == Screen.Pair && store.state.value.desktop != null) { screen = Screen.Remote }
+                val state by app.store.state.collectAsState()
+                SovraTheme(state.preferences.appearance) {
+                    val home: () -> Unit = { screen = if (app.store.state.value.desktop != null) Screen.Remote else Screen.Pair }
+                    when (val current = screen) {
+                        is Screen.Tour -> {
+                            val done: () -> Unit = {
+                                app.store.setOnboarded()
+                                val back = current.back
+                                if (back != null) screen = back else home()
+                            }
+                            BackHandler(enabled = current.back != null, onBack = done)
+                            OnboardingScreen(done)
                         }
-                        BackHandler(enabled = current.back != null, onBack = done)
-                        OnboardingScreen(done)
-                    }
-                    Screen.Pair -> PairScreen(
-                        app.store, app.names,
-                        onScan = { screen = Screen.Scan }, onPaired = { screen = Screen.Remote }, onTour = { screen = Screen.Tour(Screen.Pair) },
-                    )
-                    Screen.Scan -> {
-                        BackHandler { screen = Screen.Pair }
-                        ScanScreen(onCode = { screen = Screen.Link(it) }, onCancel = { screen = Screen.Pair })
-                    }
-                    is Screen.Link -> PairingLink(app.store, app.names, current.link, current.replacing) { paired ->
-                        // Paired straight from a link on a fresh install: show the tour once, then the chat.
-                        // Not paired: back to the computer this phone still has, if it has one.
-                        if (!paired) home()
-                        else screen = if (!app.store.tourSeen) Screen.Tour(Screen.Remote) else Screen.Remote
-                    }
-                    Screen.Remote -> RemoteScreen(
-                        app.store, onSettings = { screen = Screen.Settings }, onUnpaired = { screen = Screen.Pair },
-                        notifier = app.notifier, notice = notice, onNoticeUsed = { notice = null },
-                    )
-                    Screen.Settings -> {
-                        BackHandler(onBack = home)
-                        SettingsScreen(
-                            app.store, app.storage, onDone = home, onForgotten = { screen = Screen.Pair }, onTour = { screen = Screen.Tour(Screen.Settings) },
-                            notifier = app.notifier,
+                        Screen.Pair -> PairScreen(
+                            app.store, app.names,
+                            onScan = { screen = Screen.Scan }, onPaired = { screen = Screen.Remote }, onTour = { screen = Screen.Tour(Screen.Pair) },
                         )
+                        Screen.Scan -> {
+                            BackHandler { screen = Screen.Pair }
+                            ScanScreen(onCode = { screen = Screen.Link(it) }, onCancel = { screen = Screen.Pair })
+                        }
+                        is Screen.Link -> PairingLink(app.store, app.names, current.link, current.replacing) { paired ->
+                            // Paired straight from a link on a fresh install: show the tour once, then the chat.
+                            // Not paired: back to the computer this phone still has, if it has one.
+                            if (!paired) home()
+                            else screen = if (!app.store.tourSeen) Screen.Tour(Screen.Remote) else Screen.Remote
+                        }
+                        Screen.Remote -> RemoteScreen(
+                            app.store, onSettings = { screen = Screen.Settings }, onUnpaired = { screen = Screen.Pair },
+                            notifier = app.notifier, notice = notice.takeIf { noticeStore === store }, onNoticeUsed = { notice = null },
+                        )
+                        Screen.Settings -> {
+                            BackHandler(onBack = home)
+                            SettingsScreen(
+                                app.store, app.storage, onDone = home, onForgotten = { screen = Screen.Pair }, onTour = { screen = Screen.Tour(Screen.Settings) },
+                                notifier = app.notifier,
+                                onAdd = { app.names.desktopName = "My computer"; screen = Screen.Pair },
+                            )
+                        }
                     }
                 }
             }
@@ -122,9 +135,10 @@ class MainActivity : ComponentActivity() {
 
     /** `sovra://remote-control?ticket=…`: pair with it, then drop it from the intent. */
     private fun takeLink(intent: Intent?) {
-        takeNotice(intent)?.let { link ->
+        takeNotice(intent, (application as SovraApp).storage.notificationSelection())?.let { link ->
             // Only someone with a paired computer has anything to go to.
             if ((application as SovraApp).store.state.value.desktop != null) {
+                noticeStore = (application as SovraApp).store
                 notice = link
                 screen = Screen.Remote
             }
