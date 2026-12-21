@@ -259,4 +259,94 @@ class WindowClosedStoreTest {
         assertEquals(Phase.Connecting, store.state.value.phase)
         store.stopLive()
     }
+
+    @Test
+    fun oneRefusalWithAWorkingScreenIsNeverAClosedWindow() = onMain {
+        val desktop = desktop()
+        val store = store(desktop)
+        open(desktop, store)
+        assertEquals(Phase.Connected, store.state.value.phase)
+        val phases = mutableListOf<Phase>()
+        val watch = store.launch { store.state.collect { phases += it.phase } }
+        // One look waited too long, or phone control was switched off and on again. The
+        // window is open the whole time, and the agents would answer.
+        val hellos = desktop.requests.count { it == "hello" }
+        desktop.refuseScreenOnce = true
+        desktop.revision += 1
+        store.pullScreen()
+        assertEquals(Phase.Connected, store.state.value.phase)
+        assertNotNull(store.state.value.snapshot)
+        assertNull(store.state.value.detail)
+        assertNull(store.state.value.progress)
+        // The screen answered on a new session, and the tabs were never taken away.
+        assertEquals(false, desktop.refuseScreenOnce)
+        assertEquals(hellos + 1, desktop.requests.count { it == "hello" })
+        assertEquals(listOf(Phase.Connected), phases.distinct())
+        watch.cancel()
+        store.stopLive()
+    }
+
+    @Test
+    fun anOlderComputerWithItsWindowClosedIsNotAskedTwicePerLook() = closed(false) { desktop, store ->
+        // Already known to be closed: each later look asks for the screen once, on the session it has.
+        repeat(2) {
+            val hellos = desktop.requests.count { it == "hello" }
+            val looks = desktop.requests.count { it == "control:inspect" }
+            store.pullScreen()
+            assertEquals(Phase.WindowClosed, store.state.value.phase)
+            assertEquals(hellos, desktop.requests.count { it == "hello" })
+            assertEquals(looks + 1, desktop.requests.count { it == "control:inspect" })
+        }
+    }
+
+    @Test
+    fun accessSwitchedOffClosesTheWayToTheAgents() = onMain {
+        val desktop = desktop()
+        val store = store(desktop)
+        // Nothing from the computer yet: the connection has the page.
+        assertEquals(true, store.state.value.connectionHasThePage)
+        assertEquals(false, offersAgents(store.state.value, store.agents.state.value))
+        open(desktop, store)
+        withTimeout(5_000) { while (store.agents.state.value.board == null) delay(5) }
+        assertEquals(false, store.state.value.connectionHasThePage)
+        assertEquals(true, offersAgents(store.state.value, store.agents.state.value))
+        assertNull(agentsAwayNote(store.state.value))
+
+        desktop.enabled = false
+        store.pullScreen()
+        assertEquals(Phase.Disabled, store.state.value.phase)
+        // Still held, and not shown: the page that says phone control is off is.
+        assertNotNull(store.agents.state.value.board)
+        assertEquals(true, store.state.value.connectionHasThePage)
+        assertEquals(false, offersAgents(store.state.value, store.agents.state.value))
+        assertEquals("Phone control is off. Close this page to see what to do.", agentsAwayNote(store.state.value))
+
+        desktop.enabled = true
+        store.pullScreen()
+        assertEquals(false, store.state.value.connectionHasThePage)
+        assertEquals(true, offersAgents(store.state.value, store.agents.state.value))
+        store.stopLive()
+    }
+
+    @Test
+    fun aClosedWindowKeepsTheWayToTheAgents() {
+        for (says in listOf(true, false)) closed(says) { _, store ->
+            withTimeout(5_000) { while (store.agents.state.value.board == null) delay(5) }
+            assertNull(store.state.value.snapshot)
+            // Nothing is wrong: no connection page, and no reason for the buttons to wait.
+            assertEquals(false, store.state.value.connectionHasThePage)
+            assertEquals(true, offersAgents(store.state.value, store.agents.state.value))
+            assertNull(agentsAwayNote(store.state.value))
+        }
+    }
+
+    @Test
+    fun aComputerTooOldForAgentsStillOffersThePageThatSaysSo() = onMain {
+        val desktop = desktop(agents = false)
+        val store = store(desktop)
+        open(desktop, store)
+        withTimeout(5_000) { while (!store.agents.state.value.agentsTooOld) delay(5) }
+        assertEquals(true, offersAgents(store.state.value, store.agents.state.value))
+        store.stopLive()
+    }
 }

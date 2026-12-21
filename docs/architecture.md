@@ -144,9 +144,13 @@ then refused with `disabled`, the code that also means phone access was switched
 tells the two apart in `onlyWindowClosed` (`data/AgentCenter.kt`, pure):
 
 - A computer on Sovra 0.46.0 or later adds `detail.window_closed` to the refusal. The session is kept.
-- An older computer does not. Its agents are read once: they answer only while access is on. If
+- An older computer does not. A `disabled` without the detail may be about that one request only
+  (it passed its deadline, or phone control was switched off and on), so `RemoteStore.refresh` first
+  asks for the screen once more on a new session; a screen that answers is the normal connected
+  path. Refused again, its agents are read once: they answer only while access is on. If
   they answer, the window is closed, and later refused looks keep the session too
   (`RemoteClient.sawWindowClosed`). If they do not, the **Phone control is off** page shows as before.
+  While the window is already known to be closed the second look is skipped.
 
 The phase is then `WindowClosed`, not `Disabled`. Agents, the bell, Allow, Don't allow, answers,
 messages, Stop and New agent work as when connected. Chat, Code, Chats, Skills and More show one
@@ -159,6 +163,18 @@ while only the notifications are read in the background. Agents and the bell are
 place in `RemoteScreen` whatever the window does. So a New agent form, a folder being chosen or an
 answer being picked stays open when the person comes back, and when the window opens or closes.
 `WindowClosedStoreTest` drives `RemoteStore` against the in-memory desktop for each of these.
+
+The agents page never covers the connection page. `RemoteState.connectionHasThePage`
+(`data/ConnectionStatus.kt`, pure) is the one rule for "nothing to show, or a problem only the
+person can fix". While it holds, `RemoteScreen` closes `Over.Agents`, leaves the **Agents** button
+off the top bar (`offersAgents`) and keeps a tapped notification's agent until the computer is
+back. While only reconnecting, with the last view still shown, the page stays and
+`agentsAwayNote` says why its buttons wait. With notifications on, `KeepConnectedService` goes on
+reading the notification list after the app is left, also in `WindowClosed` (`keptStatus`).
+
+In New agent, `helpers_to_set_up` is only shown: a row that cannot be read, has no id or names a
+helper that is ready is left out by itself (`parseAgents`). A helper picked earlier that is no
+longer ready is cleared from the form at the next read (`settleDrafts`), not only left out of the start.
 
 The connection lives while the app is on screen, or while `KeepConnectedService` holds it. Losing focus for a moment (a permission prompt, another window in split screen)
 keeps it; leaving the screen closes it unless the service holds it, and a new try waits for that close to finish, so it

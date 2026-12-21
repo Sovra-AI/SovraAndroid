@@ -50,6 +50,11 @@ class FakeDesktop {
     var windowClosed = false
     /** A computer that says its window is closed; false is an older one, which only answers `disabled`. */
     var saysWindowClosed = true
+    /**
+     * Refuse the next request that needs the window as plain `disabled`, and end the session, as
+     * Sovra does when one request waited too long or phone control was switched off and on.
+     */
+    var refuseScreenOnce = false
     /** Every request received, as `op` or `control:action`. */
     val requests = mutableListOf<String>()
     /** Sequence numbers of control requests, in order. */
@@ -193,6 +198,12 @@ class FakeDesktop {
                 val answer = onAgent ?: return error("invalid_request")
                 answer(op["request"]!!.jsonObject)?.let { return error("stale_observation", it) }
                 return buildJsonObject { put("status", "result"); put("value", buildJsonObject { put("accepted", true) }) }
+            }
+            // Everything from here on needs the window. The request was counted.
+            if (refuseScreenOnce) {
+                refuseScreenOnce = false
+                session = null
+                return error("disabled", "Phone access was revoked or the request expired.")
             }
             if (windowClosed) return buildJsonObject {
                 put("status", "error"); put("code", "disabled")

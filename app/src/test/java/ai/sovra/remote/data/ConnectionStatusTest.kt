@@ -157,4 +157,25 @@ class ConnectionStatusTest {
         )
         assertEquals("not a log line", shortLogLine("not a log line"))
     }
+
+    @Test
+    fun theAgentsPageSaysWhyItsButtonsWait() {
+        val desktop = SavedDesktop(ai.sovra.remote.protocol.PeerAddress("01".repeat(32), null, emptyList()), "Studio Mac", 7)
+        var state = RemoteState(phase = Phase.Connecting, desktop = desktop)
+        assertEquals(
+            "Reconnecting to Studio Mac… This is how your agents were when it last answered. The buttons work again once it is connected.",
+            agentsAwayNote(state),
+        )
+        assertEquals("Reconnecting to Studio Mac… Your agents will show here once it is connected.", agentsAwayNote(state, held = false))
+        state = state.copy(phase = Phase.Unreachable)
+        assertEquals("Can’t reach Studio Mac. Sovra keeps trying. Your agents will show here once it is connected.", agentsAwayNote(state, held = false))
+        // Between two tries it has not reached it either.
+        state = state.copy(phase = Phase.Connecting, progress = at(ConnectionProgress.Step.Waiting, attempt = 2, retryAt = 5))
+        assertTrue(agentsAwayNote(state)!!.startsWith("Can’t reach Studio Mac. Sovra keeps trying."))
+        state = state.copy(phase = Phase.Busy, progress = null)
+        assertEquals("Studio Mac is busy. Close this page to see what to do.", agentsAwayNote(state))
+        assertEquals("Phone control is off. Close this page to see what to do.", agentsAwayNote(state.copy(phase = Phase.Disabled)))
+        for (answering in listOf(Phase.Connected, Phase.WindowClosed)) assertNull(agentsAwayNote(state.copy(phase = answering)))
+        assertEquals("Reconnecting to your computer… Your agents will show here once it is connected.", agentsAwayNote(RemoteState(phase = Phase.Connecting), held = false))
+    }
 }

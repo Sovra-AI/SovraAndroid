@@ -326,8 +326,18 @@ class RemoteStore(private val storage: Storage, private val factory: TransportFa
             return
         }
         if (reconnecting) reaching(ConnectionProgress.Step.Reaching)
-        val view = remote.inspect()
+        val first = remote.inspect()
         if (retired || pairing || client !== remote || _state.value.desktop == null || _state.value.disconnecting) return
+        // A refusal that does not say why may be about that one request only: it waited too
+        // long on a busy computer, or phone control was switched off and on again. The session
+        // went with it, so the screen is asked for once more on a new one before anything is
+        // concluded. Not while the window is already known to be closed: an older computer
+        // refuses every look then, and a window that is back answers the next one.
+        val view = if (first is Outcome.Failed && first.code == ErrorCode.Disabled && !first.windowClosed && _state.value.phase != Phase.WindowClosed) {
+            val again = remote.inspect()
+            if (retired || pairing || client !== remote || _state.value.desktop == null || _state.value.disconnecting) return
+            again
+        } else first
         when (view) {
             is Outcome.Ok -> {
                 backoff.reset()
@@ -348,6 +358,8 @@ class RemoteStore(private val storage: Storage, private val factory: TransportFa
                 }
                 // Only the window is closed: stay connected for the agents and the bell, and
                 // keep looking, so the pages come back by themselves when the window does.
+                // The screen was asked for twice by now, so one refusal that was only about its
+                // own request is never taken for a closed window.
                 if (view.code == ErrorCode.Disabled) {
                     val closed = onlyWindowClosed(view, remote, agents)
                     if (retired || pairing || client !== remote || _state.value.desktop == null || _state.value.disconnecting) return

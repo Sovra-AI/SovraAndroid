@@ -12,7 +12,10 @@ import ai.sovra.remote.data.RemoteStore
 import ai.sovra.remote.data.Tone
 import ai.sovra.remote.data.WINDOW_CLOSED
 import ai.sovra.remote.data.WINDOW_CLOSED_HELP
+import ai.sovra.remote.data.agentsAwayNote
+import ai.sovra.remote.data.connectionHasThePage
 import ai.sovra.remote.data.connectionView
+import ai.sovra.remote.data.offersAgents
 import ai.sovra.remote.data.describeProblem
 import ai.sovra.remote.data.developerLog
 import ai.sovra.remote.data.routeLabel
@@ -141,10 +144,19 @@ fun RemoteScreen(
     var over by rememberSaveable { mutableStateOf(startOver) }
     // What a tapped notification was about, outlined in its list.
     var focus by rememberSaveable { mutableStateOf<String?>(null) }
+    // The agents page was asked for (a tapped notification, or the page to start on) while the
+    // connection had the page to itself. It opens once the computer is back, never over the
+    // connection page.
+    var agentsWanted by rememberSaveable { mutableStateOf(false) }
+    // The agents page, never over the connection page: that page says what is wrong and has
+    // Try again, and the agents could not be read or asked from here anyway.
+    val showAgents: () -> Unit = {
+        if (store.state.value.connectionHasThePage) agentsWanted = true else over = Over.Agents
+    }
     LaunchedEffect(notice) {
         val link = notice ?: return@LaunchedEffect
-        over = if (link.agent != null) Over.Agents else Over.Bell
         focus = link.agent ?: link.key
+        if (link.agent != null) showAgents() else over = Over.Bell
         onNoticeUsed()
     }
     val context = LocalContext.current
@@ -232,7 +244,23 @@ fun RemoteScreen(
     // Nothing from the computer to show, or a problem only the person can fix: the connection
     // gets the page to itself. With the last view still here, it stays and a banner says it is
     // reconnecting.
-    val blocked = !live && !windowClosed && (snapshot == null || describeProblem(state.phase, "", null) != null)
+    val blocked = state.connectionHasThePage
+    // The agents page belongs to a computer that answers. When phone control is switched off,
+    // the computer forgets this phone or nothing of it is left to show, the page closes and the
+    // connection page says why. What was written to agents is kept; only the page closes.
+    LaunchedEffect(blocked) {
+        if (blocked) {
+            if (over == Over.Agents) {
+                over = null
+                // Asked for before the computer had answered at all: it opens when it does.
+                if (snapshot == null && describeProblem(state.phase, "", null) == null) agentsWanted = true
+                else focus = null
+            }
+        } else if (agentsWanted) {
+            agentsWanted = false
+            over = Over.Agents
+        }
+    }
     val hasComposer = snapshot?.let { findComposer(it) != null } == true
 
     // The phone follows the computer into Code. A request to build something, typed in
@@ -294,8 +322,8 @@ fun RemoteScreen(
     }
 
     val keyboard = WindowInsets.isImeVisible
-    val select: (Tab) -> Unit = { tab = it; over = null; focus = null }
-    val close: () -> Unit = { over = null; focus = null }
+    val select: (Tab) -> Unit = { tab = it; over = null; focus = null; agentsWanted = false }
+    val close: () -> Unit = { over = null; focus = null; agentsWanted = false }
     val shownTab = tab
     val openSavedChat: (String) -> Unit = { title ->
         store.launch {
@@ -352,8 +380,9 @@ fun RemoteScreen(
                             newChatEnabled = !busy,
                             onSettings = onSettings,
                             // Agents are a tap away from every page, not only from Code.
-                            agentsNeedYou = if (over == null) agents.board?.needsYou ?: 0 else null,
-                            onAgents = { over = Over.Agents },
+                            // Not on the connection page: nothing there could be read or asked.
+                            agentsNeedYou = if (over == null && offersAgents(state, agents)) agents.board?.needsYou ?: 0 else null,
+                            onAgents = { focus = null; showAgents() },
                             unread = agents.inbox?.unread ?: 0,
                             onBell = { focus = null; over = if (over == Over.Bell) null else Over.Bell },
                             compact = tightKeyboard,
@@ -376,7 +405,7 @@ fun RemoteScreen(
                                     val one = waiting.singleOrNull()
                                     focus = if (one == null) null else one.agent ?: one.key
                                     // The agents page answers them on the spot; the bell also lists what is about no agent.
-                                    over = if (waiting.all { it.agent != null }) Over.Agents else Over.Bell
+                                    if (waiting.all { it.agent != null }) showAgents() else over = Over.Bell
                                 },
                                 onDismiss = { notifier?.dismiss(waiting, inbox) },
                             )
@@ -413,7 +442,8 @@ fun RemoteScreen(
                             // One place for the agents and one for the bell, whatever the computer's window does:
                             // the window closing or opening while one is in use must not start it afresh and lose
                             // an open New agent form, a folder being chosen or an answer being picked.
-                            Box(Modifier.weight(1f).alpha(if (live || windowClosed) 1f else 0.5f)) {
+                            // The agents page says in words why its buttons wait, so it is not dimmed as well.
+                            Box(Modifier.weight(1f).alpha(if (live || windowClosed || over == Over.Agents) 1f else 0.5f)) {
                                 when {
                                     over == Over.Agents -> AgentsScreen(
                                         store, live || windowClosed, focus,
@@ -423,14 +453,17 @@ fun RemoteScreen(
                                         onOpened = { if (!windowClosed) { close(); tab = Tab.Code } },
                                         alerts = { notifications?.let { NotificationOffer(it) } },
                                         windowClosed = windowClosed,
+                                        // The computer does not answer just now: said in words, not only with grey buttons.
+                                        away = if (windowClosed) null else agentsAwayNote(state),
+                                        awayEmpty = if (windowClosed) null else agentsAwayNote(state, held = false),
                                     )
                                     over == Over.Bell -> NotificationsScreen(
                                         agents, focus, notifications,
                                         onBack = close,
-                                        onAgent = { focus = it; over = Over.Agents },
+                                        onAgent = { focus = it; showAgents() },
                                     )
                                     // The last view, if one is held, is not shown: it is not what the computer shows now.
-                                    windowClosed || snapshot == null -> WindowClosedPage(agents.board) { over = Over.Agents }
+                                    windowClosed || snapshot == null -> WindowClosedPage(agents.board, showAgents)
                                     else -> when (tab) {
                                         Tab.Chat -> Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(Space.medium)) {
                                             if (showHistory) {

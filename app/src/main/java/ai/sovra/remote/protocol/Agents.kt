@@ -185,6 +185,9 @@ data class AgentBoard(
 internal fun JsonObject.flag(key: String) = (get(key) as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull
 private fun JsonObject.rows(key: String): List<JsonObject>? = (get(key) as? JsonArray)?.map { it as? JsonObject ?: return null }
 
+/** For a list that is only shown: what is not a row is left out by itself, and the rest is kept. */
+private fun JsonObject.readableRows(key: String): List<JsonObject> = (get(key) as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+
 private fun parseAsk(row: JsonObject): AgentAsk? {
     val call = row.textField("call") ?: return null
     return when (row.textField("kind")) {
@@ -238,6 +241,10 @@ private fun parseCard(row: JsonObject): AgentCard? {
 /** Null when the reply is not a board. */
 fun parseAgents(value: JsonElement): AgentBoard? {
     val root = value as? JsonObject ?: return null
+    val helpers = root.rows("helpers").orEmpty().map {
+        AgentHelper(it["id"].takeUnless { id -> id == JsonNull }?.let { _ -> it.textField("id") }, it.textField("name") ?: return null)
+    }
+    val ready = helpers.mapNotNull { it.id }.toSet()
     return AgentBoard(
         agents = (root.rows("agents") ?: return null).map { parseCard(it) ?: return null },
         total = root.numberField("total") ?: return null,
@@ -247,15 +254,16 @@ fun parseAgents(value: JsonElement): AgentBoard? {
             val folder = it.textField("folder") ?: return null
             AgentProject(folder, it.textField("name") ?: folder, it.flag("busy") == true, it.flag("can_copy"))
         },
-        helpers = root.rows("helpers").orEmpty().map {
-            AgentHelper(it["id"].takeUnless { id -> id == JsonNull }?.let { _ -> it.textField("id") }, it.textField("name") ?: return null)
-        },
+        helpers = helpers,
         loading = root.flag("loading") == true,
-        // Optional and only shown: a row this version cannot read is left out, not a failed read.
-        helpersToSetUp = root.rows("helpers_to_set_up").orEmpty().mapNotNull {
+        // Optional and only shown: a row this version cannot read is left out by itself, and
+        // never costs the other rows or the agents. A helper that is ready is never listed
+        // here as well.
+        helpersToSetUp = root.readableRows("helpers_to_set_up").mapNotNull {
+            val id = it.textField("id")?.takeIf { id -> id.isNotEmpty() && id !in ready } ?: return@mapNotNull null
             val name = it.textField("name")?.takeIf(String::isNotBlank) ?: return@mapNotNull null
             val state = it.textField("state").orEmpty()
-            HelperToSetUp(it.textField("id") ?: return@mapNotNull null, name, state, it.textField("label")?.takeIf(String::isNotBlank) ?: setUpLabel(state))
+            HelperToSetUp(id, name, state, it.textField("label")?.takeIf(String::isNotBlank) ?: setUpLabel(state))
         },
     )
 }

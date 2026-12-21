@@ -157,6 +157,37 @@ class AgentsTest {
     }
 
     @Test
+    fun oneHelperRowThatCannotBeReadDropsOnlyThatRow() {
+        val read = boardWith(""","helpers":[{"id":null,"name":"Sovra"},{"id":"claude","name":"Claude"}],"helpers_to_set_up":[
+            {"id":"grok","name":"Grok","state":"needs_sign_in","label":"Sign in first"},
+            "words", 7, null, ["a"],
+            {"id":"later","name":"Later","state":"something_new","label":"Soon"},
+            {"id":"claude","name":"Claude","state":"needs_sign_in","label":"Sign in first"},
+            {"id":"","name":"Nameless","state":"not_installed","label":"x"}]""")
+        // What is not a row is left out by itself, and so is a row without an id. A helper that
+        // is ready is never listed as not ready as well.
+        assertEquals(listOf("grok", "later"), read.helpersToSetUp.map { it.id })
+        assertEquals(listOf("Sovra", "Claude"), read.helpers.map { it.name })
+        assertEquals(emptyList<HelperToSetUp>(), boardWith(""","helpers_to_set_up":null""").helpersToSetUp)
+    }
+
+    @Test
+    fun aKeptHelperThatIsNoLongerReadyIsClearedFromTheForm() {
+        val kept = AgentDrafts(form = NewAgentForm(text = "Fix it", helper = "Grok"))
+        // The computer lists Grok as not ready now: the form no longer holds it, so it cannot
+        // come back as the choice by itself later.
+        assertNull(settleDrafts(kept, board, null, 0).form.helper)
+        assertEquals("Fix it", settleDrafts(kept, board, null, 0).form.text)
+        // One that is ready stays, and so does everything before the computer has answered.
+        val ready = AgentDrafts(form = NewAgentForm(helper = "Codex"))
+        assertEquals("Codex", settleDrafts(ready, board, null, 0).form.helper)
+        assertEquals("Grok", settleDrafts(kept, null, null, 0).form.helper)
+        // Still reading its saved agents, or no helpers listed at all: nothing is concluded.
+        assertEquals("Grok", settleDrafts(kept, board.copy(loading = true), null, 0).form.helper)
+        assertEquals("Grok", settleDrafts(kept, board.copy(helpers = emptyList()), null, 0).form.helper)
+    }
+
+    @Test
     fun aHelperThatStoppedBeingReadyIsNotStartedWith() {
         assertEquals("Sovra", chosenHelper(board, null))
         assertEquals("Codex", chosenHelper(board, "Codex"))

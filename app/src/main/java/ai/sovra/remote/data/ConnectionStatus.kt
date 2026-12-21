@@ -138,6 +138,41 @@ const val WINDOW_CLOSED = "Sovra’s window is closed on your computer. Your age
 /** Under it, on a page that needs the computer's screen: what still works and how to get the rest back. */
 const val WINDOW_CLOSED_HELP = "You can still see your agents here, answer them, message them, stop them and start new ones. To use this page, open Sovra on your computer."
 
+/** The computer answers about its agents and its bell: connected, also with its window closed. */
+val RemoteState.reachesAgents: Boolean get() = phase == Phase.Connected || phase == Phase.WindowClosed
+
+/**
+ * Nothing from the computer to show, or a problem only the person can fix: the connection
+ * gets the page to itself, and nothing may cover it. With the last view still here the tabs
+ * stay and a banner says it is reconnecting. Never while Sovra's window is closed on the
+ * computer: nothing is wrong then.
+ */
+val RemoteState.connectionHasThePage: Boolean
+    get() = phase != Phase.WindowClosed && (snapshot == null || describeProblem(phase, "", null) != null)
+
+/**
+ * The way to the agents is offered: the computer has answered about them, and the connection
+ * does not need the page. A computer too old to list them answered too: its page says so.
+ */
+fun offersAgents(state: RemoteState, agents: AgentsState): Boolean =
+    (agents.board != null || agents.agentsTooOld) && !state.connectionHasThePage
+
+/**
+ * Why the buttons on the agents page do not work, while the computer does not answer about
+ * its agents. Null while it does, also with its window closed.
+ *
+ * @param held a list from before is on screen under this line.
+ */
+fun agentsAwayNote(state: RemoteState, held: Boolean = true): String? {
+    if (state.reachesAgents) return null
+    val computer = state.desktop?.name ?: "your computer"
+    describeProblem(state.phase, computer, null)?.let { return "${it.title}. Close this page to see what to do." }
+    val waiting = state.phase == Phase.Unreachable || state.progress?.step == ConnectionProgress.Step.Waiting
+    val lead = if (waiting) "Can’t reach $computer. Sovra keeps trying." else "Reconnecting to $computer…"
+    return lead + if (held) " This is how your agents were when it last answered. The buttons work again once it is connected."
+    else " Your agents will show here once it is connected."
+}
+
 /** The label on a connection button. */
 fun actionLabel(action: ConnectionAction): String = when (action) {
     ConnectionAction.TryNow -> "Try now"

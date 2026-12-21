@@ -103,6 +103,8 @@ private fun needing(count: Long) = if (count == 1L) "1 needs you" else "$count n
  * @param focus the agent a tapped notification is about: brought into view and outlined.
  * @param onOpened the agent was opened on the computer; show Code.
  * @param windowClosed Sovra's window is closed on the computer: everything here works but Open, which needs it.
+ * @param away why the buttons wait while the computer does not answer, over the list from before; null while it answers.
+ * @param awayEmpty the same, for when there is no list from before to show.
  */
 @Composable
 fun AgentsScreen(
@@ -113,6 +115,8 @@ fun AgentsScreen(
     onOpened: () -> Unit,
     alerts: @Composable () -> Unit = {},
     windowClosed: Boolean = false,
+    away: String? = null,
+    awayEmpty: String? = away,
 ) {
     val state by store.agents.state.collectAsState()
     var starting by rememberSaveable { mutableStateOf(false) }
@@ -150,8 +154,9 @@ fun AgentsScreen(
             }
             if (!starting && board != null) SButton("New agent", { starting = true }, variant = ButtonVariant.Primary, enabled = live)
         }
+        if (away != null && board != null && !browsing) NoticeBanner(Tone.Warning, away)
         when {
-            board == null -> NoBoard(state)
+            board == null -> NoBoard(state, awayEmpty)
             starting -> NewAgent(store, state, board, drafts.form, opened, live, browsing, { browsing = it }) { starting = false }
             else -> AgentList(store, state, board, drafts, live, focus, windowClosed, onOpened, { browsing = true }) {
                 alerts()
@@ -166,7 +171,7 @@ fun AgentsScreen(
 }
 
 @Composable
-private fun NoBoard(state: AgentsState) {
+private fun NoBoard(state: AgentsState, away: String?) {
     Column(
         Modifier.fillMaxSize().padding(Space.large),
         verticalArrangement = Arrangement.spacedBy(Space.medium, Alignment.CenterVertically),
@@ -180,6 +185,8 @@ private fun NoBoard(state: AgentsState) {
                 SText("The Sovra there can’t show its agents on a phone yet. Update it, then open this page again. Code still works as before.", style = centred, tone = TextTone.Secondary)
             }
             state.problem != null -> SText(state.problem, style = centred, tone = TextTone.Secondary)
+            // Nothing is being read, so no spinner: it would turn for ever.
+            away != null -> SText(away, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = centred, tone = TextTone.Secondary)
             else -> {
                 CircularProgressIndicator(color = LocalPalette.current.ring)
                 SText("Asking your computer about its agents…", style = centred, tone = TextTone.Secondary)
