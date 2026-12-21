@@ -856,6 +856,30 @@ class CodeTest {
         assertTrue(leave.toString(), leave is Outcome.Ok)
         assertEquals(listOf(Input("click", "cancel")), desktop.delivered)
     }
+
+    @Test
+    fun aStepSovraRefusedKeepsItsReasonAndIsMarkedRefused() {
+        val element = box("s1", "Run dd", "ListItem", 0.0, 0.0, 100.0, 20.0)
+        fun step(state: String, note: String?) = CodeEntry.Step(element, "dd if=/dev/zero of=/dev/sda", state, null, null, note, null, null, emptyList(), null)
+        val blocked = step("Blocked", "Not allowed: this would erase a disk.")
+        assertTrue(blocked.failed)
+        assertTrue(blocked.refused)
+        assertEquals("Not allowed: this would erase a disk.", blocked.note)
+        assertTrue(step("Didn't work", "Not allowed: outside this project.").refused)
+        assertFalse(step("Declined", "You said no.").refused)
+        assertFalse(step("Done", null).refused)
+    }
+
+    @Test
+    fun aModeIsNamedOnceWithItsMeaning() {
+        val element = box("m1", "Auto: Auto: runs every step…", "Button", 0.0, 0.0, 100.0, 20.0)
+        assertEquals("Auto" to "runs every step…", modeChoice("Auto: Auto: runs every step…", element).let { it.label to it.meaning })
+        assertEquals("Auto" to "runs every step…", modeChoice("Auto: runs every step…", element).let { it.label to it.meaning })
+        assertEquals("Ask first" to "asks before every change", modeChoice("Ask first: asks before every change", element).let { it.label to it.meaning })
+        // Said twice over, or in other letters, the name still goes; a mode with no meaning has none.
+        assertEquals("runs every step…", modeMeaning("Auto", "auto: Auto: runs every step…"))
+        assertNull(modeChoice("Plan", element).meaning)
+    }
 }
 
 /** A named model button. `checked` is the one in use. */

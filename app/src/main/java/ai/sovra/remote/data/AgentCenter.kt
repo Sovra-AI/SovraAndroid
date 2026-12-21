@@ -10,6 +10,7 @@ package ai.sovra.remote.data
 
 import ai.sovra.remote.protocol.AgentBoard
 import ai.sovra.remote.protocol.AgentCard
+import ai.sovra.remote.protocol.AgentReply
 import ai.sovra.remote.protocol.AgentRequest
 import ai.sovra.remote.protocol.DesktopInbox
 import ai.sovra.remote.protocol.ErrorCode
@@ -76,8 +77,8 @@ class AgentCenter(private val now: () -> Long = System::currentTimeMillis) {
     fun message(agent: String, text: String?) = _drafts.update { it.copy(messages = if (text == null) it.messages - agent else it.messages + (agent to text)) }
 
     /** A message went to the agent, which looked like this when Send was pressed. */
-    fun sent(agent: AgentCard, text: String) {
-        _drafts.update { it.copy(messages = it.messages - agent.id, sent = it.sent + (agent.id to sentTo(agent, text))) }
+    fun sent(agent: AgentCard, text: String, reply: AgentReply? = null) {
+        _drafts.update { it.copy(messages = it.messages - agent.id, sent = it.sent + (agent.id to sentTo(agent, text, reply))) }
         settle()
     }
 
@@ -163,7 +164,7 @@ class AgentCenter(private val now: () -> Long = System::currentTimeMillis) {
     }
 
     /** Ask one agent for something, then read what came of it. */
-    suspend fun act(client: RemoteClient, request: AgentRequest): Outcome<Unit> {
+    suspend fun act(client: RemoteClient, request: AgentRequest): Outcome<AgentReply> {
         meet(client)
         val result = client.agent(request)
         agentsAt = 0

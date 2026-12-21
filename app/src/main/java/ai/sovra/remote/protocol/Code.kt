@@ -189,6 +189,8 @@ sealed interface CodeEntry {
         val waiting get() = state == ASKING || answers.isNotEmpty() || question != null
         val running get() = state.startsWith("Running")
         val failed get() = state == "Didn't work" || state == "Blocked" || state == "Declined"
+        /** Sovra refused it by itself; its note says why ("Not allowed: …"). */
+        val refused get() = state == "Blocked" || note?.startsWith(NOT_ALLOWED) == true
         /** There is a change or output to open, and it is not open yet. */
         val canOpen get() = open == false
     }
@@ -218,6 +220,27 @@ data class CodeConversation(
 }
 
 /** One of a few choices, with whether it is the chosen one. */
+/** How a step Sovra refused by itself starts its note. */
+const val NOT_ALLOWED = "Not allowed:"
+
+/**
+ * What a mode means, without its name said twice: an older computer names a choice
+ * "Auto: Auto: runs every step…". The same as on iPhone.
+ */
+fun modeMeaning(label: String, meaning: String): String {
+    var text = meaning.trim()
+    val repeated = "$label:"
+    while (label.isNotEmpty() && text.lowercase().startsWith(repeated.lowercase())) text = text.drop(repeated.length).trim()
+    return text
+}
+
+/** A mode named `<choice>: <what it means>`. */
+internal fun modeChoice(name: String, element: UiElement): CodeChoice {
+    val label = name.substringBefore(": ")
+    val meaning = modeMeaning(label, name.substringAfter(": ", "")).takeIf { it.isNotEmpty() }
+    return CodeChoice(label, element, element.checked == true, meaning)
+}
+
 data class CodeChoice(val label: String, val element: UiElement, val chosen: Boolean, /** What it means, when Sovra says. */ val meaning: String? = null)
 
 /** The message box under the conversation and what sits around it. */
@@ -474,10 +497,7 @@ private fun composer(inside: List<UiElement>, area: UiElement?): CodeComposer? {
     val group = part(inside, "RadioGroup", MODES)
     val modes = group?.let { frame ->
         inside.filter { it.visible && it.role == "Button" && contains(frame, it) && !it.label.isNullOrBlank() }
-            .sortedWith(readingOrder).map {
-                val name = it.named()
-                CodeChoice(name.substringBefore(": "), it, it.checked == true, name.substringAfter(": ", "").takeIf { meaning -> meaning.isNotEmpty() })
-            }
+            .sortedWith(readingOrder).map { modeChoice(it.named(), it) }
     }.orEmpty()
     // The model and how much it thinks: the button under the conversation named `<model> · <thinking>`.
     val setup = inside.filter {
