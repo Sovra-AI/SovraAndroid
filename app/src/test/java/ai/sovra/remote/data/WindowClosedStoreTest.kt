@@ -1,5 +1,6 @@
 package ai.sovra.remote.data
 
+import ai.sovra.remote.protocol.AgentRequest
 import ai.sovra.remote.protocol.FakeDesktop
 import ai.sovra.remote.protocol.desktopAddress
 import ai.sovra.remote.protocol.textField
@@ -373,6 +374,77 @@ class WindowClosedStoreTest {
             assertEquals(Phase.WindowClosed, store.state.value.phase)
             assertEquals(hellos, desktop.requests.count { it == "hello" })
             assertEquals(looks + 1, desktop.requests.count { it == "control:inspect" })
+        }
+    }
+
+    @Test
+    fun aBlipDoesNotMakeAnOlderComputerAnswerTwicePerLook() = closed(false) { desktop, store ->
+        // The network drops for a moment with the app on screen.
+        desktop.unreachable = true
+        desktop.closeConnections()
+        store.pullScreen()
+        assertEquals(Phase.Unreachable, store.state.value.phase)
+        desktop.unreachable = false
+        // The window was closed before and nothing said it opened: one look, as before the blip.
+        val looks = desktop.requests.count { it == "control:inspect" }
+        val hellos = desktop.requests.count { it == "hello" }
+        store.pullScreen()
+        assertEquals(Phase.WindowClosed, store.state.value.phase)
+        assertEquals(looks + 1, desktop.requests.count { it == "control:inspect" })
+        // One greeting for the new connection, and one more because the refusal ended its
+        // session before the agents were asked. Not a third, for a second look.
+        assertEquals(hellos + 2, desktop.requests.count { it == "hello" })
+    }
+
+    @Test
+    fun aBusyRefusalOfAnAgentRequestIsSaid() {
+        for (shut in listOf(false, true)) onMain {
+            val desktop = desktop().apply { windowClosed = shut }
+            val store = store(desktop)
+            try {
+                open(desktop, store)
+                val phase = if (shut) Phase.WindowClosed else Phase.Connected
+                assertEquals(phase, store.state.value.phase)
+                // The computer is too busy for this one request. The look that follows works.
+                desktop.agentRefusal = "busy"
+                desktop.onAgent = { "Your computer is busy. Try again in a moment." }
+                assertEquals(false, store.agent(AgentRequest.Stop("a1")))
+                withTimeout(5_000) { while (store.state.value.notice == null) delay(5) }
+                assertEquals("Your computer is busy. Try again in a moment.", store.state.value.notice?.text)
+                assertEquals(phase, store.state.value.phase)
+            } finally {
+                store.stopLive()
+            }
+        }
+    }
+
+    @Test
+    fun anAgentRequestRefusedBecauseAccessIsOffIsSaidByItsOwnPageOnly() = onMain {
+        val desktop = desktop()
+        val store = store(desktop)
+        try {
+            open(desktop, store)
+            desktop.enabled = false
+            assertEquals(false, store.agent(AgentRequest.Stop("a1")))
+            withTimeout(5_000) { while (store.state.value.phase != Phase.Disabled) delay(5) }
+            delay(200)
+            assertNull(store.state.value.notice)
+        } finally {
+            store.stopLive()
+        }
+    }
+
+    @Test
+    fun aRefusalAboutTheRequestItselfIsSaidAtOnce() = onMain {
+        val desktop = desktop()
+        val store = store(desktop)
+        try {
+            open(desktop, store)
+            desktop.onAgent = { "That was already answered." }
+            assertEquals(false, store.agent(AgentRequest.Stop("a1")))
+            assertEquals("That was already answered.", store.state.value.notice?.text)
+        } finally {
+            store.stopLive()
         }
     }
 

@@ -72,6 +72,8 @@ class FakeDesktop {
     var onDeliver: ((Input) -> Unit)? = null
     /** Answers one coding agent request: null takes it, words refuse it. Unset is an older computer. */
     var onAgent: ((JsonObject) -> String?)? = null
+    /** The code an agent request is refused with, when `onAgent` gives a reason. */
+    var agentRefusal = "stale_observation"
 
     fun element(target: String, label: String?, role: String?, y: Double = 0.0, visible: Boolean = true): UiElement {
         val element = UiElement(target, label, role, visible, false, null, null, null, Bounds(0.0, y, 100.0, 20.0))
@@ -196,7 +198,7 @@ class FakeDesktop {
             }
             if (op["op"]!!.jsonPrimitive.content == "agent") {
                 val answer = onAgent ?: return error("invalid_request")
-                answer(op["request"]!!.jsonObject)?.let { return error("stale_observation", it) }
+                answer(op["request"]!!.jsonObject)?.let { return error(agentRefusal, it) }
                 return buildJsonObject { put("status", "result"); put("value", buildJsonObject { put("accepted", true) }) }
             }
             // Everything from here on needs the window. The request was counted.

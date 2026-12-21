@@ -224,8 +224,12 @@ Helpers the computer lists in `helpers_to_set_up` show under the ones that can b
 with the computer's label and "Set this up on your computer first." They are never a choice, and
 a helper kept with the form that is no longer ready is not sent (`chosenHelper`).
 
-A failed agent request shows a notice only when the failure is not a connection phase
-(`RemoteStore.agent`): the connection page already says that. Either way the computer is read again.
+A failed agent request (`RemoteStore.agent`) shows its notice at once when the failure is about
+the request ("That was already answered."). When it reads like a connection phase (busy, phone
+control off, unreachable), the computer is looked at first: the notice shows if the phone is
+still connected or the window is closed afterwards, so a "busy" refusal is never silent, and
+not when the connection page now says what is wrong. Either way the computer is read again,
+by the look that is already running if there is one (`lookOnce`), never a second beside it.
 
 ### What is kept on the Agents page
 

@@ -54,7 +54,7 @@ private val TOUR = listOf(
     ),
     TourPage(
         SovraIcons.Team, "Watch your coding agents",
-        "Coding agents build things on your computer. Press Agents at the top of any page to see what each one is doing, answer its questions, allow its steps, send it a message or start a new one.",
+        "Coding agents build things on your computer. Tap Agents at the top of any page to see what each one is doing, answer its questions, allow its steps, send it a message or start a new one.",
     ),
     TourPage(
         SovraIcons.Lock, "Private by design",

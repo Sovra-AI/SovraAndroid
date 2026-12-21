@@ -153,6 +153,9 @@ class AgentsTest {
         val read = boardWith(""","projects":[{"folder":"/a"},{"folder":"/b","name":"b","busy":true,"can_copy":false}],"helpers":[{"id":null,"name":"Sovra"}]""")
         assertEquals(listOf(AgentProject("/a", "/a", false), AgentProject("/b", "b", true, canCopy = false)), read.projects)
         assertEquals(listOf("Sovra"), read.helpers.map { it.name })
+        // A name of nothing but spaces is no name either.
+        val blank = boardWith(""","projects":[{"folder":"/a","name":""},{"folder":"/b","name":"  "}]""")
+        assertEquals(listOf("/a", "/b"), blank.projects.map { it.name })
     }
 
     @Test

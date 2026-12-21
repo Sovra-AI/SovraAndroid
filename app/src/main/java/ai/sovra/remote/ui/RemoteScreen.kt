@@ -104,8 +104,8 @@ private fun status(phase: Phase): Status = when (phase) {
     Phase.Unpaired -> Status("Not paired") { LocalPalette.current.mutedText }
     Phase.Connecting -> Status("Connecting…") { LocalPalette.current.link }
     Phase.Connected -> Status("Connected") { LocalPalette.current.success }
-    // Nothing is wrong and nothing is being done about it: neither a warning nor a busy colour.
-    Phase.WindowClosed -> Status("Sovra’s window is closed") { LocalPalette.current.mutedText }
+    // Nothing is wrong: the agents carry on. Not a warning. The colour the iPhone app uses.
+    Phase.WindowClosed -> Status("Sovra’s window is closed") { LocalPalette.current.link }
     Phase.Unreachable -> Status("Can’t reach your computer") { LocalPalette.current.warning }
     Phase.Disabled -> Status("Phone control is off") { LocalPalette.current.warning }
     Phase.Busy -> Status("Busy") { LocalPalette.current.warning }
@@ -157,19 +157,35 @@ fun RemoteScreen(
     var agentsWanted by remember { mutableStateOf(false) }
     // The agents page as it was when the connection page took its place, for when it returns.
     val agentsPage = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
-    // The person chose something else: Agents is not brought back, nor as it was.
-    val forgetAgents: () -> Unit = { agentsWanted = false; agentsPage.removeState(AGENTS_PAGE) }
+    // The person chose something else: Agents is not brought back, nor as it was. Called
+    // after `over` is set, so it knows whether Agents stays. What a page that stays on screen
+    // holds is left alone: taking it away from under the page would stop it being kept the
+    // next time the connection page takes its place, and an open New agent form would be lost.
+    val forgetAgents: () -> Unit = {
+        agentsWanted = false
+        if (over != Over.Agents) agentsPage.removeState(AGENTS_PAGE)
+    }
     // The agents page, never over the connection page: that page says what is wrong and has
-    // Try again, and the agents could not be read or asked from here anyway.
+    // Try again, and the agents could not be read or asked from here anyway. This is the
+    // person's newest choice: a bell waiting behind the connection page no longer opens.
     val showAgents: () -> Unit = {
-        if (store.state.value.connectionHasThePage) agentsWanted = true else over = Over.Agents
+        if (store.state.value.connectionHasThePage) {
+            agentsWanted = true
+            if (over == Over.Bell) over = null
+        } else over = Over.Agents
     }
     LaunchedEffect(notice) {
         val link = notice ?: return@LaunchedEffect
         focus = link.agent ?: link.key
-        // The newest choice: the list at this agent, not a form that was open before.
+        // The newest choice. A notification about no agent opens the bell, also behind a
+        // connection page, where it shows once the computer is back unless the person
+        // chooses something else first (a tab, Back, an agent's notification).
+        if (link.agent == null) over = Over.Bell
+        // Agents that is not on screen opens on its list at this agent, not on a form that
+        // was open before. Agents that is on screen stays as it is: a form open there is
+        // not closed under the person's hands, and the list behind it shows this agent.
         forgetAgents()
-        if (link.agent != null) showAgents() else over = Over.Bell
+        if (link.agent != null) showAgents()
         onNoticeUsed()
     }
     val context = LocalContext.current
@@ -400,7 +416,7 @@ fun RemoteScreen(
                             // its notifications, and not on the connection page, where the bell would
                             // open behind it and show up later, unasked.
                             onBell = if (offersBell(state, agents)) {
-                                { focus = null; forgetAgents(); over = if (over == Over.Bell) null else Over.Bell }
+                                { focus = null; over = if (over == Over.Bell) null else Over.Bell; forgetAgents() }
                             } else null,
                             compact = tightKeyboard,
                         )

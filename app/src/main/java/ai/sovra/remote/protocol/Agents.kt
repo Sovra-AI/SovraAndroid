@@ -258,7 +258,7 @@ fun parseAgents(value: JsonElement): AgentBoard? {
         working = root.numberField("working") ?: return null,
         projects = root.rows("projects").orEmpty().map {
             val folder = it.textField("folder") ?: return null
-            AgentProject(folder, it.textField("name") ?: folder, it.flag("busy") == true, it.flag("can_copy"))
+            AgentProject(folder, it.textField("name")?.takeIf(String::isNotBlank) ?: folder, it.flag("busy") == true, it.flag("can_copy"))
         },
         helpers = helpers,
         loading = root.flag("loading") == true,
