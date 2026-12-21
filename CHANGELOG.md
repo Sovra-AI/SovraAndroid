@@ -8,6 +8,8 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ## [Unreleased]
 
+## [0.18.1] - 2026-12-21
+
 ### Fixed
 
 - Chat shows “Sovra is thinking…” when the computer has started a reply and its first progress message has yet to arrive.
