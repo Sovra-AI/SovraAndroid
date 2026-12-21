@@ -8,6 +8,7 @@
  */
 package ai.sovra.remote.data
 
+import ai.sovra.remote.protocol.AgentReply
 import ai.sovra.remote.protocol.AgentRequest
 import ai.sovra.remote.protocol.ErrorCode
 import ai.sovra.remote.protocol.ChatList
@@ -557,7 +558,10 @@ class RemoteStore(private val storage: Storage, private val factory: TransportFa
      * agents still reachable: nothing else would say that the tap did nothing. When that look
      * does leave the connected or closed-window state, the connection's own page says it.
      */
-    suspend fun agent(request: AgentRequest): Boolean {
+    suspend fun agent(request: AgentRequest): Boolean = agentReply(request) != null
+
+    /** The same, with what the computer said when it did it; null when it was not done. */
+    suspend fun agentReply(request: AgentRequest): AgentReply? {
         val (result, look) = asked(request)
         if (result is Outcome.Failed) {
             val notice = Notice(Tone.Warning, result.message)
@@ -567,14 +571,14 @@ class RemoteStore(private val storage: Storage, private val factory: TransportFa
                 if (_state.value.reachesAgents) _state.update { it.copy(notice = notice) }
             }
         }
-        return result is Outcome.Ok
+        return (result as? Outcome.Ok)?.value
     }
 
     /** The same, for a screen that says itself why it did not work. */
-    suspend fun ask(request: AgentRequest): Outcome<Unit> = asked(request).first
+    suspend fun ask(request: AgentRequest): Outcome<AgentReply> = asked(request).first
 
     /** The answer to an agent request, and the look at the computer that follows it. */
-    private suspend fun asked(request: AgentRequest): Pair<Outcome<Unit>, Job> = scope.async {
+    private suspend fun asked(request: AgentRequest): Pair<Outcome<AgentReply>, Job> = scope.async {
         val remote = runCatching { ensureClient() }.getOrNull()
             // The next look says what is wrong with the connection, on its own page.
             ?: return@async fail(ErrorCode.Unreachable, "Your computer is not reachable right now.") to lookOnce()

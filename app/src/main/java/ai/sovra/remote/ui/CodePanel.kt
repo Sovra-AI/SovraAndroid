@@ -589,7 +589,7 @@ private fun StepRow(step: CodeEntry.Step, busy: Boolean, press: (UiElement) -> U
         val output = step.output?.takeIf { it.isNotBlank() && change == null }
         if (!step.waiting && (step.note != null || change != null || output != null)) {
             Column(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(Space.small)) {
-                step.note?.let { SText(it, style = Type.caption, tone = TextTone.Secondary) }
+                step.note?.let { SText(it, style = Type.caption, tone = if (step.refused) TextTone.Danger else TextTone.Secondary) }
                 change?.let { ChangeView(it) }
                 output?.let { Output(it) }
             }
@@ -735,7 +735,7 @@ private fun Asking(step: CodeEntry.Step, busy: Boolean, limit: Dp, press: (UiEle
             } else {
                 SText("The helper is waiting for your OK", Modifier.semantics { heading() }, style = Type.label, tone = TextTone.Warning)
                 SText(step.what, style = Mono)
-                step.note?.let { SText(it, style = Type.caption, tone = TextTone.Secondary) }
+                step.note?.let { SText(it, style = Type.caption, tone = if (step.refused) TextTone.Danger else TextTone.Secondary) }
                 step.change?.let { ChangeView(it, tall = true) }
                 step.output?.takeIf { it.isNotBlank() && step.change == null }?.let { Output(it) }
             }

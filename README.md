@@ -52,6 +52,12 @@ same Wi-Fi or over mobile data, end-to-end encrypted.
   who needs you, what is working, what couldn't finish and what is finished. Allow or
   decline a step, answer a question, send a message, stop one, or start another.
   A card keeps a line saying what you sent, and says what the agent is changing right now.
+  It shows messages waiting for the agent, with **Send now**, and what the agent wrote with
+  its formatting. An agent that couldn't finish says why first.
+  An agent working in its own copy of the project offers **Bring into project**, says what
+  stands in the way and which files, and offers to fit its work to the project or update its
+  copy. **Save these changes…** saves the project's unsaved changes only after you confirm
+  the computer's own question, which lists every file.
   Agents started on one shared goal are grouped under "Goal: …", above the others.
   An open agent's conversation says which agent it is, and its goal.
   **New agent** says what is missing while **Start** is unavailable, and keeps what you wrote

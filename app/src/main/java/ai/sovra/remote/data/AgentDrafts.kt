@@ -9,6 +9,7 @@ package ai.sovra.remote.data
 
 import ai.sovra.remote.protocol.AgentBoard
 import ai.sovra.remote.protocol.AgentCard
+import ai.sovra.remote.protocol.AgentReply
 import ai.sovra.remote.protocol.AgentState
 import ai.sovra.remote.protocol.DesktopInbox
 import ai.sovra.remote.protocol.Folder
@@ -89,8 +90,32 @@ fun sentNote(state: AgentState, text: String): String {
 
 private fun busy(state: AgentState) = state == AgentState.Working || state == AgentState.NeedsYou
 
+/** A message that adds words to the goal an agent already has. */
+const val GOAL_COMMAND = "/goal "
+
+/** What is said once they are added. */
+const val ADDED_TO_GOAL = "Added to its current goal: "
+
+/**
+ * What a card says after a message went: the computer's own note when it sent one, such as
+ * "Added to its current goal: …". A `/goal` to an agent on a goal is added to that goal, so
+ * a computer that says nothing more gets the same words from here. The same as on iPhone.
+ */
+fun sentNote(agent: AgentCard, text: String, reply: AgentReply?): String {
+    reply?.note?.let { return it }
+    val words = text.trim()
+    if (agent.feature != null && words.lowercase().startsWith(GOAL_COMMAND)) {
+        val goal = words.drop(GOAL_COMMAND.length).trim()
+        if (goal.isNotEmpty()) {
+            val shown = goal.split(Regex("\\s+")).joinToString(" ")
+            return ADDED_TO_GOAL + if (shown.length > SENT_SHOWN) shown.take(SENT_SHOWN).trimEnd() + "…" else shown
+        }
+    }
+    return sentNote(agent.state, text)
+}
+
 /** The line for a message that just went to this agent. */
-fun sentTo(agent: AgentCard, text: String) = SentNote(sentNote(agent.state, text), busy(agent.state), agent.lastWords, agent.steps)
+fun sentTo(agent: AgentCard, text: String, reply: AgentReply? = null) = SentNote(sentNote(agent, text, reply), busy(agent.state), agent.lastWords, agent.steps)
 
 /**
  * The line as it stands now, or null once it has served.

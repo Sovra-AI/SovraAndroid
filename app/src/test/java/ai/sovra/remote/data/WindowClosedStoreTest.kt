@@ -140,7 +140,7 @@ class WindowClosedStoreTest {
     fun aClosedWindowKeepsTheAgentsAndClearsItselfWhenTheWindowOpens() {
         for (says in listOf(true, false)) closed(says) { desktop, store ->
             // Connected for the agents and the bell, with no old view and no problem to show.
-            assertEquals(4, store.agents.state.value.board?.agents?.size)
+            assertEquals(8, store.agents.state.value.board?.agents?.size)
             assertNotNull(store.agents.state.value.inbox)
             assertNull(store.state.value.snapshot)
             assertNull(store.state.value.detail)
