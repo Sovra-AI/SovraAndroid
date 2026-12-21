@@ -8,6 +8,17 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ## [Unreleased]
 
+- **An open agent's conversation says which agent it is.** Code shows its number, name and helper above the conversation.
+- **A sent message leaves a trace.** The card says "Sent", with your words. For a working agent the line stays until it stops or begins its next turn, not just until it next speaks. For an agent that was not working it stays until the agent says something new.
+- **A new agent that cannot start keeps what you wrote.** The form stays with the computer's reason. If the computer accepts and then cannot start it, the Agents page says why and **Try again** puts back your words, the project or folder, the helper and the own-copy switch. Going Back from New agent also keeps them.
+- **What you wrote on Agents is still there when you come back.** The New agent form, a start that failed, a half-written message and the "Sent" line stay when you leave the Agents page and return. They are kept per computer until the app closes.
+- **A failed start is matched to the task it names.** Starting two agents one after the other no longer mixes up their words, and an agent somebody starts at the computer is not taken for yours.
+- **New agent says why Start is unavailable**, for example that no project is open on the computer yet.
+- **Disconnect asks first** and says what it does: the phone and the computer forget each other, and nothing on the computer is deleted. The question scrolls at large text sizes.
+- **Agent times are right after the computer restarts Sovra.** Working and waiting agents show how long they have been so. Others show when they last did something, or no time when the computer has none saved. A computer on an older Sovra shows the times it showed before.
+- **Screen readers name the agent.** Allow, Don't allow, Stop, Send and the answer buttons say which agent they act on, each agent's name is a heading, and a new "needs you" count is read out on the Agents page.
+- **The tour and the pairing page say the phone can watch and guide coding agents.**
+
 ## [0.13.0] - 2026-12-21
 
 - **Agents is one tap away from every page.** The **Agents** button is at the top of Chat, Chats, Skills and More as well as Code, and Back returns to the page you came from.

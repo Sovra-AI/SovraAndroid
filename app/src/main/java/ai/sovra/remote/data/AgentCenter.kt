@@ -9,6 +9,7 @@
 package ai.sovra.remote.data
 
 import ai.sovra.remote.protocol.AgentBoard
+import ai.sovra.remote.protocol.AgentCard
 import ai.sovra.remote.protocol.AgentRequest
 import ai.sovra.remote.protocol.DesktopInbox
 import ai.sovra.remote.protocol.ErrorCode
@@ -33,6 +34,38 @@ data class AgentsState(
 class AgentCenter(private val now: () -> Long = System::currentTimeMillis) {
     private val _state = MutableStateFlow(AgentsState())
     val state: StateFlow<AgentsState> = _state
+
+    /** What the person wrote or sent here that the computer has not answered for yet. Outlives the Agents page. */
+    private val _drafts = MutableStateFlow(AgentDrafts())
+    val drafts: StateFlow<AgentDrafts> = _drafts
+
+    private fun settle() {
+        val read = _state.value
+        _drafts.update { settleDrafts(it, read.board, read.inbox, now()) }
+    }
+
+    /** New agent was filled in. */
+    fun edit(change: (NewAgentForm) -> NewAgentForm) = _drafts.update { it.copy(form = change(it.form)) }
+
+    /** The computer accepted a start: the form is empty again, and what was sent waits for the agent to show. */
+    fun started(start: PendingStart) {
+        _drafts.update { it.copy(form = NewAgentForm(), starts = it.starts + start) }
+        settle()
+    }
+
+    /** Put back everything a failed start was sent with, under the computer's reason. */
+    fun tryAgain(start: FailedStart) = _drafts.update { it.copy(form = start.form.copy(refused = start.reason), failed = it.failed - start) }
+
+    fun dismiss(start: FailedStart) = _drafts.update { it.copy(failed = it.failed - start) }
+
+    /** A message to an agent is being written; null when it is put aside. */
+    fun message(agent: String, text: String?) = _drafts.update { it.copy(messages = if (text == null) it.messages - agent else it.messages + (agent to text)) }
+
+    /** A message went to the agent, which looked like this when Send was pressed. */
+    fun sent(agent: AgentCard, text: String) {
+        _drafts.update { it.copy(messages = it.messages - agent.id, sent = it.sent + (agent.id to sentTo(agent, text))) }
+        settle()
+    }
 
     /** Told every notification list read, so the phone can show what is new. */
     var onInbox: ((DesktopInbox) -> Unit)? = null
@@ -68,7 +101,10 @@ class AgentCenter(private val now: () -> Long = System::currentTimeMillis) {
     private suspend fun readAgents(client: RemoteClient) {
         agentsAt = now()
         when (val result = client.agents()) {
-            is Outcome.Ok -> _state.update { it.copy(board = result.value, agentsTooOld = false, problem = null) }
+            is Outcome.Ok -> {
+                _state.update { it.copy(board = result.value, agentsTooOld = false, problem = null) }
+                settle()
+            }
             is Outcome.Failed -> _state.update {
                 when (result.code) {
                     ErrorCode.InvalidRequest -> it.copy(board = null, agentsTooOld = true, problem = null)
@@ -85,6 +121,7 @@ class AgentCenter(private val now: () -> Long = System::currentTimeMillis) {
         return when (val result = client.notifications()) {
             is Outcome.Ok -> {
                 _state.update { it.copy(inbox = result.value, inboxTooOld = false) }
+                settle()
                 onInbox?.invoke(result.value)
                 ok(Unit)
             }
@@ -110,6 +147,7 @@ class AgentCenter(private val now: () -> Long = System::currentTimeMillis) {
     fun reset() {
         asked = null
         _state.value = AgentsState()
+        _drafts.value = AgentDrafts()
     }
 
     companion object {

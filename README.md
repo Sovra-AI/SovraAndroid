@@ -51,6 +51,10 @@ same Wi-Fi or over mobile data, end-to-end encrypted.
 - **Agents:** press **Agents** at the top of any page to see every coding agent on the computer:
   who needs you, what is working, what couldn't finish and what is finished. Allow or
   decline a step, answer a question, send a message, stop one, or start another.
+  A card keeps a line saying what you sent. An open agent's conversation says which agent it is.
+  **New agent** says what is missing while **Start** is unavailable, and keeps what you wrote
+  and chose when the computer cannot start the agent, with the computer's reason. What you
+  wrote on Agents is still there when you leave the page and come back.
   **Open a project** and **Choose a folder…** look through the folders on the computer, to open
   one or make a new project in it.
 - **What needs you:** opening the app shows it at the top of the page, with one **Open** button
@@ -105,8 +109,8 @@ Each computer keeps its own chats and work. Unsent text stays separate while
 the app is running. Computers with the same name get a number, like **Work (2)**.
 To change the name on a paired phone, scan a fresh code with the new name.
 
-Choose **Settings → Disconnect** on your phone or **Disconnect** beside its name
-on the computer. To reconnect, scan a fresh code. If the computer cannot confirm
+Choose **Settings → Disconnect** on your phone (it asks first and says what it does) or
+**Disconnect** beside its name on the computer. To reconnect, scan a fresh code. If the computer cannot confirm
 removal, the phone clears its local pairing and asks you to check the computer.
 Disconnect the phone there if it is still listed.
 

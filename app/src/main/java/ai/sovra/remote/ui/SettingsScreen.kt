@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -26,6 +27,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -33,6 +35,11 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import java.text.DateFormat
 import java.util.Date
+
+/** What Disconnect does, said before it happens. */
+fun disconnectWarning(computer: String): String =
+    "This phone forgets $computer, and $computer forgets this phone. You will no longer see its chats, agents or notifications here. " +
+        "Nothing on the computer is deleted, and agents working there carry on. To use it again, scan a new code from Sovra on that computer."
 
 private fun short(hex: String) = "${hex.take(8)}…${hex.takeLast(8)}"
 
@@ -79,6 +86,25 @@ fun SettingsScreen(store: RemoteStore, storage: Storage, onDone: () -> Unit, onF
     val state by store.state.collectAsState()
     val p = LocalPalette.current
     var advanced by remember { mutableStateOf(false) }
+    // Disconnect cannot be undone from here: it asks first and says what it does.
+    var disconnecting by rememberSaveable { mutableStateOf(false) }
+    val leaving = state.desktop
+    if (disconnecting && leaving != null) AlertDialog(
+        onDismissRequest = { disconnecting = false },
+        title = { SText("Disconnect from ${leaving.name}?", style = Type.sectionTitle) },
+        // At a large text size this is taller than the dialog, which does not scroll by itself.
+        text = { Column(Modifier.verticalScroll(rememberScrollState())) { SText(disconnectWarning(leaving.name)) } },
+        confirmButton = {
+            SButton("Disconnect", {
+                disconnecting = false
+                store.launch {
+                    store.disconnectPhone()
+                    if (store.state.value.desktop == null) onForgotten()
+                }
+            }, variant = ButtonVariant.Danger, says = "Disconnect from ${leaving.name}")
+        },
+        dismissButton = { SButton("Cancel", { disconnecting = false }, variant = ButtonVariant.Ghost, says = "Cancel, stay connected to ${leaving.name}") },
+    )
     val preferences = state.preferences
     val phone = remember { phoneId(storage) }
 
@@ -110,13 +136,12 @@ fun SettingsScreen(store: RemoteStore, storage: Storage, onDone: () -> Unit, onF
                         }, Modifier.fillMaxWidth(), enabled = !state.disconnecting)
                     }
                     SButton("Add a computer", onAdd, Modifier.fillMaxWidth(), enabled = !state.disconnecting)
-                    SText("Disconnect removes ${desktop.name}. Scan a new code to reconnect.", tone = TextTone.Secondary)
-                    SButton(if (state.disconnecting) "Disconnecting…" else "Disconnect", {
-                        store.launch {
-                            store.disconnectPhone()
-                            if (store.state.value.desktop == null) onForgotten()
-                        }
-                    }, Modifier.fillMaxWidth(), variant = ButtonVariant.Danger, enabled = !state.disconnecting)
+                    SText("Disconnect removes ${desktop.name} from this phone. It asks first.", tone = TextTone.Secondary)
+                    SButton(
+                        if (state.disconnecting) "Disconnecting…" else "Disconnect", { disconnecting = true },
+                        Modifier.fillMaxWidth(), variant = ButtonVariant.Danger, enabled = !state.disconnecting,
+                        hint = "Choose whether to disconnect from ${desktop.name}",
+                    )
                 } else {
                     SText("None yet.", tone = TextTone.Secondary)
                 }

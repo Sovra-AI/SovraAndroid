@@ -1,8 +1,22 @@
 package ai.sovra.remote.protocol
 
 import ai.sovra.remote.data.AgentCenter
+import ai.sovra.remote.data.AgentDrafts
+import ai.sovra.remote.data.FailedStart
+import ai.sovra.remote.data.NewAgentForm
+import ai.sovra.remote.data.PendingStart
+import ai.sovra.remote.data.namesTask
+import ai.sovra.remote.data.sentKept
+import ai.sovra.remote.data.sentNote
+import ai.sovra.remote.data.sentTo
+import ai.sovra.remote.data.settleDrafts
+import ai.sovra.remote.data.startMark
 import ai.sovra.remote.ui.ago
 import ai.sovra.remote.ui.agentsSummary
+import ai.sovra.remote.ui.openAgentLine
+import ai.sovra.remote.ui.spoken
+import ai.sovra.remote.ui.startBlocker
+import ai.sovra.remote.ui.stateLine
 import ai.sovra.remote.ui.questionAnswers
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
@@ -94,9 +108,11 @@ class AgentsTest {
 
     @Test
     fun readsANumberAndModelWhenTheComputerSendsThem() {
+        assertEquals(1L, board.agents[0].number)
         // An older computer sends neither; the card is the same without them.
-        assertNull(board.agents[0].number)
-        assertNull(board.agents[0].model)
+        val bare = parseAgents(json("""{"agents":[{"id":"a","title":"Fix login","state":"working","label":"Working","since_ms":1}],"total":1,"needs_you":0,"working":1}"""))!!.agents.single()
+        assertNull(bare.number)
+        assertNull(bare.model)
         val row = """{"id":"a","number":3,"model":"anthropic/claude-haiku-5.5","title":"Fix login","state":"working","label":"Working","since_ms":1}"""
         val card = parseAgents(json("""{"agents":[$row],"total":1,"needs_you":0,"working":1}"""))!!.agents.single()
         assertEquals(3L, card.number)
@@ -148,6 +164,224 @@ class AgentsTest {
         assertEquals("2 h", ago(0, 2 * 3_600_000 + 1))
         assertEquals("1 day", ago(0, 25 * 3_600_000))
         assertEquals("3 days", ago(0, 73 * 3_600_000))
+    }
+
+    @Test
+    fun showsWhenAnAgentLastDidSomething() {
+        val search = board.agents[3]
+        assertEquals(1765340480000, search.lastActiveMs)
+        val now = 1765340240000 + 10 * 60_000
+        // Working and waiting: how long it has been in that state.
+        assertEquals("Working · 10 min", stateLine(search, now))
+        assertEquals("Needs you · 10 min", stateLine(search.copy(state = AgentState.NeedsYou, label = "Needs you"), now))
+        // Otherwise: when it last did something, which survives a restart of the computer's Sovra.
+        assertEquals("Finished · 6 min", stateLine(search.copy(state = AgentState.Finished, label = "Finished"), now))
+        assertEquals("Earlier · 6 min", stateLine(search.copy(state = AgentState.Quiet, label = "Earlier"), now))
+        // No saved time: say none, not "just now" from when the computer started.
+        assertEquals("Earlier", stateLine(search.copy(state = AgentState.Quiet, label = "Earlier", lastActiveMs = null), now))
+        val row = """{"id":"a","title":"t","state":"quiet","label":"Earlier","since_ms":1,"last_active_ms":null}"""
+        fun read(text: String) = parseAgents(json("""{"agents":[$text],"total":1,"needs_you":0,"working":0}"""))!!.agents.single()
+        assertNull(read(row).lastActiveMs)
+        // A computer from before the key says nothing: its `since_ms` is the time, as it always was.
+        val older = read(row.replace(",\"last_active_ms\":null", "").replace("\"since_ms\":1", "\"since_ms\":${now - 5 * 60_000}"))
+        assertEquals(now - 5 * 60_000, older.lastActiveMs)
+        assertEquals("Earlier · 5 min", stateLine(older, now))
+        assertEquals(7L, read(row.replace("null", "7")).lastActiveMs)
+    }
+
+    @Test
+    fun namesTheAgentWhoseConversationIsOpen() {
+        assertEquals("Agent 3 · Search box · Sovra", openAgentLine(board, "search"))
+        val unnumbered = board.copy(agents = board.agents.map { it.copy(number = null, helper = "") })
+        assertEquals("Agent · Search box", openAgentLine(unnumbered, "search"))
+        assertNull(openAgentLine(board, "someone else"))
+        assertNull(openAgentLine(board, null))
+        assertNull(openAgentLine(null, "search"))
+        assertEquals("Agent 3, Search box", spoken(board.agents[3]))
+    }
+
+    @Test
+    fun saysWhyStartIsUnavailable() {
+        assertNull(startBlocker(connected = true, projects = 1, placed = true, words = "Add a search box"))
+        assertEquals("Your computer is not connected right now. Start works again when it is.", startBlocker(false, 1, true, "Add"))
+        assertEquals(
+            "No project is open on your computer yet. Press “Choose a folder…” to pick where the agent should work.",
+            startBlocker(true, 0, false, "Add"),
+        )
+        assertEquals("Choose a project above first.", startBlocker(true, 2, false, "Add"))
+        assertEquals("Write what the agent should do first.", startBlocker(true, 1, true, "  "))
+    }
+
+    @Test
+    fun leavesATraceOfASentMessage() {
+        assertEquals("Sent: “also add tests”. It reads this when its current step ends.", sentNote(AgentState.Working, " also add tests "))
+        assertEquals("Sent: “also add tests”. It reads this when its current step ends.", sentNote(AgentState.NeedsYou, "also add tests"))
+        assertEquals("Sent: “carry on”.", sentNote(AgentState.Finished, "carry on"))
+        val long = sentNote(AgentState.Quiet, "word ".repeat(100))
+        assertTrue(long, long.length < 100 && long.endsWith("…”."))
+        assertEquals("Sent: “one two”.", sentNote(AgentState.Stuck, "one\ntwo"))
+    }
+
+    private fun failed(title: String, at: Long, count: Long = 1) =
+        DesktopNotice("agent-start", "agent", NoticePriority.High, "$title couldn’t start", "This folder has nothing saved to copy yet.", at, false, count, null)
+    private fun inbox(vararg items: DesktopNotice) = DesktopInbox(items.toList(), 0, items.size.toLong())
+    private fun start(text: String, inbox: DesktopInbox? = null, atMs: Long = 1_000, form: NewAgentForm = NewAgentForm()) =
+        PendingStart(form.copy(text = text), board.agents.map { it.id }, startMark(inbox), atMs)
+    private fun added(id: String, title: String) = board.copy(agents = board.agents + board.agents[0].copy(id = id, title = title))
+
+    @Test
+    fun knowsTheNameTheComputerGivesATask() {
+        assertTrue(namesTask("Add search", "Add search"))
+        assertTrue(namesTask("Fix the login page", "# Fix the `login` page\nmore"))
+        // Long tasks are cut at a word and end with "…".
+        assertTrue(namesTask("Add a search box to the shop page that finds things…", "Add a search box to the shop page that finds things, by name and by price"))
+        assertTrue(namesTask("New agent", "###"))
+        assertFalse(namesTask("Fix login", "Add search"))
+        assertFalse(namesTask("…", "Add search"))
+        assertFalse(namesTask("", "Add search"))
+    }
+
+    @Test
+    fun keepsANewAgentsFormUntilItShowsOrFails() {
+        val before = inbox(failed("Add search", 10))
+        val form = NewAgentForm(project = "/home/me/shop", helper = "Codex", ownCopy = true)
+        val pending = start("Add search", before, form = form)
+        val kept = AgentDrafts(starts = listOf(pending))
+        // Nothing yet: it waits. A failure that was there before this start is not about it.
+        assertEquals(kept, settleDrafts(kept, board, before, 2_000))
+        assertEquals(kept, settleDrafts(kept, null, null, 2_000))
+        // The new agent is on the board: nothing more to keep.
+        assertEquals(AgentDrafts(), settleDrafts(kept, added("new", "Add search"), before, 2_000))
+        // The computer says it could not start: its reason, with everything that was sent.
+        val again = failed("Add search", 20, count = 2)
+        val told = settleDrafts(kept, board, inbox(again), 2_000)
+        assertEquals(AgentDrafts(failed = listOf(FailedStart(pending.form, again.title, again.body))), told)
+        assertEquals("/home/me/shop", told.failed.single().form.project)
+        // It stays until the person acts on it, whatever the computer says next.
+        assertEquals(told, settleDrafts(told, board, inbox(failed("Other", 30, count = 3)), 2_000 + PendingStart.KEEP_MS))
+        // Much later, a failed start is somebody else's.
+        assertEquals(AgentDrafts(), settleDrafts(kept, board, inbox(again), 1_000 + PendingStart.KEEP_MS))
+        // A computer that words its notice differently: still this start, when it is the only one.
+        val reworded = again.copy(title = "Could not start: Add search")
+        assertEquals(1, settleDrafts(kept, board, inbox(reworded), 2_000).failed.size)
+        assertNull(startMark(inbox()))
+        assertNull(startMark(null))
+    }
+
+    @Test
+    fun tellsTwoStartsApart() {
+        val first = start("Add search")
+        val second = start("Fix login", atMs = 1_500)
+        val kept = AgentDrafts(starts = listOf(first, second))
+        // The first one's copy fails while the second starts: the failure carries the first one's words.
+        val told = settleDrafts(kept, added("new", "Fix login"), inbox(failed("Add search", 20)), 2_000)
+        assertEquals(emptyList<PendingStart>(), told.starts)
+        assertEquals("Add search", told.failed.single().form.text)
+        // A failure about neither is left alone.
+        assertEquals(kept, settleDrafts(kept, board, inbox(failed("Tidy up", 20)), 2_000))
+        // The same words twice: one new agent answers one start, and one failure the other.
+        val twice = AgentDrafts(starts = listOf(first, first.copy(atMs = 1_500)))
+        val one = settleDrafts(twice, added("new", "Add search"), null, 2_000)
+        assertEquals(1, one.starts.size)
+        assertEquals(one, settleDrafts(one, added("new", "Add search"), null, 2_500))
+        val other = settleDrafts(one, added("new", "Add search"), inbox(failed("Add search", 20)), 3_000)
+        assertEquals(0, other.starts.size)
+        assertEquals(1, other.failed.size)
+        // One failure is one start's: the second waits for its own.
+        val both = settleDrafts(twice, board, inbox(failed("Add search", 20)), 2_000)
+        assertEquals(1, both.starts.size)
+        assertEquals(1, both.failed.size)
+        assertEquals(both, settleDrafts(both, board, inbox(failed("Add search", 20)), 2_500))
+    }
+
+    @Test
+    fun anAgentSomebodyElseStartedAnswersNoStart() {
+        val kept = AgentDrafts(starts = listOf(start("Add search")))
+        // Started at the computer, or moved into the list from further down.
+        val unrelated = added("theirs", "Tidy the readme")
+        assertEquals(kept, settleDrafts(kept, unrelated, null, 2_000))
+        // So its later failure is still shown.
+        assertEquals(1, settleDrafts(kept, unrelated, inbox(failed("Add search", 20)), 3_000).failed.size)
+    }
+
+    @Test
+    fun aWorkingAgentsSentLineOutlivesWhatItSaysBetweenSteps() {
+        val working = board.agents[3].copy(state = AgentState.Working, steps = 4, lastWords = "Looking at the page")
+        val note = sentTo(working, "also add tests")
+        assertEquals("Sent: “also add tests”. It reads this when its current step ends.", note.note)
+        // It says something new before its next step: the message still waits.
+        val talking = working.copy(lastWords = "Now I’ll update the styles", steps = 5)
+        val later = sentKept(note, talking)
+        assertEquals(note.note, later?.note)
+        // It asks for an OK on the way: still the same turn.
+        assertNotNull(sentKept(later!!, talking.copy(state = AgentState.NeedsYou, sinceMs = 9, steps = 6)))
+        // Its steps start again: the next turn, which begins with the message.
+        assertNull(sentKept(later, talking.copy(steps = 0)))
+        // It stopped or finished.
+        assertNull(sentKept(later, talking.copy(state = AgentState.Finished)))
+        assertNull(sentKept(later, talking.copy(state = AgentState.Quiet)))
+        // An agent that was not working starts on it at once: the line goes when it says something new.
+        val done = working.copy(state = AgentState.Finished, lastWords = "All done")
+        val carry = sentTo(done, "carry on")
+        assertEquals("Sent: “carry on”.", carry.note)
+        assertNotNull(sentKept(carry, done.copy(state = AgentState.Working, steps = 0)))
+        assertNull(sentKept(carry, done.copy(state = AgentState.Working, lastWords = "On it")))
+        // Kept by agent, dropped with the agent.
+        val kept = AgentDrafts(sent = mapOf(working.id to note, "gone" to note))
+        val next = settleDrafts(kept, board.copy(agents = listOf(talking)), null, 0)
+        assertEquals(setOf(working.id), next.sent.keys)
+        assertEquals(5L, next.sent.getValue(working.id).steps)
+        assertEquals(kept, settleDrafts(kept, null, null, 0))
+    }
+
+    @Test
+    fun whatWasWrittenOutlivesTheAgentsPage() = runTest {
+        // Nothing here is held by a screen: the page can close and open again and read the same.
+        var notices = "[]"
+        var agents = json(fixture("agents-response.json"))
+        val desktop = FakeDesktop().also {
+            it.onRead = { query ->
+                when (query.textField("kind")) {
+                    "agents" -> agents
+                    "notifications" -> json("""{"notifications":$notices,"unread":0,"total":0,"update":null}""")
+                    else -> null
+                }
+            }
+        }
+        var now = 1_000_000L
+        val center = AgentCenter { now }
+        val client = desktop.client()
+        center.poll(client)
+        val shop = Folder("/home/me/shop", "shop", true)
+        center.edit { it.copy(text = "Add search", project = NewAgentForm.PICKED, picked = shop, helper = "Codex", ownCopy = true) }
+        assertEquals("Add search", center.drafts.value.form.text)
+        // Start: the form is empty again and what was sent waits.
+        val sent = center.drafts.value.form
+        center.started(PendingStart(sent, center.state.value.board!!.agents.map { it.id }, startMark(center.state.value.inbox), now))
+        assertEquals(NewAgentForm(), center.drafts.value.form)
+        assertEquals(1, center.drafts.value.starts.size)
+        // The computer could not make the copy, while the person is on another page.
+        notices = """[{"key":"agent-start","kind":"agent","priority":"high","title":"Add search couldn’t start","body":"This folder has nothing saved to copy yet.","at_ms":5,"read":false,"count":1,"action":null}]"""
+        now += AgentCenter.GLANCE_MS
+        center.poll(client)
+        val failure = center.drafts.value.failed.single()
+        assertEquals("Add search couldn’t start", failure.title)
+        // Try again brings back the words, the folder, the helper and the switch, under the reason.
+        center.tryAgain(failure)
+        assertEquals(sent.copy(refused = "This folder has nothing saved to copy yet."), center.drafts.value.form)
+        assertEquals(emptyList<FailedStart>(), center.drafts.value.failed)
+        // A half-written message, and the line a sent one leaves.
+        val search = center.state.value.board!!.agents[3]
+        center.message(search.id, "also add")
+        assertEquals("also add", center.drafts.value.messages[search.id])
+        center.sent(search, "also add tests")
+        assertNull(center.drafts.value.messages[search.id])
+        now += AgentCenter.GLANCE_MS
+        center.poll(client)
+        assertEquals("Sent: “also add tests”. It reads this when its current step ends.", center.drafts.value.sent[search.id]?.note)
+        // Another computer starts with nothing.
+        center.reset()
+        assertEquals(AgentDrafts(), center.drafts.value)
     }
 
     @Test

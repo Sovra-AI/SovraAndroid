@@ -144,6 +144,10 @@ fun PairScreen(store: RemoteStore, names: PairingNames, onScan: () -> Unit, onPa
                 Logo(72.dp)
                 SText("Use Sovra from your phone", style = Type.pageTitle.copy(textAlign = TextAlign.Center))
                 SText(
+                    "Chat with Sovra, and watch and guide the coding agents on your computer, from wherever you are.",
+                    style = Type.body.copy(textAlign = TextAlign.Center), tone = TextTone.Secondary,
+                )
+                SText(
                     "Name the computer before scanning. You can add more computers and switch in Settings.",
                     style = Type.body.copy(textAlign = TextAlign.Center), tone = TextTone.Secondary,
                 )

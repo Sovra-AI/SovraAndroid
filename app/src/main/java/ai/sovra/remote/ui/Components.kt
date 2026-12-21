@@ -127,6 +127,8 @@ fun SButton(
     compact: Boolean = false,
     enabled: Boolean = true,
     hint: String? = null,
+    /** Read aloud instead of the label, for a button that must say what it acts on ("Allow, Agent 2, Fix login"). */
+    says: String? = null,
 ) {
     val p = LocalPalette.current
     val interaction = remember { MutableInteractionSource() }
@@ -152,6 +154,7 @@ fun SButton(
             .alpha(if (enabled) 1f else 0.5f)
             .then(base)
             .clickable(interaction, null, enabled = enabled, role = Role.Button, onClickLabel = hint, onClick = onClick)
+            .then(if (says != null) Modifier.semantics { contentDescription = says } else Modifier)
             .padding(horizontal = if (compact) 12.dp else Space.medium, vertical = Space.small),
         contentAlignment = Alignment.Center,
     ) {

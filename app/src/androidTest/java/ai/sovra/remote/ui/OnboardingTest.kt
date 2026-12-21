@@ -24,6 +24,9 @@ class OnboardingTest {
         compose.setContent { SovraTheme(Appearance.Light) { OnboardingScreen { done.intValue += 1 } } }
         compose.onNodeWithText("Sovra, in your pocket").assertIsDisplayed()
         repeat(3) { compose.onNodeWithText("Next").performClick() }
+        // The phone can watch and guide coding agents: the tour says so.
+        compose.onNodeWithText("Watch your coding agents").assertIsDisplayed()
+        compose.onNodeWithText("Next").performClick()
         compose.onNodeWithText("Private by design").assertIsDisplayed()
         assertEquals(0, compose.onAllNodesWithTextCount("Skip"))
         compose.onNodeWithText("Get started").performClick()

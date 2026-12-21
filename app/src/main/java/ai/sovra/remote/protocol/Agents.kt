@@ -130,7 +130,13 @@ data class AgentCard(
     val state: AgentState,
     /** The computer's own words for the state; always shown instead of ours. */
     val label: String,
+    /** When it entered this state; for an agent that never worked since the computer's Sovra started, only when that started. */
     val sinceMs: Long,
+    /**
+     * When it last did something, which the computer keeps across restarts; null when it has no
+     * saved time. An older computer does not say: there it is [sinceMs], as it was before.
+     */
+    val lastActiveMs: Long? = null,
     val doing: String,
     val steps: Long,
     /** Done and total. */
@@ -185,6 +191,7 @@ private fun parseAsk(row: JsonObject): AgentAsk? {
 
 private fun parseCard(row: JsonObject): AgentCard? {
     val state = row.textField("state") ?: return null
+    val since = row.numberField("since_ms") ?: return null
     return AgentCard(
         id = row.textField("id")?.takeIf { it.isNotEmpty() } ?: return null,
         number = row.numberField("number")?.takeIf { it > 0 },
@@ -196,7 +203,9 @@ private fun parseCard(row: JsonObject): AgentCard? {
         ownCopy = row.flag("own_copy") == true,
         state = AgentState.entries.firstOrNull { it.wire == state } ?: AgentState.Quiet,
         label = row.textField("label") ?: return null,
-        sinceMs = row.numberField("since_ms") ?: return null,
+        sinceMs = since,
+        // An explicit null means no saved time. A missing key is a computer from before the key.
+        lastActiveMs = if ("last_active_ms" in row) row.numberField("last_active_ms") else since,
         doing = row.textField("doing").orEmpty(),
         steps = row.numberField("steps") ?: 0,
         plan = (row["plan"] as? JsonObject)?.let { plan ->
