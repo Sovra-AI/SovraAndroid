@@ -12,6 +12,8 @@ import ai.sovra.remote.protocol.AgentHelper
 import ai.sovra.remote.protocol.AgentProject
 import ai.sovra.remote.protocol.AgentState
 import ai.sovra.remote.protocol.Block
+import ai.sovra.remote.protocol.MAX_SAVE_FILES
+import ai.sovra.remote.protocol.safeToSave
 import ai.sovra.remote.protocol.parseBlocks
 import ai.sovra.remote.protocol.parseInline
 
@@ -185,19 +187,99 @@ fun waitingLine(agent: AgentCard): String? {
 /** Above a waiting message that was held for the person rather than sent by itself. */
 const val HELD_FOR_YOU = "Held for you to pass on"
 
+/** Above a waiting message that goes in by itself. */
+const val NEXT_MESSAGE = "Next message"
+
+/** Long words start in a box of a few lines that scrolls, with Show more to open it all. */
+fun needsShowMore(text: String): Boolean = text.length > 280 || text.split('\n').size > 6
+
 /** The button that sends the waiting message now, the same as on the computer. */
 const val SEND_NOW = "Send now"
 
-/** Markdown as a screen reader should say it: the words, without the marks. */
-fun spokenMarkdown(text: String): String = parseBlocks(text).joinToString("\n") { block ->
+/** Markdown as a screen reader should say it: no marks, ticks, bullets or fences, one block after the other. */
+fun spokenMarkdown(text: String): String = parseBlocks(text).map { block ->
     when (block) {
         is Block.Heading -> inlineWords(block.text)
         is Block.Paragraph -> inlineWords(block.text)
         is Block.Quote -> inlineWords(block.text)
-        is Block.Bullets -> block.items.joinToString("\n") { inlineWords(it) }
+        is Block.Bullets -> block.items.joinToString(". ") { inlineWords(it) }
         is Block.Code -> block.text
-        is Block.Table -> (listOf(block.header) + block.rows).joinToString("\n") { row -> row.joinToString(", ") { inlineWords(it) } }
+        is Block.Table -> (listOf(block.header) + block.rows).joinToString(". ") { row -> row.joinToString(", ") { inlineWords(it) } }
     }
-}
+}.map { part -> part.split('\n').filter { it.isNotBlank() }.joinToString(" ").trim() }.filter { it.isNotEmpty() }.joinToString("\n")
 
 private fun inlineWords(text: String) = parseInline(text).joinToString("") { it.text }
+
+/** The button that brings an agent's work from its own copy into the project. */
+const val BRING_IN = "Bring into project"
+
+/** The button that asks an agent whose copy is behind to take the project's newer work. */
+const val UPDATE_COPY = "Update this copy from the project"
+
+/** The button that opens the question before saving the project's changes. */
+const val SAVE_CHANGES_ASK = "Save these changes…"
+
+/** The title of that question. */
+const val SAVE_QUESTION_TITLE = "Save the project's changes?"
+
+/** The confirm button under that question. */
+const val SAVE_CHANGES = "Save these changes"
+
+/** Said when the computer could not show the changes exactly, so a phone does not save them. */
+const val SAVE_AT_COMPUTER = "These changes can only be saved on your computer."
+
+/** The button that asks a clashing agent to fit its work to the project. */
+fun fitLabel(title: String) = "Ask $title to fit its work to the project"
+
+/** On an own-copy card whose work is all in the project: removing the copy is done at the computer. */
+const val REMOVE_COPY_AT_COMPUTER = "To remove its own copy, use your computer."
+
+/** "Files (2)", the heading of the list of files in the way. */
+fun filesHeading(count: Int) = "Files ($count)"
+
+/**
+ * What a card in its own copy offers for its work. Nothing at all from a computer that does
+ * not say whether there is work to bring in, and no button while the agent works or waits
+ * for the person: the computer would refuse it then, as its window hides it.
+ *
+ * @property fit the label of the one fit-or-update button, or null for none.
+ * @property save Save these changes… is offered, behind the computer's own question.
+ * @property saveAtComputer the changes are in the way but can only be saved at the computer.
+ * @property removeAtComputer its work is all in the project; its copy can be removed at the computer.
+ */
+data class CopyActions(
+    val bringIn: Boolean = false,
+    val fit: String? = null,
+    val save: Boolean = false,
+    val saveAtComputer: Boolean = false,
+    val removeAtComputer: Boolean = false,
+)
+
+fun copyActions(agent: AgentCard): CopyActions {
+    val toBringIn = agent.toBringIn
+    if (!agent.ownCopy || toBringIn == null) return CopyActions()
+    val blocked = agent.blocked
+    val unsaved = blocked?.unsaved == true
+    // Only a list the computer showed in full, and that it would itself accept, is offered here.
+    // Saving is about the project folder, so it does not wait for this agent, as on iPhone.
+    val savable = unsaved && blocked?.question != null && blocked.files.isNotEmpty() && blocked.files.size <= MAX_SAVE_FILES && blocked.files.all(::safeToSave)
+    val saving = CopyActions(save = savable, saveAtComputer = unsaved && !savable)
+    if (agent.state == AgentState.Working || agent.state == AgentState.NeedsYou) return saving
+    return saving.copy(
+        bringIn = toBringIn,
+        fit = when {
+            blocked?.clash == true -> fitLabel(agent.title)
+            agent.behind -> UPDATE_COPY
+            else -> null
+        },
+        removeAtComputer = !toBringIn && blocked == null && !agent.behind,
+    )
+}
+
+/** What a screen reader hears for what stands in the way: the sentence and every file. */
+fun blockedSpoken(blocked: ai.sovra.remote.protocol.Blocked): String =
+    if (blocked.files.isEmpty()) blocked.words else "${blocked.words} Files: ${blocked.files.joinToString(", ")}."
+
+/** How the last try went, unless the reason in the way already says the same words. */
+fun copyNoteShown(agent: AgentCard): ai.sovra.remote.protocol.CopyNote? =
+    agent.copyNote?.takeIf { agent.ownCopy && it.text != agent.blocked?.words }

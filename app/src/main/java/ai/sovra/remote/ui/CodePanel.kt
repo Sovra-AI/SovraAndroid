@@ -116,6 +116,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import ai.sovra.remote.protocol.GOAL_CHOICE
+import ai.sovra.remote.protocol.GoalState
+import ai.sovra.remote.protocol.CodeGoalChoice
+import ai.sovra.remote.protocol.CodeGoal
 
 /** Which part of Code the phone is showing. The conversation is home. */
 enum class CodePane { Talk, Projects, Files, File, More }
@@ -451,6 +455,11 @@ private fun Talk(store: RemoteStore, code: CodeScreen, busy: Boolean, live: Bool
                 Modifier.onSizeChanged { composerHeight = with(density) { it.height.toDp() } },
                 verticalArrangement = Arrangement.spacedBy(Space.small),
             ) {
+                // The agent's goal, or Sovra's question about new goal words, sits above the box.
+                if (!reviewInComposer && !tight) {
+                    val enabled = live && !busy
+                    code.goalChoice?.let { GoalChoiceCard(it, enabled, press) } ?: code.goalCard?.let { GoalCard(it, enabled, press) }
+                }
                 MessageBox(
                     draft = draft, onDraft = { draft = it }, composer = composer, run = code.bar.run, deploy = code.bar.deploy,
                     live = live, busy = busy, canSend = live && !state.working && sent == null && draft.isNotBlank() && composer?.box != null,
@@ -460,6 +469,50 @@ private fun Talk(store: RemoteStore, code: CodeScreen, busy: Boolean, live: Bool
                 )
             }
 
+        }
+    }
+}
+
+/** The goal the agent works toward, with what its state allows. Each button presses the computer's own. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun GoalCard(goal: CodeGoal, enabled: Boolean, press: (UiElement) -> Unit) {
+    val p = LocalPalette.current
+    val shape = RoundedCornerShape(Radius.button)
+    val tint = when (goal.state) {
+        GoalState.Active -> p.link
+        GoalState.Paused -> p.warning
+        GoalState.Met -> p.success
+    }
+    Column(
+        Modifier.fillMaxWidth().clip(shape).background(p.surface).border(1.dp, p.border, shape).padding(Space.small),
+        verticalArrangement = Arrangement.spacedBy(Space.snug),
+    ) {
+        Row(Modifier.semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.snug)) {
+            SIcon(SovraIcons.Check, null, tint = tint, size = 14.dp)
+            SText(goal.status, Modifier.weight(1f), style = Type.caption, maxLines = 3)
+        }
+        if (goal.pause != null || goal.resume != null || goal.clear != null) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.small), verticalArrangement = Arrangement.spacedBy(Space.small)) {
+                goal.pause?.let { SButton("Pause", { press(it) }, compact = true, enabled = enabled, hint = "It stops working toward the goal until you resume it", says = "Pause goal") }
+                goal.resume?.let { SButton("Resume", { press(it) }, variant = ButtonVariant.Primary, compact = true, enabled = enabled, hint = "It carries on toward the goal", says = "Resume goal") }
+                goal.clear?.let { SButton("Clear", { press(it) }, variant = ButtonVariant.Ghost, compact = true, enabled = enabled, hint = "It no longer works toward this goal. What it has done stays", says = "Clear goal") }
+            }
+        }
+    }
+}
+
+/** Words given to an agent that already has a goal: join that goal, or start apart. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun GoalChoiceCard(choice: CodeGoalChoice, enabled: Boolean, press: (UiElement) -> Unit) {
+    Card {
+        SText(GOAL_CHOICE, Modifier.semantics { heading() }, style = Type.label, tone = TextTone.Warning)
+        choice.words?.let { SText(it, maxLines = 6) }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.small), verticalArrangement = Arrangement.spacedBy(Space.small)) {
+            SButton("Add to its current goal", { press(choice.add) }, variant = ButtonVariant.Primary, compact = true, enabled = enabled, hint = "It goes on with its goal, now including these words")
+            choice.separate?.let { SButton("Start it as a separate goal", { press(it) }, compact = true, enabled = enabled, hint = "A new agent on this project works on it now; this one keeps its goal") }
+            choice.cancel?.let { SButton("Cancel", { press(it) }, variant = ButtonVariant.Ghost, compact = true, enabled = enabled, hint = "Keeps the words in the box on your computer", says = "Cancel and keep the words in the box") }
         }
     }
 }
@@ -578,7 +631,7 @@ private fun StepRow(step: CodeEntry.Step, busy: Boolean, press: (UiElement) -> U
         val output = step.output?.takeIf { it.isNotBlank() && change == null }
         if (!step.waiting && (step.note != null || change != null || output != null)) {
             Column(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(Space.small)) {
-                step.note?.let { SText(it, style = Type.caption, tone = TextTone.Secondary) }
+                step.note?.let { SText(it, style = Type.caption, tone = if (step.refused) TextTone.Danger else TextTone.Secondary) }
                 change?.let { ChangeView(it) }
                 output?.let { Output(it) }
             }
@@ -724,7 +777,7 @@ private fun Asking(step: CodeEntry.Step, busy: Boolean, limit: Dp, press: (UiEle
             } else {
                 SText("The helper is waiting for your OK", Modifier.semantics { heading() }, style = Type.label, tone = TextTone.Warning)
                 SText(step.what, style = Mono)
-                step.note?.let { SText(it, style = Type.caption, tone = TextTone.Secondary) }
+                step.note?.let { SText(it, style = Type.caption, tone = if (step.refused) TextTone.Danger else TextTone.Secondary) }
                 step.change?.let { ChangeView(it, tall = true) }
                 step.output?.takeIf { it.isNotBlank() && step.change == null }?.let { Output(it) }
             }
@@ -988,6 +1041,7 @@ private fun Settings(
             Card {
                 SText(setting.name, Modifier.semantics { heading() }, style = Type.label)
                 setting.value?.let { SText("Now: $it", style = Type.caption, tone = TextTone.Secondary) }
+                setting.caption?.let { SText(it, style = Type.caption, tone = TextTone.Warning) }
                 SText("Type the choice you want, or the start of it. The list of choices is open on your computer.", style = Type.caption, tone = TextTone.Secondary)
                 val choose: () -> Unit = {
                     val words = choice

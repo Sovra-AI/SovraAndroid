@@ -189,6 +189,8 @@ sealed interface CodeEntry {
         val waiting get() = state == ASKING || answers.isNotEmpty() || question != null
         val running get() = state.startsWith("Running")
         val failed get() = state == "Didn't work" || state == "Blocked" || state == "Declined"
+        /** Sovra refused it by itself; its note says why ("Not allowed: …"). */
+        val refused get() = state == "Blocked" || note?.startsWith(NOT_ALLOWED) == true
         /** There is a change or output to open, and it is not open yet. */
         val canOpen get() = open == false
     }
@@ -218,6 +220,27 @@ data class CodeConversation(
 }
 
 /** One of a few choices, with whether it is the chosen one. */
+/** How a step Sovra refused by itself starts its note. */
+const val NOT_ALLOWED = "Not allowed:"
+
+/**
+ * What a mode means, without its name said twice: an older computer names a choice
+ * "Auto: Auto: runs every step…". The same as on iPhone.
+ */
+fun modeMeaning(label: String, meaning: String): String {
+    var text = meaning.trim()
+    val repeated = "$label:"
+    while (label.isNotEmpty() && text.lowercase().startsWith(repeated.lowercase())) text = text.drop(repeated.length).trim()
+    return text
+}
+
+/** A mode named `<choice>: <what it means>`. */
+internal fun modeChoice(name: String, element: UiElement): CodeChoice {
+    val label = name.substringBefore(": ")
+    val meaning = modeMeaning(label, name.substringAfter(": ", "")).takeIf { it.isNotEmpty() }
+    return CodeChoice(label, element, element.checked == true, meaning)
+}
+
 data class CodeChoice(val label: String, val element: UiElement, val chosen: Boolean, /** What it means, when Sovra says. */ val meaning: String? = null)
 
 /** The message box under the conversation and what sits around it. */
@@ -347,7 +370,50 @@ data class CodeScreen(
     val goal: UiElement?,
     /** Sovra reported only part of the page (a very long conversation). */
     val partial: Boolean,
+    /** The goal the open agent works toward, read from that group. */
+    val goalCard: CodeGoal? = null,
+    /** Sovra asks whether new goal words join the current goal or start a separate one. */
+    val goalChoice: CodeGoalChoice? = null,
 )
+
+/** The goal's state, as its `Status` names it. */
+enum class GoalState { Active, Paused, Met }
+
+/**
+ * The goal the open agent works toward, and the buttons its state allows.
+ *
+ * @property objective the goal in the person's words.
+ * @property status `Goal active: <objective>`, as Sovra says it.
+ */
+data class CodeGoal(val state: GoalState, val objective: String, val status: String, val pause: UiElement?, val resume: UiElement?, val clear: UiElement?)
+
+private val GOAL_STATES = listOf("Goal active: " to GoalState.Active, "Goal paused: " to GoalState.Paused, "Goal met: " to GoalState.Met)
+
+private fun codeGoal(group: UiElement, inside: List<UiElement>): CodeGoal? {
+    val members = inside.filter { it !== group && it.visible && contains(group, it) }
+    for (element in members) {
+        if (element.role != "Status" && element.role != null) continue
+        val status = element.named()
+        val (prefix, state) = GOAL_STATES.firstOrNull { status.startsWith(it.first) } ?: continue
+        val objective = status.removePrefix(prefix).trim()
+        if (objective.isEmpty()) continue
+        return CodeGoal(state, objective, status, button(members, "Pause goal"), button(members, "Resume goal"), button(members, "Clear goal"))
+    }
+    return null
+}
+
+/** Asked when words are given to an agent that already has a goal. */
+const val GOAL_CHOICE = "This agent already has a goal. Add these words to it, or start them as a separate goal?"
+
+/** @property words the new words, as Sovra shows them. */
+data class CodeGoalChoice(val words: String?, val add: UiElement, val separate: UiElement?, val cancel: UiElement?)
+
+private fun codeGoalChoice(group: UiElement, inside: List<UiElement>): CodeGoalChoice? {
+    val members = inside.filter { it !== group && it.visible && contains(group, it) }
+    val add = button(members, "Add these words to its current goal") ?: return null
+    val words = members.firstOrNull { it.role != "Button" && !it.label.isNullOrBlank() && it.named() != GOAL_CHOICE }?.named()
+    return CodeGoalChoice(words, add, button(members, "Start these words as a separate goal"), button(members, "Cancel and keep the words in the box"))
+}
 
 /** Whether the computer is showing Code. */
 fun showsCode(snapshot: InspectResult): Boolean = part(snapshot.elements, "Group", CODE_WORKSPACE) != null
@@ -474,10 +540,7 @@ private fun composer(inside: List<UiElement>, area: UiElement?): CodeComposer? {
     val group = part(inside, "RadioGroup", MODES)
     val modes = group?.let { frame ->
         inside.filter { it.visible && it.role == "Button" && contains(frame, it) && !it.label.isNullOrBlank() }
-            .sortedWith(readingOrder).map {
-                val name = it.named()
-                CodeChoice(name.substringBefore(": "), it, it.checked == true, name.substringAfter(": ", "").takeIf { meaning -> meaning.isNotEmpty() })
-            }
+            .sortedWith(readingOrder).map { modeChoice(it.named(), it) }
     }.orEmpty()
     // The model and how much it thinks: the button under the conversation named `<model> · <thinking>`.
     val setup = inside.filter {
@@ -646,12 +709,43 @@ fun codeScreen(snapshot: InspectResult): CodeScreen? {
         more = part(inside, "Group", MORE),
         connect = part(inside, "Group", CONNECT),
         goal = part(inside, "Group", GOAL),
+        goalCard = part(inside, "Group", GOAL)?.let { codeGoal(it, inside) },
+        goalChoice = part(inside, "Group", GOAL_CHOICE)?.let { codeGoalChoice(it, inside) },
         partial = snapshot.truncated,
     )
 }
 
 /** One of the project's pickers: what it sets and what it is set to. */
-data class CodeSetting(val name: String, val value: String?, val element: UiElement)
+/** @property caption when the value takes hold, or why it cannot change now: `Grok 4 Fast from its next step`. */
+data class CodeSetting(val name: String, val value: String?, val element: UiElement, val caption: String? = null)
+
+/** A choice made while the helper works takes hold at its next step. */
+const val FROM_NEXT_STEP = " from its next step"
+
+/** What follows the helper's name while it works: `Grok is working. You can switch when it finishes this step.` */
+private const val SWITCH_WAITS_END = "when it finishes this step."
+
+/** Sovra's line under a setting while the helper works: when a choice takes hold, or when the helper can be switched. */
+fun heldNote(text: String): Boolean {
+    val words = text.trim()
+    return !words.contains(": ") && (words.endsWith(FROM_NEXT_STEP) || words.endsWith(SWITCH_WAITS_END))
+}
+
+/** The value a setting is set to, without what Sovra says about when it changes. The same as on iPhone. */
+fun splitSetting(value: String): Pair<String, String?> {
+    val text = value.trim()
+    if (text.endsWith(FROM_NEXT_STEP)) {
+        val shown = text.dropLast(FROM_NEXT_STEP.length).trim()
+        return if (shown.isEmpty()) text to null else shown to text
+    }
+    val at = text.indexOf(". ")
+    if (text.endsWith(SWITCH_WAITS_END) && at >= 0) {
+        val shown = text.substring(0, at).trim()
+        val rest = text.substring(at + 2).trim()
+        return if (shown.isEmpty()) text to null else shown to rest
+    }
+    return text to null
+}
 
 /** Reads `How much the helper thinks: Think a little` as a setting and its choice. */
 fun codeSetting(element: UiElement): CodeSetting? {
@@ -659,7 +753,9 @@ fun codeSetting(element: UiElement): CodeSetting? {
     val label = element.label?.trim().orEmpty()
     if (label.isEmpty()) return null
     val at = label.indexOf(": ")
-    return if (at < 0) CodeSetting(label, null, element) else CodeSetting(label.substring(0, at), label.substring(at + 2), element)
+    if (at < 0) return CodeSetting(label, null, element)
+    val (value, caption) = splitSetting(label.substring(at + 2))
+    return CodeSetting(label.substring(0, at), value, element, caption)
 }
 
 /** The chat model, or the Code project's model: the name in use and the names a person can tap. */
@@ -714,8 +810,22 @@ private fun modelList(elements: List<UiElement>, groupName: String, closed: (UiE
  * down is listed too (a press scrolls to it), and what belongs to the conversation or the
  * files that are drawn under it is left out.
  */
-fun codePanel(snapshot: InspectResult, frame: UiElement, title: String): SovraPage =
-    pageOf(settingsElements(snapshot, frame), title, pickers = true)
+fun codePanel(snapshot: InspectResult, frame: UiElement, title: String): SovraPage {
+    val page = pageOf(settingsElements(snapshot, frame), title, pickers = true)
+    // A setting whose new choice waits for the step, or that cannot change while the helper
+    // works, shows its value with what Sovra says about it underneath, said once.
+    val said = page.items.filterIsInstance<PageItem.Text>().map { it.text }.toSet()
+    val items = page.items.flatMap { item ->
+        val setting = (item as? PageItem.Action)?.let { codeSetting(it.element) }
+        val caption = setting?.caption
+        if (setting == null || caption == null) listOf(item)
+        else listOfNotNull(
+            PageItem.Picker(setting.element, setting.name, setting.value),
+            PageItem.Text("${setting.element.target}-caption", caption).takeIf { caption !in said },
+        )
+    }
+    return page.copy(items = items)
+}
 
 /** Roles only the conversation uses. */
 private val CONVERSATION_ROLES = setOf("Comment", "Article", "ListItem", "Figure", "Terminal", "Note", "Legend", "List", "Status", "Timer", "Alert", "Log")
@@ -750,6 +860,8 @@ internal fun settingsElements(snapshot: InspectResult, frame: UiElement): List<U
         }
     }
     return snapshot.elements.filter { element ->
+        // What Sovra says under a setting while the helper works is the settings' own news.
+        if (element !== frame && contains(frame, element) && element.bounds.width > 0 && element.bounds.height > 0 && heldNote(element.named())) return@filter true
         element !== frame && contains(frame, element) && element.bounds.width > 0 && element.bounds.height > 0 &&
             element.kind != ElementKind.Content && element.role !in CONVERSATION_ROLES &&
             // An open picker's own search box is used through the phone's chooser, not listed;

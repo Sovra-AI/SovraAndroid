@@ -44,6 +44,15 @@ sealed interface AgentRequest {
     /** Send the message waiting for this agent now, as Send now does on the computer. [message] is its `next` id. */
     data class SendWaiting(val agent: String, val message: Long) : AgentRequest
 
+    /** Bring an agent's work from its own copy into the project. No confirmation, as on the computer. */
+    data class BringIn(val agent: String) : AgentRequest
+
+    /** Ask the agent to fit its work to the project, or update its copy from it. */
+    data class FitToProject(val agent: String) : AgentRequest
+
+    /** Save the project's unsaved changes in exactly [files], the list the computer showed, after the person confirmed. */
+    data class SaveProjectChanges(val agent: String, val files: List<String>) : AgentRequest
+
     fun toJson(): JsonObject = buildJsonObject {
         when (val request = this@AgentRequest) {
             is Open -> { put("act", "open"); put("agent", request.agent) }
@@ -67,7 +76,26 @@ sealed interface AgentRequest {
                 request.newFolder?.let { put("new_folder", it) }
             }
             is SendWaiting -> { put("act", "send_waiting"); put("agent", request.agent); put("message", request.message) }
+            is BringIn -> { put("act", "bring_in"); put("agent", request.agent) }
+            is FitToProject -> { put("act", "fit_to_project"); put("agent", request.agent) }
+            is SaveProjectChanges -> {
+                put("act", "save_project_changes"); put("agent", request.agent)
+                put("files", JsonArray(request.files.map(::JsonPrimitive)))
+            }
         }
+    }
+}
+
+/**
+ * What the computer said when it did what was asked.
+ *
+ * @property note its own words about what happened, such as "Added to its current goal: …";
+ * null from a computer that says nothing more than yes.
+ */
+data class AgentReply(val note: String? = null) {
+    companion object {
+        fun from(value: JsonElement): AgentReply =
+            AgentReply((value as? JsonObject)?.textField("note")?.trim()?.takeIf { it.isNotEmpty() })
     }
 }
 
@@ -99,8 +127,24 @@ fun validateAgentRequest(request: AgentRequest): String? {
         }
         is AgentRequest.OpenProject -> if (isFolderPath(request.folder)) request.newFolder?.let(::folderNameProblem) else "Choose a folder."
         is AgentRequest.SendWaiting -> if (id(request.agent) && request.message >= 0) null else gone
+        is AgentRequest.BringIn -> if (id(request.agent)) null else gone
+        is AgentRequest.FitToProject -> if (id(request.agent)) null else gone
+        is AgentRequest.SaveProjectChanges -> when {
+            !id(request.agent) -> gone
+            request.files.isEmpty() || request.files.size > MAX_SAVE_FILES || !request.files.all(::safeToSave) ->
+                "These changes can only be saved on your computer."
+            else -> null
+        }
     }
 }
+
+/** The most files one save may name, as on the desktop. */
+const val MAX_SAVE_FILES = 200
+
+/** The desktop's own test for a file to save: a path inside the project, with nothing odd in it. */
+fun safeToSave(path: String): Boolean =
+    path.isNotEmpty() && !path.startsWith("/") && !path.startsWith("-") && path.none { it.isISOControl() } &&
+        path.split('/', '\\').none { it == ".." }
 
 /** `needs_you`, `stuck`, `finished`, `working`, `quiet`. Anything newer reads as quiet. */
 enum class AgentState(val wire: String) {
@@ -161,6 +205,19 @@ data class AgentCard(
     val held: Long = 0,
     /** The message Send now sends; null when nothing waits, and from an older computer. */
     val next: NextMessage? = null,
+    /**
+     * Its own copy may hold work the project does not have. Null when the computer does not
+     * say (an older one, or an agent working in the project itself): then nothing is offered.
+     */
+    val toBringIn: Boolean? = null,
+    /** The project has work its copy was made before. */
+    val behind: Boolean = false,
+    /** Why its work was not brought in the last time; null when nothing stands in the way. */
+    val blocked: Blocked? = null,
+    /** How the last bring-in, save or update went, in the window's words. */
+    val copyNote: CopyNote? = null,
+    /** How much it thinks, in the computer's words ("Think hard"); null when it does not say. */
+    val thinking: String? = null,
 ) {
     /**
      * The one thing to say about it: what it is doing, or once it stops, what it said last.
@@ -183,6 +240,25 @@ data class AgentCard(
  * @property text its full words, as Markdown; a very long one ends by saying how much is not shown.
  */
 data class NextMessage(val id: Long, val held: Boolean, val text: String)
+
+/**
+ * Why an agent's work was not brought in.
+ *
+ * @property kind `clash` (the project changed the same lines) or `unsaved` (the project folder
+ * has unsaved changes in files this work changes too); anything newer is kept as sent.
+ * @property words the sentence the window shows, shown as it is.
+ * @property files full paths, at most [MAX_SAVE_FILES].
+ * @property agents for a clash, the agents whose work caused it; already named in [words].
+ * @property question for `unsaved` only: what to ask before saving. Null when a file cannot be
+ * shown exactly as it would be saved; then the changes are saved at the computer.
+ */
+data class Blocked(val kind: String, val words: String, val files: List<String>, val agents: List<String>, val question: String?) {
+    val clash: Boolean get() = kind == "clash"
+    val unsaved: Boolean get() = kind == "unsaved"
+}
+
+/** How the last try went; [ok] is false when it did not work, such as a bring-in that was undone. */
+data class CopyNote(val text: String, val ok: Boolean)
 
 /**
  * An overall goal several agents work towards together.
@@ -298,7 +374,25 @@ private fun parseCard(row: JsonObject): AgentCard? {
         waiting = row.numberField("waiting")?.coerceAtLeast(0) ?: 0,
         held = row.numberField("held")?.coerceAtLeast(0) ?: 0,
         next = parseNext(row["next"]),
+        // Only an agent in its own copy has these, and only from a computer that sends them.
+        toBringIn = row.flag("to_bring_in"),
+        behind = row.flag("behind") == true,
+        blocked = parseBlocked(row["blocked"]),
+        copyNote = (row["copy_note"] as? JsonObject)?.let { note ->
+            note.textField("text")?.trim()?.takeIf(String::isNotEmpty)?.let { CopyNote(it, note.flag("ok") == true) }
+        },
+        thinking = row.textField("thinking")?.takeIf { it.isNotBlank() },
     )
+}
+
+private fun JsonObject.texts(key: String): List<String> =
+    (get(key) as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.takeIf(JsonPrimitive::isString)?.content?.takeIf(String::isNotEmpty) }
+
+private fun parseBlocked(value: JsonElement?): Blocked? {
+    val blocked = value as? JsonObject ?: return null
+    val kind = blocked.textField("kind")?.takeIf { it.isNotEmpty() } ?: return null
+    val words = blocked.textField("words")?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    return Blocked(kind, words, blocked.texts("files"), blocked.texts("agents"), blocked.textField("question")?.takeIf { it.isNotBlank() })
 }
 
 private fun parseNext(value: JsonElement?): NextMessage? {

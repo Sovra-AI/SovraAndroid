@@ -74,7 +74,7 @@ class WindowClosedTest {
         // It answers as it would with access switched off. Its agents answer, so it is only the window.
         assertTrue(onlyWindowClosed(look, client, center))
         assertEquals(listOf("hello", "control:inspect", "hello", "data:agents"), desktop.requests)
-        assertEquals(4, center.state.value.board?.agents?.size)
+        assertEquals(8, center.state.value.board?.agents?.size)
         // From here a refused look keeps the session: no new connection for every look.
         val again = refused(client.inspect())
         assertTrue(onlyWindowClosed(again, client, center))

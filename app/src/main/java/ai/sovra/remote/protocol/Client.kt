@@ -217,7 +217,7 @@ class RemoteClient(private val transport: PhoneTransport, private var desktop: P
      * names its agent and step and not a place on screen, so a fresh connection may be made
      * first: nothing seen in the old session has to still be true.
      */
-    suspend fun agent(request: AgentRequest): Outcome<Unit> = lock.withLock {
+    suspend fun agent(request: AgentRequest): Outcome<AgentReply> = lock.withLock {
         validateAgentRequest(request)?.let { return@withLock fail(ErrorCode.InvalidRequest, it) }
         if (session?.let { it.next > MAX_SESSION_REQUESTS || it.connection.isClosed() } == true) disconnect()
         if (session == null) {
@@ -228,7 +228,7 @@ class RemoteClient(private val transport: PhoneTransport, private var desktop: P
             is Outcome.Failed ->
                 if (result.code == ErrorCode.OutcomeUnknown) fail(result.code, "The connection dropped before your computer replied. Look at the agent before trying again.")
                 else result
-            is Outcome.Ok -> ok(Unit)
+            is Outcome.Ok -> ok(AgentReply.from(result.value))
         }
     }
 

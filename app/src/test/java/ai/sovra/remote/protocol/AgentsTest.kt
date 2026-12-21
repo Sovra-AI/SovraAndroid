@@ -39,6 +39,18 @@ import ai.sovra.remote.ui.HELD_FOR_YOU
 import ai.sovra.remote.ui.SEND_NOW
 import ai.sovra.remote.ui.spokenMarkdown
 import ai.sovra.remote.ui.waitingLine
+import ai.sovra.remote.ui.BRING_IN
+import ai.sovra.remote.ui.CopyActions
+import ai.sovra.remote.ui.SAVE_CHANGES
+import ai.sovra.remote.ui.SAVE_CHANGES_ASK
+import ai.sovra.remote.ui.blockedSpoken
+import ai.sovra.remote.ui.copyActions
+import ai.sovra.remote.ui.copyNoteShown
+import ai.sovra.remote.ui.filesHeading
+import ai.sovra.remote.ui.REMOVE_COPY_AT_COMPUTER
+import ai.sovra.remote.ui.SAVE_QUESTION_TITLE
+import ai.sovra.remote.ui.needsShowMore
+import ai.sovra.remote.ui.NEXT_MESSAGE
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -58,6 +70,7 @@ class AgentsTest {
     private val generation = "01".repeat(32)
     private val session = "03".repeat(32)
     private val board = parseAgents(json(fixture("agents-response.json")))!!
+    private fun card(id: String) = board.agents.single { it.id == id }
 
     private fun desktop() = FakeDesktop().also {
         it.onRead = { query ->
@@ -133,10 +146,135 @@ class AgentsTest {
 
     @Test
     fun agentWordsAreHeardWithoutTheirMarks() {
-        assertEquals("Done: fixed the login page.\nlogin.ts\nsearch.ts", spokenMarkdown("**Done:** fixed the `login` page.\n\n- login.ts\n- search.ts".replace("`login`", "login")))
+        assertEquals("Done: fixed the login page.\nlogin.ts. search.ts", spokenMarkdown("**Done:** fixed the `login` page.\n\n- login.ts\n- search.ts"))
+        assertEquals("A, B. 1, 2", spokenMarkdown("| A | B |\n| --- | --- |\n| 1 | 2 |"))
         // An unclosed fence still shows: the rest is code, and nothing is lost.
         assertEquals(listOf(Block.Paragraph("Here:"), Block.Code("let x = 1\nmore")), parseBlocks("Here:\n```\nlet x = 1\nmore"))
-        assertEquals("Here:\nlet x = 1\nmore", spokenMarkdown("Here:\n```\nlet x = 1\nmore"))
+        assertEquals("Here:\nlet x = 1 more", spokenMarkdown("Here:\n```\nlet x = 1\nmore"))
+    }
+
+    @Test
+    fun longWordsStartInABoxWithShowMore() {
+        assertFalse(needsShowMore("Short."))
+        assertFalse(needsShowMore("x".repeat(280)))
+        assertTrue(needsShowMore("x".repeat(281)))
+        assertFalse(needsShowMore(List(6) { "line" }.joinToString("\n")))
+        assertTrue(needsShowMore(List(7) { "line" }.joinToString("\n")))
+        assertEquals("Next message", NEXT_MESSAGE)
+    }
+
+    @Test
+    fun aGoalMessageSaysItWasAddedToTheGoal() {
+        val onGoal = card("search")
+        assertNotNull(onGoal.feature)
+        assertEquals("Added to its current goal: also cover the search page", sentNote(onGoal, "/goal   also cover the  search page ", null))
+        assertEquals("Added to its current goal: also cover it", sentNote(onGoal, "/GOAL also cover it", AgentReply()))
+        // Cut to 60 characters, as every sent line is.
+        assertEquals("Added to its current goal: " + "x".repeat(60) + "…", sentNote(onGoal, "/goal " + "x".repeat(70), null))
+        // The computer's own words win when it sends them.
+        assertEquals("Added to its current goal: cover search.", sentNote(onGoal, "/goal cover search", AgentReply("Added to its current goal: cover search.")))
+        // No goal, a bare /goal or anything else: an ordinary message.
+        val alone = card("tests")
+        assertNull(alone.feature)
+        assertEquals("Sent: “/goal cover search”.", sentNote(alone, "/goal cover search", null))
+        assertEquals("Sent: “/goal”. It reads this when its current step ends.", sentNote(onGoal, "/goal", null))
+        assertEquals("Sent: “/goals are nice”. It reads this when its current step ends.", sentNote(onGoal, "/goals are nice", null))
+        // The reply's note is read, and a blank one is none.
+        assertEquals(AgentReply("Added."), AgentReply.from(json("""{"note":" Added. "}""")))
+        assertEquals(AgentReply(), AgentReply.from(json("""{"note":" "}""")))
+        assertEquals(AgentReply(), AgentReply.from(json("""{"ok":true}""")))
+    }
+
+    @Test
+    fun bringInRequestsMatchTheDesktopFixtures() {
+        assertEquals(compact(fixture("agent-bring-in-request.json")), encodeRequest(RemoteOperation.Agent(generation, session, 6, AgentRequest.BringIn("header"))))
+        assertEquals(compact(fixture("agent-fit-to-project-request.json")), encodeRequest(RemoteOperation.Agent(generation, session, 7, AgentRequest.FitToProject("header"))))
+        assertEquals(
+            compact(fixture("agent-save-project-changes-request.json")),
+            encodeRequest(RemoteOperation.Agent(generation, session, 8, AgentRequest.SaveProjectChanges("cart", listOf("notes.txt", "src/cart.js")))),
+        )
+        assertNull(validateAgentRequest(AgentRequest.SaveProjectChanges("cart", listOf("notes.txt"))))
+        for (bad in listOf(emptyList(), listOf("/etc/passwd"), listOf("-rf"), listOf("a/../b"), listOf("a\nb"), List(201) { "f$it" })) {
+            assertNotNull(bad.toString(), validateAgentRequest(AgentRequest.SaveProjectChanges("cart", bad)))
+        }
+        assertNotNull(validateAgentRequest(AgentRequest.BringIn("")))
+    }
+
+    @Test
+    fun readsWhatStandsBetweenAnAgentsCopyAndTheProject() {
+        val header = card("header")
+        assertEquals(true, header.toBringIn)
+        assertEquals("clash", header.blocked!!.kind)
+        assertEquals(listOf("src/header.html", "src/site.css"), header.blocked!!.files)
+        assertEquals(listOf("Fix the login page"), header.blocked!!.agents)
+        assertNull(header.blocked!!.question)
+        val cart = card("cart")
+        assertTrue(cart.blocked!!.unsaved)
+        assertEquals(listOf("notes.txt", "src/cart.js"), cart.blocked!!.files)
+        assertTrue(cart.blocked!!.question!!.startsWith("Save these changes in “shop”?"))
+        assertEquals(false, cart.copyNote!!.ok)
+        assertTrue(cart.copyNote!!.text.startsWith("Bringing this work in stopped part way"))
+        val footer = card("footer")
+        assertTrue(footer.behind)
+        assertNull(footer.blocked)
+        val deploy = card("deploy")
+        assertEquals("qwen3-coder" to "Think hard", deploy.model to deploy.thinking)
+        assertNull(deploy.toBringIn)
+        // A stuck agent sends no last words: its reason is the news.
+        assertTrue(deploy.news.startsWith("The AI service sent nothing for 2 minutes"))
+        assertFalse(deploy.newsIsLastWords)
+        assertEquals(NextMessage(9, held = true, text = "From agent 5: run this first\n```sh\nnpm run build\n```"), deploy.next)
+        // An agent in the project itself, and an own copy from an older computer, have none of it.
+        val tests = card("tests")
+        assertEquals(Triple(null, false, null), Triple(tests.toBringIn, tests.behind, tests.blocked))
+        val old = parseAgents(json("""{"agents":[{"id":"a","title":"T","own_copy":true,"state":"finished","label":"Finished","since_ms":1}],"total":1,"needs_you":0,"working":0}"""))!!.agents.single()
+        assertEquals(CopyActions(), copyActions(old))
+        assertNull(old.copyNote)
+        // A blocked this version cannot read is left out alone.
+        val odd = parseAgents(json("""{"agents":[{"id":"a","title":"T","own_copy":true,"to_bring_in":true,"blocked":{"kind":"clash"},"state":"finished","label":"Finished","since_ms":1}],"total":1,"needs_you":0,"working":0}"""))!!.agents.single()
+        assertNull(odd.blocked)
+        assertEquals(true, odd.toBringIn)
+    }
+
+    @Test
+    fun offersOnlyWhatTheComputersWindowWould() {
+        // A clash: bring in, and one button that asks it to fit its work.
+        assertEquals(CopyActions(bringIn = true, fit = "Ask Write the header to fit its work to the project"), copyActions(card("header")))
+        // Behind, with nothing in the way: the same button updates the copy.
+        assertEquals(CopyActions(bringIn = true, fit = "Update this copy from the project"), copyActions(card("footer")))
+        // Unsaved changes the computer showed in full: Save these changes…, behind its question.
+        assertEquals(CopyActions(bringIn = true, save = true), copyActions(card("cart")))
+        // Without the question, saving is done at the computer.
+        val cart = card("cart")
+        assertEquals(CopyActions(bringIn = true, saveAtComputer = true), copyActions(cart.copy(blocked = cart.blocked!!.copy(question = null))))
+        assertEquals(CopyActions(bringIn = true, saveAtComputer = true), copyActions(cart.copy(blocked = cart.blocked!!.copy(files = listOf("../x")))))
+        // Nothing for the agent's own work while it works or waits for the person: the computer
+        // would refuse it then. Saving is about the project folder, so it stays, as on iPhone.
+        for (state in listOf(AgentState.Working, AgentState.NeedsYou)) {
+            assertEquals(CopyActions(), copyActions(card("header").copy(state = state)))
+            assertEquals(CopyActions(), copyActions(card("footer").copy(state = state)))
+            assertEquals(CopyActions(save = true), copyActions(card("cart").copy(state = state)))
+            assertEquals(CopyActions(), copyActions(card("footer").copy(state = state, toBringIn = false, behind = false)))
+        }
+        assertEquals(CopyActions(), copyActions(card("search")))
+        // In the project itself: nothing. All its work is in: removing the copy is at the computer.
+        assertEquals(CopyActions(), copyActions(card("tests")))
+        assertEquals(CopyActions(removeAtComputer = true), copyActions(card("header").copy(toBringIn = false, blocked = null)))
+        assertEquals(CopyActions(fit = "Update this copy from the project"), copyActions(card("footer").copy(toBringIn = false)))
+        assertEquals("To remove its own copy, use your computer.", REMOVE_COPY_AT_COMPUTER)
+        assertEquals("Save the project's changes?", SAVE_QUESTION_TITLE)
+        // The result line is shown, but not twice when it is the reason itself.
+        assertEquals(card("cart").copyNote, copyNoteShown(card("cart")))
+        assertNull(copyNoteShown(card("header")))
+        assertNotNull(copyNoteShown(card("header").copy(blocked = null)))
+        assertEquals("Bring into project", BRING_IN)
+        assertEquals("Save these changes…", SAVE_CHANGES_ASK)
+        assertEquals("Save these changes", SAVE_CHANGES)
+        assertEquals("Files (2)", filesHeading(2))
+        assertEquals(
+            card("header").blocked!!.words + " Files: src/header.html, src/site.css.",
+            blockedSpoken(card("header").blocked!!),
+        )
     }
 
     private fun notificationsOperation(): JsonObject = json(fixture("notifications-request.json"))["operation"]!!.jsonObject
@@ -171,17 +309,17 @@ class AgentsTest {
 
     @Test
     fun readsTheBoard() {
-        assertEquals(listOf("login", "prices", "tests", "search"), board.agents.map { it.id })
-        assertEquals(Triple(4L, 2L, 1L), Triple(board.total, board.needsYou, board.working))
+        assertEquals(listOf("login", "prices", "deploy", "footer", "cart", "header", "tests", "search"), board.agents.map { it.id })
+        assertEquals(Triple(8L, 2L, 1L), Triple(board.total, board.needsYou, board.working))
         val login = board.agents[0]
         assertEquals("Needs you", login.label)
         assertEquals(AgentAsk.Step("npm install", "Run npm install", null), login.asks.single())
         assertTrue(login.ownCopy)
         assertNull(login.plan)
-        val question = (board.agents[1].asks.single() as AgentAsk.Question).questions.single()
+        val question = (card("prices").asks.single() as AgentAsk.Question).questions.single()
         assertEquals("Which currency should prices use?", question.question)
         assertEquals(listOf("Dirham", "Dollar"), question.options.map { it.label })
-        assertEquals(1L to 2L, board.agents[3].plan)
+        assertEquals(1L to 2L, card("search").plan)
         assertEquals(listOf(null, "claude", "codex"), board.helpers.map { it.id })
         assertEquals(AgentProject("/home/me/shop", "shop", false, canCopy = true), board.projects.single())
         assertNull(parseAgents(json("""{"agents":"none"}""")))
@@ -353,7 +491,10 @@ class AgentsTest {
     @Test
     fun putsThoseWhoNeedThePersonFirst() {
         assertEquals(
-            listOf(AgentGroup.NeedsYou to listOf("login", "prices"), AgentGroup.Working to listOf("search"), AgentGroup.Finished to listOf("tests")),
+            listOf(
+                AgentGroup.NeedsYou to listOf("login", "prices"), AgentGroup.Working to listOf("search"), AgentGroup.Stuck to listOf("deploy"),
+                AgentGroup.Finished to listOf("footer", "cart", "header", "tests"),
+            ),
             groupAgents(board.agents).map { (group, agents) -> group to agents.map { it.id } },
         )
         assertEquals("2 need you · 1 working", agentsSummary(board))
@@ -396,21 +537,27 @@ class AgentsTest {
         // Without a goal the page is exactly as before.
         val plain = board.copy(agents = board.agents.map { it.copy(feature = null) })
         assertEquals(
-            listOf("Needs you · 2" to listOf("login", "prices"), "Working · 1" to listOf("search"), "Finished · 1" to listOf("tests")),
+            listOf(
+                "Needs you · 2" to listOf("login", "prices"), "Working · 1" to listOf("search"), "Couldn’t finish · 1" to listOf("deploy"),
+                "Finished · 4" to listOf("footer", "cart", "header", "tests"),
+            ),
             agentSections(plain.agents).map { it.title to it.agents.map(AgentCard::id) },
         )
         assertEquals(
-            listOf("Goal: Let people find things in the shop" to listOf("search"), "Needs you · 2" to listOf("login", "prices"), "Finished · 1" to listOf("tests")),
+            listOf(
+                "Goal: Let people find things in the shop" to listOf("search"), "Needs you · 2" to listOf("login", "prices"),
+                "Couldn’t finish · 1" to listOf("deploy"), "Finished · 4" to listOf("footer", "cart", "header", "tests"),
+            ),
             agentSections(board.agents).map { it.title to it.agents.map(AgentCard::id) },
         )
         // Two goals keep the computer's order; inside one, who needs the person comes first.
         val shop = AgentFeature("shop", "Open the shop")
         val blog = AgentFeature("blog", "Start a blog")
         val agents = listOf(
-            board.agents[2].copy(id = "w1", feature = blog),
-            board.agents[3].copy(id = "w2", feature = shop),
+            card("tests").copy(id = "w1", feature = blog),
+            card("search").copy(id = "w2", feature = shop),
             board.agents[0].copy(id = "n1", feature = shop),
-            board.agents[2].copy(id = "f1"),
+            card("tests").copy(id = "f1"),
         )
         assertEquals(
             listOf("Goal: Start a blog" to listOf("w1"), "Goal: Open the shop" to listOf("n1", "w2"), "Finished · 1" to listOf("f1")),
@@ -468,7 +615,7 @@ class AgentsTest {
 
     @Test
     fun showsWhenAnAgentLastDidSomething() {
-        val search = board.agents[3]
+        val search = card("search")
         assertEquals(1765340480000, search.lastActiveMs)
         val now = 1765340240000 + 10 * 60_000
         // Working and waiting: how long it has been in that state.
@@ -502,7 +649,7 @@ class AgentsTest {
         assertNull(openAgentLine(board, "someone else"))
         assertNull(openAgentLine(board, null))
         assertNull(openAgentLine(null, "search"))
-        assertEquals("Agent 3, Search box", spoken(board.agents[3]))
+        assertEquals("Agent 3, Search box", spoken(card("search")))
     }
 
     /**
@@ -633,7 +780,7 @@ class AgentsTest {
 
     @Test
     fun aWorkingAgentsSentLineOutlivesWhatItSaysBetweenSteps() {
-        val working = board.agents[3].copy(state = AgentState.Working, steps = 4, lastWords = "Looking at the page")
+        val working = card("search").copy(state = AgentState.Working, steps = 4, lastWords = "Looking at the page")
         val note = sentTo(working, "also add tests")
         assertEquals("Sent: “also add tests”. It reads this when its current step ends.", note.note)
         // It says something new before its next step: the message still waits.
@@ -698,7 +845,7 @@ class AgentsTest {
         assertEquals(sent.copy(refused = "This folder has nothing saved to copy yet."), center.drafts.value.form)
         assertEquals(emptyList<FailedStart>(), center.drafts.value.failed)
         // A half-written message, and the line a sent one leaves.
-        val search = center.state.value.board!!.agents[3]
+        val search = center.state.value.board!!.agents.single { it.id == "search" }
         center.message(search.id, "also add")
         assertEquals("also add", center.drafts.value.messages[search.id])
         center.sent(search, "also add tests")
@@ -743,7 +890,7 @@ class AgentsTest {
         val result = center.act(desktop.client(), AgentRequest.Answer("login", "npm install", true))
         assertEquals("That was already answered.", (result as Outcome.Failed).message)
         assertEquals(1, desktop.requests.count { it == "agent" })
-        assertEquals(4, center.state.value.board!!.agents.size)
+        assertEquals(8, center.state.value.board!!.agents.size)
     }
 
     @Test
@@ -767,7 +914,7 @@ class AgentsTest {
         // A new connection may be to an updated computer.
         center.poll(desktop.also { it.onRead = desktop().onRead }.client())
         assertFalse(center.state.value.agentsTooOld)
-        assertEquals(4, center.state.value.board!!.agents.size)
+        assertEquals(8, center.state.value.board!!.agents.size)
     }
 
     @Test

@@ -17,6 +17,8 @@ import ai.sovra.remote.data.startMark
 import ai.sovra.remote.protocol.AgentAsk
 import ai.sovra.remote.protocol.AgentBoard
 import ai.sovra.remote.protocol.AgentCard
+import ai.sovra.remote.protocol.Blocked
+import ai.sovra.remote.protocol.AgentReply
 import ai.sovra.remote.protocol.AgentRequest
 import ai.sovra.remote.protocol.AgentState
 import ai.sovra.remote.protocol.AskQuestion
@@ -73,13 +75,12 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.foundation.layout.wrapContentHeight
 
 /** "just now", "5 min", "2 h", "3 days": how long ago, in as few words as a card has room for. */
 fun ago(thenMs: Long, nowMs: Long): String {
@@ -291,13 +292,15 @@ private fun Agent(store: RemoteStore, agent: AgentCard, kept: String?, sent: Str
     var writing by remember(agent.id) { mutableStateOf(kept != null) }
     var draft by remember(agent.id) { mutableStateOf(kept.orEmpty()) }
     var stopping by rememberSaveable(agent.id) { mutableStateOf(false) }
+    var saving by rememberSaveable(agent.id) { mutableStateOf(false) }
+    val copy = copyActions(agent)
     val who = spoken(agent)
     val enabled = live && !sending
-    val ask: (AgentRequest, () -> Unit) -> Unit = { request, then ->
+    val ask: (AgentRequest, (AgentReply) -> Unit) -> Unit = { request, then ->
         sending = true
         store.launch {
-            val done = try { store.agent(request) } finally { sending = false }
-            if (done) then()
+            val reply = try { store.agentReply(request) } finally { sending = false }
+            if (reply != null) then(reply)
         }
     }
     // A slip beside Open and Message must not end a running agent: Stop asks first, as on iPhone.
@@ -309,12 +312,29 @@ private fun Agent(store: RemoteStore, agent: AgentCard, kept: String?, sent: Str
         confirmButton = { SButton("Stop", { stopping = false; ask(AgentRequest.Stop(agent.id)) {} }, variant = ButtonVariant.Danger, hint = "Stop ${agent.title} now", says = "Stop $who") },
         dismissButton = { SButton("Cancel", { stopping = false }, variant = ButtonVariant.Ghost, says = "Cancel, keep $who going") },
     )
+    // Saving changes the project's own history, so it asks first, in the computer's own words,
+    // which list every file. Only the confirm button sends, and only the files it showed.
+    val blocked = agent.blocked
+    val question = blocked?.question
+    if (saving && copy.save && question != null) AlertDialog(
+        onDismissRequest = { saving = false },
+        title = { SText(SAVE_QUESTION_TITLE, style = Type.sectionTitle) },
+        text = { Column(Modifier.verticalScroll(rememberScrollState())) { SText(question) } },
+        confirmButton = {
+            SButton(
+                SAVE_CHANGES,
+                { saving = false; ask(AgentRequest.SaveProjectChanges(agent.id, blocked.files)) {} },
+                variant = ButtonVariant.Primary, hint = "Saves exactly these files on your computer", says = "$SAVE_CHANGES for $who",
+            )
+        },
+        dismissButton = { SButton("Cancel", { saving = false }, variant = ButtonVariant.Ghost, hint = "Nothing is saved") },
+    )
     Card(if (focused) Modifier.border(2.dp, p.ring, shape) else Modifier) {
         Column(verticalArrangement = Arrangement.spacedBy(Space.compact)) {
             // A heading, so a screen reader can jump from agent to agent.
             SText(numbered(agent), Modifier.semantics { contentDescription = who; heading() }, style = Type.label, maxLines = 3)
             SText(
-                listOfNotNull(agent.project.ifEmpty { null }, agent.branch, agent.helper.ifEmpty { null }, agent.model, if (agent.ownCopy) "own copy" else null).joinToString(" · "),
+                listOfNotNull(agent.project.ifEmpty { null }, agent.branch, agent.helper.ifEmpty { null }, agent.model, agent.thinking, if (agent.ownCopy) "own copy" else null).joinToString(" · "),
                 style = Type.caption, tone = TextTone.Secondary, maxLines = 2,
             )
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.snug)) {
@@ -326,7 +346,9 @@ private fun Agent(store: RemoteStore, agent: AgentCard, kept: String?, sent: Str
         // An ask says the same thing in full below.
         if (agent.asks.isEmpty() && agent.news.isNotBlank()) {
             // What the agent wrote is Markdown; what Sovra says it is doing is plain words.
-            if (agent.newsIsLastWords) FoldedMarkdown(agent.news, agent.title) else SText(agent.news, maxLines = 6)
+            // An agent that could not finish says why in the danger colour.
+            if (agent.newsIsLastWords) MarkdownBox(agent.news, "What $who said last")
+            else SText(agent.news, tone = if (agent.state == AgentState.Stuck) TextTone.Danger else TextTone.Primary, maxLines = 6)
         }
         val facts = listOfNotNull(
             agent.plan?.let { (done, total) -> "Step $done of $total done" },
@@ -344,14 +366,31 @@ private fun Agent(store: RemoteStore, agent: AgentCard, kept: String?, sent: Str
                 style = Type.caption, tone = TextTone.Warning,
             )
         }
-        waitingLine(agent)?.let { SText(it, style = Type.caption, tone = TextTone.Secondary) }
+        waitingLine(agent)?.let { counts ->
+            Row(
+                Modifier.semantics(mergeDescendants = true) { contentDescription = counts.replace(" · ", ", ") },
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.snug),
+            ) {
+                SIcon(SovraIcons.Stack, null, tint = if (agent.held > 0) p.warning else p.link, size = 14.dp)
+                SText(counts, Modifier.weight(1f), style = Type.caption, tone = TextTone.Secondary)
+            }
+        }
         agent.next?.let { next ->
-            Column(verticalArrangement = Arrangement.spacedBy(Space.snug)) {
-                if (next.held) SText(HELD_FOR_YOU, style = Type.caption, tone = TextTone.Warning)
-                WaitingMessage(next.text)
+            val box = RoundedCornerShape(Radius.button)
+            val about = if (next.held) "$HELD_FOR_YOU to $who" else "$NEXT_MESSAGE to $who"
+            Column(
+                Modifier.fillMaxWidth().clip(box).background(p.canvas).border(1.dp, if (next.held) p.warning else p.border, box).padding(Space.small),
+                verticalArrangement = Arrangement.spacedBy(Space.small),
+            ) {
+                SText(if (next.held) HELD_FOR_YOU else NEXT_MESSAGE, Modifier.semantics { heading() }, style = Type.caption, tone = if (next.held) TextTone.Warning else TextTone.Secondary)
+                MarkdownBox(next.text, about)
                 SButton(
-                    SEND_NOW, { ask(AgentRequest.SendWaiting(agent.id, next.id)) {} }, enabled = enabled,
-                    hint = "Send this message to ${agent.title} now", says = "$SEND_NOW, $who",
+                    SEND_NOW,
+                    // Kept as sent, so the card says it went, as after Message.
+                    { ask(AgentRequest.SendWaiting(agent.id, next.id)) { reply -> store.agents.sent(agent, spokenMarkdown(next.text), reply) } },
+                    variant = ButtonVariant.Primary, compact = true, enabled = enabled,
+                    hint = if (agent.state == AgentState.Working) "It reads this at its next step" else "It starts on this now",
+                    says = "$SEND_NOW, to $who",
                 )
             }
         }
@@ -375,11 +414,29 @@ private fun Agent(store: RemoteStore, agent: AgentCard, kept: String?, sent: Str
                     {
                         val text = draft.trim()
                         // The agent as it was when Send was pressed: the answer can come after it has moved on.
-                        ask(AgentRequest.Send(agent.id, text)) { store.agents.sent(agent, text); draft = ""; writing = false }
+                        ask(AgentRequest.Send(agent.id, text)) { reply -> store.agents.sent(agent, text, reply); draft = ""; writing = false }
                     },
                     variant = ButtonVariant.Primary, enabled = enabled && draft.isNotBlank(), says = "Send to $who",
                 )
                 SButton("Cancel", { writing = false; store.agents.message(agent.id, null) }, variant = ButtonVariant.Ghost, says = "Cancel the message to $who")
+            }
+        }
+        agent.blocked?.takeIf { agent.toBringIn != null }?.let { BlockedWork(it) }
+        if (copy.saveAtComputer) SText(SAVE_AT_COMPUTER, style = Type.caption, tone = TextTone.Secondary)
+        if (copy.removeAtComputer) SText(REMOVE_COPY_AT_COMPUTER, style = Type.caption, tone = TextTone.Muted)
+        if (copy.bringIn || copy.fit != null || copy.save) FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.small), verticalArrangement = Arrangement.spacedBy(Space.small)) {
+            if (copy.bringIn) SButton(
+                BRING_IN, { ask(AgentRequest.BringIn(agent.id)) {} }, variant = ButtonVariant.Primary, enabled = enabled,
+                hint = "Adds its work to the project. Nothing changes if it does not fit", says = "$BRING_IN, $who",
+            )
+            copy.fit?.let { label -> SButton(label, { ask(AgentRequest.FitToProject(agent.id)) {} }, enabled = enabled, hint = "Sends it Sovra's request; it works on it like any other") }
+            if (copy.save) SButton(SAVE_CHANGES_ASK, { saving = true }, enabled = enabled, hint = "Shows what would be saved and asks first", says = "$SAVE_CHANGES_ASK, $who")
+        }
+        // How the last try went, said when it changes, as a sent message is.
+        copyNoteShown(agent)?.let { note ->
+            Row(Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.snug)) {
+                SIcon(if (note.ok) SovraIcons.Check else SovraIcons.Alert, null, tint = if (note.ok) p.success else p.warning, size = 16.dp)
+                SText(note.text, Modifier.weight(1f), style = Type.caption, tone = if (note.ok) TextTone.Success else TextTone.Warning)
             }
         }
         // The card looks the same after a message went, so it says so itself.
@@ -393,7 +450,7 @@ private fun Agent(store: RemoteStore, agent: AgentCard, kept: String?, sent: Str
             // Open shows the agent in Sovra's window. While that is closed the button stays in its
             // place and says why it waits; everything else here does not need the window.
             SButton(
-                "Open", { ask(AgentRequest.Open(agent.id), onOpened) }, enabled = enabled && !windowClosed,
+                "Open", { ask(AgentRequest.Open(agent.id)) { onOpened() } }, enabled = enabled && !windowClosed,
                 hint = "Open ${agent.title} on your computer and here", whyNot = if (windowClosed) OPEN_NEEDS_WINDOW else null,
             )
             if (!writing) SButton("Message", { writing = true; store.agents.message(agent.id, draft) }, enabled = enabled, hint = "Write to ${agent.title}")
@@ -407,53 +464,54 @@ private fun Agent(store: RemoteStore, agent: AgentCard, kept: String?, sent: Str
     }
 }
 
-/** How tall what an agent wrote may be on its card before it folds. */
-private val FOLDED_HEIGHT = 160.dp
-
-/** How tall a waiting message's box may be before it scrolls. */
-private val WAITING_HEIGHT = 200.dp
-
-/** What an agent wrote, as Markdown, folded to a few lines with Show more when it is longer. */
+/** Why an agent's work was not brought in, and the files in the way, which open on a tap. */
 @Composable
-private fun FoldedMarkdown(text: String, title: String) {
-    var open by rememberSaveable(text) { mutableStateOf(false) }
-    var tall by remember(text) { mutableStateOf(false) }
-    val limit = with(LocalDensity.current) { FOLDED_HEIGHT.roundToPx() }
-    val said = remember(text) { spokenMarkdown(text) }
-    Column(verticalArrangement = Arrangement.spacedBy(Space.snug)) {
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .then(if (open) Modifier else Modifier.heightIn(max = FOLDED_HEIGHT).clipToBounds())
-                // Heard as words, without the marks; folded or not, the whole text is read.
-                .clearAndSetSemantics { contentDescription = said },
-        ) {
-            Box(Modifier.fillMaxWidth().wrapContentHeight(Alignment.Top, unbounded = true).onSizeChanged { tall = it.height > limit }) { Markdown(text) }
+private fun BlockedWork(blocked: Blocked) {
+    var open by rememberSaveable(blocked.words) { mutableStateOf(false) }
+    val said = remember(blocked) { blockedSpoken(blocked) }
+    Column(verticalArrangement = Arrangement.spacedBy(Space.compact)) {
+        SText(blocked.words, Modifier.semantics { contentDescription = said }, style = Type.caption, tone = TextTone.Warning)
+        if (blocked.files.isNotEmpty()) {
+            val heading = filesHeading(blocked.files.size)
+            SButton(
+                heading, { open = !open }, Modifier.semantics { stateDescription = if (open) "Shown" else "Hidden" },
+                variant = ButtonVariant.Ghost, compact = true, hint = if (open) "Hides the files" else "Shows every file",
+            )
+            // Full paths, wrapped, never cut.
+            if (open) Column(verticalArrangement = Arrangement.spacedBy(Space.compact)) {
+                blocked.files.forEach { SText(it, style = Type.caption.copy(fontFamily = FontFamily.Monospace)) }
+            }
         }
-        if (tall) SButton(
-            if (open) "Show less" else "Show more", { open = !open }, variant = ButtonVariant.Ghost, compact = true,
-            hint = if (open) "Fold what ${title} wrote" else "Show all that ${title} wrote",
-        )
     }
 }
 
-/** A message waiting to go to an agent, in full: it scrolls in its own box when it is long. */
+/** How tall long words start, before Show more opens them. Grows with the text size. */
+private val SHUT_HEIGHT = 150.dp
+
+/**
+ * What an agent wrote, as Markdown. Long words start in a box of a few lines that scrolls,
+ * with Show more to open all of it. A screen reader hears the words without the marks.
+ *
+ * @param about what the words are, said before them.
+ */
 @Composable
-private fun WaitingMessage(text: String) {
-    val p = LocalPalette.current
-    val shape = RoundedCornerShape(Radius.button)
+private fun MarkdownBox(text: String, about: String) {
+    var open by rememberSaveable(text) { mutableStateOf(false) }
+    val long = remember(text) { needsShowMore(text) }
     val said = remember(text) { spokenMarkdown(text) }
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .heightIn(max = WAITING_HEIGHT)
-            .clip(shape)
-            .background(p.surface)
-            .border(1.dp, p.border, shape)
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-    ) {
-        Box(Modifier.clearAndSetSemantics { contentDescription = "Waiting message: $said" }) { Markdown(text) }
+    val shut = SHUT_HEIGHT * LocalDensity.current.fontScale
+    Column(verticalArrangement = Arrangement.spacedBy(Space.compact)) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .then(if (long && !open) Modifier.heightIn(max = shut).verticalScroll(rememberScrollState()) else Modifier),
+        ) {
+            Box(Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = "$about: $said" }) { Markdown(text) }
+        }
+        if (long) {
+            val label = if (open) "Show less" else "Show more"
+            SButton(label, { open = !open }, variant = ButtonVariant.Ghost, compact = true, says = "$label, $about")
+        }
     }
 }
 
