@@ -305,7 +305,7 @@ The computer saves a found document as a file artifact and chat attachment with 
 The phone never shows a picture of the computer. Every screen is rebuilt from the desktop's
 Inspect snapshot: each element's label, role, state and bounds.
 
-- **Chat** reads the conversation's labelled messages and sends through Sovra's own chat box.
+- Tapping **Chat** starts a fresh conversation through the computer’s New chat button. Restoring a tab or selecting a history row keeps its conversation. **Chat** reads the conversation's labelled messages and sends through Sovra's own chat box.
   Typing `/` offers the enabled skills from the paired computer.
 - **Chats** and **Skills** list Sovra's sidebar chats and its `/` skills.
 - **More** lists Sovra's sidebar pages. Whatever page is open there, or one a `/` command

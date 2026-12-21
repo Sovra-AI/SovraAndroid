@@ -112,6 +112,21 @@ suspend fun openConversation(client: RemoteClient, title: String): Outcome<Unit>
     return fail(ErrorCode.InvalidRequest, "Could not open that chat from your computer’s current screen. Show its chat history and try again.")
 }
 
+/** A deliberate tap on the Chat bubble or New chat starts one fresh conversation. */
+suspend fun startFreshChat(client: RemoteClient): Outcome<Delivered> {
+    var view = openChatPage(client).orReturn { return it }
+    if (findNavigation(view, NEW_CHAT_LABEL) == null) {
+        val expand = findNavigation(view, "Expand sidebar and chat history")
+        if (expand != null) {
+            client.act(Intent.Click(expand.ref())).orReturn { return it }
+            view = client.inspect().orReturn { return it }
+        }
+    }
+    val button = findNavigation(view, NEW_CHAT_LABEL)
+        ?: return fail(ErrorCode.InvalidRequest, "Could not start a new chat on your computer.")
+    return client.act(Intent.Click(button.ref()))
+}
+
 /** Show Sovra's chat (the conversation and its chat box) if another page is open. */
 suspend fun openChatPage(client: RemoteClient): Outcome<InspectResult> {
     for (attempt in 0..MAX_CHAT_SCROLLS) {

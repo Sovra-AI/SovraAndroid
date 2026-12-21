@@ -79,9 +79,12 @@ class HistoryNavigationMcpTest {
             showRows()
             if (reviews) {
                 records("launch")
+                desktop.element("new", "Start a fresh conversation", "Button", 20.0)
                 desktop.onRead = { query ->
                     when (query["kind"]?.jsonPrimitive?.content) {
-                        "messages" -> {
+                        "messages" -> if (desktop.chatSession == "fresh") {
+                            Json.parseToJsonElement("""{"chat":"fresh","messages":[],"approvals":[]}""").jsonObject
+                        } else {
                             val cards = when (decisions.size) {
                                 0 -> """{"id":"renew:a","command":"WhatsApp message","reason":"Meet at noon?","choices":[{"id":"allow_once","label":"Review again"}]}"""
                                 1 -> """{"id":"send:b","command":"WhatsApp message","reason":"Meet at noon?","choices":[{"id":"allow_once","label":"Send"},{"id":"deny","label":"Cancel"}]}"""
@@ -102,6 +105,10 @@ class HistoryNavigationMcpTest {
                 if (input.action == "type" && input.text == "/" && desktop.elements.none { it.target == "find" }) {
                     repeat(8) { desktop.element("match$it", "/match-$it. Find a matching item.", "Button") }
                     desktop.element("find", "/find-and-open. Read a connected file. <filename>", "Button")
+                }
+                if (reviews && input.target == "new") {
+                    records("fresh")
+                    desktop.elements.removeAll { it.target == "reply" }
                 }
                 if (research && input.key == "enter") showResearch(0)
                 if (input.target == "expand") showRows()
@@ -128,6 +135,8 @@ class HistoryNavigationMcpTest {
             if (reviews) {
                 signal("ready")
                 waitFor("finished")
+                assertEquals(1, desktop.delivered.count { it.target == "new" })
+                assertEquals("fresh", desktop.chatSession)
                 assertEquals(listOf("launch/renew:a/allow_once", "launch/send:b/allow_once"), decisions)
                 compose.onNodeWithText("Meet at noon?").assertDoesNotExist()
                 return

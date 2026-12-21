@@ -289,6 +289,16 @@ class ReadersTest {
     }
 
     @Test
+    fun freshChatExpandsCollapsedSidebarAndStartsOnlyOnce() = runTest {
+        val desktop = FakeDesktop()
+        desktop.element("composer", "Message Sovra", "MultilineTextInput", 700.0)
+        desktop.element("expand", "Expand sidebar and chat history", "Button", 10.0)
+        desktop.onDeliver = { if (it.target == "expand") desktop.element("new", NEW_CHAT_LABEL, "Button", 90.0) }
+        assertTrue(startFreshChat(desktop.client()) is Outcome.Ok)
+        assertEquals(listOf(Input("click", "expand"), Input("click", "new")), desktop.delivered)
+    }
+
+    @Test
     fun bringsUpChatOnlyWhenAnotherPageIsShowing() = runTest {
         val desktop = FakeDesktop()
         desktop.element("nav-chat", "Chat", "Button", 120.0)

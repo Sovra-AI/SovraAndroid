@@ -27,13 +27,9 @@ import ai.sovra.remote.notify.NoticeLink
 import ai.sovra.remote.notify.PhoneNotifier
 import ai.sovra.remote.notify.waitingForYou
 import ai.sovra.remote.protocol.AgentBoard
-import ai.sovra.remote.protocol.ErrorCode
 import ai.sovra.remote.protocol.Intent
-import ai.sovra.remote.protocol.NEW_CHAT_LABEL
-import ai.sovra.remote.protocol.Outcome
 import ai.sovra.remote.protocol.Skill
 import ai.sovra.remote.protocol.UiElement
-import ai.sovra.remote.protocol.fail
 import ai.sovra.remote.protocol.findComposer
 import ai.sovra.remote.protocol.moreChats
 import ai.sovra.remote.protocol.openChatPage
@@ -41,6 +37,7 @@ import ai.sovra.remote.protocol.openConversation
 import ai.sovra.remote.protocol.ref
 import ai.sovra.remote.protocol.searchChats
 import ai.sovra.remote.protocol.showsCode
+import ai.sovra.remote.protocol.startFreshChat
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -304,6 +301,7 @@ fun RemoteScreen(
 
     // The Chat tab always shows Sovra's chat: bring it up on the computer when another page
     // is open. Once per visit, so a failure is reported instead of retried in a loop.
+    var startingChat by remember { mutableStateOf(false) }
     var tried by remember { mutableStateOf(false) }
     LaunchedEffect(tab, over, live, hasComposer, state.working, follow) {
         if (tab != Tab.Chat || over != null || hasComposer || follow) {
@@ -311,7 +309,7 @@ fun RemoteScreen(
             return@LaunchedEffect
         }
         // A `/` command that opens a page (Models, Schedules…) leaves the chat on purpose.
-        if (!live || state.working || tried || System.currentTimeMillis() - skillSentAt < SKILL_PAGE_GRACE_MS) return@LaunchedEffect
+        if (!live || startingChat || state.working || tried || System.currentTimeMillis() - skillSentAt < SKILL_PAGE_GRACE_MS) return@LaunchedEffect
         tried = true
         store.perform { openChatPage(it) }
     }
@@ -334,23 +332,28 @@ fun RemoteScreen(
     val busy = !live || state.working
     val scroll: (UiElement, Int) -> Unit = { element, lines -> store.launch { store.act(Intent.Scroll(element.ref(), lines)) } }
     val newChat: () -> Unit = {
-        tab = Tab.Chat
-        store.launch {
-            store.perform { client ->
-                when (val page = openChatPage(client)) {
-                    is Outcome.Failed -> page
-                    is Outcome.Ok -> {
-                        val button = page.value.elements.firstOrNull { it.visible && it.label == NEW_CHAT_LABEL }
-                        if (button == null) fail(ErrorCode.InvalidRequest, "Could not start a new chat on your computer.")
-                        else client.act(Intent.Click(button.ref()))
-                    }
+        if (!busy && !startingChat) {
+            startingChat = true
+            tab = Tab.Chat
+            store.launch {
+                try {
+                    store.perform { startFreshChat(it) }
+                } finally {
+                    startingChat = false
                 }
             }
         }
     }
 
     val keyboard = WindowInsets.isImeVisible
-    val select: (Tab) -> Unit = { tab = it; over = null; focus = null; forgetAgents() }
+    // Only deliberate navigation taps start a chat. Restoring a tab or selecting
+    // a saved conversation must keep its session and its unfinished draft.
+    val select: (Tab) -> Unit = { destination ->
+        over = null
+        focus = null
+        forgetAgents()
+        if (destination == Tab.Chat && live) newChat() else tab = destination
+    }
     val close: () -> Unit = { over = null; focus = null; forgetAgents() }
     val shownTab = tab
     val openSavedChat: (String) -> Unit = { title ->
@@ -405,7 +408,7 @@ fun RemoteScreen(
                             },
                             working = state.working,
                             onNewChat = if (live && over == null && (tab == Tab.Chat || tab == Tab.Chats)) newChat else null,
-                            newChatEnabled = !busy,
+                            newChatEnabled = !busy && !startingChat,
                             onSettings = onSettings,
                             // Agents are a tap away from every page, not only from Code.
                             // Not on the connection page: nothing there could be read or asked.

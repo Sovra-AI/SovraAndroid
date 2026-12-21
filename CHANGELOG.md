@@ -8,6 +8,7 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ## [Unreleased]
 
+- Tap the **Chat** bubble to start a fresh conversation. **Chats** still opens saved conversations.
 - Review WhatsApp or Telegram drafts in Chat. **Review again** reopens an expired draft without sending it.
 - When a chat is waiting to run a command, Chat shows the same Allow once, Always allow and Don't allow choices as the computer. Always allow appears only when the computer offers it. Choosing one answers that card.
 

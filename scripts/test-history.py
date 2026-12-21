@@ -19,9 +19,12 @@ ROOT = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser()
 parser.add_argument("--research", action="store_true", help="Follow team updates across repeated outages with an unsent draft")
 parser.add_argument("--reviews", action="store_true", help="Check a report and review a draft against a fake desktop")
+parser.add_argument("--compact", action="store_true", help="Retap the active Chat tab at 320 dp with --reviews")
 parser.add_argument("--tablet", action="store_true", help="Exercise history beside Chat and resize the real window")
 parser.add_argument("--font-scale", type=float, choices=[1.0, 2.0], default=1.0)
 args = parser.parse_args()
+if args.compact and (not args.reviews or args.tablet):
+    parser.error("--compact requires --reviews on a phone")
 OUT = ROOT / "build" / "history-mcp" / secrets.token_hex(6)
 OUT.mkdir(parents=True)
 SDK = Path(os.environ.get("ANDROID_HOME", Path.home() / "Library/Android/sdk"))
@@ -192,6 +195,17 @@ try:
             snapshot("review")
             wait(lambda: click("Send"), "Send missing")
             wait(lambda: not visible("Meet at noon?") and visible("Report with sources"), "Draft not consumed")
+            if args.compact:
+                adb("shell", "wm", "density", "320")
+                adb("shell", "wm", "size", "640x1280")
+                wait(lambda: "window 640×1280" in inspect()[0] and visible("Report with sources"), "Compact chat missing")
+                snapshot("compact")
+            else:
+                wait(lambda: click("Chats"), "History tab missing")
+                wait(lambda: visible("Plan the launch"), "Saved conversation missing")
+            wait(lambda: click("Chat"), "Chat bubble missing")
+            wait(lambda: visible("What can Sovra do for you?") and visible("Message to Sovra") and not visible("Report with sources"), "Chat did not open a fresh conversation")
+            snapshot("fresh-chat")
             signal("finished")
             process.wait(timeout=90)
             if process.returncode != 0 or "OK (1 test)" not in (OUT / "test.log").read_text():

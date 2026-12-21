@@ -128,7 +128,7 @@ through two more outages. Check the initial “Sovra is thinking…” message, 
 update, and the end of a long answer. The test types an unsent follow-up, checks the draft
 after each reconnect and verifies that only the original request reached the computer.
 The standard run checks the file skill picker in place of this extra journey.
-Use `--reviews` to verify a saved report and reopen a draft. The fake computer checks that **Review again** and **Send** each arrive once.
+Use `--reviews` to verify a saved report and reopen a draft. The fake computer checks that **Review again** and **Send** each arrive once. Then open **Chats**, tap **Chat**, and check that the empty composer appears after one New chat action. Use `--reviews --compact` to tap the already selected **Chat** bubble at 320 dp wide.
 
 Add `--tablet` to start with history beside Chat, search records without changing the
 computer, resize the real window down to phone width and back, and check the unfinished
