@@ -21,6 +21,7 @@ import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -38,6 +39,7 @@ class HistoryNavigationMcpTest {
     fun opensRememberedHistoryAndShowsFailures() {
         assumeTrue(InstrumentationRegistry.getArguments().getString("history-mcp") == "true")
         val adaptive = InstrumentationRegistry.getArguments().getString("adaptive-history") == "true"
+        val research = InstrumentationRegistry.getArguments().getString("research") == "true"
         val activity = compose.activity
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val folder = File(context.filesDir, "history-mcp").apply { mkdirs() }
@@ -58,6 +60,18 @@ class HistoryNavigationMcpTest {
             desktop.replace(answer, answer.copy(bounds = Bounds(250.0, 400.0, 600.0, 60.0)))
             desktop.element("composer", "Message Sovra", "MultilineTextInput", 700.0)
         }
+        fun showResearch(step: Int) {
+            showRows(if (step == 0) "Starting the launch review." else "The team is comparing the launch options.")
+            desktop.element("stop", "Stop generating", "Button", 710.0)
+            if (step == 0) return // Stop arrived before the first status.
+            val status = desktop.element("progress", if (step == 1) "Checking sources…" else "Comparing estimates…", "Status", 500.0)
+            desktop.replace(status, status.copy(bounds = Bounds(250.0, 500.0, 600.0, 60.0)))
+            val team = if (step == 1) "Reading project notes" else "Reviewed 12 estimates"
+            desktop.liveTeam = Json.parseToJsonElement(
+                """{"message_id":"team","activity_cards":[{"title":"Launch research","status":"$step of 2 checks","rows":[
+                    {"title":"Researcher","state":"$team"},{"title":"Reviewer","state":"Comparing plans"}]}]}"""
+            ).jsonObject
+        }
         runBlocking(Dispatchers.Main) {
             showRows()
             if (adaptive) records("current")
@@ -66,6 +80,7 @@ class HistoryNavigationMcpTest {
                     repeat(8) { desktop.element("match$it", "/match-$it. Find a matching item.", "Button") }
                     desktop.element("find", "/find-and-open. Read a connected file. <filename>", "Button")
                 }
+                if (research && input.key == "enter") showResearch(0)
                 if (input.target == "expand") showRows()
                 if (input.target == "c1") {
                     // A slow relay acknowledges the click after the old eight-second deadline.
@@ -117,20 +132,40 @@ class HistoryNavigationMcpTest {
                     signal("$stage-checked")
                 }
             }
-            waitFor("drop-connection")
-            compose.runOnUiThread {
-                desktop.unreachable = true
-                desktop.closeConnections()
+            fun interruptLink(stage: String, update: () -> Unit) {
+                waitFor("drop-$stage")
+                compose.runOnUiThread {
+                    desktop.unreachable = true
+                    desktop.closeConnections()
+                }
+                compose.waitUntil(15_000) { store.state.value.phase == Phase.Unreachable }
+                signal("offline-$stage")
+                waitFor("restore-$stage")
+                compose.runOnUiThread {
+                    update()
+                    desktop.unreachable = false
+                }
+                compose.waitUntil(45_000) { store.state.value.phase == Phase.Connected }
             }
-            compose.waitUntil(15_000) { store.state.value.phase == Phase.Unreachable }
-            signal("offline")
-            waitFor("restore-connection")
-            compose.runOnUiThread {
-                showRows("The answer finished while the phone was offline.")
-                desktop.unreachable = false
-            }
-            compose.waitUntil(45_000) { store.state.value.phase == Phase.Connected }
+            interruptLink("connection") { showRows("The answer finished while the phone was offline.") }
             compose.onNodeWithText("The answer finished while the phone was offline.").assertIsDisplayed()
+            if (research) {
+                waitFor("thinking")
+                compose.onNodeWithText("Sovra is thinking…").assertIsDisplayed()
+                compose.runOnUiThread { showResearch(1) }
+                val composer = compose.onNodeWithContentDescription("Message to Sovra")
+                interruptLink("sources") { showResearch(2) }
+                composer.assertTextEquals("Keep this follow-up for later")
+                interruptLink("estimates") {
+                    desktop.liveTeam = null
+                    showRows((1..48).joinToString("\n\n") { "Option $it has been checked against the research notes." })
+                    val end = desktop.element("summary", "Review complete. All 48 options checked.", "Article", 600.0)
+                    desktop.replace(end, end.copy(bounds = Bounds(250.0, 600.0, 600.0, 60.0)))
+                }
+                composer.assertTextEquals("Keep this follow-up for later")
+                assertEquals(1, desktop.delivered.count { it.key == "enter" })
+                assertEquals(listOf("Research our launch options"), desktop.delivered.mapNotNull { it.text })
+            }
             assertEquals(1, desktop.delivered.count { it.target == "c1" })
             waitFor("opened")
             assertEquals(1, desktop.delivered.count { it.target == "expand" })

@@ -10,6 +10,7 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ### Fixed
 
+- Chat shows “Sovra is thinking…” when the computer has started a reply and its first progress message has yet to arrive.
 - The phone allows more time for the computer to answer on slow networks. Switching tabs during a slow pull to refresh no longer stops automatic reconnection. If a message or tap might have reached the computer, the phone still asks you to check before trying it again.
 
 ## [0.17.0] - 2026-12-21

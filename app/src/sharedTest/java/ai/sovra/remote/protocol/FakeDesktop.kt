@@ -39,6 +39,7 @@ class FakeDesktop {
     var records: Map<String, JsonElement>? = null
     val elements = mutableListOf<UiElement>()
     var chatSession: String? = null
+    var liveTeam: JsonObject? = null
     var revision = 1
     val delivered = mutableListOf<Input>()
     /** Delay after the desktop has already applied the request. */
@@ -232,6 +233,7 @@ class FakeDesktop {
                             put("total", elements.size); put("truncated", false); put("appearance", "dark")
                             put("interface_scale_percent", 100); put("revision", "r$revision")
                             chatSession?.let { put("chat_session", it) }
+                            liveTeam?.let { put("live_team", it) }
                             if (namesViews) put("view", "v$revision")
                         })
                     }

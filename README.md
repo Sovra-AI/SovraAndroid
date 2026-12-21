@@ -106,7 +106,8 @@ No Play Store build or APK release is published yet; [build from source](#build-
 3. Next time, just open the app: it connects by itself. Phone access stays on across
    restarts of Sovra until the last phone disconnects.
 
-If the connection drops, keep the app open. It keeps the last view and
+When a reply starts, Chat shows “Sovra is thinking…” until the computer
+shares a progress message. If the connection drops, keep the app open. It keeps the last view and
 tries to reconnect automatically, even if you switch tabs during a refresh.
 A reply that finishes on the computer can appear when the connection returns.
 If the phone lost confirmation of a message or tap, check the chat or agent

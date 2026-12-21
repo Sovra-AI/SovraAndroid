@@ -17,6 +17,7 @@ import time
 
 ROOT = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser()
+parser.add_argument("--research", action="store_true", help="Follow team updates across repeated outages with an unsent draft")
 parser.add_argument("--tablet", action="store_true", help="Exercise history beside Chat and resize the real window")
 parser.add_argument("--font-scale", type=float, choices=[1.0, 2.0], default=1.0)
 args = parser.parse_args()
@@ -117,6 +118,33 @@ def snapshot(name):
     (OUT / f"{name}-screen.png").write_bytes(subprocess.check_output([ADB, "-s", SERIAL, "exec-out", "screencap", "-p"], timeout=15))
 
 
+def interrupt_link(stage, last_answer, next_answer):
+    signal(f"drop-{stage}")
+    wait(lambda: marker(f"offline-{stage}"), "Phone did not detect the dropped connection")
+    wait(lambda: visible("Can’t reach") and visible(last_answer), "The last answer or reconnect status disappeared")
+    snapshot(f"offline-{stage}")
+    signal(f"restore-{stage}")
+    wait(lambda: visible(next_answer) and not visible("Can’t reach"), "The latest reply did not arrive automatically")
+    snapshot(f"reconnected-{stage}")
+
+
+def research():
+    type_into("Message to Sovra", "Research our launch options")
+    wait(lambda: click("Send"), "The research request could not be sent")
+    wait(lambda: visible("Sovra is thinking…"), "The first status did not show thinking")
+    if visible("Reconnecting"):
+        raise AssertionError("Reconnecting appeared before any interruption")
+    snapshot("thinking")
+    signal("thinking")
+    wait(lambda: visible("Checking sources…") and visible("Reading project notes"), "The first team update was missing")
+    type_into("Message to Sovra", "Keep this follow-up for later")
+    interrupt_link("sources", "Reading project notes", "Reviewed 12 estimates")
+    wait(lambda: visible("Comparing estimates…"), "Missing updated progress")
+    interrupt_link("estimates", "Reviewed 12 estimates", "Review complete. All 48 options checked.")
+    if visible("Stop what Sovra is doing") or visible("Comparing estimates…"):
+        raise AssertionError("The task still looks active after completion")
+
+
 if SERIAL in run(ADB, "devices"):
     raise RuntimeError(f"{SERIAL} is already in use; leave the existing emulator alone")
 avds = run(EMULATOR, "-list-avds").splitlines()
@@ -152,7 +180,7 @@ try:
     bridge.save_state(device, token, port)
     with (OUT / "test.log").open("w") as log:
         process = subprocess.Popen([ADB, "-s", SERIAL, "shell", "am", "instrument", "-w", "-e", "history-mcp", "true",
-                                    "-e", "adaptive-history", str(args.tablet).lower(), "-e", "class", "ai.sovra.remote.ui.HistoryNavigationMcpTest", f"{bridge.PACKAGE}.test/androidx.test.runner.AndroidJUnitRunner"], stdout=log, stderr=subprocess.STDOUT)
+                                    "-e", "adaptive-history", str(args.tablet).lower(), "-e", "research", str(args.research).lower(), "-e", "class", "ai.sovra.remote.ui.HistoryNavigationMcpTest", f"{bridge.PACKAGE}.test/androidx.test.runner.AndroidJUnitRunner"], stdout=log, stderr=subprocess.STDOUT)
         wait(lambda: marker("ready"), "History fixture did not become ready", 90)
         snapshot("history")
         if args.tablet:
@@ -174,26 +202,23 @@ try:
         wait(lambda: click("Plan the launch"), "History row could not be clicked")
         wait(lambda: visible("A reply from the older chat.") and visible("Message to Sovra"), "The selected conversation did not appear")
         snapshot("opened")
-        signal("drop-connection")
-        wait(lambda: marker("offline"), "Phone did not detect the dropped connection")
-        wait(lambda: visible("Can’t reach") and visible("A reply from the older chat."), "The last answer or reconnect status disappeared")
-        snapshot("offline")
-        signal("restore-connection")
-        wait(lambda: visible("The answer finished while the phone was offline.") and not visible("Can’t reach"), "The completed reply did not arrive automatically")
-        snapshot("reconnected")
+        interrupt_link("connection", "A reply from the older chat.", "The answer finished while the phone was offline.")
         if "Keep this unfinished chat request" in inspect()[0]:
             raise AssertionError("A draft leaked into the selected conversation")
-        type_into("Message to Sovra", "/find ")
-        def file_command():
-            return next((row for row in inspect()[1] if row["visible"] and row["label"].startswith("/find-and-open")), None)
-        command = wait(file_command, "No /find-and-open suggestion")
-        snapshot("find")
-        command = wait(file_command, "File skill disappeared")
-        mcp("sovra_click", {"target": command["target"]})
-        wait(lambda: visible("Find and open") and not visible("/find-and-open"), "Could not select file skill")
-        snapshot("selected")
-        if not visible("Chats"):
-            adb("shell", "input", "keyevent", "KEYCODE_BACK")
+        if args.research:
+            research()
+        else:
+            type_into("Message to Sovra", "/find ")
+            def file_command():
+                return next((row for row in inspect()[1] if row["visible"] and row["label"].startswith("/find-and-open")), None)
+            command = wait(file_command, "No /find-and-open suggestion")
+            snapshot("find")
+            command = wait(file_command, "File skill disappeared")
+            mcp("sovra_click", {"target": command["target"]})
+            wait(lambda: visible("Find and open") and not visible("/find-and-open"), "Could not select file skill")
+            snapshot("selected")
+            if not visible("Chats"):
+                adb("shell", "input", "keyevent", "KEYCODE_BACK")
         signal("opened")
         wait(lambda: marker("browse-ready"), "History fixture did not prepare the failure case")
         wait(lambda: click("Chats"), "Chats tab could not be opened")

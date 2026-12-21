@@ -123,6 +123,12 @@ and also checks the visible error when opening fails. The emulator is stopped af
 inspections and test logs are saved under `build/history-mcp/`. `HISTORY_ANDROID_AVD` can select
 an installed AVD; the runner refuses to use a device already occupying its emulator port.
 
+Add `--research` to send a question to the fake computer and follow a simulated team
+through two more outages. Check the initial “Sovra is thinking…” message, each progress
+update, and the end of a long answer. The test types an unsent follow-up, checks the draft
+after each reconnect and verifies that only the original request reached the computer.
+The standard run checks the file skill picker in place of this extra journey.
+
 Add `--tablet` to start with history beside Chat, search records without changing the
 computer, resize the real window down to phone width and back, and check the unfinished
 draft before opening a conversation. Repeat with `--font-scale 2.0` for larger text.
