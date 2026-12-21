@@ -16,7 +16,9 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import java.io.File
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.Dispatchers
@@ -31,6 +33,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TestName
 import org.junit.runner.RunWith
 
 /**
@@ -42,6 +45,9 @@ import org.junit.runner.RunWith
 class WindowClosedAgentsTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
 
+    @get:Rule val testName = TestName()
+    private val sentBring = AtomicReference<kotlinx.serialization.json.JsonObject?>()
+
     private val prefs = "window-closed-" + UUID.randomUUID()
     private lateinit var context: Context
     private lateinit var store: RemoteStore
@@ -52,7 +58,14 @@ class WindowClosedAgentsTest {
         element("w", "Workspace", "Group")
         onRead = { query ->
             when (query["kind"]?.jsonPrimitive?.content) {
-                "agents" -> Json.parseToJsonElement("""{"agents":[{
+                "agents" -> if (testName.methodName == "bringsTheFinishedCopyIntoTheProject") {
+                    val pending = sentBring.get() == null
+                    val note = if (pending) "null" else """{"ok":true,"text":"Brought in the search box"}"""
+                    Json.parseToJsonElement("""{"agents":[{
+                        "id":"search","title":"Search box","state":"finished","label":"Finished","since_ms":1,
+                        "own_copy":true,"to_bring_in":$pending,"copy_note":$note
+                    }],"total":1,"needs_you":0,"working":0,"projects":[],"helpers":[],"loading":false}""").jsonObject
+                } else Json.parseToJsonElement("""{"agents":[{
                     "id":"search","title":"Search box","state":"working","label":"Working","since_ms":1,
                     "waiting":1,"held":1,"next":{"id":7,"held":true,"text":"From **agent 1**"}
                 }],"total":1,"needs_you":0,"working":1,"projects":[{"folder":"/home/me/code","name":"code","busy":false}],"helpers":[{"id":null,"name":"Sovra"}],"loading":false}""").jsonObject
@@ -90,6 +103,27 @@ class WindowClosedAgentsTest {
         val before = desktop.requests.size
         compose.waitUntil(15_000) { desktop.requests.drop(before).count { it == "control:inspect" } >= 2 && store.state.value.phase == then }
         compose.waitForIdle()
+    }
+
+    @Test
+    fun bringsTheFinishedCopyIntoTheProject() {
+        desktop.onAgent = { sentBring.set(it); null }
+        val button = compose.onNodeWithContentDescription("Bring into project,", substring = true)
+        compose.waitUntil(15_000) { store.state.value.phase == Phase.WindowClosed }
+        compose.waitUntil(15_000) { runCatching { button.fetchSemanticsNode() }.isSuccess }
+        val mcp = InstrumentationRegistry.getArguments().getString("bring-mcp") == "true"
+        val folder = File(context.filesDir, "history-mcp")
+        if (mcp) {
+            folder.mkdirs()
+            File(folder, "ready").writeText("")
+        } else {
+            button.performScrollTo().performClick()
+        }
+        compose.waitUntil(60_000) { sentBring.get() != null }
+        assertEquals(Json.parseToJsonElement("""{"act":"bring_in","agent":"search"}"""), sentBring.get())
+        appears("Brought in the search box")
+        button.assertDoesNotExist()
+        if (mcp) compose.waitUntil(60_000) { File(folder, "finished").exists() }
     }
 
     @Test
