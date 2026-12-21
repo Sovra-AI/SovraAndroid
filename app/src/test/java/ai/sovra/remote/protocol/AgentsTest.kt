@@ -29,6 +29,7 @@ import ai.sovra.remote.ui.changingNowLine
 import ai.sovra.remote.ui.changingNowSpoken
 import ai.sovra.remote.ui.goalOf
 import ai.sovra.remote.ui.onTheGoal
+import ai.sovra.remote.ui.GOAL_IN_LINE
 import ai.sovra.remote.ui.shortened
 import ai.sovra.remote.ui.spoken
 import ai.sovra.remote.ui.startBlocker
@@ -431,13 +432,35 @@ class AgentsTest {
         val long = board.copy(agents = board.agents.map { it.copy(feature = it.feature?.copy(goal = "Let people find anything in the whole shop by typing a few words")) })
         assertEquals("Agent 3 · Search box · Sovra · Goal: Let people find anything in the whole…", openAgentLine(long, "search"))
         assertEquals("abc", shortened(" abc ", 5))
-        assertEquals("abcd…", shortened("abcdefgh", 5))
+        assertEquals("abcde…", shortened("abcdefgh", 5))
         val unnumbered = board.copy(agents = board.agents.map { it.copy(number = null, helper = "", feature = null) })
         assertEquals("Agent · Search box", openAgentLine(unnumbered, "search"))
         assertNull(openAgentLine(board, "someone else"))
         assertNull(openAgentLine(board, null))
         assertNull(openAgentLine(null, "search"))
         assertEquals("Agent 3, Search box", spoken(board.agents[3]))
+    }
+
+    /**
+     * The same table as the iPhone's `shortGoal`: up to 40 characters as a person counts them,
+     * a word ending exactly at 40 is kept, otherwise the cut is at the last space, and only a
+     * goal with no space at all is cut inside a word.
+     */
+    @Test
+    fun shortensAGoalAsTheIPhoneDoes() {
+        val table = listOf(
+            "Let people find things in the shop" to "Let people find things in the shop",
+            "Let people find things in the shop quick" to "Let people find things in the shop quick",
+            "Let people find things in the shop quick and easy" to "Let people find things in the shop quick…",
+            "Let people find anything in the shop by typing a few words" to "Let people find anything in the shop by…",
+            "Refactor internationalisationconfigurationloader" to "Refactor…",
+            "a".repeat(45) to "a".repeat(40) + "…",
+            "  Let   people\n find things\tin the shop  " to "Let people find things in the shop",
+            "Fix the 👨‍👩‍👧‍👦 family page so everyone sees their photos" to "Fix the 👨‍👩‍👧‍👦 family page so everyone sees…",
+            // A letter with a separate accent mark is one character, and a no-break space is a space.
+            "Cafe\u0301\u00A0menu " + "e\u0301".repeat(30) + " more" to "Cafe\u0301 menu " + "e\u0301".repeat(30) + "…",
+        )
+        for ((goal, shown) in table) assertEquals(goal, shown, shortened(goal, GOAL_IN_LINE))
     }
 
     @Test

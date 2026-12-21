@@ -47,14 +47,26 @@ fun openAgentLine(board: AgentBoard?, session: String?): String? {
 /** How much of a goal the line over the conversation shows; the whole goal is on the Agents page. */
 const val GOAL_IN_LINE = 40
 
-/** At most [limit] characters, cut at a word where one is near, and ending in "…" when cut. */
+/**
+ * At most [limit] characters, ending in "…" when cut, by the same rule as the iPhone's
+ * `shortGoal` so both phones say the same words. Characters are counted as a person sees them
+ * (an emoji or an accented letter is one). A word that ends exactly at [limit] is kept;
+ * otherwise the cut is at the last space, and only text with no space at all is cut inside a word.
+ */
 fun shortened(text: String, limit: Int): String {
-    val flat = text.trim().replace(Regex("\\s+"), " ")
-    if (flat.codePointCount(0, flat.length) <= limit) return flat
-    val cut = flat.substring(0, flat.offsetByCodePoints(0, limit - 1))
-    val space = cut.lastIndexOf(' ')
-    return (if (space >= limit / 2) cut.substring(0, space) else cut).trimEnd() + "…"
+    val flat = text.map { if (it.isWhitespace()) ' ' else it }.joinToString("").split(' ').filter { it.isNotEmpty() }.joinToString(" ")
+    val characters = GRAPHEME.findAll(flat).map { it.value }.toList()
+    if (characters.size <= limit) return flat
+    var cut = characters.take(limit)
+    if (characters[limit] != " ") {
+        val space = cut.lastIndexOf(" ")
+        if (space >= 0) cut = cut.take(space)
+    }
+    return cut.joinToString("").trimEnd() + "…"
 }
+
+/** One character as a person sees it: a whole emoji, or a letter with its accent marks. */
+private val GRAPHEME = Regex("\\X")
 
 /**
  * Said on a card where no "Goal:" heading is in view (what needs you, the bell). On the

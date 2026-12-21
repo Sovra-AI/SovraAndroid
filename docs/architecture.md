@@ -202,8 +202,10 @@ count from the computer; a list of paths is read too, so names show once a compu
 those with state `needs_you` first inside it, then the other agents in the usual groups. With no
 goal the parts are exactly `groupAgents`. A card on the grouped page does not repeat its goal.
 Where no heading shows it, the words come from `ui/AgentWords.kt`: "On the goal: …" on the
-needs-you card and the bell (`goalOf`), " · Goal: …" shortened to 40 characters in
-`openAgentLine`, and "Changing now: …" (`changingNowLine`, with full paths in `changingNowSpoken`).
+needs-you card and the bell (`goalOf`), " · Goal: …" in `openAgentLine`, shortened by
+`shortened` with the iPhone's `shortGoal` rule (40 grapheme clusters; a word ending exactly at 40 is
+kept, else cut at the last space, inside a word only when there is no space; the shared cases are
+in `AgentsTest.shortensAGoalAsTheIPhoneDoes`), and "Changing now: …" (`changingNowLine`, with full paths in `changingNowSpoken`).
 
 The connection lives while the app is on screen, or while `KeepConnectedService` holds it. Losing focus for a moment (a permission prompt, another window in split screen)
 keeps it; leaving the screen closes it unless the service holds it, and a new try waits for that close to finish, so it
