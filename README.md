@@ -38,7 +38,7 @@ same Wi-Fi or over mobile data, end-to-end encrypted.
 - **Find and open a file** with `/find-and-open ticket.pdf`. Connect the folder on your computer first. Tap the filename in Artifacts to open it in an installed app or save a copy.
 
 - **Chat:** read the conversation as bubbles with Sovra's formatting, write a message that
-  is typed through Sovra's real chat box, pick `/` skills, and press **Stop**. Tap **+** to take a photo, choose from your photo library, or open the computer’s files, helpers and thinking controls. Tap the microphone to dictate into your draft, then review it and press **Send**.
+  is typed through Sovra's real chat box, pick `/` skills, and tap **Stop**. Tap **+** to take a photo, choose from your photo library, or open the computer’s files, helpers and thinking controls. Tap the microphone to dictate into your draft, then review it and tap **Send**.
 - **Code:** follow Sovra's coding helper as it works in a project on your computer: what
   you asked, what it wrote, and each step with the change or output behind it. Allow or
   decline a step, answer its questions, send the next request, **Stop** it, **Undo
@@ -48,7 +48,7 @@ same Wi-Fi or over mobile data, end-to-end encrypted.
   Visual progress appears inside the Code conversation as a page or picture changes.
   Tap **Open website** to use a finished HTML app on your phone. A wide Code screen
   shows the result beside the conversation. You can also save a copy.
-- **Agents:** press **Agents** at the top of any page to see every coding agent on the computer:
+- **Agents:** tap **Agents** at the top of any page to see every coding agent on the computer:
   who needs you, what is working, what couldn't finish and what is finished. Allow or
   decline a step, answer a question, send a message, stop one, or start another.
   A card keeps a line saying what you sent. An open agent's conversation says which agent it is.
@@ -56,7 +56,14 @@ same Wi-Fi or over mobile data, end-to-end encrypted.
   and chose when the computer cannot start the agent, with the computer's reason. What you
   wrote on Agents is still there when you leave the page and come back.
   **Open a project** and **Choose a folder…** look through the folders on the computer, to open
-  one or make a new project in it.
+  one or make a new project in it. New agent also lists helpers that are not ready yet, and
+  says when a project cannot give agents their own copy yet.
+- **Sovra's window closed on the computer:** Sovra and its agents keep running there, and
+  Agents and the bell keep working on the phone: allow a step, answer, message, stop or start
+  an agent. The other pages say "Sovra’s window is closed on your computer. Your agents are
+  still running.", with a **See your agents** button, and come back by themselves when the
+  window opens; pull down to look again at once. **Open** on a card is unavailable meanwhile,
+  because it shows the agent in that window.
 - **What needs you:** opening the app shows it at the top of the page, with one **Open** button
   that goes straight to the agent's question or step.
 - **Notifications:** the bell shows the computer's notifications, and the phone can show them

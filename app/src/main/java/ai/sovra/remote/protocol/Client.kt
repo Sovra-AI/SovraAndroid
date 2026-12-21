@@ -27,7 +27,11 @@ import kotlinx.serialization.json.JsonPrimitive
 
 sealed interface Outcome<out T> {
     data class Ok<T>(val value: T) : Outcome<T>
-    data class Failed(val code: ErrorCode, val message: String) : Outcome<Nothing>
+    /**
+     * @property windowClosed the computer said so itself: this needed Sovra's window, which is
+     * closed, and nothing else is wrong. Its agents can still be read and answered.
+     */
+    data class Failed(val code: ErrorCode, val message: String, val windowClosed: Boolean = false) : Outcome<Nothing>
 }
 
 fun <T> ok(value: T): Outcome<T> = Outcome.Ok(value)
@@ -91,6 +95,19 @@ class RemoteClient(private val transport: PhoneTransport, private var desktop: P
     private var closed = false
     private var recordsGeneration: String? = null
     private var recordsKnown = false
+
+    /**
+     * A computer too old to say its window is closed refuses a look at it exactly as it
+     * refuses a phone whose access was switched off. Once its agents were seen to answer all
+     * the same, such a refusal no longer ends the session, so the phone does not connect
+     * afresh for every look. A refusal of anything else, or a look that works, clears this.
+     */
+    private var windowShut = false
+
+    /** The agents answered right after a look at the window was refused: only the window is closed. */
+    fun sawWindowClosed() {
+        windowShut = true
+    }
 
     /** Learned per activation; an updated computer gets another chance after Hello. */
     val readsRecords: Boolean? get() {
@@ -459,13 +476,20 @@ class RemoteClient(private val transport: PhoneTransport, private var desktop: P
                 }
             }
             when (response) {
-                is RemoteResponse.Result -> return ok(response.value)
+                is RemoteResponse.Result -> {
+                    if (request is RemoteOperation.Control) windowShut = false
+                    return ok(response.value)
+                }
                 is RemoteResponse.Error -> {
-                    if (response.code in setOf(ErrorCode.StaleSession, ErrorCode.Disabled, ErrorCode.NotPaired)) {
+                    // A closed window is not access switched off: the session stays, so the
+                    // agents and the bell go on being read and answered over it.
+                    val window = response.code == ErrorCode.Disabled && (response.windowClosed || windowShut && request is RemoteOperation.Control)
+                    if (response.code == ErrorCode.Disabled && !window) windowShut = false
+                    if (!window && response.code in setOf(ErrorCode.StaleSession, ErrorCode.Disabled, ErrorCode.NotPaired)) {
                         disconnect()
                         if (read && attempt == 0 && response.code == ErrorCode.StaleSession) continue
                     }
-                    return fail(response.code, response.message)
+                    return Outcome.Failed(response.code, response.message, response.windowClosed)
                 }
                 else -> return fail(ErrorCode.UnsupportedVersion, "Your computer answered unexpectedly. Update both apps.")
             }

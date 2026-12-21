@@ -10,8 +10,14 @@ import ai.sovra.remote.data.ConnectionProgress
 import ai.sovra.remote.data.Phase
 import ai.sovra.remote.data.RemoteStore
 import ai.sovra.remote.data.Tone
+import ai.sovra.remote.data.WINDOW_CLOSED
+import ai.sovra.remote.data.WINDOW_CLOSED_HELP
+import ai.sovra.remote.data.agentsAwayNote
+import ai.sovra.remote.data.connectionHasThePage
 import ai.sovra.remote.data.connectionView
-import ai.sovra.remote.data.describeProblem
+import ai.sovra.remote.data.offersAgents
+import ai.sovra.remote.data.offersBell
+import ai.sovra.remote.data.reachesAgents
 import ai.sovra.remote.data.developerLog
 import ai.sovra.remote.data.routeLabel
 import ai.sovra.remote.data.showConnectionCard
@@ -20,6 +26,7 @@ import ai.sovra.remote.notify.KeepConnectedService
 import ai.sovra.remote.notify.NoticeLink
 import ai.sovra.remote.notify.PhoneNotifier
 import ai.sovra.remote.notify.waitingForYou
+import ai.sovra.remote.protocol.AgentBoard
 import ai.sovra.remote.protocol.ErrorCode
 import ai.sovra.remote.protocol.Intent
 import ai.sovra.remote.protocol.NEW_CHAT_LABEL
@@ -79,6 +86,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -96,6 +104,8 @@ private fun status(phase: Phase): Status = when (phase) {
     Phase.Unpaired -> Status("Not paired") { LocalPalette.current.mutedText }
     Phase.Connecting -> Status("Connecting…") { LocalPalette.current.link }
     Phase.Connected -> Status("Connected") { LocalPalette.current.success }
+    // Nothing is wrong: the agents carry on. Not a warning. The colour the iPhone app uses.
+    Phase.WindowClosed -> Status("Sovra’s window is closed") { LocalPalette.current.link }
     Phase.Unreachable -> Status("Can’t reach your computer") { LocalPalette.current.warning }
     Phase.Disabled -> Status("Phone control is off") { LocalPalette.current.warning }
     Phase.Busy -> Status("Busy") { LocalPalette.current.warning }
@@ -115,6 +125,9 @@ enum class Tab(val label: String, val icon: ImageVector) {
 enum class Over { Agents, Bell }
 
 private const val QUIET_NOTICE_MS = 5000L
+
+/** What the agents page keeps of itself (New agent open, a folder being chosen) while the connection page has taken its place. */
+private const val AGENTS_PAGE = "agents"
 private const val SKILL_PAGE_GRACE_MS = 15_000L
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -136,10 +149,43 @@ fun RemoteScreen(
     var over by rememberSaveable { mutableStateOf(startOver) }
     // What a tapped notification was about, outlined in its list.
     var focus by rememberSaveable { mutableStateOf<String?>(null) }
+    // The agents page was asked for (a tapped notification, or the page to start on), or was
+    // open, when the connection took the page for itself. It opens once the computer is back,
+    // never over the connection page. Only for as long as this screen lives, not saved with
+    // it: an app that was closed does not open Agents much later. Any later choice the person
+    // makes (the bell, a tab, Back) ends it.
+    var agentsWanted by remember { mutableStateOf(false) }
+    // The agents page as it was when the connection page took its place, for when it returns.
+    val agentsPage = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+    // The person chose something else: Agents is not brought back, nor as it was. Called
+    // after `over` is set, so it knows whether Agents stays. What a page that stays on screen
+    // holds is left alone: taking it away from under the page would stop it being kept the
+    // next time the connection page takes its place, and an open New agent form would be lost.
+    val forgetAgents: () -> Unit = {
+        agentsWanted = false
+        if (over != Over.Agents) agentsPage.removeState(AGENTS_PAGE)
+    }
+    // The agents page, never over the connection page: that page says what is wrong and has
+    // Try again, and the agents could not be read or asked from here anyway. This is the
+    // person's newest choice: a bell waiting behind the connection page no longer opens.
+    val showAgents: () -> Unit = {
+        if (store.state.value.connectionHasThePage) {
+            agentsWanted = true
+            if (over == Over.Bell) over = null
+        } else over = Over.Agents
+    }
     LaunchedEffect(notice) {
         val link = notice ?: return@LaunchedEffect
-        over = if (link.agent != null) Over.Agents else Over.Bell
         focus = link.agent ?: link.key
+        // The newest choice. A notification about no agent opens the bell, also behind a
+        // connection page, where it shows once the computer is back unless the person
+        // chooses something else first (a tab, Back, an agent's notification).
+        if (link.agent == null) over = Over.Bell
+        // Agents that is not on screen opens on its list at this agent, not on a form that
+        // was open before. Agents that is on screen stays as it is: a form open there is
+        // not closed under the person's hands, and the list behind it shows this agent.
+        forgetAgents()
+        if (link.agent != null) showAgents()
         onNoticeUsed()
     }
     val context = LocalContext.current
@@ -197,10 +243,14 @@ fun RemoteScreen(
         store.setNotice(null)
     }
 
+    // Sovra runs on the computer with its window closed. The agents and the bell work as
+    // usual; the pages that show the computer's screen wait, and the last view is not shown.
+    val windowClosed = state.phase == Phase.WindowClosed
+
     // No alert for what is being looked at: the bell shows everything, the Agents page every
     // agent, and the Code tab the agent it has open.
     if (notifier != null) {
-        val codeSession = if (tab == Tab.Code && over == null) state.snapshot?.codeSession else null
+        val codeSession = if (tab == Tab.Code && over == null && !windowClosed) state.snapshot?.codeSession else null
         LifecycleStartEffect(notifier, over, codeSession) {
             notifier.onScreen = { item ->
                 when (over) {
@@ -216,14 +266,29 @@ fun RemoteScreen(
     // What needs the person, on whichever page they land; the pages over the tabs show it themselves.
     val told = notifier?.told?.collectAsState()?.value
     val waiting = if (notifier == null || over != null) emptyList()
-    else waitingForYou(agents.inbox, agents.board, told) { it.agent != null && tab == Tab.Code && it.agent == state.snapshot?.codeSession }
+    else waitingForYou(agents.inbox, agents.board, told) { it.agent != null && tab == Tab.Code && !windowClosed && it.agent == state.snapshot?.codeSession }
 
     val snapshot = state.snapshot
     val live = state.phase == Phase.Connected && snapshot != null
     // Nothing from the computer to show, or a problem only the person can fix: the connection
     // gets the page to itself. With the last view still here, it stays and a banner says it is
     // reconnecting.
-    val blocked = !live && (snapshot == null || describeProblem(state.phase, "", null) != null)
+    val blocked = state.connectionHasThePage
+    // The agents page belongs to a computer that answers. When phone control is switched off,
+    // the computer forgets this phone or nothing of it is left to show, the page closes and the
+    // connection page says why. It was not the person who closed it, so it opens again, with
+    // New agent if that was open, once the computer is back.
+    LaunchedEffect(blocked) {
+        if (blocked) {
+            if (over == Over.Agents) {
+                over = null
+                agentsWanted = true
+            }
+        } else if (agentsWanted) {
+            agentsWanted = false
+            over = Over.Agents
+        }
+    }
     val hasComposer = snapshot?.let { findComposer(it) != null } == true
 
     // The phone follows the computer into Code. A request to build something, typed in
@@ -285,8 +350,8 @@ fun RemoteScreen(
     }
 
     val keyboard = WindowInsets.isImeVisible
-    val select: (Tab) -> Unit = { tab = it; over = null; focus = null }
-    val close: () -> Unit = { over = null; focus = null }
+    val select: (Tab) -> Unit = { tab = it; over = null; focus = null; forgetAgents() }
+    val close: () -> Unit = { over = null; focus = null; forgetAgents() }
     val shownTab = tab
     val openSavedChat: (String) -> Unit = { title ->
         store.launch {
@@ -343,10 +408,16 @@ fun RemoteScreen(
                             newChatEnabled = !busy,
                             onSettings = onSettings,
                             // Agents are a tap away from every page, not only from Code.
-                            agentsNeedYou = if (over == null) agents.board?.needsYou ?: 0 else null,
-                            onAgents = { over = Over.Agents },
+                            // Not on the connection page: nothing there could be read or asked.
+                            agentsNeedYou = if (over == null && offersAgents(state, agents)) agents.board?.needsYou ?: 0 else null,
+                            onAgents = { focus = null; showAgents() },
                             unread = agents.inbox?.unread ?: 0,
-                            onBell = { focus = null; over = if (over == Over.Bell) null else Over.Bell },
+                            // Only where it opens something: not before the computer has answered about
+                            // its notifications, and not on the connection page, where the bell would
+                            // open behind it and show up later, unasked.
+                            onBell = if (offersBell(state, agents)) {
+                                { focus = null; over = if (over == Over.Bell) null else Over.Bell; forgetAgents() }
+                            } else null,
                             compact = tightKeyboard,
                         )
 
@@ -359,7 +430,22 @@ fun RemoteScreen(
                             }
                         }
                         val computer = state.desktop?.name ?: "your computer"
-                        if (snapshot == null || blocked) {
+                        val needsYou: @Composable () -> Unit = {
+                            val inbox = agents.inbox
+                            if (waiting.isNotEmpty() && inbox != null) NeedsYouCard(
+                                waiting,
+                                onOpen = {
+                                    val one = waiting.singleOrNull()
+                                    focus = if (one == null) null else one.agent ?: one.key
+                                    // The agents page answers them on the spot; the bell also lists what is about no agent.
+                                    if (waiting.all { it.agent != null }) showAgents() else over = Over.Bell
+                                },
+                                onDismiss = { notifier?.dismiss(waiting, inbox) },
+                            )
+                        }
+                        // The computer's pages, or the agents and the bell over them. Not the connection page.
+                        val pages = windowClosed || (snapshot != null && !blocked)
+                        if (!pages) {
                             PullToUpdate({ store.pullConnection() }, Modifier.weight(1f).fillMaxWidth()) {
                                 val view = connectionView(state, rememberNow())
                                 if (view != null) {
@@ -369,110 +455,126 @@ fun RemoteScreen(
                                 }
                             }
                         } else {
-                            if (!live) {
-                                // Quiet for the first moment, so a quick return from another app shows nothing at all.
-                                val now = rememberNow()
-                                val progress = state.progress
-                                val view = if (progress != null && showConnectionCard(progress, now)) connectionView(state, now) else null
-                                if (view != null) ConnectionBanner(view, computer, act)
+                            if (windowClosed) {
+                                needsYou()
+                                // Said once on every page: as the page itself, or above the agents and the bell.
+                                if (over != null && !tightKeyboard) NoticeBanner(Tone.Info, WINDOW_CLOSED)
+                            } else {
+                                if (!live) {
+                                    // Quiet for the first moment, so a quick return from another app shows nothing at all.
+                                    val now = rememberNow()
+                                    val progress = state.progress
+                                    val view = if (progress != null && showConnectionCard(progress, now)) connectionView(state, now) else null
+                                    if (view != null) ConnectionBanner(view, computer, act)
+                                }
+                                needsYou()
+                                if (state.preferences.developer) {
+                                    DeveloperPanel(state.phase.name.lowercase(), state.route?.name?.lowercase(), ::developerLog)
+                                }
                             }
-                            val inbox = agents.inbox
-                            if (waiting.isNotEmpty() && inbox != null) NeedsYouCard(
-                                waiting,
-                                onOpen = {
-                                    val one = waiting.singleOrNull()
-                                    focus = if (one == null) null else one.agent ?: one.key
-                                    // The agents page answers them on the spot; the bell also lists what is about no agent.
-                                    over = if (waiting.all { it.agent != null }) Over.Agents else Over.Bell
-                                },
-                                onDismiss = { notifier?.dismiss(waiting, inbox) },
-                            )
-                            if (state.preferences.developer) {
-                                DeveloperPanel(state.phase.name.lowercase(), state.route?.name?.lowercase(), ::developerLog)
-                            }
-                            Box(Modifier.weight(1f).alpha(if (live) 1f else 0.5f)) {
-                                if (over == Over.Agents) AgentsScreen(
-                                    store, live, focus,
-                                    // Back returns to the page the person came from.
-                                    onBack = close,
-                                    onOpened = { close(); tab = Tab.Code },
-                                    alerts = { notifications?.let { NotificationOffer(it) } },
-                                )
-                                else if (over == Over.Bell) NotificationsScreen(
-                                    agents, focus, notifications,
-                                    onBack = close,
-                                    onAgent = { focus = it; over = Over.Agents },
-                                )
-                                else when (tab) {
-                                    Tab.Chat -> Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(Space.medium)) {
-                                        if (showHistory) {
-                                            Column(Modifier.width(historyWidth).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
-                                                SText("Your chats", style = Type.sectionTitle)
-                                                ChatsView(snapshot, busy, openSavedChat,
-                                                    onSearch = { query -> store.launch { store.perform { searchChats(it, query) } } },
-                                                    onMore = { store.launch { store.perform { moreChats(it) } } },
-                                                    onRefresh = store::pullChats, records = state.chats, loading = !state.hasReadChats, problem = state.chatsError,
-                                                    onReload = { store.launch { store.fetchChats() } })
+                            // One place for the agents and one for the bell, whatever the computer's window does:
+                            // the window closing or opening while one is in use must not start it afresh and lose
+                            // an open New agent form, a folder being chosen or an answer being picked.
+                            // The agents page says in words why its buttons wait, so it is not dimmed as well.
+                            Box(Modifier.weight(1f).alpha(if (live || windowClosed || over == Over.Agents) 1f else 0.5f)) {
+                                when {
+                                    over == Over.Agents -> agentsPage.SaveableStateProvider(AGENTS_PAGE) {
+                                        // A reconnect is not mentioned in its first moment, as on the tabs.
+                                        val awayNow = if (state.reachesAgents) 0L else rememberNow()
+                                        AgentsScreen(
+                                            store, live || windowClosed, focus,
+                                            // Back returns to the page the person came from.
+                                            onBack = close,
+                                            // With the window closed there is nothing to show an opened agent in: Open waits.
+                                            onOpened = { if (!windowClosed) { close(); tab = Tab.Code } },
+                                            alerts = { notifications?.let { NotificationOffer(it) } },
+                                            windowClosed = windowClosed,
+                                            // The computer does not answer just now: said in words, not only with grey buttons.
+                                            away = if (windowClosed) null else agentsAwayNote(state, now = awayNow),
+                                            awayEmpty = if (windowClosed) null else agentsAwayNote(state, held = false, now = awayNow),
+                                        )
+                                    }
+                                    over == Over.Bell -> NotificationsScreen(
+                                        agents, focus, notifications,
+                                        onBack = close,
+                                        onAgent = { focus = it; showAgents() },
+                                    )
+                                    // The last view, if one is held, is not shown: it is not what the computer shows now.
+                                    // Pulling down looks at the computer now, ahead of the usual wait.
+                                    windowClosed || snapshot == null -> PullToUpdate({ store.pullConnection() }, Modifier.fillMaxSize()) {
+                                        WindowClosedPage(agents.board, showAgents)
+                                    }
+                                    else -> when (tab) {
+                                        Tab.Chat -> Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(Space.medium)) {
+                                            if (showHistory) {
+                                                Column(Modifier.width(historyWidth).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
+                                                    SText("Your chats", style = Type.sectionTitle)
+                                                    ChatsView(snapshot, busy, openSavedChat,
+                                                        onSearch = { query -> store.launch { store.perform { searchChats(it, query) } } },
+                                                        onMore = { store.launch { store.perform { moreChats(it) } } },
+                                                        onRefresh = store::pullChats, records = state.chats, loading = !state.hasReadChats, problem = state.chatsError,
+                                                        onReload = { store.launch { store.fetchChats() } })
+                                                }
                                             }
-                                        }
-                                        // The composer remains at the same call site as the history pane yields.
-                                        Box(Modifier.weight(1f).fillMaxHeight()) {
-                                            chatState.SaveableStateProvider(snapshot.chatSession ?: "chat") {
-                                                val messages = ai.sovra.remote.protocol.transcript(snapshot).messages
-                                                val file = messages.lastOrNull { it.fromYou }?.attachments?.firstOrNull()
-                                                ProjectOutputs(store, snapshot.chatSession, live && ai.sovra.remote.protocol.findStop(snapshot) == null,
-                                                    31 * messages.size + file?.id.hashCode()) {
-                                                    ChatPanel(
-                                                        store = store,
-                                                        snapshot = snapshot,
-                                                        live = live,
-                                                        chosen = chosen,
-                                                        onChosenUsed = { chosen = null },
-                                                        onBrowseSkills = { tab = Tab.Skills },
-                                                        onSkillSent = { skillSentAt = System.currentTimeMillis() },
-                                                        onOpenedPage = { title ->
-                                                            // A `/` command (like /help) opened one of Sovra's pages: show it.
-                                                            pageTitle = title
-                                                            skillSentAt = 0
-                                                            tab = Tab.More
-                                                        },
-                                                        onScroll = scroll,
-                                                    )
+                                            // The composer remains at the same call site as the history pane yields.
+                                            Box(Modifier.weight(1f).fillMaxHeight()) {
+                                                chatState.SaveableStateProvider(snapshot.chatSession ?: "chat") {
+                                                    val messages = ai.sovra.remote.protocol.transcript(snapshot).messages
+                                                    val file = messages.lastOrNull { it.fromYou }?.attachments?.firstOrNull()
+                                                    ProjectOutputs(store, snapshot.chatSession, live && ai.sovra.remote.protocol.findStop(snapshot) == null,
+                                                        31 * messages.size + file?.id.hashCode()) {
+                                                        ChatPanel(
+                                                            store = store,
+                                                            snapshot = snapshot,
+                                                            live = live,
+                                                            chosen = chosen,
+                                                            onChosenUsed = { chosen = null },
+                                                            onBrowseSkills = { tab = Tab.Skills },
+                                                            onSkillSent = { skillSentAt = System.currentTimeMillis() },
+                                                            onOpenedPage = { title ->
+                                                                // A `/` command (like /help) opened one of Sovra's pages: show it.
+                                                                pageTitle = title
+                                                                skillSentAt = 0
+                                                                tab = Tab.More
+                                                            },
+                                                            onScroll = scroll,
+                                                        )
+                                                    }
                                                 }
                                             }
                                         }
+                                        Tab.Code -> CodePanel(store = store, snapshot = snapshot, live = live, onScroll = scroll, agent = openAgentLine(agents.board, snapshot.codeSession))
+                                        Tab.Chats -> ChatsView(
+                                            snapshot = snapshot,
+                                            disabled = busy,
+                                            onOpen = openSavedChat,
+                                            onSearch = { query -> store.launch { store.perform { searchChats(it, query) } } },
+                                            onMore = { store.launch { store.perform { moreChats(it) } } },
+                                            onRefresh = store::pullChats, records = state.chats,
+                                            loading = !state.hasReadChats,
+                                            problem = state.chatsError,
+                                            onReload = { store.launch { store.fetchChats() } },
+                                        )
+                                        Tab.Skills -> SkillsView(
+                                            skills = state.skills, onRefresh = store::pullSkills,
+                                            disabled = busy,
+                                            onUse = {
+                                                if (it.workspace != null) workspaceSkill = it
+                                                else { chosen = it; tab = Tab.Chat }
+                                            },
+                                            onReload = { store.launch { store.fetchSkills(force = true) } },
+                                        )
+                                        Tab.More -> MorePanel(
+                                            store = store,
+                                            snapshot = snapshot,
+                                            disabled = busy,
+                                            onChat = { tab = Tab.Chat },
+                                            onScroll = scroll,
+                                            title = pageTitle,
+                                            onOpened = { pageTitle = it },
+                                            onCode = { tab = Tab.Code },
+                                        )
                                     }
-                                    Tab.Code -> CodePanel(store = store, snapshot = snapshot, live = live, onScroll = scroll, agent = openAgentLine(agents.board, snapshot.codeSession))
-                                    Tab.Chats -> ChatsView(
-                                        snapshot = snapshot,
-                                        disabled = busy,
-                                        onOpen = openSavedChat,
-                                        onSearch = { query -> store.launch { store.perform { searchChats(it, query) } } },
-                                        onMore = { store.launch { store.perform { moreChats(it) } } },
-                                        onRefresh = store::pullChats, records = state.chats,
-                                        loading = !state.hasReadChats,
-                                        problem = state.chatsError,
-                                        onReload = { store.launch { store.fetchChats() } },
-                                    )
-                                    Tab.Skills -> SkillsView(
-                                        skills = state.skills, onRefresh = store::pullSkills,
-                                        disabled = busy,
-                                        onUse = {
-                                            if (it.workspace != null) workspaceSkill = it
-                                            else { chosen = it; tab = Tab.Chat }
-                                        },
-                                        onReload = { store.launch { store.fetchSkills(force = true) } },
-                                    )
-                                    Tab.More -> MorePanel(
-                                        store = store,
-                                        snapshot = snapshot,
-                                        disabled = busy,
-                                        onChat = { tab = Tab.Chat },
-                                        onScroll = scroll,
-                                        title = pageTitle,
-                                        onOpened = { pageTitle = it },
-                                        onCode = { tab = Tab.Code },
-                                    )
                                 }
                             }
                         }
@@ -491,7 +593,9 @@ private fun TopBar(
     store: RemoteStore,
     name: String, current: Status, working: Boolean, onNewChat: (() -> Unit)?, newChatEnabled: Boolean, onSettings: () -> Unit,
     /** How many agents wait for the person; null where the way to them is not offered. */
-    agentsNeedYou: Long?, onAgents: () -> Unit, unread: Long, onBell: () -> Unit, compact: Boolean = false,
+    agentsNeedYou: Long?, onAgents: () -> Unit, unread: Long,
+    /** Null where the bell has nothing to open. */
+    onBell: (() -> Unit)?, compact: Boolean = false,
 ) {
     val p = LocalPalette.current
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.compact)) {
@@ -527,8 +631,27 @@ private fun TopBar(
         }
         if (onNewChat != null) IconAction(SovraIcons.Compose, "New chat", onNewChat, enabled = newChatEnabled)
         if (agentsNeedYou != null) AgentsButton(agentsNeedYou, onAgents)
-        BellButton(unread, onBell)
+        if (onBell != null) BellButton(unread, onBell)
         IconAction(SovraIcons.Settings, "Settings", onSettings)
+    }
+}
+
+/**
+ * In place of a page that shows the computer's screen while Sovra's window is closed there:
+ * what is going on, what still works, and the way to it.
+ */
+@Composable
+private fun WindowClosedPage(board: AgentBoard?, onAgents: () -> Unit) {
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Space.large),
+        verticalArrangement = Arrangement.spacedBy(Space.medium, Alignment.CenterVertically),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        SIcon(SovraIcons.Computer, null, tint = LocalPalette.current.link, size = 36.dp)
+        SText(WINDOW_CLOSED, Modifier.semantics { heading() }, style = Type.sectionTitle.copy(textAlign = TextAlign.Center))
+        SText(WINDOW_CLOSED_HELP, style = Type.body.copy(textAlign = TextAlign.Center), tone = TextTone.Secondary)
+        board?.let { SText(agentsSummary(it), style = Type.caption.copy(textAlign = TextAlign.Center), tone = TextTone.Secondary) }
+        SButton("See your agents", onAgents, variant = ButtonVariant.Primary, hint = "Answer, message, stop or start agents")
     }
 }
 

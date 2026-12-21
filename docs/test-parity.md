@@ -85,7 +85,13 @@ runs only with `adb shell am instrument -w -e gallery true …` and writes to
 `/sdcard/Android/data/ai.sovra.remote.native/files/gallery/`.
 
 Coding agents and notifications: `AgentsTest` (fixtures, request limits, refusals, a lost
-reply is never replayed, an older computer), `NotificationsTest` (fixtures, and when a
+reply is never replayed, an older computer, one unreadable helper row, a kept helper that is no
+longer ready, a helper chosen by id, a project row without a name, the words both phones say),
+`WindowClosedStoreTest` (Sovra's window closed, one refusal with a working screen
+never read as a closed window, access switched off closing the way to the agents, a failed read
+in the background keeping the closed window, a connection kept open not saying "reconnecting"),
+`ConnectionStatusTest` (the Agents page quiet for the first moment of a reconnect, when the bell
+is offered, how often a closed window is looked at), `NotificationsTest` (fixtures, and when a
 notification is shown, updated, removed or kept quiet) and `KeepConnectedTest` (what the
 ongoing notification says and when it ends). The notification shade, the permission question
 and the service itself need a device. They were checked by hand on

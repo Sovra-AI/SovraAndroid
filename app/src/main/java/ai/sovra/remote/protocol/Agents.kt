@@ -151,10 +151,29 @@ data class AgentCard(
     val news: String get() = if (state == AgentState.Working || lastWords.isBlank()) doing else lastWords
 }
 
-data class AgentProject(val folder: String, val name: String, val busy: Boolean)
+/**
+ * @property canCopy whether an agent can be given its own copy of this project now. False
+ * when the folder has no starting point saved yet; null when the computer does not say (an
+ * older one never does), which is treated as before: the copy is offered.
+ */
+data class AgentProject(val folder: String, val name: String, val busy: Boolean, val canCopy: Boolean? = null)
 
 /** `id` is null for Sovra's own helper. */
-data class AgentHelper(val id: String?, val name: String)
+data class AgentHelper(val id: String?, val name: String) {
+    /**
+     * What a choice of this helper is kept by: its id, never its name, which two helpers
+     * can share. Empty for Sovra's own helper, which has no id; no id is empty.
+     */
+    val key: String get() = id.orEmpty()
+}
+
+/**
+ * A helper the computer has but an agent cannot be started with yet. Shown, never offered.
+ *
+ * @property state `needs_sign_in` or `not_installed`; anything newer is kept as sent.
+ * @property label the computer's own words for the state.
+ */
+data class HelperToSetUp(val id: String, val name: String, val state: String, val label: String)
 
 data class AgentBoard(
     val agents: List<AgentCard>,
@@ -165,10 +184,15 @@ data class AgentBoard(
     val helpers: List<AgentHelper>,
     /** The computer is still reading its saved agents; ask again shortly. */
     val loading: Boolean,
+    /** Helpers that are not ready, from a computer that lists them; an older one sends none. */
+    val helpersToSetUp: List<HelperToSetUp> = emptyList(),
 )
 
 internal fun JsonObject.flag(key: String) = (get(key) as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull
 private fun JsonObject.rows(key: String): List<JsonObject>? = (get(key) as? JsonArray)?.map { it as? JsonObject ?: return null }
+
+/** For a list that is only shown: what is not a row is left out by itself, and the rest is kept. */
+private fun JsonObject.readableRows(key: String): List<JsonObject> = (get(key) as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
 
 private fun parseAsk(row: JsonObject): AgentAsk? {
     val call = row.textField("call") ?: return null
@@ -223,6 +247,10 @@ private fun parseCard(row: JsonObject): AgentCard? {
 /** Null when the reply is not a board. */
 fun parseAgents(value: JsonElement): AgentBoard? {
     val root = value as? JsonObject ?: return null
+    val helpers = root.rows("helpers").orEmpty().map {
+        AgentHelper(it["id"].takeUnless { id -> id == JsonNull }?.let { _ -> it.textField("id") }, it.textField("name") ?: return null)
+    }
+    val ready = helpers.mapNotNull { it.id }.toSet()
     return AgentBoard(
         agents = (root.rows("agents") ?: return null).map { parseCard(it) ?: return null },
         total = root.numberField("total") ?: return null,
@@ -230,13 +258,27 @@ fun parseAgents(value: JsonElement): AgentBoard? {
         working = root.numberField("working") ?: return null,
         projects = root.rows("projects").orEmpty().map {
             val folder = it.textField("folder") ?: return null
-            AgentProject(folder, it.textField("name") ?: folder, it.flag("busy") == true)
+            AgentProject(folder, it.textField("name")?.takeIf(String::isNotBlank) ?: folder, it.flag("busy") == true, it.flag("can_copy"))
         },
-        helpers = root.rows("helpers").orEmpty().map {
-            AgentHelper(it["id"].takeUnless { id -> id == JsonNull }?.let { _ -> it.textField("id") }, it.textField("name") ?: return null)
-        },
+        helpers = helpers,
         loading = root.flag("loading") == true,
+        // Optional and only shown: a row this version cannot read is left out by itself, and
+        // never costs the other rows or the agents. A helper that is ready is never listed
+        // here as well.
+        helpersToSetUp = root.readableRows("helpers_to_set_up").mapNotNull {
+            val id = it.textField("id")?.takeIf { id -> id.isNotEmpty() && id !in ready } ?: return@mapNotNull null
+            val name = it.textField("name")?.takeIf(String::isNotBlank) ?: return@mapNotNull null
+            val state = it.textField("state").orEmpty()
+            HelperToSetUp(id, name, state, it.textField("label")?.takeIf(String::isNotBlank) ?: setUpLabel(state))
+        },
     )
+}
+
+/** Words for a helper's state when the computer sent none. */
+private fun setUpLabel(state: String) = when (state) {
+    "needs_sign_in" -> "Needs sign-in"
+    "not_installed" -> "Not on this computer"
+    else -> "Not ready yet"
 }
 
 /** The sections of the Agents screen, in the order they are read. */

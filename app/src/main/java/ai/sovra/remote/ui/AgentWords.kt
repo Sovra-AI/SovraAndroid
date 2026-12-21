@@ -8,6 +8,8 @@ package ai.sovra.remote.ui
 
 import ai.sovra.remote.protocol.AgentBoard
 import ai.sovra.remote.protocol.AgentCard
+import ai.sovra.remote.protocol.AgentHelper
+import ai.sovra.remote.protocol.AgentProject
 import ai.sovra.remote.protocol.AgentState
 
 /**
@@ -42,8 +44,61 @@ fun openAgentLine(board: AgentBoard?, session: String?): String? {
 /** Why Start cannot be pressed yet, or null when it can. One reason at a time, the first to fix. */
 fun startBlocker(connected: Boolean, projects: Int, placed: Boolean, words: String): String? = when {
     !connected -> "Your computer is not connected right now. Start works again when it is."
-    !placed && projects == 0 -> "No project is open on your computer yet. Press “Choose a folder…” to pick where the agent should work."
+    !placed && projects == 0 -> "No project is open on your computer yet. Tap “Choose a folder…” to pick where the agent should work."
     !placed -> "Choose a project above first."
     words.isBlank() -> "Write what the agent should do first."
     else -> null
 }
+
+/**
+ * Whether "work in its own copy" is offered for a listed project: unless the computer says
+ * it cannot be copied yet. One that does not say (an older computer) is offered as before.
+ */
+fun offersOwnCopy(project: AgentProject?): Boolean = project != null && project.canCopy != false
+
+/** The own-copy switch in New agent, in the words the computer uses for it. */
+const val OWN_COPY = "Give it its own copy of the project"
+
+/**
+ * Said in New agent in place of the own-copy switch, for a project the computer cannot copy
+ * yet. Only the person at the computer can agree to save the starting point a copy is made
+ * from. With another agent already there, it also says the new one will share the folder.
+ */
+fun noCopyNote(project: String, busy: Boolean): String {
+    val note = "${project.ifBlank { "This project" }} can’t give agents their own copy yet. Start an agent in it from your computer, and Sovra will offer to set that up."
+    return if (busy) "$note Another agent is working there now, so this one will work in the same folder." else note
+}
+
+/** The heading over the helpers the computer lists as not ready. */
+const val NOT_READY_YET = "Not ready yet"
+
+/** Under each helper the computer lists as not ready. */
+const val SET_UP_FIRST = "Set this up on your computer first."
+
+/**
+ * The helper a new agent starts with: the one picked (by its key, never its name), while the
+ * computer still lists it as ready, else the first ready one. A helper that stopped being
+ * ready is never sent.
+ */
+fun chosenHelper(board: AgentBoard, picked: String?): AgentHelper? =
+    picked?.let { key -> board.helpers.firstOrNull { it.key == key } } ?: board.helpers.firstOrNull()
+
+/**
+ * Under a step the computer shortened. The whole step is read by opening the agent, which
+ * needs Sovra's window on the computer.
+ */
+fun shortenedStepNote(canOpen: Boolean): String =
+    if (canOpen) "This is shortened. Open it to see the whole step before you allow it."
+    else "This is shortened. The whole step can be read in Sovra on your computer once its window is open."
+
+/** Why Open on a card is unavailable while Sovra's window is closed: it shows the agent in that window. */
+const val OPEN_NEEDS_WINDOW = "Not available. Sovra’s window is closed on your computer"
+
+/** The question before an agent is stopped, naming it when it has a number. */
+fun stopQuestion(agent: AgentCard): String = agent.number?.let { "Stop agent $it?" } ?: "Stop this agent?"
+
+/** While the agents are read for the first time. */
+const val LOOKING_AT_AGENTS = "Looking at your agents…"
+
+/** On a card that finished or could not finish: its news has been read. */
+const val GOT_IT = "Got it"

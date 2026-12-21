@@ -3,12 +3,13 @@ package ai.sovra.remote.data
 import ai.sovra.remote.protocol.Route
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-private fun at(step: ConnectionProgress.Step = ConnectionProgress.Step.Reaching, attempt: Int = 1, retryAt: Long? = null) =
-    ConnectionProgress(step, attempt, since = 0, retryAt = retryAt)
+private fun at(step: ConnectionProgress.Step = ConnectionProgress.Step.Reaching, attempt: Int = 1, retryAt: Long? = null, since: Long = 0) =
+    ConnectionProgress(step, attempt, since = since, retryAt = retryAt)
 
 /** Same cases as the Expo app's `connection-status.test.ts`. */
 class ConnectionStatusTest {
@@ -38,7 +39,7 @@ class ConnectionStatusTest {
         assertEquals("Can’t reach Mac", view.title)
         assertEquals("Trying again in 5 s.", view.message)
         assertEquals(ConnectionAction.TryNow, view.primary)
-        assertEquals(listOf("Mac is switched on and awake", "Sovra is open on it", "It is connected to the internet"), view.checks)
+        assertEquals(listOf("Mac is switched on and awake", "Sovra is running on it", "It is connected to the internet"), view.checks)
         assertEquals(listOf("Trying for 10 s, try 2", "Last answer: Your computer took too long to answer."), view.details)
     }
 
@@ -82,9 +83,18 @@ class ConnectionStatusTest {
 
     @Test
     fun statesThatConnectByThemselvesAreNotProblems() {
-        for (phase in listOf(Phase.Loading, Phase.Unpaired, Phase.Connecting, Phase.Connected, Phase.Unreachable)) {
+        for (phase in listOf(Phase.Loading, Phase.Unpaired, Phase.Connecting, Phase.Connected, Phase.WindowClosed, Phase.Unreachable)) {
             assertNull(phase.name, describeProblem(phase, "Mac", null))
         }
+    }
+
+    @Test
+    fun aClosedWindowIsNotPhoneControlSwitchedOff() {
+        // Nothing to fix and nothing to wait for: no connection page, only the one line.
+        assertNull(connectionView(RemoteState(phase = Phase.WindowClosed), 0))
+        assertEquals("Sovra’s window is closed on your computer. Your agents are still running.", WINDOW_CLOSED)
+        // Access switched off still gets its own page, with what to do about it.
+        assertEquals("Phone control is off", connectionView(RemoteState(phase = Phase.Disabled), 0)?.title)
     }
 
     @Test
@@ -147,5 +157,73 @@ class ConnectionStatusTest {
             shortLogLine("2026-11-13T14:57:55.402290Z  INFO sovra_remote_ffi: dialling the computer computer=2c28 relays=4"),
         )
         assertEquals("not a log line", shortLogLine("not a log line"))
+    }
+
+    @Test
+    fun theAgentsPageSaysWhyItsButtonsWait() {
+        val desktop = SavedDesktop(ai.sovra.remote.protocol.PeerAddress("01".repeat(32), null, emptyList()), "Studio Mac", 7)
+        var state = RemoteState(phase = Phase.Connecting, desktop = desktop)
+        assertEquals(
+            "Reconnecting to Studio Mac… This is how your agents were when it last answered. The buttons work again once it is connected.",
+            agentsAwayNote(state),
+        )
+        assertEquals("Reconnecting to Studio Mac… Your agents will show here once it is connected.", agentsAwayNote(state, held = false))
+        state = state.copy(phase = Phase.Unreachable)
+        assertEquals("Can’t reach Studio Mac. Sovra keeps trying. Your agents will show here once it is connected.", agentsAwayNote(state, held = false))
+        // Between two tries it has not reached it either.
+        state = state.copy(phase = Phase.Connecting, progress = at(ConnectionProgress.Step.Waiting, attempt = 2, retryAt = 5))
+        assertTrue(agentsAwayNote(state)!!.startsWith("Can’t reach Studio Mac. Sovra keeps trying."))
+        state = state.copy(phase = Phase.Busy, progress = null)
+        assertEquals("Studio Mac is busy. Close this page to see what to do.", agentsAwayNote(state))
+        assertEquals("Phone control is off. Close this page to see what to do.", agentsAwayNote(state.copy(phase = Phase.Disabled)))
+        for (answering in listOf(Phase.Connected, Phase.WindowClosed)) assertNull(agentsAwayNote(state.copy(phase = answering)))
+        assertEquals("Reconnecting to your computer… Your agents will show here once it is connected.", agentsAwayNote(RemoteState(phase = Phase.Connecting), held = false))
+    }
+
+    @Test
+    fun theAgentsPageStaysQuietForTheFirstMomentOfAReconnectAsTheTabsDo() {
+        // Back from another app: a reconnect that takes a moment shows nothing at all.
+        var state = RemoteState(phase = Phase.Connecting, progress = at(since = 1000))
+        assertNull(agentsAwayNote(state, now = 1000))
+        assertNull(agentsAwayNote(state, now = 2499))
+        assertNull(agentsAwayNote(state, held = false, now = 2499))
+        assertTrue(agentsAwayNote(state, now = 2500)!!.startsWith("Reconnecting to your computer…"))
+        // Before the first try is recorded there is nothing to say yet either.
+        assertNull(agentsAwayNote(state.copy(progress = null), now = 9000))
+        // A try that failed, or a second one, is said at once.
+        state = state.copy(progress = at(ConnectionProgress.Step.Waiting, since = 1000, retryAt = 3000))
+        assertTrue(agentsAwayNote(state, now = 1000)!!.startsWith("Can’t reach your computer."))
+        assertNotNull(agentsAwayNote(state.copy(progress = at(attempt = 2, since = 1000)), now = 1000))
+        // A problem only the person can fix is never held back.
+        assertEquals("Phone control is off. Close this page to see what to do.", agentsAwayNote(RemoteState(phase = Phase.Disabled), now = 0))
+        for (answering in listOf(Phase.Connected, Phase.WindowClosed)) assertNull(agentsAwayNote(RemoteState(phase = answering), now = 0))
+    }
+
+    @Test
+    fun theBellIsOfferedOnlyWhereItOpensSomething() {
+        val view = ai.sovra.remote.protocol.InspectResult(emptyList(), 0, false, "dark", 100, "r1")
+        val inbox = ai.sovra.remote.protocol.DesktopInbox(emptyList(), 0, 0)
+        val connected = RemoteState(phase = Phase.Connected, snapshot = view)
+        // Nothing read yet: nothing to open.
+        assertFalse(offersBell(connected, AgentsState()))
+        assertTrue(offersBell(connected, AgentsState(inbox = inbox)))
+        // A computer too old for notifications answered too: its page says so.
+        assertTrue(offersBell(connected, AgentsState(inboxTooOld = true)))
+        // With the window closed the bell works as usual, with or without an old view.
+        assertTrue(offersBell(RemoteState(phase = Phase.WindowClosed), AgentsState(inbox = inbox)))
+        // Never on the connection page: the bell would open behind it.
+        for (phase in listOf(Phase.Disabled, Phase.Busy, Phase.Revoked, Phase.Incompatible)) {
+            assertFalse(phase.name, offersBell(connected.copy(phase = phase), AgentsState(inbox = inbox)))
+        }
+        assertFalse(offersBell(RemoteState(phase = Phase.Connecting), AgentsState(inbox = inbox)))
+        // Reconnecting with the last view still shown keeps it.
+        assertTrue(offersBell(connected.copy(phase = Phase.Connecting), AgentsState(inbox = inbox)))
+    }
+
+    @Test
+    fun aClosedWindowIsLookedAtNoMoreOftenThanEveryFiveSeconds() {
+        assertEquals(5000, closedLookMs(2000))
+        assertEquals(5000, closedLookMs(5000))
+        assertEquals(15_000, closedLookMs(15_000))
     }
 }

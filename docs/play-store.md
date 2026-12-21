@@ -107,7 +107,7 @@ The connection is end-to-end encrypted.
 
 CHAT
 Read the conversation with Sovra's formatting, write messages that go into Sovra's own chat
-box, pick / skills, and press Stop.
+box, pick / skills, and tap Stop.
 
 CHATS
 Browse every chat in Sovra's sidebar, search them, open older ones, or start a new one.

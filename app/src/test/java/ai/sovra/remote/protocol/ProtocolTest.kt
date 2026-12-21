@@ -3,6 +3,7 @@ package ai.sovra.remote.protocol
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.*
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -146,6 +147,21 @@ class ProtocolTest {
         assertNull((decodeResponse("$ready}") as RemoteResponse.Ready).address)
         assertNull((decodeResponse("""$ready,"address":{"device":"zz","relay":null,"addrs":[]}}""") as RemoteResponse.Ready).address)
         assertTrue(decodeResponse(fixture("error-response.json")) is RemoteResponse.Error)
+        assertFalse((decodeResponse(fixture("error-response.json")) as RemoteResponse.Error).windowClosed)
+        // "The window is closed" keeps the `disabled` code and adds a flag.
+        val closed = decodeResponse(fixture("error-window-closed-response.json")) as RemoteResponse.Error
+        assertEquals(ErrorCode.Disabled, closed.code)
+        assertTrue(closed.windowClosed)
+        // Without the flag `disabled` still means access was switched off, as from an older computer.
+        fun error(code: String, detail: String) = decodeResponse("""{"status":"error","code":"$code","message":"x"$detail}""") as RemoteResponse.Error
+        assertFalse(error("disabled", "").windowClosed)
+        assertFalse(error("disabled", ""","detail":{}""").windowClosed)
+        assertFalse(error("disabled", ""","detail":{"window_closed":false}""").windowClosed)
+        assertFalse(error("disabled", ""","detail":{"window_closed":"true"}""").windowClosed)
+        assertFalse(error("disabled", ""","detail":null""").windowClosed)
+        // Fields added to `detail` later are ignored, and the flag means nothing beside another code.
+        assertTrue(error("disabled", ""","detail":{"window_closed":true,"later":1}""").windowClosed)
+        assertFalse(error("busy", ""","detail":{"window_closed":true}""").windowClosed)
         assertEquals(RemoteResponse.Paired, decodeResponse("""{"status":"paired"}"""))
         assertNull(decodeResponse("""{"status":"error","code":"made_up","message":"x"}"""))
         assertNull(decodeResponse("""{"status":"ready","version":1}"""))

@@ -36,7 +36,7 @@ fun keptStatus(state: RemoteState, tooOld: Boolean): String? {
     return when (state.phase) {
         // These wait for the person: holding on would only use the battery.
         Phase.Unpaired, Phase.Revoked, Phase.Incompatible -> null
-        Phase.Connected -> if (tooOld) "Update Sovra on $name to get its notifications" else "Connected to $name"
+        Phase.Connected, Phase.WindowClosed -> if (tooOld) "Update Sovra on $name to get its notifications" else "Connected to $name"
         Phase.Disabled -> "Phone control is off on $name"
         Phase.Loading, Phase.Connecting, Phase.Unreachable, Phase.Busy -> "Waiting for $name"
     }

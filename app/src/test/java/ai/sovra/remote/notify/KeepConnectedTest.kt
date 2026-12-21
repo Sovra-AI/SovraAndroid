@@ -22,6 +22,8 @@ class KeepConnectedTest {
         assertEquals("Update Sovra on Mac to get its notifications", keptStatus(state(Phase.Connected), true))
         assertEquals("Waiting for Mac", keptStatus(state(Phase.Unreachable), false))
         assertEquals("Phone control is off on Mac", keptStatus(state(Phase.Disabled), false))
+        // Sovra's window is closed there: the notifications still arrive.
+        assertEquals("Connected to Mac", keptStatus(state(Phase.WindowClosed), false))
     }
 
     @Test

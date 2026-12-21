@@ -67,7 +67,8 @@ private fun seconds(ms: Long): Long = maxOf(0L, (ms / 1000.0).roundToLong())
 /** What to look at on the computer when it does not answer. */
 fun connectionChecks(computer: String): List<String> = listOf(
     "$computer is switched on and awake",
-    "Sovra is open on it",
+    // Sovra goes on running, and answering this phone, after its window is closed.
+    "Sovra is running on it",
     "It is connected to the internet",
 )
 
@@ -126,8 +127,67 @@ fun describeProblem(phase: Phase, computer: String, detail: String?): Connection
             "It may have been forgotten there, or Sovra was reset. Try again first; if it still says no, pair again. Nothing on your computer is lost.",
             ConnectionAction.PairAgain,
         )
-        Phase.Loading, Phase.Unpaired, Phase.Connecting, Phase.Connected, Phase.Unreachable -> null
+        // A closed window is no problem to fix: the agents and the bell go on working.
+        Phase.Loading, Phase.Unpaired, Phase.Connecting, Phase.Connected, Phase.WindowClosed, Phase.Unreachable -> null
     }
+}
+
+/** The one line said while Sovra's window is closed on the computer and Sovra itself still runs. */
+const val WINDOW_CLOSED = "Sovra’s window is closed on your computer. Your agents are still running."
+
+/** Under it, on a page that needs the computer's screen: what still works and how to get the rest back. */
+const val WINDOW_CLOSED_HELP = "You can still see your agents here, answer them, message them, stop them and start new ones. To use this page, open Sovra on your computer."
+
+/** The computer answers about its agents and its bell: connected, also with its window closed. */
+val RemoteState.reachesAgents: Boolean get() = phase == Phase.Connected || phase == Phase.WindowClosed
+
+/**
+ * Nothing from the computer to show, or a problem only the person can fix: the connection
+ * gets the page to itself, and nothing may cover it. With the last view still here the tabs
+ * stay and a banner says it is reconnecting. Never while Sovra's window is closed on the
+ * computer: nothing is wrong then.
+ */
+val RemoteState.connectionHasThePage: Boolean
+    get() = phase != Phase.WindowClosed && (snapshot == null || describeProblem(phase, "", null) != null)
+
+/**
+ * The way to the agents is offered: the computer has answered about them, and the connection
+ * does not need the page. A computer too old to list them answered too: its page says so.
+ */
+fun offersAgents(state: RemoteState, agents: AgentsState): Boolean =
+    (agents.board != null || agents.agentsTooOld) && !state.connectionHasThePage
+
+/**
+ * The bell is offered: it has something to open (the computer answered about its
+ * notifications, or is too old for them and the page says so), and the connection does not
+ * need the page.
+ */
+fun offersBell(state: RemoteState, agents: AgentsState): Boolean =
+    (agents.inbox != null || agents.inboxTooOld) && !state.connectionHasThePage
+
+/** While the window is closed, looks at the screen only find out when it opens: no more often than this. */
+private const val CLOSED_LOOK_MS = 5000L
+
+/** How long to wait between two looks at a computer whose window is closed. */
+fun closedLookMs(refreshMs: Long): Long = maxOf(refreshMs, CLOSED_LOOK_MS)
+
+/**
+ * Why the buttons on the agents page do not work, while the computer does not answer about
+ * its agents. Null while it does, also with its window closed.
+ *
+ * @param held a list from before is on screen under this line.
+ * @param now the time, for the page itself: a reconnect is not mentioned in its first
+ * moment, as on the tabs, so a quick return from another app shows nothing at all.
+ */
+fun agentsAwayNote(state: RemoteState, held: Boolean = true, now: Long? = null): String? {
+    if (state.reachesAgents) return null
+    val computer = state.desktop?.name ?: "your computer"
+    describeProblem(state.phase, computer, null)?.let { return "${it.title}. Close this page to see what to do." }
+    if (now != null && state.progress?.let { showConnectionCard(it, now) } != true) return null
+    val waiting = state.phase == Phase.Unreachable || state.progress?.step == ConnectionProgress.Step.Waiting
+    val lead = if (waiting) "Can’t reach $computer. Sovra keeps trying." else "Reconnecting to $computer…"
+    return lead + if (held) " This is how your agents were when it last answered. The buttons work again once it is connected."
+    else " Your agents will show here once it is connected."
 }
 
 /** The label on a connection button. */

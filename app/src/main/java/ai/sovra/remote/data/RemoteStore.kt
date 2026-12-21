@@ -38,11 +38,16 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 
-enum class Phase { Loading, Unpaired, Connecting, Connected, Unreachable, Disabled, Busy, Revoked, Incompatible }
+/**
+ * [WindowClosed]: connected, and Sovra runs on the computer, but its window is closed. The
+ * agents and the bell work as when [Connected]; only what shows the computer's screen waits.
+ */
+enum class Phase { Loading, Unpaired, Connecting, Connected, WindowClosed, Unreachable, Disabled, Busy, Revoked, Incompatible }
 
 enum class Tone { Info, Success, Warning, Danger }
 
@@ -101,6 +106,13 @@ class RemoteStore(private val storage: Storage, private val factory: TransportFa
     /** The person asked to stay connected, and the service that does it is running. */
     private var kept = false
     private val live get() = foreground || kept
+
+    /**
+     * The last look at the computer's screen that was answered found its window closed. A
+     * read of the notifications says nothing about the window, and neither does a moment
+     * without the computer: only a look that works, or access switched off, ends this.
+     */
+    private var windowWasClosed = false
 
     /** The computer's coding agents and its notifications. */
     val agents = AgentCenter()
@@ -171,6 +183,9 @@ class RemoteStore(private val storage: Storage, private val factory: TransportFa
         ErrorCode.UnsupportedVersion -> Phase.Incompatible
         else -> Phase.Connected
     }
+
+    /** Phone access switched off, a phone the computer forgot, or an update needed: no longer only a closed window. */
+    private fun endsWindowClosed(phase: Phase) = phase == Phase.Disabled || phase == Phase.Revoked || phase == Phase.Incompatible
 
     private suspend fun ensureClient(): RemoteClient {
         closing?.join()
@@ -304,7 +319,24 @@ class RemoteStore(private val storage: Storage, private val factory: TransportFa
         refresh()
     }
 
+    /** How many looks at the computer are running. */
+    private val looks = MutableStateFlow(0)
+
     suspend fun refresh() {
+        looks.update { it + 1 }
+        try {
+            look()
+        } finally {
+            looks.update { it - 1 }
+        }
+    }
+
+    /** A look after a request. One that is already running will do: no second one beside it. */
+    private fun lookOnce(): Job = scope.launch {
+        if (looks.value == 0) refresh() else looks.first { it == 0 }
+    }
+
+    private suspend fun look() {
         if (_state.value.desktop == null) return
         // The app was left and was not asked to stay connected: an action that ends
         // now must not open the connection again, where nothing would close it.
@@ -322,11 +354,24 @@ class RemoteStore(private val storage: Storage, private val factory: TransportFa
             return
         }
         if (reconnecting) reaching(ConnectionProgress.Step.Reaching)
-        val view = remote.inspect()
+        val first = remote.inspect()
         if (retired || pairing || client !== remote || _state.value.desktop == null || _state.value.disconnecting) return
+        // A refusal that does not say why may be about that one request only: it waited too
+        // long on a busy computer, or phone control was switched off and on again. The session
+        // went with it, so the screen is asked for once more on a new one before anything is
+        // concluded. Not while the window is already known to be closed: an older computer
+        // refuses every look then, and a window that is back answers the next one. That is
+        // still known after a moment without the computer, when the phase says something else.
+        val knownClosed = windowWasClosed || _state.value.phase == Phase.WindowClosed
+        val view = if (first is Outcome.Failed && first.code == ErrorCode.Disabled && !first.windowClosed && !knownClosed) {
+            val again = remote.inspect()
+            if (retired || pairing || client !== remote || _state.value.desktop == null || _state.value.disconnecting) return
+            again
+        } else first
         when (view) {
             is Outcome.Ok -> {
                 backoff.reset()
+                windowWasClosed = false
                 _state.update {
                     it.copy(
                         phase = Phase.Connected, snapshot = view.value, updatedAt = System.currentTimeMillis(),
@@ -342,7 +387,26 @@ class RemoteStore(private val storage: Storage, private val factory: TransportFa
                     clearPairing(confirmed = true)
                     return
                 }
+                // Only the window is closed: stay connected for the agents and the bell, and
+                // keep looking, so the pages come back by themselves when the window does.
+                // The screen was asked for twice by now, so one refusal that was only about its
+                // own request is never taken for a closed window.
+                if (view.code == ErrorCode.Disabled) {
+                    val closed = onlyWindowClosed(view, remote, agents)
+                    if (retired || pairing || client !== remote || _state.value.desktop == null || _state.value.disconnecting) return
+                    if (closed) {
+                        backoff.reset()
+                        windowWasClosed = true
+                        _state.update { it.copy(phase = Phase.WindowClosed, updatedAt = System.currentTimeMillis(), detail = null, progress = null, route = remote.route) }
+                        follow(remote.address)
+                        scope.launch { agents.poll(remote) }
+                        // Nothing on screen waits for these looks: they only find out when the window opens.
+                        schedule(closedLookMs(_state.value.preferences.refreshMs))
+                        return
+                    }
+                }
                 val phase = phaseFor(view.code)
+                if (endsWindowClosed(phase)) windowWasClosed = false
                 _state.update { it.copy(phase = if (phase == Phase.Connected) it.phase else phase, detail = view.message, route = remote.route) }
                 if (phase == Phase.Revoked || phase == Phase.Incompatible) {
                     _state.update { it.copy(progress = null) }
@@ -364,13 +428,18 @@ class RemoteStore(private val storage: Storage, private val factory: TransportFa
         when (result) {
             is Outcome.Ok -> {
                 keptBackoff.reset()
-                _state.update { it.copy(phase = Phase.Connected, detail = null, progress = null, route = remote?.route) }
+                // The notifications say nothing about the window: one known to be closed stays so
+                // until the screen is back and looks, so the page left open is the page found.
+                // Also after a read that failed in between: the computer answering again does
+                // not mean its window opened.
+                _state.update { it.copy(phase = if (windowWasClosed) Phase.WindowClosed else Phase.Connected, detail = null, progress = null, route = remote?.route) }
                 follow(remote?.address)
                 schedule(if (agents.state.value.inboxTooOld) KEPT_MAX_MS else KEPT_MS)
             }
             is Outcome.Failed -> {
                 if (result.code == ErrorCode.NotPaired) return clearPairing(confirmed = true)
                 val phase = phaseFor(result.code)
+                if (endsWindowClosed(phase)) windowWasClosed = false
                 _state.update { it.copy(phase = if (phase == Phase.Connected) it.phase else phase, detail = result.message) }
                 if (phase == Phase.Revoked || phase == Phase.Incompatible) return // needs the person
                 if (result.code == ErrorCode.Unreachable) resetClient()
@@ -394,7 +463,12 @@ class RemoteStore(private val storage: Storage, private val factory: TransportFa
         timer?.cancel()
         backoff.reset()
         // The old session ended when the screen was left: say so until a new one answers.
-        _state.update { it.copy(progress = null, phase = if (it.phase == Phase.Connected) Phase.Connecting else it.phase) }
+        // Not with the window closed: nothing of the computer's screen is shown then, and the
+        // agents page the person was on must not be taken away and brought back for one look.
+        // Not while the connection was kept open either: nothing is being reconnected, so
+        // nothing says so and no button waits.
+        val open = closing?.isActive != true && client?.connected == true
+        _state.update { it.copy(progress = null, phase = if (it.phase == Phase.Connected && !open) Phase.Connecting else it.phase) }
         scope.launch { refresh() }
     }
 
@@ -476,22 +550,36 @@ class RemoteStore(private val storage: Storage, private val factory: TransportFa
     suspend fun fetchOutput(chat: String, item: SavedOutput): Outcome<ByteArray> =
         client?.fetchOutput(chat, item) ?: fail(ErrorCode.Unreachable, "Reconnect to open your result.")
 
-    /** Ask one coding agent for something. Refusals ("That was already answered.") show as a notice. */
+    /**
+     * Ask one coding agent for something. Refusals ("That was already answered.") show as a
+     * notice. So does a failure that reads like one of the connection (the computer was busy,
+     * or could not be reached for this one request) when the look that follows finds the
+     * agents still reachable: nothing else would say that the tap did nothing. When that look
+     * does leave the connected or closed-window state, the connection's own page says it.
+     */
     suspend fun agent(request: AgentRequest): Boolean {
-        val result = ask(request)
-        if (result is Outcome.Failed && phaseFor(result.code) == Phase.Connected) {
-            _state.update { it.copy(notice = Notice(Tone.Warning, result.message)) }
+        val (result, look) = asked(request)
+        if (result is Outcome.Failed) {
+            val notice = Notice(Tone.Warning, result.message)
+            if (phaseFor(result.code) == Phase.Connected) _state.update { it.copy(notice = notice) }
+            else scope.launch {
+                look.join()
+                if (_state.value.reachesAgents) _state.update { it.copy(notice = notice) }
+            }
         }
         return result is Outcome.Ok
     }
 
     /** The same, for a screen that says itself why it did not work. */
-    suspend fun ask(request: AgentRequest): Outcome<Unit> = scope.async {
+    suspend fun ask(request: AgentRequest): Outcome<Unit> = asked(request).first
+
+    /** The answer to an agent request, and the look at the computer that follows it. */
+    private suspend fun asked(request: AgentRequest): Pair<Outcome<Unit>, Job> = scope.async {
         val remote = runCatching { ensureClient() }.getOrNull()
-            ?: return@async fail(ErrorCode.Unreachable, "Your computer is not reachable right now.")
+            // The next look says what is wrong with the connection, on its own page.
+            ?: return@async fail(ErrorCode.Unreachable, "Your computer is not reachable right now.") to lookOnce()
         val result = agents.act(remote, request)
-        scope.launch { refresh() }
-        result
+        result to lookOnce()
     }.await()
 
     suspend fun folders(path: String?): Outcome<FolderListing> =
@@ -618,6 +706,7 @@ class RemoteStore(private val storage: Storage, private val factory: TransportFa
     private fun clearPairing(confirmed: Boolean) {
         foreground = false
         kept = false
+        windowWasClosed = false
         shut()
         if (retired) return
         if (!storage.deleteDesktop()) {

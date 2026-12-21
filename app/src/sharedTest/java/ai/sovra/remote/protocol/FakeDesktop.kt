@@ -46,6 +46,15 @@ class FakeDesktop {
     /** Change the window between inspect and the next mutation this many times. */
     var churn = 0
     var unreachable = false
+    /** Sovra runs but its window is closed: looks at the window are refused, everything else answers. */
+    var windowClosed = false
+    /** A computer that says its window is closed; false is an older one, which only answers `disabled`. */
+    var saysWindowClosed = true
+    /**
+     * Refuse the next request that needs the window as plain `disabled`, and end the session, as
+     * Sovra does when one request waited too long or phone control was switched off and on.
+     */
+    var refuseScreenOnce = false
     /** Every request received, as `op` or `control:action`. */
     val requests = mutableListOf<String>()
     /** Sequence numbers of control requests, in order. */
@@ -63,6 +72,8 @@ class FakeDesktop {
     var onDeliver: ((Input) -> Unit)? = null
     /** Answers one coding agent request: null takes it, words refuse it. Unset is an older computer. */
     var onAgent: ((JsonObject) -> String?)? = null
+    /** The code an agent request is refused with, when `onAgent` gives a reason. */
+    var agentRefusal = "stale_observation"
 
     fun element(target: String, label: String?, role: String?, y: Double = 0.0, visible: Boolean = true): UiElement {
         val element = UiElement(target, label, role, visible, false, null, null, null, Bounds(0.0, y, 100.0, 20.0))
@@ -187,8 +198,19 @@ class FakeDesktop {
             }
             if (op["op"]!!.jsonPrimitive.content == "agent") {
                 val answer = onAgent ?: return error("invalid_request")
-                answer(op["request"]!!.jsonObject)?.let { return error("stale_observation", it) }
+                answer(op["request"]!!.jsonObject)?.let { return error(agentRefusal, it) }
                 return buildJsonObject { put("status", "result"); put("value", buildJsonObject { put("accepted", true) }) }
+            }
+            // Everything from here on needs the window. The request was counted.
+            if (refuseScreenOnce) {
+                refuseScreenOnce = false
+                session = null
+                return error("disabled", "Phone access was revoked or the request expired.")
+            }
+            if (windowClosed) return buildJsonObject {
+                put("status", "error"); put("code", "disabled")
+                put("message", "Sovra's window is closed on the computer. Open Sovra there to see and use its screen.")
+                if (saysWindowClosed) put("detail", buildJsonObject { put("window_closed", true) })
             }
             val action = op["request"]!!.jsonObject
             return when (action["action"]!!.jsonPrimitive.content) {

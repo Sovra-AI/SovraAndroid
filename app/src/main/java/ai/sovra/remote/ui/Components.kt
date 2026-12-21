@@ -72,6 +72,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import kotlinx.coroutines.launch
 import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -129,6 +130,8 @@ fun SButton(
     hint: String? = null,
     /** Read aloud instead of the label, for a button that must say what it acts on ("Allow, Agent 2, Fix login"). */
     says: String? = null,
+    /** Why it cannot be used, read aloud with it while it is unavailable: a grey button alone gives no reason. */
+    whyNot: String? = null,
 ) {
     val p = LocalPalette.current
     val interaction = remember { MutableInteractionSource() }
@@ -155,6 +158,7 @@ fun SButton(
             .then(base)
             .clickable(interaction, null, enabled = enabled, role = Role.Button, onClickLabel = hint, onClick = onClick)
             .then(if (says != null) Modifier.semantics { contentDescription = says } else Modifier)
+            .then(if (!enabled && whyNot != null) Modifier.semantics { stateDescription = whyNot } else Modifier)
             .padding(horizontal = if (compact) 12.dp else Space.medium, vertical = Space.small),
         contentAlignment = Alignment.Center,
     ) {
