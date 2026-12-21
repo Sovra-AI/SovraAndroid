@@ -8,6 +8,8 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-21
+
 ### Added
 
 - Open help and editable examples from Skills or by typing a skill name in Chat. Type **group**, **groups** or **groujp** to see your Sovra groups and ways to use them without searching WhatsApp.

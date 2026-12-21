@@ -13,8 +13,8 @@ android {
         applicationId = "ai.sovra.remote"
         minSdk = 26
         targetSdk = 36
-        versionCode = 27
-        versionName = "0.19.0"
+        versionCode = 28
+        versionName = "0.20.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
