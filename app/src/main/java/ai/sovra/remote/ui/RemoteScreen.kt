@@ -287,7 +287,7 @@ fun RemoteScreen(
     val keyboard = WindowInsets.isImeVisible
     val select: (Tab) -> Unit = { tab = it; over = null; focus = null }
     val close: () -> Unit = { over = null; focus = null }
-    val shownTab = if (over == Over.Agents) Tab.Code else tab
+    val shownTab = tab
     val openSavedChat: (String) -> Unit = { title ->
         store.launch {
             if (store.perform { openConversation(it, title) }) {
@@ -342,7 +342,8 @@ fun RemoteScreen(
                             onNewChat = if (live && over == null && (tab == Tab.Chat || tab == Tab.Chats)) newChat else null,
                             newChatEnabled = !busy,
                             onSettings = onSettings,
-                            agentsNeedYou = if (tab == Tab.Code && over == null) agents.board?.needsYou ?: 0 else null,
+                            // Agents are a tap away from every page, not only from Code.
+                            agentsNeedYou = if (over == null) agents.board?.needsYou ?: 0 else null,
                             onAgents = { over = Over.Agents },
                             unread = agents.inbox?.unread ?: 0,
                             onBell = { focus = null; over = if (over == Over.Bell) null else Over.Bell },
@@ -392,7 +393,8 @@ fun RemoteScreen(
                             Box(Modifier.weight(1f).alpha(if (live) 1f else 0.5f)) {
                                 if (over == Over.Agents) AgentsScreen(
                                     store, live, focus,
-                                    onBack = { close(); tab = Tab.Code },
+                                    // Back returns to the page the person came from.
+                                    onBack = close,
                                     onOpened = { close(); tab = Tab.Code },
                                     alerts = { notifications?.let { NotificationOffer(it) } },
                                 )

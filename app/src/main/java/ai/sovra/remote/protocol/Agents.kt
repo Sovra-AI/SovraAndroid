@@ -118,6 +118,10 @@ sealed interface AgentAsk {
 
 data class AgentCard(
     val id: String,
+    /** The agent's own number on the computer, which it keeps; null from a computer that sends none. */
+    val number: Long? = null,
+    /** The model it works on, when the computer says; two agents of one helper can differ here. */
+    val model: String? = null,
     val title: String,
     val project: String,
     val branch: String?,
@@ -183,6 +187,8 @@ private fun parseCard(row: JsonObject): AgentCard? {
     val state = row.textField("state") ?: return null
     return AgentCard(
         id = row.textField("id")?.takeIf { it.isNotEmpty() } ?: return null,
+        number = row.numberField("number")?.takeIf { it > 0 },
+        model = row.textField("model")?.takeIf { it.isNotBlank() },
         title = row.textField("title") ?: return null,
         project = row.textField("project").orEmpty(),
         branch = row.textField("branch"),
@@ -227,9 +233,10 @@ fun parseAgents(value: JsonElement): AgentBoard? {
 /** The sections of the Agents screen, in the order they are read. */
 enum class AgentGroup(val title: String, val state: AgentState) {
     NeedsYou("Needs you", AgentState.NeedsYou),
+    // What is running comes before what is over, so it is on screen without scrolling.
+    Working("Working", AgentState.Working),
     Stuck("Couldn’t finish", AgentState.Stuck),
     Finished("Finished", AgentState.Finished),
-    Working("Working", AgentState.Working),
     Earlier("Earlier", AgentState.Quiet),
 }
 

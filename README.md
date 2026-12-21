@@ -48,8 +48,8 @@ same Wi-Fi or over mobile data, end-to-end encrypted.
   Visual progress appears inside the Code conversation as a page or picture changes.
   Tap **Open website** to use a finished HTML app on your phone. A wide Code screen
   shows the result beside the conversation. You can also save a copy.
-- **Agents:** press **Agents** on the Code tab to see every coding agent on the computer:
-  who needs you, what couldn't finish, what is finished and what is still working. Allow or
+- **Agents:** press **Agents** at the top of any page to see every coding agent on the computer:
+  who needs you, what is working, what couldn't finish and what is finished. Allow or
   decline a step, answer a question, send a message, stop one, or start another.
   **Open a project** and **Choose a folder…** look through the folders on the computer, to open
   one or make a new project in it.

@@ -146,7 +146,7 @@ class NeedsYouTest {
         compose.onNodeWithText("Allow").performClick()
         compose.waitUntil(15_000) { asked.isNotEmpty() && !shown("Allow") }
         assertEquals("c-a", asked.single()["call"]!!.jsonPrimitive.content)
-        compose.onNodeWithContentDescription("Back to Code").performClick()
+        compose.onNodeWithContentDescription("Back").performClick()
         compose.waitForIdle()
         assertFalse(shown("Shop a needs your OK"))
     }
