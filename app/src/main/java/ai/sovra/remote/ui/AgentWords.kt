@@ -11,6 +11,9 @@ import ai.sovra.remote.protocol.AgentCard
 import ai.sovra.remote.protocol.AgentHelper
 import ai.sovra.remote.protocol.AgentProject
 import ai.sovra.remote.protocol.AgentState
+import ai.sovra.remote.protocol.Block
+import ai.sovra.remote.protocol.parseBlocks
+import ai.sovra.remote.protocol.parseInline
 
 /**
  * The state with its time. A working or waiting agent shows how long it has been so; any
@@ -163,3 +166,38 @@ const val LOOKING_AT_AGENTS = "Looking at your agents…"
 
 /** On a card that finished or could not finish: its news has been read. */
 const val GOT_IT = "Got it"
+
+/**
+ * "2 messages waiting · 1 held for you": what waits to go to the agent, or null when nothing
+ * does. Messages held for the person are counted apart: they go only when the person says.
+ */
+fun waitingLine(agent: AgentCard): String? {
+    val waiting = when (agent.waiting) { 0L -> null; 1L -> "1 message waiting"; else -> "${agent.waiting} messages waiting" }
+    val held = when {
+        agent.held <= 0L -> null
+        waiting != null -> "${agent.held} held for you"
+        agent.held == 1L -> "1 message held for you"
+        else -> "${agent.held} messages held for you"
+    }
+    return listOfNotNull(waiting, held).joinToString(" · ").ifEmpty { null }
+}
+
+/** Above a waiting message that was held for the person rather than sent by itself. */
+const val HELD_FOR_YOU = "Held for you to pass on"
+
+/** The button that sends the waiting message now, the same as on the computer. */
+const val SEND_NOW = "Send now"
+
+/** Markdown as a screen reader should say it: the words, without the marks. */
+fun spokenMarkdown(text: String): String = parseBlocks(text).joinToString("\n") { block ->
+    when (block) {
+        is Block.Heading -> inlineWords(block.text)
+        is Block.Paragraph -> inlineWords(block.text)
+        is Block.Quote -> inlineWords(block.text)
+        is Block.Bullets -> block.items.joinToString("\n") { inlineWords(it) }
+        is Block.Code -> block.text
+        is Block.Table -> (listOf(block.header) + block.rows).joinToString("\n") { row -> row.joinToString(", ") { inlineWords(it) } }
+    }
+}
+
+private fun inlineWords(text: String) = parseInline(text).joinToString("") { it.text }

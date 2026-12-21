@@ -8,6 +8,10 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ## [Unreleased]
 
+- **A card shows messages waiting to go to an agent, and sends one now.** A line such as "2 messages waiting · 1 held for you" says what waits. The next message is shown in full, as formatted text, in a box that scrolls when it is long. "Held for you to pass on" is shown above one that another agent sent or that was kept from a stopped turn. **Send now** sends it, as the same button does on the computer. If the computer refuses, its own words show and the list is read again. This needs a computer that sends these messages; with an older one the card is as before.
+- **What an agent wrote shows as formatted text.** Its last words keep their headings, lists, bold and code, folded to a few lines with **Show more** when they are long. A screen reader hears the words without the marks. What an agent is doing stays plain words.
+- **An agent that could not finish says why first.** The card shows the computer's reason, for example that the agent stopped answering, in place of the last thing it wrote before it failed.
+
 ## [0.16.1] - 2026-12-21
 
 ### Fixed

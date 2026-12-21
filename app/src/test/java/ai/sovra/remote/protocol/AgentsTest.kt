@@ -35,6 +35,10 @@ import ai.sovra.remote.ui.spoken
 import ai.sovra.remote.ui.startBlocker
 import ai.sovra.remote.ui.stateLine
 import ai.sovra.remote.ui.questionAnswers
+import ai.sovra.remote.ui.HELD_FOR_YOU
+import ai.sovra.remote.ui.SEND_NOW
+import ai.sovra.remote.ui.spokenMarkdown
+import ai.sovra.remote.ui.waitingLine
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -73,6 +77,66 @@ class AgentsTest {
             compact(fixture("agent-answer-request.json")),
             encodeRequest(RemoteOperation.Agent(generation, session, 4, AgentRequest.Answer("login", "npm install", true))),
         )
+    }
+
+    @Test
+    fun sendsAWaitingMessageAsTheDesktopReadsIt() {
+        assertEquals(
+            compact(fixture("agent-send-waiting-request.json")),
+            encodeRequest(RemoteOperation.Agent(generation, session, 5, AgentRequest.SendWaiting("search", 7))),
+        )
+        assertNull(validateAgentRequest(AgentRequest.SendWaiting("search", 7)))
+        assertNotNull(validateAgentRequest(AgentRequest.SendWaiting("", 7)))
+        assertNotNull(validateAgentRequest(AgentRequest.SendWaiting("search", -1)))
+    }
+
+    @Test
+    fun readsWhatWaitsToGoToEachAgent() {
+        val search = board.agents.single { it.id == "search" }
+        assertEquals(1L to 1L, search.waiting to search.held)
+        assertEquals(NextMessage(7, held = true, text = "From agent 1: the login box moved"), search.next)
+        val login = board.agents.single { it.id == "login" }
+        assertEquals(0L to 0L, login.waiting to login.held)
+        assertNull(login.next)
+        // An older computer sends none of these keys: nothing waits, and the card is still read.
+        val old = parseAgents(json("""{"agents":[{"id":"a","title":"T","state":"quiet","label":"Quiet","since_ms":1}],"total":1,"needs_you":0,"working":0}"""))!!.agents.single()
+        assertEquals(Triple(0L, 0L, null), Triple(old.waiting, old.held, old.next))
+        assertNull(waitingLine(old))
+        // A next that cannot be read is left out alone.
+        val odd = parseAgents(json("""{"agents":[{"id":"a","title":"T","state":"quiet","label":"Quiet","since_ms":1,"waiting":"2","next":{"id":"x","text":"hi"}}],"total":1,"needs_you":0,"working":0}"""))!!.agents.single()
+        assertEquals(0L, odd.waiting)
+        assertNull(odd.next)
+    }
+
+    @Test
+    fun saysWhatWaitsInPlainWords() {
+        val card = board.agents.first()
+        assertNull(waitingLine(card))
+        assertEquals("1 message waiting", waitingLine(card.copy(waiting = 1)))
+        assertEquals("2 messages waiting · 1 held for you", waitingLine(card.copy(waiting = 2, held = 1)))
+        assertEquals("1 message held for you", waitingLine(card.copy(held = 1)))
+        assertEquals("3 messages held for you", waitingLine(card.copy(held = 3)))
+        assertEquals("Held for you to pass on", HELD_FOR_YOU)
+        assertEquals("Send now", SEND_NOW)
+    }
+
+    @Test
+    fun aStuckAgentSaysWhyBeforeItsLastWords() {
+        val card = board.agents.first().copy(state = AgentState.Stuck, doing = "It stopped answering for 2 minutes.", lastWords = "I'll **fix** it.")
+        assertEquals("It stopped answering for 2 minutes.", card.news)
+        assertFalse(card.newsIsLastWords)
+        // With no reason, its last words are still shown.
+        assertEquals("I'll **fix** it.", card.copy(doing = "").news)
+        assertTrue(card.copy(state = AgentState.Finished).newsIsLastWords)
+        assertFalse(card.copy(state = AgentState.Working).newsIsLastWords)
+    }
+
+    @Test
+    fun agentWordsAreHeardWithoutTheirMarks() {
+        assertEquals("Done: fixed the login page.\nlogin.ts\nsearch.ts", spokenMarkdown("**Done:** fixed the `login` page.\n\n- login.ts\n- search.ts".replace("`login`", "login")))
+        // An unclosed fence still shows: the rest is code, and nothing is lost.
+        assertEquals(listOf(Block.Paragraph("Here:"), Block.Code("let x = 1\nmore")), parseBlocks("Here:\n```\nlet x = 1\nmore"))
+        assertEquals("Here:\nlet x = 1\nmore", spokenMarkdown("Here:\n```\nlet x = 1\nmore"))
     }
 
     private fun notificationsOperation(): JsonObject = json(fixture("notifications-request.json"))["operation"]!!.jsonObject
