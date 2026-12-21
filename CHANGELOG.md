@@ -8,6 +8,8 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-21
+
 - **An open agent's conversation says which agent it is.** Code shows its number, name and helper above the conversation.
 - **A sent message leaves a trace.** The card says "Sent", with your words. For a working agent the line stays until it stops or begins its next turn, not just until it next speaks. For an agent that was not working it stays until the agent says something new.
 - **A new agent that cannot start keeps what you wrote.** The form stays with the computer's reason. If the computer accepts and then cannot start it, the Agents page says why and **Try again** puts back your words, the project or folder, the helper and the own-copy switch. Going Back from New agent also keeps them.
