@@ -8,6 +8,8 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-21
+
 - **Agents is one tap away from every page.** The **Agents** button is at the top of Chat, Chats, Skills and More as well as Code, and Back returns to the page you came from.
 - **Stop asks first.** Stopping an agent now asks "Stop this agent?", as the iPhone app does, so a slip next to Open and Message does not end a running agent.
 - **Running agents come before finished ones.** The list reads Needs you, Working, Couldn’t finish, Finished, Earlier.
