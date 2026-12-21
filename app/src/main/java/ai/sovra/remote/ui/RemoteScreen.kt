@@ -441,6 +441,7 @@ fun RemoteScreen(
                                     if (waiting.all { it.agent != null }) showAgents() else over = Over.Bell
                                 },
                                 onDismiss = { notifier?.dismiss(waiting, inbox) },
+                                goal = goalOf(agents.board, waiting.singleOrNull()?.agent),
                             )
                         }
                         // The computer's pages, or the agents and the bell over them. Not the connection page.

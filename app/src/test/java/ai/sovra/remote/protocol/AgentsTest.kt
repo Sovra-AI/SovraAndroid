@@ -25,6 +25,12 @@ import ai.sovra.remote.ui.chosenHelper
 import ai.sovra.remote.ui.offersOwnCopy
 import ai.sovra.remote.ui.agentsSummary
 import ai.sovra.remote.ui.openAgentLine
+import ai.sovra.remote.ui.changingNowLine
+import ai.sovra.remote.ui.changingNowSpoken
+import ai.sovra.remote.ui.goalOf
+import ai.sovra.remote.ui.onTheGoal
+import ai.sovra.remote.ui.GOAL_IN_LINE
+import ai.sovra.remote.ui.shortened
 import ai.sovra.remote.ui.spoken
 import ai.sovra.remote.ui.startBlocker
 import ai.sovra.remote.ui.stateLine
@@ -291,6 +297,86 @@ class AgentsTest {
         assertEquals("No agents yet", agentsSummary(board.copy(needsYou = 0, working = 0, total = 0)))
     }
 
+    private fun read(card: String) =
+        parseAgents(json("""{"agents":[{"id":"a","title":"t","state":"working","label":"Working","since_ms":1$card}],"total":1,"needs_you":0,"working":1}"""))!!.agents.single()
+
+    @Test
+    fun readsTheSharedGoalAndWhatIsChangingNow() {
+        val search = board.agents.single { it.id == "search" }
+        assertEquals(AgentFeature("shop-search", "Let people find things in the shop"), search.feature)
+        assertEquals(ChangingNow(1), search.changingNow)
+        // Agents on their own, and nothing changing, have neither.
+        for (agent in board.agents.filter { it.id != "search" }) {
+            assertNull(agent.feature)
+            assertNull(agent.changingNow)
+        }
+        // An older computer sends neither key.
+        assertNull(read("").feature)
+        assertNull(read("").changingNow)
+        // A bad value drops only that field, never the card.
+        for (bad in listOf("null", "\"x\"", "[]", "{}", "{\"id\":\"\",\"goal\":\"g\"}", "{\"id\":\"f\",\"goal\":\"  \"}", "{\"id\":3,\"goal\":\"g\"}")) {
+            val card = read(",\"feature\":$bad,\"changing_now\":$bad")
+            assertEquals("t", card.title)
+            assertNull(bad, card.feature)
+            assertNull(bad, card.changingNow)
+        }
+        assertNull(read(",\"changing_now\":-2").changingNow)
+        assertNull(read(",\"changing_now\":\"3\"").changingNow)
+        assertEquals(ChangingNow(4), read(",\"changing_now\":4").changingNow)
+        // A list of paths is read too; what is not a path is left out.
+        assertEquals(ChangingNow(2, listOf("src/a.rs", "b.rs")), read(",\"changing_now\":[\"src/a.rs\",7,\"b.rs\",\"\"]").changingNow)
+    }
+
+    @Test
+    fun groupsAgentsThatShareAGoal() {
+        // Without a goal the page is exactly as before.
+        val plain = board.copy(agents = board.agents.map { it.copy(feature = null) })
+        assertEquals(
+            listOf("Needs you · 2" to listOf("login", "prices"), "Working · 1" to listOf("search"), "Finished · 1" to listOf("tests")),
+            agentSections(plain.agents).map { it.title to it.agents.map(AgentCard::id) },
+        )
+        assertEquals(
+            listOf("Goal: Let people find things in the shop" to listOf("search"), "Needs you · 2" to listOf("login", "prices"), "Finished · 1" to listOf("tests")),
+            agentSections(board.agents).map { it.title to it.agents.map(AgentCard::id) },
+        )
+        // Two goals keep the computer's order; inside one, who needs the person comes first.
+        val shop = AgentFeature("shop", "Open the shop")
+        val blog = AgentFeature("blog", "Start a blog")
+        val agents = listOf(
+            board.agents[2].copy(id = "w1", feature = blog),
+            board.agents[3].copy(id = "w2", feature = shop),
+            board.agents[0].copy(id = "n1", feature = shop),
+            board.agents[2].copy(id = "f1"),
+        )
+        assertEquals(
+            listOf("Goal: Start a blog" to listOf("w1"), "Goal: Open the shop" to listOf("n1", "w2"), "Finished · 1" to listOf("f1")),
+            agentSections(agents).map { it.title to it.agents.map(AgentCard::id) },
+        )
+        assertEquals(agentSections(agents).map { it.key }.distinct().size, 3)
+    }
+
+    @Test
+    fun saysTheGoalWhereNoHeadingShowsIt() {
+        assertEquals("On the goal: Let people find things in the shop", onTheGoal(goalOf(board, "search")!!))
+        assertNull(goalOf(board, "login"))
+        assertNull(goalOf(board, null))
+        assertNull(goalOf(null, "search"))
+        assertNull(goalOf(board, "gone"))
+    }
+
+    @Test
+    fun saysWhatAnAgentIsChangingNow() {
+        val search = board.agents.single { it.id == "search" }
+        assertEquals("Changing now: 1 file", changingNowLine(search))
+        assertEquals("Changing now: 3 files", changingNowLine(search.copy(changingNow = ChangingNow(3))))
+        assertNull(changingNowLine(search.copy(changingNow = null)))
+        val five = search.copy(changingNow = ChangingNow(5, listOf("src/a.rs", "lib/b.rs", "c.rs", "d.rs", "e.rs")))
+        assertEquals("Changing now: a.rs, b.rs and 3 more", changingNowLine(five))
+        assertEquals("Changing now: src/a.rs, lib/b.rs and 3 more", changingNowSpoken(five))
+        assertEquals("Changing now: a.rs and b.rs", changingNowLine(search.copy(changingNow = ChangingNow(2, listOf("src/a.rs", "b.rs")))))
+        assertEquals("Changing now: a.rs", changingNowLine(search.copy(changingNow = ChangingNow(1, listOf("src/a.rs")))))
+    }
+
     @Test
     fun saysWhenAStepIsShortened() {
         assertTrue(AgentAsk.Step("c", "Run a very long…", null).shortened)
@@ -341,13 +427,40 @@ class AgentsTest {
 
     @Test
     fun namesTheAgentWhoseConversationIsOpen() {
-        assertEquals("Agent 3 · Search box · Sovra", openAgentLine(board, "search"))
-        val unnumbered = board.copy(agents = board.agents.map { it.copy(number = null, helper = "") })
+        assertEquals("Agent 3 · Search box · Sovra · Goal: Let people find things in the shop", openAgentLine(board, "search"))
+        assertEquals("Agent 1 · Fix the login page · Claude", openAgentLine(board, "login"))
+        val long = board.copy(agents = board.agents.map { it.copy(feature = it.feature?.copy(goal = "Let people find anything in the whole shop by typing a few words")) })
+        assertEquals("Agent 3 · Search box · Sovra · Goal: Let people find anything in the whole…", openAgentLine(long, "search"))
+        assertEquals("abc", shortened(" abc ", 5))
+        assertEquals("abcde…", shortened("abcdefgh", 5))
+        val unnumbered = board.copy(agents = board.agents.map { it.copy(number = null, helper = "", feature = null) })
         assertEquals("Agent · Search box", openAgentLine(unnumbered, "search"))
         assertNull(openAgentLine(board, "someone else"))
         assertNull(openAgentLine(board, null))
         assertNull(openAgentLine(null, "search"))
         assertEquals("Agent 3, Search box", spoken(board.agents[3]))
+    }
+
+    /**
+     * The same table as the iPhone's `shortGoal`: up to 40 characters as a person counts them,
+     * a word ending exactly at 40 is kept, otherwise the cut is at the last space, and only a
+     * goal with no space at all is cut inside a word.
+     */
+    @Test
+    fun shortensAGoalAsTheIPhoneDoes() {
+        val table = listOf(
+            "Let people find things in the shop" to "Let people find things in the shop",
+            "Let people find things in the shop quick" to "Let people find things in the shop quick",
+            "Let people find things in the shop quick and easy" to "Let people find things in the shop quick…",
+            "Let people find anything in the shop by typing a few words" to "Let people find anything in the shop by…",
+            "Refactor internationalisationconfigurationloader" to "Refactor…",
+            "a".repeat(45) to "a".repeat(40) + "…",
+            "  Let   people\n find things\tin the shop  " to "Let people find things in the shop",
+            "Fix the 👨‍👩‍👧‍👦 family page so everyone sees their photos" to "Fix the 👨‍👩‍👧‍👦 family page so everyone sees…",
+            // A letter with a separate accent mark is one character, and a no-break space is a space.
+            "Cafe\u0301\u00A0menu " + "e\u0301".repeat(30) + " more" to "Cafe\u0301 menu " + "e\u0301".repeat(30) + "…",
+        )
+        for ((goal, shown) in table) assertEquals(goal, shown, shortened(goal, GOAL_IN_LINE))
     }
 
     @Test

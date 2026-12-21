@@ -177,7 +177,7 @@ fun NotificationsScreen(state: AgentsState, focus: String?, notifications: Notif
                     )
                 }
             }
-            items(inbox?.items.orEmpty(), key = { it.key }) { Item(it, now, it.key == focus, onAgent) }
+            items(inbox?.items.orEmpty(), key = { it.key }) { Item(it, goalOf(state.board, it.agent), now, it.key == focus, onAgent) }
             if (notifications?.alerts == Alerts.WhileOpen && !state.inboxTooOld) item("closed") {
                 Column(Modifier.padding(top = Space.medium), verticalArrangement = Arrangement.spacedBy(Space.small)) {
                     SText("Notifications show only while Sovra is open.", style = Type.label)
@@ -190,7 +190,7 @@ fun NotificationsScreen(state: AgentsState, focus: String?, notifications: Notif
 }
 
 @Composable
-private fun Item(item: DesktopNotice, now: Long, focused: Boolean, onAgent: (String) -> Unit) {
+private fun Item(item: DesktopNotice, goal: String?, now: Long, focused: Boolean, onAgent: (String) -> Unit) {
     val p = LocalPalette.current
     val shape = RoundedCornerShape(Radius.card)
     val agent = item.agent
@@ -210,6 +210,7 @@ private fun Item(item: DesktopNotice, now: Long, focused: Boolean, onAgent: (Str
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             SText(item.title, style = Type.label, tone = if (item.read) TextTone.Secondary else TextTone.Primary, maxLines = 3)
             if (item.body.isNotBlank()) SText(item.body, style = Type.caption, tone = TextTone.Secondary, maxLines = 4)
+            goal?.let { SText(onTheGoal(it), style = Type.caption, tone = TextTone.Secondary, maxLines = 3) }
             SText(ago(item.atMs, now) + if (item.count > 1) " · ${item.count} times" else "", style = Type.caption, tone = TextTone.Muted, maxLines = 1)
         }
         if (agent != null) SIcon(SovraIcons.Chevron, null, tint = p.mutedText, size = 18.dp)

@@ -146,10 +146,31 @@ data class AgentCard(
     val sharedFiles: Long,
     val lastWords: String,
     val asks: List<AgentAsk>,
+    /** The overall goal it shares with other agents; null for one on its own and from an older computer. */
+    val feature: AgentFeature? = null,
+    /** What it is changing in the request that is running; null when nothing, or from an older computer. */
+    val changingNow: ChangingNow? = null,
 ) {
     /** The one thing to say about it: what it is doing, or once it stops, what it said last. */
     val news: String get() = if (state == AgentState.Working || lastWords.isBlank()) doing else lastWords
 }
+
+/**
+ * An overall goal several agents work towards together.
+ *
+ * @property id agents with the same id belong together.
+ * @property goal the goal in the person's words.
+ */
+data class AgentFeature(val id: String, val goal: String)
+
+/**
+ * The files an agent is changing right now. The computer (0.49.0) sends only how many; a
+ * list of paths is read too, so the names show once a computer sends them.
+ *
+ * @property count never below one.
+ * @property paths full paths, at most [count]; empty when the computer sent only a number.
+ */
+data class ChangingNow(val count: Long, val paths: List<String> = emptyList())
 
 /**
  * @property canCopy whether an agent can be given its own copy of this project now. False
@@ -241,7 +262,27 @@ private fun parseCard(row: JsonObject): AgentCard? {
         lastWords = row.textField("last_words").orEmpty(),
         // An ask this version does not know is left out: the card still offers Open.
         asks = row.rows("asks").orEmpty().mapNotNull(::parseAsk),
+        // Both optional: one this version cannot read is left out, and never costs the card.
+        feature = parseFeature(row["feature"]),
+        changingNow = parseChangingNow(row["changing_now"]),
     )
+}
+
+private fun parseFeature(value: JsonElement?): AgentFeature? {
+    val feature = value as? JsonObject ?: return null
+    val id = feature.textField("id")?.takeIf { it.isNotEmpty() } ?: return null
+    val goal = feature.textField("goal")?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    return AgentFeature(id, goal)
+}
+
+private fun parseChangingNow(value: JsonElement?): ChangingNow? = when (value) {
+    is JsonArray -> value
+        .mapNotNull { (it as? JsonPrimitive)?.takeIf(JsonPrimitive::isString)?.content?.trim()?.takeIf(String::isNotEmpty) }
+        .distinct()
+        .takeIf { it.isNotEmpty() }
+        ?.let { ChangingNow(it.size.toLong(), it) }
+    is JsonPrimitive -> value.takeUnless { it.isString }?.content?.toLongOrNull()?.takeIf { it > 0 }?.let { ChangingNow(it) }
+    else -> null
 }
 
 /** Null when the reply is not a board. */
@@ -294,5 +335,33 @@ enum class AgentGroup(val title: String, val state: AgentState) {
 /** Groups with someone in them, keeping the computer's order inside each. */
 fun groupAgents(agents: List<AgentCard>): List<Pair<AgentGroup, List<AgentCard>>> =
     AgentGroup.entries.map { group -> group to agents.filter { it.state == group.state } }.filter { it.second.isNotEmpty() }
+
+/**
+ * One part of the Agents screen: the agents on one shared goal, or one of the [AgentGroup]s.
+ *
+ * @property goal the shared goal, or null for a part named by its [group].
+ */
+data class AgentSection(val key: String, val goal: String?, val group: AgentGroup?, val agents: List<AgentCard>) {
+    /** Its heading. A goal names itself; a group also counts who is in it, as before. */
+    val title: String get() = goal?.let { "Goal: $it" } ?: "${group?.title.orEmpty()} · ${agents.size}"
+}
+
+/**
+ * The Agents screen from top to bottom. Agents that share a goal come first, one part per
+ * goal in the order the computer lists them, with those who need the person first inside it.
+ * The rest keep the groups of [groupAgents]. With no goal at all this is exactly those groups.
+ */
+fun agentSections(agents: List<AgentCard>): List<AgentSection> {
+    val goals = agents.filter { it.feature != null }.groupBy { it.feature!!.id }.map { (id, onGoal) ->
+        AgentSection(
+            key = "goal:$id",
+            goal = onGoal.first().feature!!.goal,
+            group = null,
+            agents = onGoal.sortedBy { if (it.state == AgentState.NeedsYou) 0 else 1 },
+        )
+    }
+    val rest = groupAgents(agents.filter { it.feature == null }).map { (group, inIt) -> AgentSection("group:${group.name}", null, group, inIt) }
+    return goals + rest
+}
 
 fun agentsQuery(limit: Int = BOARD_PAGE): JsonObject = buildJsonObject { put("kind", "agents"); put("limit", limit) }

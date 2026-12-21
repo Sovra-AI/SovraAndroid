@@ -195,6 +195,18 @@ without a state or with no label is kept and shown with the app's own words ("Ne
 next read (`settleDrafts`), not only left out of the start. With one ready helper and others not
 ready, a "Helper <name>" line says who does the work.
 
+An agent's `feature` (`{id, goal}`) and `changing_now` are optional (Sovra 0.49.0 and later).
+`parseAgents` drops either one alone when it cannot be read, never the card. `changing_now` is a
+count from the computer; a list of paths is read too, so names show once a computer sends them.
+`agentSections` (pure) lays out the page: one part per goal (`feature.id`) in the computer's order,
+those with state `needs_you` first inside it, then the other agents in the usual groups. With no
+goal the parts are exactly `groupAgents`. A card on the grouped page does not repeat its goal.
+Where no heading shows it, the words come from `ui/AgentWords.kt`: "On the goal: …" on the
+needs-you card and the bell (`goalOf`), " · Goal: …" in `openAgentLine`, shortened by
+`shortened` with the iPhone's `shortGoal` rule (40 grapheme clusters; a word ending exactly at 40 is
+kept, else cut at the last space, inside a word only when there is no space; the shared cases are
+in `AgentsTest.shortensAGoalAsTheIPhoneDoes`), and "Changing now: …" (`changingNowLine`, with full paths in `changingNowSpoken`).
+
 The connection lives while the app is on screen, or while `KeepConnectedService` holds it. Losing focus for a moment (a permission prompt, another window in split screen)
 keeps it; leaving the screen closes it unless the service holds it, and a new try waits for that close to finish, so it
 can never land on the connection that replaces it.

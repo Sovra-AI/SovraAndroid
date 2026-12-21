@@ -26,9 +26,12 @@ import androidx.compose.ui.unit.dp
 /** One says itself what it is; several are counted. */
 fun needsYouTitle(waiting: List<DesktopNotice>) = waiting.singleOrNull()?.title ?: "${waiting.size} things need you"
 
-/** @param waiting never empty. */
+/**
+ * @param waiting never empty.
+ * @param goal the shared goal of the one agent that waits, which no heading shows here.
+ */
 @Composable
-fun NeedsYouCard(waiting: List<DesktopNotice>, onOpen: () -> Unit, onDismiss: () -> Unit) {
+fun NeedsYouCard(waiting: List<DesktopNotice>, onOpen: () -> Unit, onDismiss: () -> Unit, goal: String? = null) {
     val p = LocalPalette.current
     val shape = RoundedCornerShape(Radius.card)
     Column(
@@ -43,6 +46,7 @@ fun NeedsYouCard(waiting: List<DesktopNotice>, onOpen: () -> Unit, onDismiss: ()
             )
             IconAction(SovraIcons.Close, "Hide this", onDismiss)
         }
+        if (waiting.size == 1 && goal != null) SText(onTheGoal(goal), Modifier.padding(end = Space.compact), style = Type.caption, tone = TextTone.Secondary)
         SButton(
             "Open", onOpen, Modifier.fillMaxWidth().padding(end = Space.compact), variant = ButtonVariant.Primary,
             hint = if (waiting.size == 1) "Go to it" else "See all of them",
