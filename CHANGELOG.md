@@ -8,6 +8,8 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-21
+
 - **Agents stay reachable when Sovra's window is closed on the computer.** The app no longer says "Phone control is off" in that case. Agents and the bell keep working: allow or decline a step, answer a question, send a message, stop an agent or start a new one. The other pages show one line, "Sovra’s window is closed on your computer. Your agents are still running.", say what still works, and come back by themselves when the window opens; pulling down looks again at once. **Open** stays on each card but is unavailable meanwhile, because it shows the agent in that window; a screen reader says "Not available. Sovra’s window is closed on your computer". Switching phone access off still shows "Phone control is off". The computer says its window is closed from Sovra 0.46.0; with an older one the phone asks for the agents once to find out. While the window is closed the phone looks for it every 5 seconds at most.
 - **A tap on an agent that the computer was too busy for says so.** When Stop, Allow, Don't allow, an answer or a message is refused because the computer is busy or cannot be reached for a moment, and the phone is still connected afterwards, the computer's reason shows as a notice. It used to do nothing and say nothing. When the connection really is gone or phone control is off, its own page says so, as before.
 - **A notification tapped while Agents is open no longer loses an open New agent form later.** The form, a folder being chosen and the project just opened are kept when a connection page takes the place of Agents afterwards.
