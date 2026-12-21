@@ -168,6 +168,10 @@ try:
     wait(booted, "Owned Android emulator did not boot", 300)
     adb("shell", "settings", "put", "system", "font_scale", str(args.font_scale))
     adb("shell", "settings", "put", "secure", "show_ime_with_hard_keyboard", "1")
+    # Changing density after the test host starts recreates the Activity.
+    if args.compact:
+        adb("shell", "wm", "density", "320")
+        adb("shell", "wm", "size", "640x1600")
     if args.tablet:
         adb("shell", "wm", "density", "240")
         adb("shell", "wm", "size", "2560x1600")
@@ -196,7 +200,6 @@ try:
             wait(lambda: click("Send"), "Send missing")
             wait(lambda: not visible("Meet at noon?") and visible("Report with sources"), "Draft not consumed")
             if args.compact:
-                adb("shell", "wm", "density", "320")
                 adb("shell", "wm", "size", "640x1280")
                 wait(lambda: "window 640×1280" in inspect()[0] and visible("Report with sources"), "Compact chat missing")
                 snapshot("compact")
