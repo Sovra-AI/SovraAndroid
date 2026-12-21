@@ -539,7 +539,15 @@ class RemoteClient(private val transport: PhoneTransport, private var desktop: P
         val request = withContext(Dispatchers.Default) { encodeRequest(operation) }
         if (utf8Length(request) > MAX_REQUEST_BYTES) return null
         return try {
-            val reply = if (operation is RemoteOperation.Workspace) connection.workspaceRequest(request) else connection.request(request)
+            // Allow the desktop to finish, plus time for a slow relay. Rust resets
+            // the wait on each reply chunk and still caps the whole exchange at 180 s.
+            val waitSeconds = when (operation) {
+                is RemoteOperation.Workspace -> 70u
+                is RemoteOperation.Agent, is RemoteOperation.Data -> 30u
+                is RemoteOperation.Control -> 20u
+                RemoteOperation.Hello, RemoteOperation.Disconnect, is RemoteOperation.Pair -> 8u
+            }
+            val reply = connection.request(request, waitSeconds)
             withContext(Dispatchers.Default) { decodeResponse(reply) }
         } catch (error: CancellationException) {
             throw error

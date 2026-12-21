@@ -309,7 +309,7 @@ fun ChatPanel(
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.small)) {
                                 CircularProgressIndicator(Modifier.size(16.dp), color = p.ring, strokeWidth = 2.dp)
                                 SText(
-                                    if (pending != null && pending?.doneAt == null) "Sending to your computer…" else chat.working ?: "Sovra is working…",
+                                    if (pending != null && pending?.doneAt == null) "Sending to your computer…" else chat.working ?: "Sovra is thinking…",
                                     style = Type.caption, tone = TextTone.Secondary,
                                 )
                             }

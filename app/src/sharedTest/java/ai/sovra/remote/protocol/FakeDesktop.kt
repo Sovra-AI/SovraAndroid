@@ -39,8 +39,11 @@ class FakeDesktop {
     var records: Map<String, JsonElement>? = null
     val elements = mutableListOf<UiElement>()
     var chatSession: String? = null
+    var liveTeam: JsonObject? = null
     var revision = 1
     val delivered = mutableListOf<Input>()
+    /** Delay after the desktop has already applied the request. */
+    var replyDelayMs: (String) -> Long = { 0 }
     /** Execute the next request with this action, then lose its reply. */
     var dropReplyFor: String? = null
     /** Change the window between inspect and the next mutation this many times. */
@@ -133,7 +136,7 @@ class FakeDesktop {
             closed = true
         }
 
-        override suspend fun request(json: String): String {
+        override suspend fun request(json: String, replyWaitSeconds: UInt): String {
             if (closed) throw TransportFailure(TransportFailureKind.Closed, "closed")
             val request = kotlinx.serialization.json.Json.parseToJsonElement(json).jsonObject
             val operation = request["operation"]!!.jsonObject
@@ -149,6 +152,10 @@ class FakeDesktop {
                 throw TransportFailure(TransportFailureKind.Closed, "revoked")
             }
             val reply = handle(request)
+            val waitMs = replyWaitSeconds.toLong() * 1000L
+            val latency = replyDelayMs(op)
+            kotlinx.coroutines.delay(minOf(latency, waitMs))
+            if (latency > waitMs) throw TransportFailure(TransportFailureKind.Timeout, "stalled")
             if (dropReplyFor != null && (action ?: operation["op"]!!.jsonPrimitive.content) == dropReplyFor) {
                 dropReplyFor = null
                 closed = true
@@ -226,6 +233,7 @@ class FakeDesktop {
                             put("total", elements.size); put("truncated", false); put("appearance", "dark")
                             put("interface_scale_percent", 100); put("revision", "r$revision")
                             chatSession?.let { put("chat_session", it) }
+                            liveTeam?.let { put("live_team", it) }
                             if (namesViews) put("view", "v$revision")
                         })
                     }

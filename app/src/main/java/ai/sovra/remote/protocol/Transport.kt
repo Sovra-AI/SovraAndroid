@@ -16,8 +16,8 @@ interface DesktopConnection {
     fun route(): Route = Route.Unknown
     fun isClosed(): Boolean
     fun wasRevoked(): Boolean = false
-    suspend fun request(json: String): String
-    suspend fun workspaceRequest(json: String): String = request(json)
+    /** Maximum silence between pieces of the reply, including the first piece. */
+    suspend fun request(json: String, replyWaitSeconds: UInt): String
     fun close()
 }
 

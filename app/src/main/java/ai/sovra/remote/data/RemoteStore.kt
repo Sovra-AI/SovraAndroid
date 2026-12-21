@@ -292,9 +292,7 @@ class RemoteStore(private val storage: Storage, private val factory: TransportFa
     /** The person pulled down on the open screen. Read it again now, ahead of the usual wait. */
     suspend fun pullScreen() {
         if (_state.value.desktop == null) return
-        timer?.cancel()
-        timer = null
-        refresh()
+        pullNow()
     }
 
     /** Chat and Chats both come from the latest look at the computer. */
@@ -315,9 +313,15 @@ class RemoteStore(private val storage: Storage, private val factory: TransportFa
             _state.update { it.copy(phase = Phase.Connecting) }
         }
         backoff.reset()
+        pullNow()
+    }
+
+    // Switching tabs cancels the page's pull gesture. Once the old timer has been
+    // cancelled the store must finish the read and schedule the next one itself.
+    private suspend fun pullNow() {
         timer?.cancel()
         timer = null
-        refresh()
+        scope.async { refresh() }.await()
     }
 
     /** How many looks at the computer are running. */

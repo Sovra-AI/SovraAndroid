@@ -51,9 +51,10 @@ private class WorkspaceNetwork: PhoneTransport {
         override fun peer() = DESKTOP
         override fun isClosed() = stopped
         override fun close() { stopped = true }
-        override suspend fun request(json: String): String {
+        override suspend fun request(json: String, replyWaitSeconds: UInt): String {
             val operation = Json.parseToJsonElement(json).jsonObject.getValue("operation").jsonObject
             val action = (operation["request"] as? JsonObject)?.get("action")?.jsonPrimitive?.content ?: operation.getValue("op").jsonPrimitive.content
+            assertEquals(if (action == "hello") 8u else 70u, replyWaitSeconds)
             requests += action
             (operation["sequence"] as? JsonPrimitive)?.intOrNull?.let { sequences += it }
             return when (action) {

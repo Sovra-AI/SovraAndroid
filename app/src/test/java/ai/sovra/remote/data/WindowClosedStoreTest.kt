@@ -7,6 +7,10 @@ import ai.sovra.remote.protocol.textField
 import android.content.ContextWrapper
 import android.content.SharedPreferences
 import java.util.concurrent.Executors
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.asCoroutineDispatcher
@@ -132,6 +136,39 @@ class WindowClosedStoreTest {
             body(desktop, store)
         } finally {
             store.keepLive(false)
+            store.stopLive()
+        }
+    }
+
+    @Test
+    fun leavingTheTabDuringASlowPullDoesNotStopAutomaticReconnection() = onMain {
+        val desktop = desktop()
+        val store = store(desktop)
+        try {
+            open(desktop, store)
+            val reading = CompletableDeferred<Unit>()
+            desktop.replyDelayMs = { op ->
+                if (op == "control") {
+                    reading.complete(Unit)
+                    300L
+                } else 0L
+            }
+            // The page's Compose scope goes away during the slow refresh.
+            coroutineScope {
+                val pull = launch { store.pullScreen() }
+                withTimeout(5_000) { reading.await() }
+                desktop.dropReplyFor = "inspect"
+                desktop.unreachable = true
+                pull.cancelAndJoin()
+            }
+            withTimeout(5_000) { while (store.state.value.phase != Phase.Unreachable) delay(5) }
+            assertNotNull(store.state.value.snapshot)
+            desktop.element("reply", "The long answer arrived", "Article")
+            desktop.unreachable = false
+            withTimeout(5_000) { while (store.state.value.phase != Phase.Connected) delay(5) }
+            assertEquals("The long answer arrived", store.state.value.snapshot?.elements?.last()?.label)
+            assertEquals(0, desktop.delivered.size)
+        } finally {
             store.stopLive()
         }
     }

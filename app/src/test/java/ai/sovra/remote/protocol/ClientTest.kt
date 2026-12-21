@@ -13,6 +13,31 @@ class ClientTest {
     private fun Outcome<*>.code() = (this as? Outcome.Failed)?.code
 
     @Test
+    fun slowRepliesOutlastTheOldEightSecondWaitWithoutReplayingInput() = runTest {
+        val desktop = FakeDesktop().apply {
+            onAgent = { null }
+            records = emptyMap()
+            replyDelayMs = { op -> when (op) {
+                "control" -> 12_000L
+                "data", "agent" -> 20_000L
+                else -> 0L
+            } }
+        }
+        val client = desktop.client()
+        assertTrue(client.act(Intent.Key("enter")) is Outcome.Ok)
+        // A desktop without records still replies with a typed refusal after the delay.
+        assertEquals(ErrorCode.InvalidRequest, client.agents().code())
+        assertTrue(client.agent(AgentRequest.Send("login", "Keep going")) is Outcome.Ok)
+        assertEquals(listOf("hello", "control:inspect", "control:key", "data:agents", "agent"), desktop.requests)
+
+        desktop.replyDelayMs = { if (it == "agent") 31_000L else 0L }
+        assertEquals(ErrorCode.OutcomeUnknown, client.agent(AgentRequest.Stop("login")).code())
+        assertTrue(client.inspect() is Outcome.Ok)
+        assertEquals(listOf("agent", "hello", "control:inspect"), desktop.requests.takeLast(3))
+        assertEquals(2, desktop.requests.count { it == "agent" })
+    }
+
+    @Test
     fun desktopDisconnectStopsReconnectEvenAfterListenerStops() = runTest {
         val desktop = FakeDesktop()
         val client = desktop.client()

@@ -8,6 +8,11 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ## [Unreleased]
 
+### Fixed
+
+- Chat shows “Sovra is thinking…” when the computer has started a reply and its first progress message has yet to arrive.
+- The phone allows more time for the computer to answer on slow networks. Switching tabs during a slow pull to refresh no longer stops automatic reconnection. If a message or tap might have reached the computer, the phone still asks you to check before trying it again.
+
 ## [0.18.0] - 2026-12-21
 
 - **Bring an agent's work into the project from the phone.** A card for an agent working in its own copy offers **Bring into project** once it has stopped, the same as the button on the computer, with no extra question. When the work did not fit, the card shows the computer's reason in the warning colour and a **Files (N)** list that opens to show every full path; a screen reader hears the reason and every path. One more button then asks the agent to **fit its work to the project** (when another agent changed the same lines) or to **update this copy from the project** (when the project has newer work). When the project folder has unsaved changes in the same files, **Save these changes…** shows the computer's own question, which lists every file, and saves only those files after you press **Save these changes**; **Cancel** saves nothing. When the computer cannot show the files exactly, the card says the changes can only be saved on your computer. How the last try went shows under the buttons, in green when it worked and in the warning colour when it did not. Bring into project and the fit or update button do not show while the agent is working or waiting for you (saving is about the project folder, so it stays, as on iPhone), and a computer that does not send these details shows the card as before. The card also shows how much the agent thinks, next to its model.
