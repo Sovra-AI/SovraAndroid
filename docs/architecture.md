@@ -298,7 +298,9 @@ The wording lives in one pure file (`data/ConnectionStatus.kt`), with the same t
 
 ## Showing Sovra's pages on a phone
 
-Chat and Skills request the catalogue on entry and refresh it every ten seconds while visible on computers that support skill records. The phone displays all matching commands and accepts aliases when supplied. It discards the cache when the client is reset and ignores results from a previous connection. Older computers fall back to their visible slash menu for initial discovery.
+Chat reads the catalogue when it has no cached skills. Skills and the open slash menu refresh every ten seconds on computers that support skill records. The phone displays matching commands and accepts aliases. Resetting the client discards the cache and late results. On older computers, opening Skills or the slash menu can use the desktop’s visible menu. Entering Chat alone only requests records.
+
+The optional `help`, `examples`, `aliases` and `desktop_action` fields of a skill describe its guide and full editable drafts. `protocol/SkillHelp.kt` recognizes whole skill names and help requests before sending. Opening Groups help on a supporting computer requests `{"kind":"groups"}` and displays its `summary`. If unavailable, the guide directs the person to open Groups. Typing a name to open help leaves the composer unselected. Examples that target unavailable commands stay hidden. Only Send submits the chosen draft through the ordinary chat input path.
 
 The computer saves a found document as a file artifact and chat attachment with the same ID. The phone recognizes a new `found-file-` attachment on its own outgoing message and shows Artifacts over chat. File results use the chat attachment download so the original bytes stay intact.
 

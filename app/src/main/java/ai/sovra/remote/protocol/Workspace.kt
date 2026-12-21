@@ -84,8 +84,15 @@ fun parseWorkspaceSkills(value: JsonElement): List<Skill>? {
         val title = text("title") ?: return null
         val description = text("description") ?: return null
         val hint = text("argument_hint") ?: return null
-        if (seen.add(name)) result += Skill(name, title.ifBlank { titleOf(name) }, description, hint, text("workspace")?.takeIf(::validWorkspacePlugin),
-            (row["aliases"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.takeIf { value -> value.isString }?.content })
+        fun strings(key: String) = (row[key] as? JsonArray).orEmpty().mapNotNull {
+            (it as? JsonPrimitive)?.takeIf { value -> value.isString }?.content?.trim()?.takeIf(String::isNotEmpty)
+        }.distinct()
+        if (seen.add(name)) result += Skill(
+            name, title.ifBlank { titleOf(name) }, description, hint,
+            workspace = text("workspace")?.takeIf(::validWorkspacePlugin),
+            aliases = strings("aliases"), help = text("help").orEmpty(), examples = strings("examples"),
+            desktopAction = (row["desktop_action"] as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull == true,
+        )
     }
     return result
 }

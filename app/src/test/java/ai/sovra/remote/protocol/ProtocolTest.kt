@@ -16,6 +16,21 @@ private fun compact(text: String) = Json.parseToJsonElement(text).toString()
 
 class ProtocolTest {
     @Test
+    fun groupsReturnsNamesWithoutSendingAnythingToChat() = runTest {
+        val desktop = FakeDesktop()
+        desktop.onRead = { query ->
+            assertEquals(compact(fixture("groups-request.json")), encodeRequest(
+                RemoteOperation.Data("01".repeat(32), "03".repeat(32), 7, query)))
+            Json.parseToJsonElement(fixture("groups-response.json")).jsonObject
+        }
+        val client = desktop.client()
+        assertEquals("Sovra groups on this computer\n• Family\n• Garden club", client.groupSummary())
+        desktop.onRead = { Json.parseToJsonElement("""{"summary":42}""").jsonObject }
+        assertNull(client.groupSummary())
+        assertTrue(desktop.delivered.isEmpty())
+    }
+
+    @Test
     fun teamProgressIsVisibleBeforeAnyHelperHasWritten() {
         val snapshot = checkNotNull(parseInspect(Json.parseToJsonElement(fixture("chat-activity-inspect.json"))))
         val (board, reply) = transcript(snapshot).messages

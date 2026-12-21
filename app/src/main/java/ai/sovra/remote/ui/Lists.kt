@@ -155,6 +155,7 @@ fun SkillsView(
     skills: List<Skill>?,
     disabled: Boolean,
     onUse: (Skill) -> Unit,
+    onHelp: (Skill) -> Unit,
     onReload: () -> Unit,
     onRefresh: suspend () -> Unit,
 ) {
@@ -181,13 +182,16 @@ fun SkillsView(
         LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
             item {
                 SText(
-                    "${shown.size} of ${skills.size} skills on this computer",
+                    "${shown.size} of ${skills.size} skills · Tap a skill for help and examples.",
                     Modifier.padding(horizontal = Space.compact), style = Type.caption, tone = TextTone.Secondary,
                 )
             }
             if (shown.isEmpty()) item { SText("No skills match “${query.trim()}”.", Modifier.padding(Space.small), tone = TextTone.Secondary) }
             items(shown, key = { it.name }) { skill ->
-                ListRow(skill.title, "/${skill.name} · ${skill.description}", enabled = !disabled, hint = if (skill.workspace != null) "Open workspace" else "Start a message with this skill", icon = SovraIcons.Skills) { onUse(skill) }
+                ListRow(skill.title, "/${skill.name} · ${skill.description}", enabled = !disabled, hint = if (skill.workspace != null) "Open workspace" else "Show help and examples", icon = SovraIcons.Skills) { onUse(skill) }
+                if (skill.workspace != null) {
+                    SButton("Help and examples", { onHelp(skill) }, variant = ButtonVariant.Ghost, enabled = !disabled, says = "Help and examples for ${skill.title}")
+                }
             }
         }
         }

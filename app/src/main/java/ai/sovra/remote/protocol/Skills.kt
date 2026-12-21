@@ -17,6 +17,10 @@ data class Skill(
     val hint: String,
     val workspace: String? = null,
     val aliases: List<String> = emptyList(),
+    val help: String = "",
+    /** Complete editable drafts. Some open a different, related skill. */
+    val examples: List<String> = emptyList(),
+    val desktopAction: Boolean = false,
 )
 
 private val ENTRY = Regex("^/([a-z0-9][a-z0-9-]*)\\.\\s?([\\s\\S]*)$")
@@ -62,7 +66,7 @@ fun Skill.hintPrompt(): String {
 
 /** The same ranking as the desktop menu: exact, prefix, word, contains, description. */
 fun matchSkills(skills: List<Skill>, query: String): List<Skill> {
-    val wanted = query.trim().removePrefix("/").lowercase()
+    val wanted = query.trim().removePrefix("/").lowercase().let { if (it in groupWords && it != "group") "groups" else it }
     if (wanted.isEmpty()) return skills
     fun score(skill: Skill): Int? {
         val title = skill.title.lowercase()

@@ -27,6 +27,8 @@ import ai.sovra.remote.protocol.hintPrompt
 import ai.sovra.remote.protocol.matchSkills
 import ai.sovra.remote.protocol.needsText
 import ai.sovra.remote.protocol.readableText
+import ai.sovra.remote.protocol.skillDraft
+import ai.sovra.remote.protocol.skillHelpName
 import ai.sovra.remote.protocol.skillNotice
 import ai.sovra.remote.protocol.slashQuery
 import ai.sovra.remote.protocol.transcript
@@ -52,6 +54,11 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.input.key.*
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.verticalScroll
 import ai.sovra.remote.protocol.ChatAttachment
 import ai.sovra.remote.protocol.FileRequest
@@ -102,7 +109,11 @@ fun ChatPanel(
     androidx.compose.runtime.SideEffect {
         if (draft.isEmpty()) store.drafts.remove(draftKey) else store.drafts[draftKey] = draft
     }
-    var skill by remember { mutableStateOf<Skill?>(null) }
+    val skills = state.skills
+    var skillName by rememberSaveable(draftKey) { mutableStateOf<String?>(null) }
+    var helpName by rememberSaveable(draftKey) { mutableStateOf<String?>(null) }
+    val current = skills?.firstOrNull { it.name == skillName }
+    val focusManager = LocalFocusManager.current
     var pending by remember { mutableStateOf<Pending?>(null) }
     var focused by remember { mutableStateOf(false) }
     // Sovra keeps its last `/` notice until something is typed there; only show it after our own `/` send.
@@ -133,13 +144,28 @@ fun ChatPanel(
     val stop = remember(snapshot) { findStop(snapshot) }
     val notice = remember(snapshot) { skillNotice(snapshot) }
 
-    // A skill picked on the Skills tab starts the next message.
+    // Bare names must work before the first visit to Skills. Automatic reads must
+    // never open the desktop's legacy slash menu, which writes to its composer.
+    LaunchedEffect(live) {
+        if (live && skills == null) skillsFailed = !store.refreshSkillMenu(recordsOnly = true)
+    }
+
+    fun showHelp(name: String) {
+        helpName = name
+        asked = false
+        focusManager.clearFocus()
+    }
+
+    fun chooseSkill(name: String, consumeQuery: Boolean = false) {
+        if (consumeQuery) draft = ""
+        if (draft.isBlank()) skillName = name
+        showHelp(name)
+    }
+
     LaunchedEffect(chosen) {
         val next = chosen ?: return@LaunchedEffect
-        skill = next
-        draft = ""
+        chooseSkill(next.name)
         onChosenUsed()
-        runCatching { focus.requestFocus() }
     }
 
     // The sent bubble stays until the computer shows a newer view.
@@ -148,7 +174,7 @@ fun ChatPanel(
         if (state.updatedAt > done) pending = null
     }
 
-    val query = if (skill == null) slashQuery(draft) else null
+    val query = if (skillName == null && helpName == null) slashQuery(draft) else null
     LaunchedEffect(query != null, live) {
         if (query == null || !live) return@LaunchedEffect
         while (true) {
@@ -156,7 +182,6 @@ fun ChatPanel(
             kotlinx.coroutines.delay(10_000)
         }
     }
-    val skills = state.skills
     val suggestions = if (query != null && skills != null) matchSkills(skills, query) else emptyList()
 
     var attaching by remember { mutableStateOf(false) }
@@ -184,28 +209,32 @@ fun ChatPanel(
             press(pictureModel)
         }
     }
-    val current = skill
     val message = if (current != null) "/${current.name}${if (draft.isNotBlank()) " ${draft.trim()}" else ""}" else draft
+    val helpRequest = remember(message, skills) { skillHelpName(message, skills.orEmpty()) }
     // "/web-search" typed out in full counts as choosing it; "/" or an unknown name does not send.
     val typedSkill = query?.let { q -> skills?.firstOrNull { it.name == q.lowercase() || q.lowercase() in it.aliases } }
     val ready = when {
+        helpName != null && skillName == null -> false
+        helpRequest != null -> true
+        skillName != null && current == null -> false
         current != null -> !current.needsText() || draft.isNotBlank()
         query != null -> typedSkill != null || (skills == null && query.isNotEmpty())
         else -> draft.isNotBlank() || (hasFiles && sendControl != null)
     }
     val canSend = live && !state.working && pending == null && !attaching && snapshot.attachmentNotice == null && ready
 
-    fun choose(next: Skill) {
-        skill = next
-        draft = ""
-        runCatching { focus.requestFocus() }
-    }
-
     fun send() {
         if (!canSend) return
+        if (helpRequest != null) {
+            // Discovery is read-only. Only a deliberate choice arms a skill for Send.
+            draft = ""
+            skillName = null
+            showHelp(helpRequest)
+            return
+        }
         if (typedSkill != null && typedSkill.needsText()) {
             // Ask for the missing words here instead of letting the computer refuse it.
-            choose(typedSkill)
+            chooseSkill(typedSkill.name, consumeQuery = true)
             return
         }
         val attachmentChat = snapshot.chatSession.takeIf { hasFiles }
@@ -215,14 +244,15 @@ fun ChatPanel(
             FileRequest(session, text, chat.messages.flatMap { it.attachments }.map { it.id }.toSet())
         }
         val sentDraft = draft
-        val sentSkill = skill
+        val sentSkill = skillName
         pending = Pending(text, null)
         // Your own message is always shown, wherever you were reading.
         follow.resume()
         asked = text.startsWith("/")
         if (asked) onSkillSent()
         draft = ""
-        skill = null
+        skillName = null
+        helpName = null
         store.launch {
             if (store.send(outgoing, attachmentChat)) {
                 pending = Pending(text, System.currentTimeMillis())
@@ -240,7 +270,7 @@ fun ChatPanel(
                 pending = null
                 request = null
                 draft = sentDraft
-                skill = sentSkill
+                skillName = sentSkill
             }
         }
     }
@@ -254,7 +284,20 @@ fun ChatPanel(
             },
             modifier = Modifier.weight(1f).fillMaxWidth(),
         ) {
+            val showing = helpName
             when {
+                showing != null -> SkillHelpPanel(
+                    store, showing, skills, skillsFailed, draft.isBlank(),
+                    onClose = { helpName = null; if (current == null) skillName = null },
+                    onRetry = { store.launch { skillsFailed = !store.refreshSkillMenu(recordsOnly = true) } },
+                    onFill = { example ->
+                        val selected = skillDraft(example, skills.orEmpty())
+                        skillName = selected.skill?.name
+                        draft = selected.text
+                        helpName = null
+                        if (selected.skill?.desktopAction != true) focus.requestFocus()
+                    },
+                )
                 composer == null && cards.isEmpty() -> Column(
                     Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.Center,
@@ -276,7 +319,7 @@ fun ChatPanel(
                     val ideas = skills?.take(4).orEmpty()
                     if (ideas.isNotEmpty()) {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.small), verticalArrangement = Arrangement.spacedBy(Space.small)) {
-                            ideas.forEach { idea -> Chip(idea.title, enabled = live) { choose(idea) } }
+                            ideas.forEach { idea -> Chip(idea.title, enabled = live) { chooseSkill(idea.name) } }
                         }
                     }
                     SButton("See all skills", onBrowseSkills, variant = ButtonVariant.Ghost, compact = true)
@@ -356,7 +399,7 @@ fun ChatPanel(
                                     .fillMaxWidth()
                                     .heightIn(min = Layout.control)
                                     .clip(RoundedCornerShape(Radius.button))
-                                    .clickable(role = Role.Button, onClickLabel = "Use ${entry.title}") { choose(entry) }
+                                    .clickable(role = Role.Button, onClickLabel = "Use ${entry.title}") { chooseSkill(entry.name, consumeQuery = true) }
                                     .padding(horizontal = 4.dp, vertical = Space.small),
                             ) {
                                 SText("/${entry.name} · ${entry.title}", style = Type.label)
@@ -395,18 +438,20 @@ fun ChatPanel(
                 Row(Modifier.padding(start = Space.small, top = Space.compact), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.small)) {
                     Row(
                         Modifier
-                            .clip(RoundedCornerShape(999.dp))
+                            .weight(1f, fill = false)
+                            .heightIn(min = Layout.control)
+                            .clip(RoundedCornerShape(Radius.button))
                             .background(p.selection)
-                            .clickable(role = Role.Button, onClickLabel = "Remove ${chip.title}") { skill = null }
+                            .clickable(role = Role.Button, onClickLabel = "Remove ${chip.title}") { skillName = null; helpName = null }
                             .padding(horizontal = 10.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(Space.snug),
                     ) {
                         SIcon(SovraIcons.Skills, null, tint = p.link, size = 14.dp)
-                        SText(chip.title, style = Type.label, tone = TextTone.Link)
+                        SText(chip.title, Modifier.weight(1f, fill = false), style = Type.label, tone = TextTone.Link, maxLines = 2)
                         SIcon(SovraIcons.Close, null, tint = p.secondaryText, size = 14.dp)
                     }
-                    SText(chip.description, Modifier.weight(1f), style = Type.caption, tone = TextTone.Muted, maxLines = 1)
+                    if (helpName == null) SButton("Help", { showHelp(chip.name) }, compact = true, variant = ButtonVariant.Ghost)
                 }
             }
             Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(Space.compact)) {
@@ -422,9 +467,12 @@ fun ChatPanel(
                     onWords = { words -> draft += (if (draft.isBlank()) "" else " ") + words },
                     onNotice = { inputNotice = it },
                     onSkills = {
-                        skill = null
-                        draft = if (query == null) "/" else ""
-                        runCatching { focus.requestFocus() }
+                        if (draft.isNotBlank() && query == null) onBrowseSkills() else {
+                            skillName = null
+                            helpName = null
+                            draft = if (query == null) "/" else ""
+                            focus.requestFocus()
+                        }
                     },
                     onOptions = controls.firstOrNull { it.composerAction == "options" }?.let { item -> { press(item) } },
                 )
@@ -432,14 +480,22 @@ fun ChatPanel(
                     val placeholder = current?.hintPrompt() ?: "Message Sovra"
                     if (draft.isEmpty()) SText(placeholder, tone = TextTone.Muted, maxLines = 1)
                     BasicTextField(
-                        draft, { draft = it },
+                        draft, { draft = it; helpName = null; if (current == null) skillName = null },
                         Modifier
                             .fillMaxWidth()
                             .heightIn(max = 140.dp)
                             .focusRequester(focus)
+                            .onPreviewKeyEvent { event ->
+                                if (helpRequest != null && event.key == Key.Enter && !event.isShiftPressed) {
+                                    if (event.type == KeyEventType.KeyDown) send()
+                                    true
+                                } else false
+                            }
                             .onFocusChanged { focused = it.isFocused }
                             .semantics { contentDescription = "Message to Sovra" },
                         enabled = live,
+                        keyboardOptions = if (helpRequest != null) KeyboardOptions(imeAction = ImeAction.Send) else KeyboardOptions.Default,
+                        keyboardActions = KeyboardActions(onSend = { send() }),
                         textStyle = Type.body.copy(color = p.text),
                         cursorBrush = SolidColor(p.ring),
                     )

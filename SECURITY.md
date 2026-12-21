@@ -77,6 +77,8 @@ on in Settings (off by default), the connection stays open after the app is left
 reads only the notification list. An agent started from the phone asks before it changes
 anything, and the phone offers no way to allow a step permanently.
 
+The paired phone reads the enabled skill catalogue, including help and example messages. Opening Groups help requests a summary of Sovra group names on that computer. The phone displays it in memory. This lookup does not send the question to a model or open a messaging account.
+
 Chat shares the photo you explicitly capture or select with the paired computer. The phone re-encodes it as a smaller JPEG without the original location metadata. Dictation uses the operating system’s speech recognition service, which may process audio online. The chat draft receives the recognized text.
 
 A paired phone can request files up to 20 MB from folders connected in Sovra without further desktop approval. The computer keeps the copy in chat and Artifacts even after the folder is disconnected. Tap the file to download it and open a compatible app.

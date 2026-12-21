@@ -655,8 +655,13 @@ class RemoteStore internal constructor(
     suspend fun workspaceMessage(workspace: ai.sovra.remote.protocol.PluginWorkspace, message: String): Outcome<kotlinx.serialization.json.JsonElement> =
         client?.workspaceMessage(workspace, message) ?: ai.sovra.remote.protocol.fail(ai.sovra.remote.protocol.ErrorCode.StaleSession, "Reconnect and reopen this workspace. Your draft is still here.")
 
-    suspend fun refreshSkillMenu(): Boolean {
-        if (_state.value.skills == null) return fetchSkills()
+    suspend fun groupSummary(): String? {
+        val remote = client ?: return null
+        return remote.groupSummary()?.takeIf { client === remote }
+    }
+
+    suspend fun refreshSkillMenu(recordsOnly: Boolean = false): Boolean {
+        if (!recordsOnly && _state.value.skills == null) return fetchSkills()
         val remote = client ?: return false
         // Poll records only. The legacy fallback edits the visible composer.
         val result = remote.workspaceSkills()

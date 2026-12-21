@@ -562,6 +562,7 @@ fun RemoteScreen(
                                         Tab.Skills -> SkillsView(
                                             skills = state.skills, onRefresh = store::pullSkills,
                                             disabled = busy,
+                                            onHelp = { chosen = it; tab = Tab.Chat },
                                             onUse = {
                                                 if (it.workspace != null) workspaceSkill = it
                                                 else { chosen = it; tab = Tab.Chat }

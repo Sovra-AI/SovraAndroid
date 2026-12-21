@@ -192,6 +192,13 @@ class RemoteClient(private val transport: PhoneTransport, private var desktop: P
         }
     }
 
+    /** Read names only when the person opens Groups help on a supporting desktop. */
+    suspend fun groupSummary(): String? {
+        val response = readRecord(buildJsonObject { put("kind", "groups") }) as? Outcome.Ok ?: return null
+        val summary = (response.value as? JsonObject)?.get("summary") as? JsonPrimitive ?: return null
+        return summary.takeIf { it.isString }?.content?.takeIf(String::isNotBlank)
+    }
+
     private suspend fun readRecord(query: JsonObject): Outcome<JsonElement> = lock.withLock {
         sendLocked(query.textField("kind") != "approval") { RemoteOperation.Data(it.generation, it.nonce, it.next, query) }
     }

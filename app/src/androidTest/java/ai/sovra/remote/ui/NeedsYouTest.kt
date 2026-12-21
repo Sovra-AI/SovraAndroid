@@ -14,6 +14,11 @@ import android.graphics.Bitmap
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.activity.compose.setContent
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
@@ -139,6 +144,63 @@ class NeedsYouTest {
 
     private fun shown(text: String) = compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
     private fun appears(text: String) = compose.waitUntil(15_000) { shown(text) }
+
+    @Test
+    fun groupsHelpAndAnExampleLeaveTheComputerUntouchedUntilSend() {
+        desktop.element("composer", "Message Sovra", "MultilineTextInput", 600.0)
+        desktop.records = mapOf(
+            "skills" to json("""{"skills":[{"name":"groups","title":"Groups","description":"Share with your family","argument_hint":"","desktop_action":true,"help":"Share notes, invite someone or ask your group.","examples":["/groups","/groups invite","/groups ask","/disabled-action"]}]}"""),
+            "groups" to json("""{"summary":"Your Sovra groups: Family"}"""),
+        )
+        open(Tab.Chat)
+        compose.waitUntil(15_000) { store.state.value.skills != null }
+        assertFalse("data:groups" in desktop.requests)
+        val field = compose.onNodeWithContentDescription("Message to Sovra")
+        val mcp = InstrumentationRegistry.getArguments().getString("mcpGroups") == "true"
+        if (!mcp) {
+            field.performTextInput("groujp")
+            field.performImeAction()
+        }
+        compose.waitUntil(60_000) { shown("Your Sovra groups: Family") }
+        compose.onNodeWithText("Ask the group").assertExists()
+        compose.onNodeWithText("/disabled-action").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Send").assertIsNotEnabled()
+        if (!mcp) compose.onNodeWithText("Invite someone").performScrollTo().performClick()
+        compose.waitUntil(60_000) { shown("invite") }
+        field.assertTextEquals("invite")
+        assertTrue(desktop.delivered.isEmpty())
+        compose.onNodeWithContentDescription("Send").performClick()
+        compose.waitUntil(15_000) { desktop.delivered.any { it.key == "enter" } }
+        assertEquals(listOf("/groups invite"), desktop.delivered.mapNotNull { it.text })
+    }
+
+    @Test
+    fun closingOrTypingAfterDiscoveryNeverAddsACommandToTheNextMessage() {
+        desktop.element("composer", "Message Sovra", "MultilineTextInput", 600.0)
+        desktop.records = mapOf(
+            "skills" to json("""{"skills":[{"name":"install-plugin","title":"Install a plugin","description":"Add a plugin","argument_hint":"","desktop_action":true,"help":"Read before installing","examples":["/install-plugin"]}]}"""),
+        )
+        open(Tab.Chat)
+        compose.waitUntil(15_000) { store.state.value.skills != null }
+        val field = compose.onNodeWithContentDescription("Message to Sovra")
+        val send = compose.onNodeWithContentDescription("Send")
+        for (query in listOf("install-plugin", "/help install-plugin")) {
+            field.performTextInput(query)
+            field.assertTextEquals(query)
+            field.performImeAction()
+            compose.onNodeWithText("Read before installing").assertExists()
+            send.assertIsNotEnabled()
+            if (query == "install-plugin") {
+                compose.onNodeWithContentDescription("Close skill help").performClick()
+                send.assertIsNotEnabled()
+            }
+        }
+        field.performTextInput("What day is it?")
+        field.assertTextEquals("What day is it?")
+        send.performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitUntil(15_000) { desktop.delivered.any { it.key == "enter" } }
+        assertEquals(listOf("What day is it?"), desktop.delivered.mapNotNull { it.text })
+    }
 
     @Test
     fun oneLandsOnItsStepAndGoesOnceAnswered() {
