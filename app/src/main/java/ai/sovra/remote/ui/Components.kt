@@ -39,6 +39,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -51,6 +53,9 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -62,8 +67,11 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -86,7 +94,11 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
 enum class TextTone { Primary, Secondary, Muted, Link, Danger, Success, Warning }
 
@@ -542,4 +554,127 @@ fun ModelChoiceCard(store: RemoteStore, models: ModelChoices, listName: String, 
             }
         }
     }
+}
+
+// ---------------------------------------------------------------------------------------
+// Staying on the newest content
+// ---------------------------------------------------------------------------------------
+
+/** Far enough past the top of the last item to show its end. */
+private const val END = 1_000_000
+
+/**
+ * Whether a view that follows its newest content keeps doing so. A view at its end follows.
+ * Away from the end only the reader decides: content that grows under a reader who has not
+ * moved never stops the following, and never pulls back a reader who went up to read.
+ */
+internal fun followsAfter(following: Boolean, moved: Boolean, atEnd: Boolean): Boolean =
+    atEnd || (following && !moved)
+
+/** Our own scroll gives way to the reader's finger; only our own cancellation ends the work. */
+private suspend fun yieldingToReader(scroll: suspend () -> Unit) {
+    try {
+        scroll()
+    } catch (_: CancellationException) {
+        currentCoroutineContext().ensureActive()
+    }
+}
+
+/**
+ * Keeps a conversation on its newest content until the reader scrolls away from it, and
+ * again once they come back to the end. Use [rememberFollowEnd], and give the list
+ * `Modifier.nestedScroll(follow)`.
+ */
+@Stable
+class FollowEnd(private val list: LazyListState) : NestedScrollConnection {
+    var following by mutableStateOf(true)
+        private set
+
+    /** The reader asked for the newest content, for example by sending a message. */
+    fun resume() {
+        following = true
+    }
+
+    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+        if (consumed.y != 0f) following = !list.canScrollForward
+        return Offset.Zero
+    }
+
+    override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+        if (consumed.y != 0f) following = !list.canScrollForward
+        return Velocity.Zero
+    }
+
+    /** Shows the end of the last item, however long it is. */
+    suspend fun toEnd() {
+        following = true
+        val last = list.layoutInfo.totalItemsCount - 1
+        if (last >= 0) yieldingToReader { list.scrollToItem(last, END) }
+    }
+
+    private data class Facts(
+        val following: Boolean, val scrolling: Boolean, val items: Int, val viewportEnd: Int,
+        val lastIndex: Int?, val lastBottom: Int?, val top: Any?, val topOffset: Int?,
+    )
+
+    private fun facts(): Facts {
+        val layout = list.layoutInfo
+        val first = layout.visibleItemsInfo.firstOrNull()
+        val last = layout.visibleItemsInfo.lastOrNull()
+        return Facts(
+            following, list.isScrollInProgress, layout.totalItemsCount, layout.viewportEndOffset,
+            last?.index, last?.let { it.offset + it.size }, first?.key, first?.offset,
+        )
+    }
+
+    /**
+     * Watches the layout: new items, a growing last item, the keyboard or a pinned card taking
+     * room. A scroll that did not come from a finger (a screen reader's) is seen here as a
+     * scroll that ended with the top of the view somewhere else. The computer sends only the
+     * messages it shows, so the top changing with no scroll is new content, not the reader.
+     */
+    internal suspend fun run() {
+        var rest: Pair<Any?, Int?>? = null
+        var scrolled = false
+        snapshotFlow { facts() }.collect { now ->
+            if (now.scrolling) {
+                scrolled = true
+                return@collect
+            }
+            val moved = scrolled && rest != null && (now.top to now.topOffset) != rest
+            scrolled = false
+            following = followsAfter(following, moved, atEnd = !list.canScrollForward)
+            if (following && list.canScrollForward) toEnd()
+            rest = list.layoutInfo.visibleItemsInfo.firstOrNull().let { it?.key to it?.offset }
+        }
+    }
+}
+
+/** A [FollowEnd] for [list] that starts on the newest content again when [conversation] changes. */
+@Composable
+fun rememberFollowEnd(list: LazyListState, conversation: Any?): FollowEnd {
+    val follow = remember(list, conversation) { FollowEnd(list) }
+    LaunchedEffect(follow) { follow.run() }
+    return follow
+}
+
+/**
+ * A scroll position for text whose newest lines are last (a log, what a command printed):
+ * it opens at the end and stays there while lines arrive, unless the reader scrolled up.
+ */
+@Composable
+fun rememberEndScroll(): ScrollState {
+    val scroll = rememberScrollState()
+    LaunchedEffect(scroll) {
+        var following = true
+        var rest: Int? = null
+        snapshotFlow { Triple(scroll.value, scroll.maxValue, scroll.isScrollInProgress) }.collect { (value, max, scrolling) ->
+            // Until it is measured the end is unknown.
+            if (scrolling || max == Int.MAX_VALUE) return@collect
+            following = followsAfter(following, moved = rest != null && value != rest, atEnd = value >= max)
+            if (following && value < max) yieldingToReader { scroll.scrollTo(max) }
+            rest = scroll.value
+        }
+    }
+    return scroll
 }

@@ -56,7 +56,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -70,6 +69,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -107,6 +107,8 @@ fun ChatPanel(
     var skillsFailed by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
     val list = rememberLazyListState()
+    // Stay on the newest message; a reader who scrolled up is left where they are.
+    val follow = rememberFollowEnd(list, snapshot.chatSession)
 
     val chat = remember(snapshot) { transcript(snapshot) }
     var request by remember(snapshot.chatSession) { mutableStateOf<FileRequest?>(null) }
@@ -209,6 +211,8 @@ fun ChatPanel(
         val sentDraft = draft
         val sentSkill = skill
         pending = Pending(text, null)
+        // Your own message is always shown, wherever you were reading.
+        follow.resume()
         asked = text.startsWith("/")
         if (asked) onSkillSent()
         draft = ""
@@ -233,13 +237,6 @@ fun ChatPanel(
                 skill = sentSkill
             }
         }
-    }
-
-    // Follow the conversation while the reader is at the bottom.
-    val atBottom by remember { derivedStateOf { !list.canScrollForward } }
-    val itemCount = chat.messages.size + (if (pending != null) 1 else 0) + 1
-    LaunchedEffect(itemCount, chat.messages.lastOrNull()?.text?.length) {
-        if (atBottom || pending != null) list.scrollToItem(maxOf(0, itemCount - 1))
     }
 
     val reloadOutputs = LocalReloadOutputs.current
@@ -278,7 +275,7 @@ fun ChatPanel(
                     }
                     SButton("See all skills", onBrowseSkills, variant = ButtonVariant.Ghost, compact = true)
                 }
-                else -> LazyColumn(state = list, verticalArrangement = Arrangement.spacedBy(Space.medium), modifier = Modifier.fillMaxSize()) {
+                else -> LazyColumn(state = list, verticalArrangement = Arrangement.spacedBy(Space.medium), modifier = Modifier.fillMaxSize().nestedScroll(follow)) {
                     if (area != null && chat.earlier) {
                         item {
                             SButton(
@@ -493,7 +490,7 @@ private fun Chip(label: String, enabled: Boolean, onClick: () -> Unit) {
 private fun ConversationText(snapshot: InspectResult, area: UiElement, enabled: Boolean, onScroll: (UiElement, Int) -> Unit) {
     val lines = remember(snapshot) { readableText(snapshot, area) }
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.weight(1f).verticalScroll(rememberEndScroll()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             lines.forEach { SText(it.label ?: "") }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(Space.small)) {

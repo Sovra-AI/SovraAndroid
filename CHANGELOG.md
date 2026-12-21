@@ -8,6 +8,11 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ## [Unreleased]
 
+### Fixed
+
+- Chat and Code stay on the newest message. A conversation opens at its end and follows an answer as it is written, when a new message arrives, when the keyboard opens and when a card takes room above the message box. If you scroll up to read, you are left there; scroll back to the end, or send a message, and it follows again. This holds for TalkBack scrolling too.
+- What a command printed, the developer log and the plain-text conversation open on their newest lines and stay there as lines arrive.
+
 ## [0.16.0] - 2026-12-21
 
 - **Agents that share a goal are shown together.** When you start several agents on one overall goal on the computer, the Agents page puts them under a heading "Goal: <the goal>", above the other agents, with any that need you first. Agents without a goal stay under "Needs you", "Working" and the other headings as before. Where no heading is in view, the card says it: what needs you at the top of the page and the bell say "On the goal: <the goal>", and the line above an open agent's conversation ends with " · Goal: <the goal>". A long goal is cut after a whole word at about 40 letters, with the same words as on iPhone.
