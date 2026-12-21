@@ -159,7 +159,13 @@ data class AgentCard(
 data class AgentProject(val folder: String, val name: String, val busy: Boolean, val canCopy: Boolean? = null)
 
 /** `id` is null for Sovra's own helper. */
-data class AgentHelper(val id: String?, val name: String)
+data class AgentHelper(val id: String?, val name: String) {
+    /**
+     * What a choice of this helper is kept by: its id, never its name, which two helpers
+     * can share. Empty for Sovra's own helper, which has no id; no id is empty.
+     */
+    val key: String get() = id.orEmpty()
+}
 
 /**
  * A helper the computer has but an agent cannot be started with yet. Shown, never offered.

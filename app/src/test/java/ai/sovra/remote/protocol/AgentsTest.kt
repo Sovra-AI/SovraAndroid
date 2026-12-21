@@ -11,7 +11,14 @@ import ai.sovra.remote.data.sentNote
 import ai.sovra.remote.data.sentTo
 import ai.sovra.remote.data.settleDrafts
 import ai.sovra.remote.data.startMark
-import ai.sovra.remote.ui.NO_COPY_YET
+import ai.sovra.remote.ui.GOT_IT
+import ai.sovra.remote.ui.LOOKING_AT_AGENTS
+import ai.sovra.remote.ui.NOT_READY_YET
+import ai.sovra.remote.ui.OPEN_NEEDS_WINDOW
+import ai.sovra.remote.ui.OWN_COPY
+import ai.sovra.remote.ui.noCopyNote
+import ai.sovra.remote.ui.shortenedStepNote
+import ai.sovra.remote.ui.stopQuestion
 import ai.sovra.remote.ui.SET_UP_FIRST
 import ai.sovra.remote.ui.ago
 import ai.sovra.remote.ui.chosenHelper
@@ -125,10 +132,42 @@ class AgentsTest {
         assertTrue(offersOwnCopy(project("")))
         assertFalse(offersOwnCopy(project(""","can_copy":false""")))
         assertFalse(offersOwnCopy(null))
+        // The note names the project, and says what a busy one means for the new agent.
         assertEquals(
-            "This project can’t give agents their own copy yet. Start an agent in it from your computer, and Sovra will offer to set that up.",
-            NO_COPY_YET,
+            "shop can’t give agents their own copy yet. Start an agent in it from your computer, and Sovra will offer to set that up.",
+            noCopyNote("shop", busy = false),
         )
+        assertEquals(
+            "shop can’t give agents their own copy yet. Start an agent in it from your computer, and Sovra will offer to set that up." +
+                " Another agent is working there now, so this one will work in the same folder.",
+            noCopyNote("shop", busy = true),
+        )
+        assertTrue(noCopyNote(" ", busy = false).startsWith("This project can’t give agents their own copy yet."))
+        // The switch says what the computer's own switch says.
+        assertEquals("Give it its own copy of the project", OWN_COPY)
+    }
+
+    @Test
+    fun aProjectRowWithoutANameOrBusyIsStillRead() {
+        // One row that says less never costs the list, the agents or the helpers.
+        val read = boardWith(""","projects":[{"folder":"/a"},{"folder":"/b","name":"b","busy":true,"can_copy":false}],"helpers":[{"id":null,"name":"Sovra"}]""")
+        assertEquals(listOf(AgentProject("/a", "/a", false), AgentProject("/b", "b", true, canCopy = false)), read.projects)
+        assertEquals(listOf("Sovra"), read.helpers.map { it.name })
+    }
+
+    @Test
+    fun saysTheAgentPagesWordsAsDecidedForBothPhones() {
+        assertEquals("This is shortened. Open it to see the whole step before you allow it.", shortenedStepNote(canOpen = true))
+        assertEquals("This is shortened. The whole step can be read in Sovra on your computer once its window is open.", shortenedStepNote(canOpen = false))
+        // Open stays on the card while the window is closed, and says why it waits.
+        assertEquals("Not available. Sovra’s window is closed on your computer", OPEN_NEEDS_WINDOW)
+        assertEquals("Looking at your agents…", LOOKING_AT_AGENTS)
+        assertEquals("Got it", GOT_IT)
+        assertEquals("Not ready yet", NOT_READY_YET)
+        // Stop names the agent by its number; one from a computer that sends none is "this agent".
+        val numbered = board.agents.first().copy(number = 3)
+        assertEquals("Stop agent 3?", stopQuestion(numbered))
+        assertEquals("Stop this agent?", stopQuestion(numbered.copy(number = null)))
     }
 
     @Test
@@ -173,27 +212,45 @@ class AgentsTest {
 
     @Test
     fun aKeptHelperThatIsNoLongerReadyIsClearedFromTheForm() {
-        val kept = AgentDrafts(form = NewAgentForm(text = "Fix it", helper = "Grok"))
+        // Kept by the helper's id, as the choice is.
+        val kept = AgentDrafts(form = NewAgentForm(text = "Fix it", helper = "grok"))
         // The computer lists Grok as not ready now: the form no longer holds it, so it cannot
         // come back as the choice by itself later.
         assertNull(settleDrafts(kept, board, null, 0).form.helper)
         assertEquals("Fix it", settleDrafts(kept, board, null, 0).form.text)
         // One that is ready stays, and so does everything before the computer has answered.
-        val ready = AgentDrafts(form = NewAgentForm(helper = "Codex"))
-        assertEquals("Codex", settleDrafts(ready, board, null, 0).form.helper)
-        assertEquals("Grok", settleDrafts(kept, null, null, 0).form.helper)
+        val ready = AgentDrafts(form = NewAgentForm(helper = "codex"))
+        assertEquals("codex", settleDrafts(ready, board, null, 0).form.helper)
+        // Sovra's own helper has no id: its choice is kept as the empty key, and stays.
+        assertEquals("", settleDrafts(AgentDrafts(form = NewAgentForm(helper = "")), board, null, 0).form.helper)
+        assertEquals("grok", settleDrafts(kept, null, null, 0).form.helper)
         // Still reading its saved agents, or no helpers listed at all: nothing is concluded.
-        assertEquals("Grok", settleDrafts(kept, board.copy(loading = true), null, 0).form.helper)
-        assertEquals("Grok", settleDrafts(kept, board.copy(helpers = emptyList()), null, 0).form.helper)
+        assertEquals("grok", settleDrafts(kept, board.copy(loading = true), null, 0).form.helper)
+        assertEquals("grok", settleDrafts(kept, board.copy(helpers = emptyList()), null, 0).form.helper)
     }
 
     @Test
     fun aHelperThatStoppedBeingReadyIsNotStartedWith() {
-        assertEquals("Sovra", chosenHelper(board, null))
-        assertEquals("Codex", chosenHelper(board, "Codex"))
+        assertEquals("Sovra", chosenHelper(board, null)?.name)
+        assertEquals("Codex", chosenHelper(board, "codex")?.name)
         // Picked earlier and kept with the form, but the computer now lists it as not ready.
-        assertEquals("Sovra", chosenHelper(board, "Grok"))
-        assertNull(chosenHelper(board.copy(helpers = emptyList()), "Codex"))
+        assertEquals("Sovra", chosenHelper(board, "grok")?.name)
+        assertNull(chosenHelper(board.copy(helpers = emptyList()), "codex"))
+    }
+
+    @Test
+    fun aHelperIsChosenByItsIdNeverByItsName() {
+        // Two ready helpers the computer gave the same name are two choices.
+        val twins = board.copy(helpers = listOf(AgentHelper(null, "Sovra"), AgentHelper("one", "Claude"), AgentHelper("two", "Claude")))
+        assertEquals("one", chosenHelper(twins, "one")?.id)
+        assertEquals("two", chosenHelper(twins, "two")?.id)
+        assertEquals(listOf("", "one", "two"), twins.helpers.map { it.key })
+        // A name is not a choice, also when it reads like one.
+        assertEquals("Sovra", chosenHelper(twins, "Claude")?.name)
+        // Sovra's own helper, which has no id, can be picked when it is not the first.
+        val last = board.copy(helpers = listOf(AgentHelper("one", "Claude"), AgentHelper(null, "Sovra")))
+        assertEquals("Sovra", chosenHelper(last, "")?.name)
+        assertEquals("Claude", chosenHelper(last, null)?.name)
     }
 
     @Test
@@ -295,7 +352,7 @@ class AgentsTest {
         assertNull(startBlocker(connected = true, projects = 1, placed = true, words = "Add a search box"))
         assertEquals("Your computer is not connected right now. Start works again when it is.", startBlocker(false, 1, true, "Add"))
         assertEquals(
-            "No project is open on your computer yet. Press “Choose a folder…” to pick where the agent should work.",
+            "No project is open on your computer yet. Tap “Choose a folder…” to pick where the agent should work.",
             startBlocker(true, 0, false, "Add"),
         )
         assertEquals("Choose a project above first.", startBlocker(true, 2, false, "Add"))
@@ -334,7 +391,7 @@ class AgentsTest {
     @Test
     fun keepsANewAgentsFormUntilItShowsOrFails() {
         val before = inbox(failed("Add search", 10))
-        val form = NewAgentForm(project = "/home/me/shop", helper = "Codex", ownCopy = true)
+        val form = NewAgentForm(project = "/home/me/shop", helper = "codex", ownCopy = true)
         val pending = start("Add search", before, form = form)
         val kept = AgentDrafts(starts = listOf(pending))
         // Nothing yet: it waits. A failure that was there before this start is not about it.
@@ -443,7 +500,7 @@ class AgentsTest {
         val client = desktop.client()
         center.poll(client)
         val shop = Folder("/home/me/shop", "shop", true)
-        center.edit { it.copy(text = "Add search", project = NewAgentForm.PICKED, picked = shop, helper = "Codex", ownCopy = true) }
+        center.edit { it.copy(text = "Add search", project = NewAgentForm.PICKED, picked = shop, helper = "codex", ownCopy = true) }
         assertEquals("Add search", center.drafts.value.form.text)
         // Start: the form is empty again and what was sent waits.
         val sent = center.drafts.value.form

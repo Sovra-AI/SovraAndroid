@@ -19,7 +19,7 @@ import ai.sovra.remote.protocol.Folder
  * @property project the project picked, by its folder; [PICKED] for the folder chosen by hand; null until one is picked.
  * @property picked the folder chosen by hand. It stays on offer when a project is picked instead.
  * @property newFolder make this one inside [picked] and work there.
- * @property helper the helper picked, by name; null until one is picked.
+ * @property helper the helper picked, by its key (`AgentHelper.key`: its id, empty for Sovra's own); null until one is picked.
  * @property ownCopy null follows the project: a busy one suggests a copy.
  * @property refused why the computer did not start the last one, in its words.
  */
@@ -172,7 +172,7 @@ fun settleDrafts(drafts: AgentDrafts, board: AgentBoard?, inbox: DesktopInbox?, 
     // good: the form shows the one that will do the work, and the old pick does not come back
     // by itself later. Not while the computer is still reading, or lists no helper at all.
     val form = drafts.form.let { form ->
-        val gone = form.helper != null && board != null && !board.loading && board.helpers.isNotEmpty() && board.helpers.none { it.name == form.helper }
+        val gone = form.helper != null && board != null && !board.loading && board.helpers.isNotEmpty() && board.helpers.none { it.key == form.helper }
         if (gone) form.copy(helper = null) else form
     }
     return if (starts == drafts.starts && failed == drafts.failed && sent == drafts.sent && form == drafts.form) drafts

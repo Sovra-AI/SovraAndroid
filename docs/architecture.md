@@ -149,17 +149,26 @@ tells the two apart in `onlyWindowClosed` (`data/AgentCenter.kt`, pure):
   asks for the screen once more on a new session; a screen that answers is the normal connected
   path. Refused again, its agents are read once: they answer only while access is on. If
   they answer, the window is closed, and later refused looks keep the session too
-  (`RemoteClient.sawWindowClosed`). If they do not, the **Phone control is off** page shows as before.
+  (`RemoteClient.sawWindowClosed`), so the phone does not connect afresh for every look. If they do
+  not, the **Phone control is off** page shows as before.
   While the window is already known to be closed the second look is skipped.
 
 The phase is then `WindowClosed`, not `Disabled`. Agents, the bell, Allow, Don't allow, answers,
 messages, Stop and New agent work as when connected. Chat, Code, Chats, Skills and More show one
 line in place of the page: "Sovra’s window is closed on your computer. Your agents are still
-running." **Open** is left off the agent cards, because it shows the agent in that window. The
-phone keeps looking, so the pages come back by themselves when the window opens.
+running.", what still works, the agents' counts and a **See your agents** button. **Open** stays
+on the agent cards but is unavailable, because it shows the agent in that window; a screen reader
+is told "Not available. Sovra’s window is closed on your computer" (`OPEN_NEEDS_WINDOW`). The
+status dot is the neutral colour, not the warning one. The phone keeps looking, every
+`closedLookMs` (the refresh interval, and 5 s at least), so the pages come back by themselves
+when the window opens; pulling down on the page looks at once.
 
 The phase stays `WindowClosed` when the app is left and opened again (`RemoteStore.startLive`), and
-while only the notifications are read in the background. Agents and the bell are drawn from one
+while only the notifications are read in the background. A notification read that fails there
+(the network drops for a moment) shows as unreachable, and the read that works afterwards goes
+back to `WindowClosed`, never to `Connected`: the store remembers that the last answered look
+found the window closed (`windowWasClosed`) until a look works, or access is switched off, the
+phone is forgotten or an update is needed. Agents and the bell are drawn from one
 place in `RemoteScreen` whatever the window does. So a New agent form, a folder being chosen or an
 answer being picked stays open when the person comes back, and when the window opens or closes.
 `WindowClosedStoreTest` drives `RemoteStore` against the in-memory desktop for each of these.
@@ -167,14 +176,24 @@ answer being picked stays open when the person comes back, and when the window o
 The agents page never covers the connection page. `RemoteState.connectionHasThePage`
 (`data/ConnectionStatus.kt`, pure) is the one rule for "nothing to show, or a problem only the
 person can fix". While it holds, `RemoteScreen` closes `Over.Agents`, leaves the **Agents** button
-off the top bar (`offersAgents`) and keeps a tapped notification's agent until the computer is
-back. While only reconnecting, with the last view still shown, the page stays and
-`agentsAwayNote` says why its buttons wait. With notifications on, `KeepConnectedService` goes on
+and the bell off the top bar (`offersAgents`, `offersBell`) and remembers that Agents was open or
+asked for by a tapped notification (`agentsWanted`). When the computer is back, Agents opens
+again as it was, New agent included (a `SaveableStateHolder` keeps the page's own state
+meanwhile). That memory is plain view state, not saved with the screen, and any later choice
+(the bell, a tab, Back, another notification) ends it. While only reconnecting, with the last
+view still shown, the page stays and `agentsAwayNote` says why its buttons wait, after the same
+quiet first 1.5 s as the tabs' banner (`showConnectionCard`). Coming back to the app says
+"connecting" only when the phase was connected and the connection is really not open: one that
+`KeepConnectedService` kept open shows no banner and no waiting buttons. With notifications on, `KeepConnectedService` goes on
 reading the notification list after the app is left, also in `WindowClosed` (`keptStatus`).
 
-In New agent, `helpers_to_set_up` is only shown: a row that cannot be read, has no id or names a
-helper that is ready is left out by itself (`parseAgents`). A helper picked earlier that is no
-longer ready is cleared from the form at the next read (`settleDrafts`), not only left out of the start.
+In New agent, `helpers_to_set_up` is only shown, under "Not ready yet": a row that cannot be
+read, has no id or names a helper that is ready is left out by itself (`parseAgents`). A row
+without a state or with no label is kept and shown with the app's own words ("Needs sign-in",
+"Not on this computer", "Not ready yet"). The helper picked is kept by its id, never its name
+(`AgentHelper.key`). One picked earlier that is no longer ready is cleared from the form at the
+next read (`settleDrafts`), not only left out of the start. With one ready helper and others not
+ready, a "Helper <name>" line says who does the work.
 
 The connection lives while the app is on screen, or while `KeepConnectedService` holds it. Losing focus for a moment (a permission prompt, another window in split screen)
 keeps it; leaving the screen closes it unless the service holds it, and a new try waits for that close to finish, so it
@@ -194,14 +213,19 @@ computer's message and **Try again**. An older computer and a refused folder bot
 
 A new project is a name inside the folder shown, checked on the phone by the computer's rules
 (`folderNameProblem`). **Open a project** makes it at once (`open_project`); for a new agent the
-computer makes it when the agent starts. **Work in its own copy** is offered only for a repository.
+computer makes it when the agent starts. **Give it its own copy of the project** is offered only for a repository.
 For a listed project the computer may say `can_copy`: when it is false the switch is replaced by
-a line saying the project cannot give agents their own copy yet, and that starting one from the
-computer offers to set that up. A computer that does not say is offered the switch as before.
+a line that names the project, says it cannot give agents their own copy yet and that starting
+one from the computer offers to set that up, and adds that the agent will work in the same
+folder when another one is busy there (`noCopyNote`). A computer that does not say is offered
+the switch as before. A project row without a name or `busy` is still read.
 
 Helpers the computer lists in `helpers_to_set_up` show under the ones that can be chosen, each
 with the computer's label and "Set this up on your computer first." They are never a choice, and
 a helper kept with the form that is no longer ready is not sent (`chosenHelper`).
+
+A failed agent request shows a notice only when the failure is not a connection phase
+(`RemoteStore.agent`): the connection page already says that. Either way the computer is read again.
 
 ### What is kept on the Agents page
 

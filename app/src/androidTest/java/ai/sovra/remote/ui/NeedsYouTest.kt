@@ -252,7 +252,7 @@ class NeedsYouTest {
         appears("There are no folders in here.")
         compose.onNodeWithText("Open this folder").performClick()
         appears("Add a search box")
-        compose.onNodeWithContentDescription("Work in its own copy").performScrollTo().assertIsOff()
+        compose.onNodeWithContentDescription("Give it its own copy of the project").performScrollTo().assertIsOff()
         // A new project has nothing to copy yet.
         compose.onNodeWithText("Choose a folder…").performScrollTo().performClick()
         appears("New project here")
@@ -265,7 +265,7 @@ class NeedsYouTest {
         compose.onNodeWithText("Open this folder").performClick()
         appears("Add a search box")
         compose.waitForIdle()
-        assertFalse(shown("Work in its own copy"))
+        assertFalse(shown("Give it its own copy of the project"))
         compose.onNodeWithText("Start").performScrollTo().performClick()
         compose.waitUntil(15_000) { asked.isNotEmpty() }
         assertEquals("""{"act":"start","project":"/home/me","text":"Add a search box","own_copy":false}""", asked.single().toString())
@@ -320,8 +320,8 @@ class NeedsYouTest {
         appears("There are no folders in here.")
         compose.onNodeWithText("Open this folder").performClick()
         appears("Add a search box")
-        compose.onNodeWithContentDescription("Work in its own copy").performScrollTo().performClick()
-        compose.onNodeWithContentDescription("Work in its own copy").assertIsOn()
+        compose.onNodeWithContentDescription("Give it its own copy of the project").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Give it its own copy of the project").assertIsOn()
         compose.onNodeWithText("Start").performScrollTo().performClick()
         compose.waitUntil(15_000) { asked.isNotEmpty() }
         val sent = """{"act":"start","project":"/home/me/shop","text":"Add a search box","own_copy":true}"""
@@ -338,7 +338,7 @@ class NeedsYouTest {
         appears("The agent did not start. This folder has nothing saved to copy yet.")
         assertTrue(shown("Add a search box"))
         compose.onNodeWithText("shop").performScrollTo().assertIsSelected()
-        compose.onNodeWithContentDescription("Work in its own copy").performScrollTo().assertIsOn()
+        compose.onNodeWithContentDescription("Give it its own copy of the project").performScrollTo().assertIsOn()
         compose.onNodeWithText("Start").performScrollTo().performClick()
         compose.waitUntil(15_000) { asked.size == 2 }
         assertEquals(sent, asked[1].toString())

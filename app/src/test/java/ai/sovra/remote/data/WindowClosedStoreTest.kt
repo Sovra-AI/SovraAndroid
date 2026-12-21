@@ -248,6 +248,83 @@ class WindowClosedStoreTest {
     }
 
     @Test
+    fun aFailedReadInTheBackgroundDoesNotForgetTheWindowIsClosed() {
+        for (says in listOf(true, false)) closed(says) { desktop, store ->
+            store.stopLive()
+            // The network drops for a moment while only the notifications are read.
+            desktop.unreachable = true
+            store.keepLive(true)
+            withTimeout(5_000) { while (store.state.value.phase != Phase.Unreachable) delay(5) }
+            // It is back. The notifications answer again, which says nothing about the window.
+            val phases = mutableListOf<Phase>()
+            val watch = store.launch { store.state.collect { phases += it.phase } }
+            desktop.unreachable = false
+            store.keepLive(false)
+            val before = desktop.requests.size
+            store.keepLive(true)
+            desktop.asked("data:notifications", before)
+            assertEquals("says=$says", Phase.WindowClosed, store.state.value.phase)
+            // The person returns: still the closed window, and never "connected" on the way.
+            open(desktop, store)
+            assertEquals(Phase.WindowClosed, store.state.value.phase)
+            assertEquals("says=$says", false, Phase.Connected in phases)
+            // Only a look at the screen that works ends it.
+            desktop.windowClosed = false
+            store.pullScreen()
+            assertEquals(Phase.Connected, store.state.value.phase)
+            watch.cancel()
+        }
+    }
+
+    @Test
+    fun accessSwitchedOffInTheBackgroundEndsTheClosedWindow() = closed(true) { desktop, store ->
+        store.stopLive()
+        desktop.enabled = false
+        store.keepLive(true)
+        withTimeout(5_000) { while (store.state.value.phase != Phase.Disabled) delay(5) }
+        // Switched on again, and the window opened meanwhile: the notifications answering is "connected".
+        desktop.enabled = true
+        desktop.windowClosed = false
+        store.keepLive(false)
+        val before = desktop.requests.size
+        store.keepLive(true)
+        desktop.asked("data:notifications", before)
+        assertEquals(Phase.Connected, store.state.value.phase)
+    }
+
+    @Test
+    fun aConnectionKeptOpenDoesNotSayReconnectingOnTheWayBack() = onMain {
+        val desktop = desktop()
+        val store = store(desktop)
+        try {
+            open(desktop, store)
+            assertEquals(Phase.Connected, store.state.value.phase)
+            // Notifications are on: the connection stays while the app is away.
+            store.keepLive(true)
+            store.stopLive()
+            val hellos = desktop.requests.count { it == "hello" }
+            val phases = mutableListOf<Phase>()
+            val watch = store.launch { store.state.collect { phases += it.phase } }
+            store.startLive()
+            // Nothing dropped, so nothing reconnects: no banner, and no button waits.
+            assertEquals(Phase.Connected, store.state.value.phase)
+            assertNull(agentsAwayNote(store.state.value))
+            store.pullScreen()
+            assertEquals(listOf(Phase.Connected), phases.distinct())
+            assertEquals(hellos, desktop.requests.count { it == "hello" })
+            // The computer closed it meanwhile (an idle connection goes after 90 s): then it does say so.
+            store.stopLive()
+            desktop.closeConnections()
+            store.startLive()
+            assertEquals(Phase.Connecting, store.state.value.phase)
+            watch.cancel()
+        } finally {
+            store.keepLive(false)
+            store.stopLive()
+        }
+    }
+
+    @Test
     fun anOpenWindowStillSaysReconnectingOnTheWayBack() = onMain {
         val desktop = desktop()
         val store = store(desktop)

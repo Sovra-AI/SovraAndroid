@@ -48,7 +48,7 @@ same Wi-Fi or over mobile data, end-to-end encrypted.
   Visual progress appears inside the Code conversation as a page or picture changes.
   Tap **Open website** to use a finished HTML app on your phone. A wide Code screen
   shows the result beside the conversation. You can also save a copy.
-- **Agents:** press **Agents** at the top of any page to see every coding agent on the computer:
+- **Agents:** tap **Agents** at the top of any page to see every coding agent on the computer:
   who needs you, what is working, what couldn't finish and what is finished. Allow or
   decline a step, answer a question, send a message, stop one, or start another.
   A card keeps a line saying what you sent. An open agent's conversation says which agent it is.
@@ -61,7 +61,9 @@ same Wi-Fi or over mobile data, end-to-end encrypted.
 - **Sovra's window closed on the computer:** Sovra and its agents keep running there, and
   Agents and the bell keep working on the phone: allow a step, answer, message, stop or start
   an agent. The other pages say "Sovra’s window is closed on your computer. Your agents are
-  still running." and come back by themselves when the window opens.
+  still running.", with a **See your agents** button, and come back by themselves when the
+  window opens; pull down to look again at once. **Open** on a card is unavailable meanwhile,
+  because it shows the agent in that window.
 - **What needs you:** opening the app shows it at the top of the page, with one **Open** button
   that goes straight to the agent's question or step.
 - **Notifications:** the bell shows the computer's notifications, and the phone can show them
