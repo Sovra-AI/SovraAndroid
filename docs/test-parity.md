@@ -94,7 +94,12 @@ bring-in, fit and save requests byte for byte, which bring-in buttons show and w
 of the files the computer showed, `/goal` added to a goal and the computer's `note`), `CodeTest`
 (a refused step and a mode's meaning said once, the goal and the buttons its state allows,
 the question when an agent with a goal is given another, a setting that waits for the step shown
-with a caption, and Stop and switch kept in the More sheet),
+with a caption, and Stop and switch kept in the More sheet), `CodeMoreTest` (the More sheet's
+groups from the computer's older panel and from the newer one with its own section titles,
+How much it asks read from More's words, from the button under the message box or left out when
+neither says it, Git in plain words with the branch and refresh under Advanced, a caption kept
+under its row and said once, another helper's own choices kept with Who does the coding, and the
+name box while renaming),
 `WindowClosedStoreTest` (a refused Send now saying the computer's words and reading the agents again, Sovra's window closed, one refusal with a working screen
 never read as a closed window, access switched off closing the way to the agents, a failed read
 in the background keeping the closed window, a connection kept open not saying "reconnecting"),

@@ -345,3 +345,18 @@ suspend fun stopCode(client: RemoteClient): Outcome<Unit> {
     client.act(Intent.Click(stop.ref())).orStop { return it }
     return ok(Unit)
 }
+
+/**
+ * Put [text] in a box of Code's More (the agent's name, a save message) in place of what
+ * it holds, then press [then] (Save name, Commit…) when given. Nothing is pressed when the
+ * typing fails, so a half-typed name is never saved.
+ */
+suspend fun fillInCode(client: RemoteClient, field: ElementRef, text: String, then: ElementRef? = null): Outcome<Unit> {
+    val words = text.replace("\u0000", "").trim()
+    if (words.isEmpty()) return fail(ErrorCode.InvalidRequest, "Write something first.")
+    val view = client.inspect().orStop { return it }
+    val box = resolveElement(field, view) ?: return gone()
+    for (step in listOf(Intent.Click(box.ref()), Intent.Key("secondary-a"), Intent.Key("backspace"))) client.act(step).orStop { return it }
+    for (step in planTyping(words)) client.act(step).orStop { return it }
+    return if (then != null) pressInCode(client, then) else ok(Unit)
+}
