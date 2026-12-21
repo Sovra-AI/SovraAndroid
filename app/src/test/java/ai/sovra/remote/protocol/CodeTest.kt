@@ -880,6 +880,99 @@ class CodeTest {
         assertEquals("runs every step…", modeMeaning("Auto", "auto: Auto: runs every step…"))
         assertNull(modeChoice("Plan", element).meaning)
     }
+
+    private var serial = 0
+
+    private fun added(label: String, role: String, x: Double, y: Double, width: Double = 120.0, height: Double = 24.0): UiElement {
+        serial += 1
+        return box("added$serial", label, role, x, y, width, height)
+    }
+
+    /** A real observation with more elements, and labels changed. */
+    private fun observedWith(name: String, adding: List<UiElement> = emptyList(), relabel: Map<String, String> = emptyMap()): InspectResult {
+        val view = observed(name)
+        val elements = view.elements.map { element -> relabel[element.label]?.let { element.copy(label = it) } ?: element }
+        return view.copy(elements = elements + adding, total = elements.size + adding.size)
+    }
+
+    @Test
+    fun readsTheGoalAndTheButtonsItsStateAllows() {
+        val paused = observedWith("code-working", listOf(
+            added("Goal", "Group", 300.0, 641.0, 700.0, 30.0),
+            added("Goal paused: Make the shop searchable", "Status", 310.0, 644.0),
+            added("Goal paused: Make the shop searchable. Show goal details", "Button", 450.0, 644.0),
+            added("Resume goal", "Button", 600.0, 644.0),
+            added("Clear goal", "Button", 750.0, 644.0),
+        ))
+        val goal = checkNotNull(codeScreen(paused)?.goalCard)
+        assertEquals(GoalState.Paused, goal.state)
+        assertEquals("Make the shop searchable", goal.objective)
+        assertEquals("Goal paused: Make the shop searchable", goal.status)
+        assertNull(goal.pause)
+        assertEquals("Resume goal", goal.resume?.label)
+        assertEquals("Clear goal", goal.clear?.label)
+        // Nothing of it is read as a step or a note of the conversation.
+        assertEquals(codeScreen(observed("code-working"))?.conversation, codeScreen(paused)?.conversation)
+        val active = observedWith("code-working", listOf(
+            added("Goal", "Group", 300.0, 641.0, 700.0, 30.0),
+            added("Goal active: Make the shop searchable", "Status", 310.0, 644.0),
+            added("Pause goal", "Button", 600.0, 644.0),
+            added("Clear goal", "Button", 750.0, 644.0),
+        ))
+        assertEquals(GoalState.Active, codeScreen(active)?.goalCard?.state)
+        assertEquals("Pause goal", codeScreen(active)?.goalCard?.pause?.label)
+        assertNull("an agent with no goal shows none", codeScreen(observed("code-working"))?.goalCard)
+    }
+
+    @Test
+    fun readsTheQuestionWhenAnAgentWithAGoalIsGivenAnother() {
+        val asked = observedWith("code-working", listOf(
+            added(GOAL_CHOICE, "Group", 300.0, 641.0, 700.0, 30.0),
+            added("“Also search by price”", "Label", 310.0, 644.0),
+            added("Add these words to its current goal", "Button", 450.0, 644.0),
+            added("Start these words as a separate goal", "Button", 600.0, 644.0),
+            added("Cancel and keep the words in the box", "Button", 750.0, 644.0),
+        ))
+        val choice = checkNotNull(codeScreen(asked)?.goalChoice)
+        assertEquals("“Also search by price”", choice.words)
+        assertEquals("Add these words to its current goal", choice.add.label)
+        assertEquals("Start these words as a separate goal", choice.separate?.label)
+        assertEquals("Cancel and keep the words in the box", choice.cancel?.label)
+        assertNull(codeScreen(observed("code-working"))?.goalChoice)
+    }
+
+    @Test
+    fun aSettingThatWaitsForTheStepShowsItsValueWithACaption() {
+        assertEquals("Grok 4 Fast" to "Grok 4 Fast from its next step", splitSetting("Grok 4 Fast from its next step"))
+        assertEquals("Grok" to "Grok is working. You can switch when it finishes this step.", splitSetting("Grok. Grok is working. You can switch when it finishes this step."))
+        assertEquals("claude-haiku-5.5" to null, splitSetting("claude-haiku-5.5"))
+        assertNull(splitSetting("Think a little").second)
+        assertTrue(heldNote("Think hard from its next step"))
+        assertFalse(heldNote("Draft saved"))
+    }
+
+    @Test
+    fun theMoreSheetShowsWhatWaitsForTheStepAndStopAndSwitch() {
+        val waits = "Grok is working. You can switch when it finishes this step."
+        val view = observedWith("code-more", listOf(
+            added(waits, "Status", 882.0, 401.0, 300.0, 20.0),
+            added("Stop Grok now and choose who does the coding", "Button", 1190.0, 401.0, 70.0, 20.0),
+            added("Think hard from its next step", "Status", 882.0, 529.0, 300.0, 20.0),
+        ), mapOf("Who does the coding: Sovra" to "Who does the coding: Grok. $waits"))
+        val page = codePanel(view, checkNotNull(codeScreen(view)?.more), "Project settings")
+        val pickers = page.items.filterIsInstance<PageItem.Picker>()
+        assertEquals(listOf("Who does the coding"), pickers.map { it.name })
+        assertEquals("Grok", pickers.first().value)
+        val texts = page.items.filterIsInstance<PageItem.Text>().map { it.text }
+        assertEquals("said once", 1, texts.count { it == waits })
+        assertTrue(texts.contains("Think hard from its next step"))
+        val actions = page.items.filterIsInstance<PageItem.Action>().map { it.element.label }
+        assertTrue(actions.contains("Stop Grok now and choose who does the coding"))
+        assertTrue("a setting with nothing waiting is as before", actions.contains("How much the helper thinks: Think a little"))
+        // Tapped, the setting says its value and when it takes hold.
+        val setting = checkNotNull(codeSetting(pickers.first().element))
+        assertEquals(Triple("Who does the coding", "Grok", waits), Triple(setting.name, setting.value, setting.caption))
+    }
 }
 
 /** A named model button. `checked` is the one in use. */

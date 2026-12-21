@@ -47,6 +47,8 @@ import ai.sovra.remote.ui.blockedSpoken
 import ai.sovra.remote.ui.copyActions
 import ai.sovra.remote.ui.copyNoteShown
 import ai.sovra.remote.ui.filesHeading
+import ai.sovra.remote.ui.REMOVE_COPY_AT_COMPUTER
+import ai.sovra.remote.ui.SAVE_QUESTION_TITLE
 import ai.sovra.remote.ui.needsShowMore
 import ai.sovra.remote.ui.NEXT_MESSAGE
 import kotlinx.coroutines.test.runTest
@@ -237,7 +239,7 @@ class AgentsTest {
     @Test
     fun offersOnlyWhatTheComputersWindowWould() {
         // A clash: bring in, and one button that asks it to fit its work.
-        assertEquals(CopyActions(bringIn = true, fit = "Ask “Write the header” to fit its work to the project"), copyActions(card("header")))
+        assertEquals(CopyActions(bringIn = true, fit = "Ask Write the header to fit its work to the project"), copyActions(card("header")))
         // Behind, with nothing in the way: the same button updates the copy.
         assertEquals(CopyActions(bringIn = true, fit = "Update this copy from the project"), copyActions(card("footer")))
         // Unsaved changes the computer showed in full: Save these changes…, behind its question.
@@ -246,16 +248,21 @@ class AgentsTest {
         val cart = card("cart")
         assertEquals(CopyActions(bringIn = true, saveAtComputer = true), copyActions(cart.copy(blocked = cart.blocked!!.copy(question = null))))
         assertEquals(CopyActions(bringIn = true, saveAtComputer = true), copyActions(cart.copy(blocked = cart.blocked!!.copy(files = listOf("../x")))))
-        // Nothing while it works or waits for the person: the computer would refuse it then.
+        // Nothing for the agent's own work while it works or waits for the person: the computer
+        // would refuse it then. Saving is about the project folder, so it stays, as on iPhone.
         for (state in listOf(AgentState.Working, AgentState.NeedsYou)) {
             assertEquals(CopyActions(), copyActions(card("header").copy(state = state)))
             assertEquals(CopyActions(), copyActions(card("footer").copy(state = state)))
-            assertEquals(CopyActions(), copyActions(card("cart").copy(state = state)))
+            assertEquals(CopyActions(save = true), copyActions(card("cart").copy(state = state)))
+            assertEquals(CopyActions(), copyActions(card("footer").copy(state = state, toBringIn = false, behind = false)))
         }
         assertEquals(CopyActions(), copyActions(card("search")))
-        // Nothing to bring in.
+        // In the project itself: nothing. All its work is in: removing the copy is at the computer.
         assertEquals(CopyActions(), copyActions(card("tests")))
-        assertEquals(CopyActions(), copyActions(card("header").copy(toBringIn = false, blocked = null)))
+        assertEquals(CopyActions(removeAtComputer = true), copyActions(card("header").copy(toBringIn = false, blocked = null)))
+        assertEquals(CopyActions(fit = "Update this copy from the project"), copyActions(card("footer").copy(toBringIn = false)))
+        assertEquals("To remove its own copy, use your computer.", REMOVE_COPY_AT_COMPUTER)
+        assertEquals("Save the project's changes?", SAVE_QUESTION_TITLE)
         // The result line is shown, but not twice when it is the reason itself.
         assertEquals(card("cart").copyNote, copyNoteShown(card("cart")))
         assertNull(copyNoteShown(card("header")))
@@ -265,7 +272,7 @@ class AgentsTest {
         assertEquals("Save these changes", SAVE_CHANGES)
         assertEquals("Files (2)", filesHeading(2))
         assertEquals(
-            card("header").blocked!!.words + " Files (2): src/header.html, src/site.css",
+            card("header").blocked!!.words + " Files: src/header.html, src/site.css.",
             blockedSpoken(card("header").blocked!!),
         )
     }

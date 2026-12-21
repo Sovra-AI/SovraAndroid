@@ -75,6 +75,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.font.FontFamily
@@ -317,16 +318,16 @@ private fun Agent(store: RemoteStore, agent: AgentCard, kept: String?, sent: Str
     val question = blocked?.question
     if (saving && copy.save && question != null) AlertDialog(
         onDismissRequest = { saving = false },
-        title = { SText("$SAVE_CHANGES?", style = Type.sectionTitle) },
+        title = { SText(SAVE_QUESTION_TITLE, style = Type.sectionTitle) },
         text = { Column(Modifier.verticalScroll(rememberScrollState())) { SText(question) } },
         confirmButton = {
             SButton(
                 SAVE_CHANGES,
                 { saving = false; ask(AgentRequest.SaveProjectChanges(agent.id, blocked.files)) {} },
-                variant = ButtonVariant.Primary, hint = "Save the files listed, then bring the work in", says = "$SAVE_CHANGES for $who",
+                variant = ButtonVariant.Primary, hint = "Saves exactly these files on your computer", says = "$SAVE_CHANGES for $who",
             )
         },
-        dismissButton = { SButton("Cancel", { saving = false }, variant = ButtonVariant.Ghost, says = "Cancel, save nothing") },
+        dismissButton = { SButton("Cancel", { saving = false }, variant = ButtonVariant.Ghost, hint = "Nothing is saved") },
     )
     Card(if (focused) Modifier.border(2.dp, p.ring, shape) else Modifier) {
         Column(verticalArrangement = Arrangement.spacedBy(Space.compact)) {
@@ -422,13 +423,14 @@ private fun Agent(store: RemoteStore, agent: AgentCard, kept: String?, sent: Str
         }
         agent.blocked?.takeIf { agent.toBringIn != null }?.let { BlockedWork(it) }
         if (copy.saveAtComputer) SText(SAVE_AT_COMPUTER, style = Type.caption, tone = TextTone.Secondary)
+        if (copy.removeAtComputer) SText(REMOVE_COPY_AT_COMPUTER, style = Type.caption, tone = TextTone.Muted)
         if (copy.bringIn || copy.fit != null || copy.save) FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.small), verticalArrangement = Arrangement.spacedBy(Space.small)) {
             if (copy.bringIn) SButton(
                 BRING_IN, { ask(AgentRequest.BringIn(agent.id)) {} }, variant = ButtonVariant.Primary, enabled = enabled,
-                hint = "Put ${agent.title}'s work into the project. Nothing changes if it does not fit", says = "$BRING_IN, $who",
+                hint = "Adds its work to the project. Nothing changes if it does not fit", says = "$BRING_IN, $who",
             )
-            copy.fit?.let { label -> SButton(label, { ask(AgentRequest.FitToProject(agent.id)) {} }, enabled = enabled, says = "$label, $who") }
-            if (copy.save) SButton(SAVE_CHANGES_ASK, { saving = true }, enabled = enabled, hint = "See the files first, then choose", says = "$SAVE_CHANGES_ASK, $who")
+            copy.fit?.let { label -> SButton(label, { ask(AgentRequest.FitToProject(agent.id)) {} }, enabled = enabled, hint = "Sends it Sovra's request; it works on it like any other") }
+            if (copy.save) SButton(SAVE_CHANGES_ASK, { saving = true }, enabled = enabled, hint = "Shows what would be saved and asks first", says = "$SAVE_CHANGES_ASK, $who")
         }
         // How the last try went, said when it changes, as a sent message is.
         copyNoteShown(agent)?.let { note ->
@@ -471,7 +473,10 @@ private fun BlockedWork(blocked: Blocked) {
         SText(blocked.words, Modifier.semantics { contentDescription = said }, style = Type.caption, tone = TextTone.Warning)
         if (blocked.files.isNotEmpty()) {
             val heading = filesHeading(blocked.files.size)
-            SButton(heading, { open = !open }, variant = ButtonVariant.Ghost, compact = true, says = if (open) "Hide $heading" else "Show $heading")
+            SButton(
+                heading, { open = !open }, Modifier.semantics { stateDescription = if (open) "Shown" else "Hidden" },
+                variant = ButtonVariant.Ghost, compact = true, hint = if (open) "Hides the files" else "Shows every file",
+            )
             // Full paths, wrapped, never cut.
             if (open) Column(verticalArrangement = Arrangement.spacedBy(Space.compact)) {
                 blocked.files.forEach { SText(it, style = Type.caption.copy(fontFamily = FontFamily.Monospace)) }

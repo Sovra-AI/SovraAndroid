@@ -92,7 +92,9 @@ agents grouped by a shared goal, "On the goal", "Changing now" and an unreadable
 reason before its last words, Markdown heard without its marks and an unclosed fence, the
 bring-in, fit and save requests byte for byte, which bring-in buttons show and when, a save only
 of the files the computer showed, `/goal` added to a goal and the computer's `note`), `CodeTest`
-(a refused step and a mode's meaning said once),
+(a refused step and a mode's meaning said once, the goal and the buttons its state allows,
+the question when an agent with a goal is given another, a setting that waits for the step shown
+with a caption, and Stop and switch kept in the More sheet),
 `WindowClosedStoreTest` (a refused Send now saying the computer's words and reading the agents again, Sovra's window closed, one refusal with a working screen
 never read as a closed window, access switched off closing the way to the agents, a failed read
 in the background keeping the closed window, a connection kept open not saying "reconnecting"),

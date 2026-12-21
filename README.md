@@ -48,6 +48,10 @@ same Wi-Fi or over mobile data, end-to-end encrypted.
   Visual progress appears inside the Code conversation as a page or picture changes.
   Tap **Open website** to use a finished HTML app on your phone. A wide Code screen
   shows the result beside the conversation. You can also save a copy.
+  An agent's goal shows above the message box with **Pause**, **Resume** or **Clear**. When
+  you give an agent with a goal more words, Code asks whether to **Add to its current goal**
+  or **Start it as a separate goal**. Under More, a setting changed while the helper works
+  says when it takes hold.
 - **Agents:** tap **Agents** at the top of any page to see every coding agent on the computer:
   who needs you, what is working, what couldn't finish and what is finished. Allow or
   decline a step, answer a question, send a message, stop one, or start another.
