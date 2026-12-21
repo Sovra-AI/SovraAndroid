@@ -2,6 +2,7 @@ package ai.sovra.remote.protocol
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -129,6 +130,7 @@ class CodeMoreTest {
         assertEquals(ROW_THINKS, sheet.how.filterIsInstance<MoreItem.Setting>()[2].name)
         assertEquals(MORE_ADVANCED, sheet.advancedToggle?.label)
         assertEquals(false, sheet.advancedToggle?.expanded)
+        assertNotEquals("closed until pressed", true, sheet.advancedToggle?.checked)
         assertEquals("Archive this agent", sheet.archive?.label)
     }
 

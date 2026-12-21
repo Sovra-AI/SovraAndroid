@@ -89,7 +89,8 @@ internal fun CodeMoreSheet(
     var picking by remember { mutableStateOf<String?>(null) }
     var asking by remember { mutableStateOf(false) }
     var localAdvanced by rememberSaveable { mutableStateOf(false) }
-    val advancedOpen = sheet.advancedToggle?.let { it.expanded == true } ?: localAdvanced
+    // The computer's own Advanced says it is open as `checked` (or `expanded`); a phone-only fold is kept here.
+    val advancedOpen = sheet.advancedToggle?.let { it.checked == true || it.expanded == true } ?: localAdvanced
     val name = sheet.name ?: fallbackName ?: "This agent"
 
     val closeChooser: () -> Unit = {
@@ -140,7 +141,7 @@ internal fun CodeMoreSheet(
                     if (files != null) {
                         Row(
                             Modifier.fillMaxWidth().heightIn(min = Layout.control)
-                                .clickable(enabled = !busy, role = Role.Button, onClickLabel = "Show the changed files on your computer") { press(files) }
+                                .clickable(enabled = !busy, role = Role.Button, onClickLabel = "Show which files") { press(files) }
                                 .padding(horizontal = Space.compact),
                             verticalAlignment = Alignment.CenterVertically,
                         ) { SText(status, Modifier.weight(1f), tone = TextTone.Link) }
