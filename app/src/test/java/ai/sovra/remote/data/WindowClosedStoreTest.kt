@@ -449,6 +449,23 @@ class WindowClosedStoreTest {
     }
 
     @Test
+    fun aRefusedSendNowSaysTheComputersWordsAndReadsTheAgentsAgain() = onMain {
+        val desktop = desktop()
+        val store = store(desktop)
+        try {
+            open(desktop, store)
+            val words = "The messages waiting for that agent changed. Look at them again, then send."
+            desktop.onAgent = { request -> if (request.textField("act") == "send_waiting") words else null }
+            val before = desktop.requests.size
+            assertEquals(false, store.agent(AgentRequest.SendWaiting("search", 7)))
+            assertEquals(words, store.state.value.notice?.text)
+            desktop.asked("data:agents", before)
+        } finally {
+            store.stopLive()
+        }
+    }
+
+    @Test
     fun accessSwitchedOffClosesTheWayToTheAgents() = onMain {
         val desktop = desktop()
         val store = store(desktop)

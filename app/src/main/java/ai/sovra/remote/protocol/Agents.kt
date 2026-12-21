@@ -41,6 +41,9 @@ sealed interface AgentRequest {
     /** Open a folder as a project, with no task yet. */
     data class OpenProject(val folder: String, val newFolder: String? = null) : AgentRequest
 
+    /** Send the message waiting for this agent now, as Send now does on the computer. [message] is its `next` id. */
+    data class SendWaiting(val agent: String, val message: Long) : AgentRequest
+
     fun toJson(): JsonObject = buildJsonObject {
         when (val request = this@AgentRequest) {
             is Open -> { put("act", "open"); put("agent", request.agent) }
@@ -63,6 +66,7 @@ sealed interface AgentRequest {
                 put("act", "open_project"); put("folder", request.folder)
                 request.newFolder?.let { put("new_folder", it) }
             }
+            is SendWaiting -> { put("act", "send_waiting"); put("agent", request.agent); put("message", request.message) }
         }
     }
 }
@@ -94,6 +98,7 @@ fun validateAgentRequest(request: AgentRequest): String? {
             else -> request.newFolder?.let(::folderNameProblem) ?: words(request.text)
         }
         is AgentRequest.OpenProject -> if (isFolderPath(request.folder)) request.newFolder?.let(::folderNameProblem) else "Choose a folder."
+        is AgentRequest.SendWaiting -> if (id(request.agent) && request.message >= 0) null else gone
     }
 }
 
@@ -150,10 +155,34 @@ data class AgentCard(
     val feature: AgentFeature? = null,
     /** What it is changing in the request that is running; null when nothing, or from an older computer. */
     val changingNow: ChangingNow? = null,
+    /** Messages for it that go out by themselves: at its next step, or when its turn ends. 0 from an older computer. */
+    val waiting: Long = 0,
+    /** Messages held for the person to pass on: from other agents, or kept from a turn that was stopped. */
+    val held: Long = 0,
+    /** The message Send now sends; null when nothing waits, and from an older computer. */
+    val next: NextMessage? = null,
 ) {
-    /** The one thing to say about it: what it is doing, or once it stops, what it said last. */
-    val news: String get() = if (state == AgentState.Working || lastWords.isBlank()) doing else lastWords
+    /**
+     * The one thing to say about it: what it is doing, or once it stops, what it said last.
+     * An agent that could not finish says why first: its last words are from before it failed.
+     */
+    val news: String get() = if (newsIsLastWords) lastWords else doing
+
+    /** [news] is what the agent wrote, which is Markdown; [doing] is plain words. */
+    val newsIsLastWords: Boolean get() = when {
+        state == AgentState.Working || lastWords.isBlank() -> false
+        state == AgentState.Stuck && doing.isNotBlank() -> false
+        else -> true
+    }
 }
+
+/**
+ * The message `send_waiting` sends.
+ *
+ * @property held it was held for the person to pass on.
+ * @property text its full words, as Markdown; a very long one ends by saying how much is not shown.
+ */
+data class NextMessage(val id: Long, val held: Boolean, val text: String)
 
 /**
  * An overall goal several agents work towards together.
@@ -265,7 +294,18 @@ private fun parseCard(row: JsonObject): AgentCard? {
         // Both optional: one this version cannot read is left out, and never costs the card.
         feature = parseFeature(row["feature"]),
         changingNow = parseChangingNow(row["changing_now"]),
+        // Optional: an older computer sends none of them, and one that cannot be read is left out.
+        waiting = row.numberField("waiting")?.coerceAtLeast(0) ?: 0,
+        held = row.numberField("held")?.coerceAtLeast(0) ?: 0,
+        next = parseNext(row["next"]),
     )
+}
+
+private fun parseNext(value: JsonElement?): NextMessage? {
+    val next = value as? JsonObject ?: return null
+    val id = next.numberField("id")?.takeIf { it >= 0 } ?: return null
+    val text = next.textField("text")?.takeIf { it.isNotBlank() } ?: return null
+    return NextMessage(id, next.flag("held") == true, text)
 }
 
 private fun parseFeature(value: JsonElement?): AgentFeature? {

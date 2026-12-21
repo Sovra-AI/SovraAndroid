@@ -75,6 +75,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.foundation.layout.wrapContentHeight
 
 /** "just now", "5 min", "2 h", "3 days": how long ago, in as few words as a card has room for. */
 fun ago(thenMs: Long, nowMs: Long): String {
@@ -319,7 +324,10 @@ private fun Agent(store: RemoteStore, agent: AgentCard, kept: String?, sent: Str
             }
         }
         // An ask says the same thing in full below.
-        if (agent.asks.isEmpty() && agent.news.isNotBlank()) SText(agent.news, maxLines = 6)
+        if (agent.asks.isEmpty() && agent.news.isNotBlank()) {
+            // What the agent wrote is Markdown; what Sovra says it is doing is plain words.
+            if (agent.newsIsLastWords) FoldedMarkdown(agent.news, agent.title) else SText(agent.news, maxLines = 6)
+        }
         val facts = listOfNotNull(
             agent.plan?.let { (done, total) -> "Step $done of $total done" },
             when (agent.filesChanged) { 0L -> null; 1L -> "1 file changed"; else -> "${agent.filesChanged} files changed" },
@@ -335,6 +343,17 @@ private fun Agent(store: RemoteStore, agent: AgentCard, kept: String?, sent: Str
                 if (agent.sharedFiles == 1L) "Another agent is changing one of the same files." else "Another agent is changing ${agent.sharedFiles} of the same files.",
                 style = Type.caption, tone = TextTone.Warning,
             )
+        }
+        waitingLine(agent)?.let { SText(it, style = Type.caption, tone = TextTone.Secondary) }
+        agent.next?.let { next ->
+            Column(verticalArrangement = Arrangement.spacedBy(Space.snug)) {
+                if (next.held) SText(HELD_FOR_YOU, style = Type.caption, tone = TextTone.Warning)
+                WaitingMessage(next.text)
+                SButton(
+                    SEND_NOW, { ask(AgentRequest.SendWaiting(agent.id, next.id)) {} }, enabled = enabled,
+                    hint = "Send this message to ${agent.title} now", says = "$SEND_NOW, $who",
+                )
+            }
         }
         for (waiting in agent.asks) when (waiting) {
             is AgentAsk.Step -> Column(verticalArrangement = Arrangement.spacedBy(Space.small)) {
@@ -385,6 +404,56 @@ private fun Agent(store: RemoteStore, agent: AgentCard, kept: String?, sent: Str
                 SButton(GOT_IT, { ask(AgentRequest.Seen(agent.id)) {} }, variant = ButtonVariant.Ghost, enabled = enabled, hint = "Move ${agent.title} to Earlier", says = "$GOT_IT, $who")
             }
         }
+    }
+}
+
+/** How tall what an agent wrote may be on its card before it folds. */
+private val FOLDED_HEIGHT = 160.dp
+
+/** How tall a waiting message's box may be before it scrolls. */
+private val WAITING_HEIGHT = 200.dp
+
+/** What an agent wrote, as Markdown, folded to a few lines with Show more when it is longer. */
+@Composable
+private fun FoldedMarkdown(text: String, title: String) {
+    var open by rememberSaveable(text) { mutableStateOf(false) }
+    var tall by remember(text) { mutableStateOf(false) }
+    val limit = with(LocalDensity.current) { FOLDED_HEIGHT.roundToPx() }
+    val said = remember(text) { spokenMarkdown(text) }
+    Column(verticalArrangement = Arrangement.spacedBy(Space.snug)) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .then(if (open) Modifier else Modifier.heightIn(max = FOLDED_HEIGHT).clipToBounds())
+                // Heard as words, without the marks; folded or not, the whole text is read.
+                .clearAndSetSemantics { contentDescription = said },
+        ) {
+            Box(Modifier.fillMaxWidth().wrapContentHeight(Alignment.Top, unbounded = true).onSizeChanged { tall = it.height > limit }) { Markdown(text) }
+        }
+        if (tall) SButton(
+            if (open) "Show less" else "Show more", { open = !open }, variant = ButtonVariant.Ghost, compact = true,
+            hint = if (open) "Fold what ${title} wrote" else "Show all that ${title} wrote",
+        )
+    }
+}
+
+/** A message waiting to go to an agent, in full: it scrolls in its own box when it is long. */
+@Composable
+private fun WaitingMessage(text: String) {
+    val p = LocalPalette.current
+    val shape = RoundedCornerShape(Radius.button)
+    val said = remember(text) { spokenMarkdown(text) }
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(max = WAITING_HEIGHT)
+            .clip(shape)
+            .background(p.surface)
+            .border(1.dp, p.border, shape)
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+    ) {
+        Box(Modifier.clearAndSetSemantics { contentDescription = "Waiting message: $said" }) { Markdown(text) }
     }
 }
 
