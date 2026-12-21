@@ -22,6 +22,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -38,6 +39,7 @@ class HistoryNavigationMcpTest {
     @Test
     fun opensRememberedHistoryAndShowsFailures() {
         assumeTrue(InstrumentationRegistry.getArguments().getString("history-mcp") == "true")
+        val reviews = InstrumentationRegistry.getArguments().getString("reviews") == "true"
         val adaptive = InstrumentationRegistry.getArguments().getString("adaptive-history") == "true"
         val research = InstrumentationRegistry.getArguments().getString("research") == "true"
         val activity = compose.activity
@@ -72,8 +74,29 @@ class HistoryNavigationMcpTest {
                     {"title":"Researcher","state":"$team"},{"title":"Reviewer","state":"Comparing plans"}]}]}"""
             ).jsonObject
         }
+        val decisions = mutableListOf<String>()
         runBlocking(Dispatchers.Main) {
             showRows()
+            if (reviews) {
+                records("launch")
+                desktop.onRead = { query ->
+                    when (query["kind"]?.jsonPrimitive?.content) {
+                        "messages" -> {
+                            val cards = when (decisions.size) {
+                                0 -> """{"id":"renew:a","command":"WhatsApp message","reason":"Meet at noon?","choices":[{"id":"allow_once","label":"Review again"}]}"""
+                                1 -> """{"id":"send:b","command":"WhatsApp message","reason":"Meet at noon?","choices":[{"id":"allow_once","label":"Send"},{"id":"deny","label":"Cancel"}]}"""
+                                else -> ""
+                            }
+                            Json.parseToJsonElement("""{"chat":"launch","messages":[{"id":"research-12-closing","from":"sovra","text":"Report with sources"}],"approvals":[$cards]}""").jsonObject
+                        }
+                        "approval" -> {
+                            decisions.add(listOf("chat","id","choice").joinToString("/") { query.getValue(it).jsonPrimitive.content })
+                            Json.parseToJsonElement("""{"applied":true}""").jsonObject
+                        }
+                        else -> desktop.records?.get(query["kind"]?.jsonPrimitive?.content)?.jsonObject
+                    }
+                }
+            }
             if (adaptive) records("current")
             desktop.onDeliver = { input ->
                 if (input.action == "type" && input.text == "/" && desktop.elements.none { it.target == "find" }) {
@@ -97,11 +120,18 @@ class HistoryNavigationMcpTest {
             compose.runOnUiThread {
                 activity.setContent {
                     SovraTheme(Appearance.Light) {
-                        RemoteScreen(store, onSettings = {}, onUnpaired = {}, startTab = if (adaptive) Tab.Chat else Tab.Chats)
+                        RemoteScreen(store, onSettings = {}, onUnpaired = {}, startTab = if (adaptive || reviews) Tab.Chat else Tab.Chats)
                     }
                 }
             }
             compose.waitUntil(15_000) { store.state.value.snapshot != null }
+            if (reviews) {
+                signal("ready")
+                waitFor("finished")
+                assertEquals(listOf("launch/renew:a/allow_once", "launch/send:b/allow_once"), decisions)
+                compose.onNodeWithText("Meet at noon?").assertDoesNotExist()
+                return
+            }
             compose.waitUntil(15_000) { store.state.value.hasReadChats }
             compose.onNodeWithText("Plan the launch").assertIsDisplayed()
             runBlocking(Dispatchers.Main) {

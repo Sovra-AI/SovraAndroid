@@ -266,3 +266,5 @@ clearly labelled fictional sample prices.
 
 The native build pins its shared transport in `transport-revision.txt`. Builds verify that
 revision before generating bindings.
+
+In Chat, use `/deep-research` followed by a question to read the report. Review WhatsApp and Telegram drafts with **Send** or **Cancel**. Open **Expired drafts** and choose **Review again** for a fresh review. Terminal requests show their own permission choices.

@@ -19,11 +19,12 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 
 sealed interface Outcome<out T> {
     data class Ok<T>(val value: T) : Outcome<T>
@@ -192,7 +193,7 @@ class RemoteClient(private val transport: PhoneTransport, private var desktop: P
     }
 
     private suspend fun readRecord(query: JsonObject): Outcome<JsonElement> = lock.withLock {
-        sendLocked(true) { RemoteOperation.Data(it.generation, it.nonce, it.next, query) }
+        sendLocked(query.textField("kind") != "approval") { RemoteOperation.Data(it.generation, it.nonce, it.next, query) }
     }
 
     /** Every coding agent on the computer. `invalid_request` from a Sovra that predates them. */
@@ -229,6 +230,29 @@ class RemoteClient(private val transport: PhoneTransport, private var desktop: P
                 if (result.code == ErrorCode.OutcomeUnknown) fail(result.code, "The connection dropped before your computer replied. Look at the agent before trying again.")
                 else result
             is Outcome.Ok -> ok(AgentReply.from(result.value))
+        }
+    }
+
+    /** Waiting approval cards for this chat. A missing list is an older computer: no cards. */
+    suspend fun messages(chat: String): Outcome<ChatUpdate> {
+        if (!idIsSendable(chat)) return fail(ErrorCode.InvalidRequest, "Pick a chat from the list first.")
+        return when (val result = readRecord(buildJsonObject { put("kind", "messages"); put("chat", chat); put("limit", 1) })) {
+            is Outcome.Failed -> result
+            is Outcome.Ok -> parseChatUpdate(chat, result.value)?.let(::ok)
+                ?: fail(ErrorCode.InvalidRequest, "Your computer sent an unreadable chat.")
+        }
+    }
+
+    /** Answer one waiting card. True only when that card was still waiting and offered the choice. */
+    suspend fun answerApproval(chat: String, id: String, choice: String): Outcome<Boolean> {
+        if (!idIsSendable(chat) || !idIsSendable(id)) return fail(ErrorCode.InvalidRequest, "Pick a chat from the list first.")
+        if (choice != CHOICE_ALLOW_ONCE && choice != CHOICE_ALWAYS_ALLOW && choice != CHOICE_DENY) {
+            return fail(ErrorCode.InvalidRequest, "That choice is not on this card.")
+        }
+        return when (val result = readRecord(approvalQuery(chat, id, choice))) {
+            is Outcome.Failed -> result
+            is Outcome.Ok -> (result.value as? JsonObject)?.get("applied").let { it as? JsonPrimitive }?.booleanOrNull?.let(::ok)
+                ?: fail(ErrorCode.InvalidRequest, "Your computer sent an unreadable answer.")
         }
     }
 
@@ -555,6 +579,10 @@ class RemoteClient(private val transport: PhoneTransport, private var desktop: P
             null
         }
     }
+
+    /** A chat or card id the desktop will accept: non-empty, no controls, at most 128 bytes. */
+    private fun idIsSendable(id: String): Boolean =
+        id.isNotEmpty() && id.toByteArray(Charsets.UTF_8).size <= 128 && id.none { it.code < 0x20 || it.code == 0x7F }
 
     private fun disconnect() {
         session?.connection?.close()

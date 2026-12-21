@@ -18,6 +18,7 @@ import time
 ROOT = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser()
 parser.add_argument("--research", action="store_true", help="Follow team updates across repeated outages with an unsent draft")
+parser.add_argument("--reviews", action="store_true", help="Check a report and review a draft against a fake desktop")
 parser.add_argument("--tablet", action="store_true", help="Exercise history beside Chat and resize the real window")
 parser.add_argument("--font-scale", type=float, choices=[1.0, 2.0], default=1.0)
 args = parser.parse_args()
@@ -180,8 +181,23 @@ try:
     bridge.save_state(device, token, port)
     with (OUT / "test.log").open("w") as log:
         process = subprocess.Popen([ADB, "-s", SERIAL, "shell", "am", "instrument", "-w", "-e", "history-mcp", "true",
-                                    "-e", "adaptive-history", str(args.tablet).lower(), "-e", "research", str(args.research).lower(), "-e", "class", "ai.sovra.remote.ui.HistoryNavigationMcpTest", f"{bridge.PACKAGE}.test/androidx.test.runner.AndroidJUnitRunner"], stdout=log, stderr=subprocess.STDOUT)
+                                    "-e", "reviews", str(args.reviews).lower(), "-e", "adaptive-history", str(args.tablet).lower(), "-e", "research", str(args.research).lower(), "-e", "class", "ai.sovra.remote.ui.HistoryNavigationMcpTest", f"{bridge.PACKAGE}.test/androidx.test.runner.AndroidJUnitRunner"], stdout=log, stderr=subprocess.STDOUT)
         wait(lambda: marker("ready"), "History fixture did not become ready", 90)
+        if args.reviews:
+            wait(lambda: visible("Report with sources"), "Saved report missing")
+            wait(lambda: click("Expired drafts (1)"), "Expired draft list missing")
+            wait(lambda: visible("Meet at noon?"), "Draft text missing")
+            wait(lambda: click("Review again"), "Could not renew draft")
+            wait(lambda: visible("Cancel") and visible("Meet at noon?"), "Fresh review missing")
+            snapshot("review")
+            wait(lambda: click("Send"), "Send missing")
+            wait(lambda: not visible("Meet at noon?") and visible("Report with sources"), "Draft not consumed")
+            signal("finished")
+            process.wait(timeout=90)
+            if process.returncode != 0 or "OK (1 test)" not in (OUT / "test.log").read_text():
+                raise AssertionError(f"Native review assertions failed; see {OUT / 'test.log'}")
+            print(f"Report, renewal and one Send passed with fake transport. Evidence: {OUT}")
+            raise SystemExit(0)
         snapshot("history")
         if args.tablet:
             wait(lambda: visible("Your chats"), "Wide window did not show history beside Chat")

@@ -10,6 +10,7 @@ package ai.sovra.remote.data
 
 import ai.sovra.remote.protocol.AgentReply
 import ai.sovra.remote.protocol.AgentRequest
+import ai.sovra.remote.protocol.ChatUpdate
 import ai.sovra.remote.protocol.ErrorCode
 import ai.sovra.remote.protocol.ChatList
 import ai.sovra.remote.protocol.MAX_DATA_PAGE
@@ -75,6 +76,8 @@ data class RemoteState(
     val progress: ConnectionProgress? = null,
     /** How the connection reaches the computer, while connected. */
     val route: Route? = null,
+    /** Commands the open chat is waiting for the person to allow. */
+    val chatUpdate: ChatUpdate = ChatUpdate(),
 )
 
 /** Bounded exponential backoff with full jitter, 1 s to 30 s, as the desktop contract asks. */
@@ -92,8 +95,14 @@ class Backoff(private val minMs: Long = 1000, private val maxMs: Long = 30_000) 
 
 typealias TransportFactory = suspend (reach: Reach) -> PhoneTransport
 
-class RemoteStore(private val storage: Storage, private val factory: TransportFactory) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+class RemoteStore internal constructor(
+    private val storage: Storage,
+    private val factory: TransportFactory,
+    private val scope: CoroutineScope,
+) {
+    constructor(storage: Storage, factory: TransportFactory) :
+        this(storage, factory, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate))
+
     private val _state = MutableStateFlow(RemoteState())
     val state: StateFlow<RemoteState> = _state
 
@@ -377,10 +386,20 @@ class RemoteStore(private val storage: Storage, private val factory: TransportFa
             is Outcome.Ok -> {
                 backoff.reset()
                 windowWasClosed = false
+                val session = view.value.chatSession
+                val update = if (session == null) {
+                    ChatUpdate()
+                } else {
+                    when (val page = remote.messages(session)) {
+                        is Outcome.Ok -> page.value
+                        is Outcome.Failed -> ChatUpdate()
+                    }
+                }
+                if (retired || pairing || client !== remote || _state.value.desktop == null || _state.value.disconnecting) return
                 _state.update {
                     it.copy(
                         phase = Phase.Connected, snapshot = view.value, updatedAt = System.currentTimeMillis(),
-                        detail = null, progress = null, route = remote.route,
+                        detail = null, progress = null, route = remote.route, chatUpdate = update,
                     )
                 }
                 follow(remote.address)
@@ -747,6 +766,29 @@ class RemoteStore(private val storage: Storage, private val factory: TransportFa
     }
 
     fun setNotice(notice: Notice?) = _state.update { it.copy(notice = notice) }
+
+    /** Answer one waiting card. The caller reads the chat again so a finished card leaves. */
+    suspend fun answerApproval(chat: String, id: String, choice: String): Boolean {
+        val current = _state.value
+        if (current.working || current.snapshot?.chatSession != chat ||
+            current.chatUpdate.approvals.none { it.id == id } || retired || pairing || current.disconnecting) return false
+        val remote = client ?: return false
+        _state.update { it.copy(working = true) }
+        try {
+            val result = remote.answerApproval(chat, id, choice)
+            if (retired || client !== remote || _state.value.snapshot?.chatSession != chat) return false
+            if (result is Outcome.Ok && result.value) {
+                if (id.startsWith("send:") && choice == "allow_once") {
+                    setNotice(Notice(Tone.Info, "Sending. Check the receipt on your computer for delivery."))
+                }
+                return true
+            }
+            setNotice(Notice(Tone.Warning, "Couldn’t confirm that choice. Check the chat on your computer before trying again."))
+            return false
+        } finally {
+            if (client === remote) _state.update { it.copy(working = false) }
+        }
+    }
 
     fun launch(block: suspend CoroutineScope.() -> Unit) = scope.launch(block = block)
 

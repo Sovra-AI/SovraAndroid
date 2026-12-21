@@ -11,6 +11,8 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.asCoroutineDispatcher
@@ -78,11 +80,15 @@ class WindowClosedStoreTest {
     // The app's own arrangement: everything the store does happens on one thread.
     private val main = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
 
+    private val lifetime = SupervisorJob()
+
     @Before
     fun setUp() = Dispatchers.setMain(main)
 
     @After
     fun tearDown() {
+        // No late refresh may dispatch after the test main thread is gone.
+        runBlocking { lifetime.cancelAndJoin() }
         Dispatchers.resetMain()
         main.close()
     }
@@ -107,7 +113,7 @@ class WindowClosedStoreTest {
             override fun getSharedPreferences(name: String?, mode: Int): SharedPreferences = prefs
         })
         check(storage.saveDesktop(SavedDesktop(desktopAddress, "Work", 1)))
-        return RemoteStore(storage) { desktop.transport() }
+        return RemoteStore(storage, { desktop.transport() }, CoroutineScope(lifetime + Dispatchers.Main.immediate))
     }
 
     /** Wait for the computer to be asked once more, and for the answer to be taken in. */

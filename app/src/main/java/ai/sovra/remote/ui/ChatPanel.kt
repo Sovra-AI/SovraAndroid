@@ -8,6 +8,9 @@ package ai.sovra.remote.ui
 import ai.sovra.remote.data.RemoteStore
 import ai.sovra.remote.protocol.CHAT_MODELS
 import ai.sovra.remote.protocol.ActivityCard
+import ai.sovra.remote.protocol.ChatApproval
+import ai.sovra.remote.protocol.approvalCards
+import ai.sovra.remote.protocol.approvalVariant
 import ai.sovra.remote.protocol.InspectResult
 import ai.sovra.remote.protocol.ElementKind
 import ai.sovra.remote.protocol.kind
@@ -110,7 +113,7 @@ fun ChatPanel(
     // Stay on the newest message; a reader who scrolled up is left where they are.
     val follow = rememberFollowEnd(list, snapshot.chatSession)
 
-    val chat = remember(snapshot) { transcript(snapshot) }
+    val chat = remember(snapshot, state.chatUpdate) { state.chatUpdate.complete(transcript(snapshot)) }
     var request by remember(snapshot.chatSession) { mutableStateOf<FileRequest?>(null) }
     var found by remember(snapshot.chatSession) { mutableStateOf<ChatAttachment?>(null) }
     LaunchedEffect(chat.messages, request) {
@@ -122,6 +125,9 @@ fun ChatPanel(
     snapshot.chatSession?.let { session ->
         found?.let { file -> FileArtifact(store, session, file) { found = null } }
     }
+    val cards = approvalCards(state.chatUpdate.approvals)
+    var showExpired by remember(snapshot.chatSession) { mutableStateOf(false) }
+    val expired = cards.count { it.id.startsWith("renew:") }
     val area = remember(snapshot) { conversationArea(snapshot) }
     val composer = remember(snapshot) { findComposer(snapshot) }
     val stop = remember(snapshot) { findStop(snapshot) }
@@ -249,7 +255,7 @@ fun ChatPanel(
             modifier = Modifier.weight(1f).fillMaxWidth(),
         ) {
             when {
-                composer == null -> Column(
+                composer == null && cards.isEmpty() -> Column(
                     Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.Center,
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -258,10 +264,10 @@ fun ChatPanel(
                     VSpace(Space.small)
                     SText("Opening the chat…", tone = TextTone.Secondary)
                 }
-                chat.messages.isEmpty() && area != null && readableText(snapshot, area).isNotEmpty() ->
+                chat.messages.isEmpty() && cards.isEmpty() && area != null && readableText(snapshot, area).isNotEmpty() ->
                     ConversationText(snapshot, area, live && !state.working, onScroll)
                 // While the skills list is open it is the focus; the welcome steps aside.
-                chat.messages.isEmpty() && pending == null && query == null -> Column(
+                chat.messages.isEmpty() && pending == null && query == null && cards.isEmpty() -> Column(
                     Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Space.small),
                     verticalArrangement = Arrangement.spacedBy(Space.medium, Alignment.CenterVertically),
                 ) {
@@ -304,6 +310,13 @@ fun ChatPanel(
                         }
                     }
                     pending?.let { item { Bubble(it.text, sending = true) } }
+                    if (expired > 0) item {
+                        SButton(if (showExpired) "Hide expired drafts" else "Expired drafts ($expired)",
+                            { showExpired = !showExpired }, Modifier.fillMaxWidth(), variant = ButtonVariant.Ghost)
+                    }
+                    items(cards.filter { showExpired || !it.id.startsWith("renew:") }, key = { "approval-" + it.id }) { card ->
+                        ApprovalCard(card, live && !state.working, snapshot.chatSession, store)
+                    }
                     item {
                         if (chat.working != null || stop != null || (pending != null && pending?.doneAt == null)) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.small)) {
@@ -496,6 +509,34 @@ private fun ConversationText(snapshot: InspectResult, area: UiElement, enabled: 
         Row(horizontalArrangement = Arrangement.spacedBy(Space.small)) {
             SButton("Earlier", { onScroll(area, 8) }, Modifier.weight(1f), compact = true, variant = ButtonVariant.Ghost, enabled = enabled)
             SButton("Later", { onScroll(area, -8) }, Modifier.weight(1f), compact = true, variant = ButtonVariant.Ghost, enabled = enabled)
+        }
+    }
+}
+
+@Composable
+private fun ApprovalCard(card: ChatApproval, live: Boolean, chat: String?, store: RemoteStore) {
+    Card(Modifier.fillMaxWidth()) {
+        SText(card.command, style = Type.label, modifier = Modifier.semantics { contentDescription = card.command })
+        if (card.reason.isNotEmpty()) SText(card.reason, style = Type.caption, tone = TextTone.Secondary)
+        card.choices.forEach { choice ->
+            val variant = when (approvalVariant(choice.id)) {
+                "primary" -> ButtonVariant.Primary
+                "secondary" -> ButtonVariant.Secondary
+                else -> ButtonVariant.Ghost
+            }
+            SButton(
+                choice.label,
+                {
+                    val chatId = chat ?: return@SButton
+                    store.launch {
+                        store.answerApproval(chatId, card.id, choice.id)
+                        store.refresh()
+                    }
+                },
+                Modifier.fillMaxWidth(),
+                variant = variant,
+                enabled = live,
+            )
         }
     }
 }
