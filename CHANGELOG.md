@@ -8,6 +8,8 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-21
+
 - **Agents that share a goal are shown together.** When you start several agents on one overall goal on the computer, the Agents page puts them under a heading "Goal: <the goal>", above the other agents, with any that need you first. Agents without a goal stay under "Needs you", "Working" and the other headings as before. Where no heading is in view, the card says it: what needs you at the top of the page and the bell say "On the goal: <the goal>", and the line above an open agent's conversation ends with " · Goal: <the goal>". A long goal is cut after a whole word at about 40 letters, with the same words as on iPhone.
 - **A card says what an agent is changing right now**, for example "Changing now: 2 files". Once the computer names the files, the card shows at most two names, "Changing now: a.rs, b.rs and 3 more", and a screen reader hears the full paths. This needs Sovra 0.49.0 or later on the computer. With an older one the page is exactly as before, and a goal or file list the app cannot read is left out without hiding the agent.
 
