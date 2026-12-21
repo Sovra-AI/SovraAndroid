@@ -12,10 +12,13 @@ import android.content.ContextWrapper
 import androidx.activity.compose.setContent
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
@@ -49,7 +52,10 @@ class WindowClosedAgentsTest {
         element("w", "Workspace", "Group")
         onRead = { query ->
             when (query["kind"]?.jsonPrimitive?.content) {
-                "agents" -> Json.parseToJsonElement("""{"agents":[],"total":0,"needs_you":0,"working":0,"projects":[{"folder":"/home/me/code","name":"code","busy":false}],"helpers":[{"id":null,"name":"Sovra"}],"loading":false}""").jsonObject
+                "agents" -> Json.parseToJsonElement("""{"agents":[{
+                    "id":"search","title":"Search box","state":"working","label":"Working","since_ms":1,
+                    "waiting":1,"held":1,"next":{"id":7,"held":true,"text":"From **agent 1**"}
+                }],"total":1,"needs_you":0,"working":1,"projects":[{"folder":"/home/me/code","name":"code","busy":false}],"helpers":[{"id":null,"name":"Sovra"}],"loading":false}""").jsonObject
                 "notifications" -> Json.parseToJsonElement("""{"notifications":[],"unread":0,"total":0,"update":null}""").jsonObject
                 else -> null
             }
@@ -84,6 +90,16 @@ class WindowClosedAgentsTest {
         val before = desktop.requests.size
         compose.waitUntil(15_000) { desktop.requests.drop(before).count { it == "control:inspect" } >= 2 && store.state.value.phase == then }
         compose.waitForIdle()
+    }
+
+    @Test
+    fun sendsTheHeldMessageToItsAgent() {
+        val sent = AtomicReference<kotlinx.serialization.json.JsonObject>()
+        desktop.onAgent = { sent.set(it); null }
+        appears(HELD_FOR_YOU)
+        compose.onNodeWithContentDescription("Send now,", substring = true).performScrollTo().performClick()
+        compose.waitUntil(15_000) { sent.get() != null }
+        assertEquals(Json.parseToJsonElement("""{"act":"send_waiting","agent":"search","message":7}"""), sent.get())
     }
 
     @Test
