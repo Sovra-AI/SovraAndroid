@@ -8,6 +8,8 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ## [Unreleased]
 
+## [0.16.1] - 2026-12-21
+
 ### Fixed
 
 - Chat and Code stay on the newest message. A conversation opens at its end and follows an answer as it is written, when a new message arrives, when the keyboard opens and when a card takes room above the message box. If you scroll up to read, you are left there; scroll back to the end, or send a message, and it follows again. This holds for TalkBack scrolling too.
