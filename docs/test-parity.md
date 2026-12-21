@@ -86,7 +86,9 @@ runs only with `adb shell am instrument -w -e gallery true …` and writes to
 
 Coding agents and notifications: `AgentsTest` (fixtures, request limits, refusals, a lost
 reply is never replayed, an older computer, one unreadable helper row, a kept helper that is no
-longer ready, a helper chosen by id, a project row without a name, the words both phones say),
+longer ready, a helper chosen by id, a project row without a name, the words both phones say,
+agents grouped by a shared goal, "On the goal", "Changing now" and an unreadable `feature` or
+`changing_now` left out alone),
 `WindowClosedStoreTest` (Sovra's window closed, one refusal with a working screen
 never read as a closed window, access switched off closing the way to the agents, a failed read
 in the background keeping the closed window, a connection kept open not saying "reconnecting"),

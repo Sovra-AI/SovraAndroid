@@ -21,7 +21,7 @@ import ai.sovra.remote.protocol.AgentRequest
 import ai.sovra.remote.protocol.AgentState
 import ai.sovra.remote.protocol.AskQuestion
 import ai.sovra.remote.protocol.Outcome
-import ai.sovra.remote.protocol.groupAgents
+import ai.sovra.remote.protocol.agentSections
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -197,7 +197,7 @@ private fun NoBoard(state: AgentsState, away: String?) {
 
 @Composable
 private fun AgentList(store: RemoteStore, state: AgentsState, board: AgentBoard, drafts: AgentDrafts, live: Boolean, focus: String?, windowClosed: Boolean, onOpened: () -> Unit, onOpenProject: () -> Unit, alerts: @Composable () -> Unit) {
-    val groups = remember(board) { groupAgents(board.agents) }
+    val groups = remember(board) { agentSections(board.agents) }
     val list = rememberLazyListState()
     val now = rememberNow(everyMs = 30_000) // labels change once a minute
     // Go to the agent a notification was about, once, when it is in the list.
@@ -205,7 +205,8 @@ private fun AgentList(store: RemoteStore, state: AgentsState, board: AgentBoard,
     LaunchedEffect(focus, groups) {
         if (focus == null || found) return@LaunchedEffect
         var index = 1 // the alerts row
-        for ((_, agents) in groups) {
+        for (section in groups) {
+            val agents = section.agents
             val at = agents.indexOfFirst { it.id == focus }
             if (at >= 0) {
                 found = true
@@ -235,11 +236,12 @@ private fun AgentList(store: RemoteStore, state: AgentsState, board: AgentBoard,
                 }
             }
         }
-        for ((group, agents) in groups) {
-            item("group:${group.name}") {
-                SText("${group.title} · ${agents.size}", Modifier.padding(top = Space.small).semantics { heading() }, style = Type.label, tone = TextTone.Secondary)
+        for (section in groups) {
+            item(section.key) {
+                // A goal is the person's own words and may be long: it wraps, and is never cut.
+                SText(section.title, Modifier.padding(top = Space.small).semantics { heading() }, style = Type.label, tone = TextTone.Secondary)
             }
-            items(agents, key = { "agent:${it.id}" }) { agent -> Agent(store, agent, drafts.messages[agent.id], drafts.sent[agent.id]?.note, live, now, focused = agent.id == focus, windowClosed, onOpened) }
+            items(section.agents, key = { "agent:${it.id}" }) { agent -> Agent(store, agent, drafts.messages[agent.id], drafts.sent[agent.id]?.note, live, now, focused = agent.id == focus, windowClosed, onOpened) }
         }
         if (board.total > board.agents.size) item("more") {
             SText("Showing ${board.agents.size} of ${board.total}. The rest are on your computer.", style = Type.caption, tone = TextTone.Muted)
@@ -323,6 +325,11 @@ private fun Agent(store: RemoteStore, agent: AgentCard, kept: String?, sent: Str
             when (agent.filesChanged) { 0L -> null; 1L -> "1 file changed"; else -> "${agent.filesChanged} files changed" },
         )
         if (facts.isNotEmpty()) SText(facts.joinToString(" · "), style = Type.caption, tone = TextTone.Secondary)
+        changingNowLine(agent)?.let { line ->
+            // File names fit a small screen; a screen reader hears the full paths.
+            val said = changingNowSpoken(agent) ?: line
+            SText(line, Modifier.semantics { contentDescription = said }, style = Type.caption, tone = TextTone.Secondary, maxLines = 2)
+        }
         if (agent.sharedFiles > 0) {
             SText(
                 if (agent.sharedFiles == 1L) "Another agent is changing one of the same files." else "Another agent is changing ${agent.sharedFiles} of the same files.",

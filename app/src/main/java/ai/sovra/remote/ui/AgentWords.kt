@@ -38,7 +38,56 @@ fun spoken(agent: AgentCard): String = agent.number?.let { "Agent $it, ${agent.t
  */
 fun openAgentLine(board: AgentBoard?, session: String?): String? {
     val agent = board?.agents?.firstOrNull { it.id == session } ?: return null
-    return listOfNotNull(agent.number?.let { "Agent $it" } ?: "Agent", agent.title, agent.helper.ifBlank { null }).joinToString(" · ")
+    return listOfNotNull(
+        agent.number?.let { "Agent $it" } ?: "Agent", agent.title, agent.helper.ifBlank { null },
+        agent.feature?.let { "Goal: ${shortened(it.goal, GOAL_IN_LINE)}" },
+    ).joinToString(" · ")
+}
+
+/** How much of a goal the line over the conversation shows; the whole goal is on the Agents page. */
+const val GOAL_IN_LINE = 40
+
+/** At most [limit] characters, cut at a word where one is near, and ending in "…" when cut. */
+fun shortened(text: String, limit: Int): String {
+    val flat = text.trim().replace(Regex("\\s+"), " ")
+    if (flat.codePointCount(0, flat.length) <= limit) return flat
+    val cut = flat.substring(0, flat.offsetByCodePoints(0, limit - 1))
+    val space = cut.lastIndexOf(' ')
+    return (if (space >= limit / 2) cut.substring(0, space) else cut).trimEnd() + "…"
+}
+
+/**
+ * Said on a card where no "Goal:" heading is in view (what needs you, the bell). On the
+ * Agents page the heading over the agent already says it.
+ */
+fun onTheGoal(goal: String) = "On the goal: $goal"
+
+/** The goal of the agent a notification is about, when the computer's list holds it. */
+fun goalOf(board: AgentBoard?, agent: String?): String? =
+    agent?.let { id -> board?.agents?.firstOrNull { it.id == id }?.feature?.goal }
+
+/** How many names "Changing now" shows before counting the rest. */
+private const val NAMED_NOW = 2
+
+/**
+ * What an agent is changing right now: "Changing now: a.rs, b.rs and 3 more" with file names
+ * only, or "Changing now: 2 files" from a computer that says only how many. Null when nothing.
+ */
+fun changingNowLine(agent: AgentCard): String? = changingNow(agent) { it.substringAfterLast('/').substringAfterLast('\\') }
+
+/** The same with full paths, for a screen reader. */
+fun changingNowSpoken(agent: AgentCard): String? = changingNow(agent) { it }
+
+private fun changingNow(agent: AgentCard, name: (String) -> String): String? {
+    val now = agent.changingNow ?: return null
+    if (now.paths.isEmpty()) return "Changing now: " + if (now.count == 1L) "1 file" else "${now.count} files"
+    val named = now.paths.take(NAMED_NOW).map(name)
+    val more = now.count - named.size
+    val words = when {
+        more > 0 -> named.joinToString(", ") + " and $more more"
+        else -> named.joinToString(" and ")
+    }
+    return "Changing now: $words"
 }
 
 /** Why Start cannot be pressed yet, or null when it can. One reason at a time, the first to fix. */

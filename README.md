@@ -51,7 +51,9 @@ same Wi-Fi or over mobile data, end-to-end encrypted.
 - **Agents:** tap **Agents** at the top of any page to see every coding agent on the computer:
   who needs you, what is working, what couldn't finish and what is finished. Allow or
   decline a step, answer a question, send a message, stop one, or start another.
-  A card keeps a line saying what you sent. An open agent's conversation says which agent it is.
+  A card keeps a line saying what you sent, and says what the agent is changing right now.
+  Agents started on one shared goal are grouped under "Goal: …", above the others.
+  An open agent's conversation says which agent it is, and its goal.
   **New agent** says what is missing while **Start** is unavailable, and keeps what you wrote
   and chose when the computer cannot start the agent, with the computer's reason. What you
   wrote on Agents is still there when you leave the page and come back.
