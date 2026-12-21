@@ -2,6 +2,7 @@ package ai.sovra.remote.ui
 
 import ai.sovra.remote.MainActivity
 import ai.sovra.remote.data.Appearance
+import ai.sovra.remote.data.Phase
 import ai.sovra.remote.data.RemoteStore
 import ai.sovra.remote.data.SavedDesktop
 import ai.sovra.remote.data.Storage
@@ -67,6 +68,8 @@ class HistoryNavigationMcpTest {
                 }
                 if (input.target == "expand") showRows()
                 if (input.target == "c1") {
+                    // A slow relay acknowledges the click after the old eight-second deadline.
+                    desktop.replyDelayMs = { desktop.replyDelayMs = { 0L }; 10_000L }
                     showRows("A reply from the older chat.")
                     if (adaptive) records("launch")
                 }
@@ -114,8 +117,22 @@ class HistoryNavigationMcpTest {
                     signal("$stage-checked")
                 }
             }
+            waitFor("drop-connection")
+            compose.runOnUiThread {
+                desktop.unreachable = true
+                desktop.closeConnections()
+            }
+            compose.waitUntil(15_000) { store.state.value.phase == Phase.Unreachable }
+            signal("offline")
+            waitFor("restore-connection")
+            compose.runOnUiThread {
+                showRows("The answer finished while the phone was offline.")
+                desktop.unreachable = false
+            }
+            compose.waitUntil(45_000) { store.state.value.phase == Phase.Connected }
+            compose.onNodeWithText("The answer finished while the phone was offline.").assertIsDisplayed()
+            assertEquals(1, desktop.delivered.count { it.target == "c1" })
             waitFor("opened")
-            compose.onNodeWithText("A reply from the older chat.").assertIsDisplayed()
             assertEquals(1, desktop.delivered.count { it.target == "expand" })
             runBlocking(Dispatchers.Main) { showRows("A reply from the older chat."); store.refresh() }
             signal("browse-ready")

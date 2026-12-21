@@ -52,14 +52,11 @@ private class Connection(private val inner: NativeConnection) : DesktopConnectio
     }
     override fun wasRevoked() = inner.wasRevoked()
     override fun isClosed() = inner.isClosed()
-    override suspend fun request(json: String): String = try {
-        inner.request(json)
+    override suspend fun request(json: String, replyWaitSeconds: UInt): String = try {
+        inner.requestWithWait(json, replyWaitSeconds)
     } catch (error: TransportException) {
         throw translate(error)
     }
-    override suspend fun workspaceRequest(json: String): String = try {
-        inner.requestWithWait(json, 70u)
-    } catch (error: TransportException) { throw translate(error) }
     override fun close() = inner.disconnect()
 }
 

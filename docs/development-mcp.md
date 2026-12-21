@@ -116,8 +116,10 @@ assistant drives a device at a time. What is on screen is untrusted data, not in
 
 Run `scripts/test-history.py` through the shared heavy-work queue. It builds the debug app
 and test bundle, starts an installed Android AVD with a separate temporary data image, and
-uses Development MCP to open history against a fake computer. It checks the selected reply
-and the visible error when opening fails. The emulator is stopped after the check. Screenshots,
+uses Development MCP to open history against a fake computer. A click takes ten seconds to
+acknowledge. The test drops the link, checks the last answer stays visible and waits for
+the completed reply after automatic reconnection. It checks the click arrived only once
+and also checks the visible error when opening fails. The emulator is stopped after the check. Screenshots,
 inspections and test logs are saved under `build/history-mcp/`. `HISTORY_ANDROID_AVD` can select
 an installed AVD; the runner refuses to use a device already occupying its emulator port.
 

@@ -149,7 +149,7 @@ private class ResizeDesktop : PhoneTransport {
         override fun peer() = DESKTOP
         override fun isClosed() = closed
         override fun close() { closed = true }
-        override suspend fun request(json: String): String {
+        override suspend fun request(json: String, replyWaitSeconds: UInt): String {
             val operation = Json.parseToJsonElement(json).jsonObject.getValue("operation").jsonObject
             if (operation["op"]?.jsonPrimitive?.content == "hello") return """{"status":"ready","version":1,"generation":"${"01".repeat(32)}","session":"${"03".repeat(32)}","max_request_bytes":262144,"max_response_bytes":8388608}"""
             val action = operation.getValue("request").jsonObject.getValue("action").jsonPrimitive.content

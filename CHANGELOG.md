@@ -8,6 +8,10 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ## [Unreleased]
 
+### Fixed
+
+- The phone allows more time for the computer to answer on slow networks. Switching tabs during a slow pull to refresh no longer stops automatic reconnection. If a message or tap might have reached the computer, the phone still asks you to check before trying it again.
+
 ## [0.17.0] - 2026-12-21
 
 - **A card shows messages waiting to go to an agent, and sends one now.** A line such as "2 messages waiting · 1 held for you" says what waits. The next message is shown in full, as formatted text, in a box that scrolls when it is long. "Held for you to pass on" is shown above one that another agent sent or that was kept from a stopped turn. **Send now** sends it, as the same button does on the computer. If the computer refuses, its own words show and the list is read again. This needs a computer that sends these messages; with an older one the card is as before.

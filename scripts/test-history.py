@@ -127,13 +127,13 @@ try:
     with (OUT / "build.log").open("w") as log:
         subprocess.run(["./gradlew", ":app:assembleDebug", ":app:assembleDebugAndroidTest", "--no-daemon", "--max-workers=2"], cwd=ROOT, stdout=log, stderr=subprocess.STDOUT, check=True, timeout=600)
     with (OUT / "emulator.log").open("w") as log:
-        emulator = subprocess.Popen([EMULATOR, "-avd", avd, "-read-only", "-no-snapshot", "-no-window", "-no-audio", "-port", "5580", "-data", str(OUT / "userdata.img")], stdout=log, stderr=subprocess.STDOUT)
+        emulator = subprocess.Popen([EMULATOR, "-avd", avd, "-read-only", "-no-snapshot", "-no-boot-anim", "-no-window", "-no-audio", "-port", "5580", "-data", str(OUT / "userdata.img")], stdout=log, stderr=subprocess.STDOUT)
     def booted():
         if emulator.poll() is not None:
             raise AssertionError(f"Emulator stopped; see {OUT / 'emulator.log'}")
         result = subprocess.run([ADB, "-s", SERIAL, "shell", "getprop", "sys.boot_completed"], capture_output=True, text=True, timeout=10)
         return result.stdout.strip() == "1"
-    wait(booted, "Owned Android emulator did not boot", 120)
+    wait(booted, "Owned Android emulator did not boot", 300)
     adb("shell", "settings", "put", "system", "font_scale", str(args.font_scale))
     adb("shell", "settings", "put", "secure", "show_ime_with_hard_keyboard", "1")
     if args.tablet:
@@ -174,6 +174,13 @@ try:
         wait(lambda: click("Plan the launch"), "History row could not be clicked")
         wait(lambda: visible("A reply from the older chat.") and visible("Message to Sovra"), "The selected conversation did not appear")
         snapshot("opened")
+        signal("drop-connection")
+        wait(lambda: marker("offline"), "Phone did not detect the dropped connection")
+        wait(lambda: visible("Can’t reach") and visible("A reply from the older chat."), "The last answer or reconnect status disappeared")
+        snapshot("offline")
+        signal("restore-connection")
+        wait(lambda: visible("The answer finished while the phone was offline.") and not visible("Can’t reach"), "The completed reply did not arrive automatically")
+        snapshot("reconnected")
         if "Keep this unfinished chat request" in inspect()[0]:
             raise AssertionError("A draft leaked into the selected conversation")
         type_into("Message to Sovra", "/find ")
