@@ -95,7 +95,10 @@ of the files the computer showed, `/goal` added to a goal and the computer's `no
 (a refused step and a mode's meaning said once, the goal and the buttons its state allows,
 the question when an agent with a goal is given another, a setting that waits for the step shown
 with a caption, and Stop and switch kept in the More sheet), `CodeMoreTest` (the More sheet's
-groups from the computer's older panel and from the newer one with its own section titles,
+groups from the computer's real new panel with Advanced closed and open (`code-more`,
+`code-more-advanced`), from the older panel kept as `code-more-older`, and from the newer one
+with its own section titles, the older Git words in the shared words with the branch name right
+above its buttons,
 How much it asks read from More's words, from the button under the message box or left out when
 neither says it, Git in plain words with the branch and refresh under Advanced, a caption kept
 under its row and said once, another helper's own choices kept with Who does the coding, and the

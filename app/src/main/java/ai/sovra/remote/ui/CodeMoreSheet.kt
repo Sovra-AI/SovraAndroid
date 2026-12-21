@@ -59,6 +59,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.customActions
@@ -121,7 +122,7 @@ internal fun CodeMoreSheet(
             if (sheet.renaming.isNotEmpty()) Renaming(store, sheet.renaming, name, busy, press)
 
             if (sheet.how.isNotEmpty()) {
-                SectionTitle(MORE_HOW)
+                SectionTitle(MORE_HOW, "code-more-how")
                 sheet.how.forEach { item ->
                     Item(
                         store, item, busy, press,
@@ -135,7 +136,7 @@ internal fun CodeMoreSheet(
             }
 
             if (sheet.saving.isNotEmpty() || sheet.savingStatus != null) {
-                SectionTitle(MORE_SAVING)
+                SectionTitle(MORE_SAVING, "code-more-saving-work")
                 sheet.savingStatus?.let { status ->
                     val files = sheet.savingFiles
                     if (files != null) {
@@ -168,7 +169,7 @@ internal fun CodeMoreSheet(
 
             sheet.archive?.let { archive ->
                 Box(Modifier.fillMaxWidth().padding(top = Space.small).height(1.dp).background(p.border))
-                SectionTitle(MORE_ARCHIVE)
+                SectionTitle(MORE_ARCHIVE, "code-more-archive")
                 Column(verticalArrangement = Arrangement.spacedBy(Space.compact)) {
                     SButton(
                         ARCHIVE_AGENT, { press(archive) }, Modifier.fillMaxWidth(),
@@ -211,9 +212,10 @@ private fun Header(name: String, folder: String?, rename: UiElement?, busy: Bool
     }
 }
 
+/** [id] is the computer's own id for the section, so tests find the same section on both. */
 @Composable
-private fun SectionTitle(text: String) {
-    SText(text, Modifier.padding(top = Space.small, start = Space.compact).semantics { heading() }, style = Type.label, tone = TextTone.Secondary)
+private fun SectionTitle(text: String, id: String) {
+    SText(text, Modifier.testTag(id).padding(top = Space.small, start = Space.compact).semantics { heading() }, style = Type.label, tone = TextTone.Secondary)
 }
 
 /** Advanced: one tap opens it; it says whether it is open. */
@@ -223,6 +225,7 @@ private fun AdvancedTitle(open: Boolean, busy: Boolean, onToggle: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
+            .testTag("code-more-advanced")
             .padding(top = Space.small)
             .heightIn(min = Layout.control)
             .clip(RoundedCornerShape(Radius.button))

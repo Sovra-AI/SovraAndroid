@@ -15,7 +15,9 @@ const val CODE_FOLDER_LABEL = "Folder path, for example ~/Projects/my-app"
 /** The same box while the Start page asks where a new project should be saved. */
 const val CODE_SAVE_FOLDER_LABEL = "Folder for the new project"
 const val CODE_START = "Start a project"
-const val CODE_PROJECT_SEARCH_LABEL = "Find a Code session"
+const val CODE_PROJECT_SEARCH_LABEL = "Find an agent or project"
+/** An older computer's name for the same box. */
+private const val OLDER_PROJECT_SEARCH_LABEL = "Find a Code session"
 const val CODE_FILE_SEARCH_LABEL = "Find a file by name"
 private const val PLAN = "Plan"
 private const val PROJECTS = "Projects"
@@ -615,7 +617,7 @@ private fun projects(list: UiElement, all: List<UiElement>): CodeProjects {
     return CodeProjects(
         list = list,
         rows = rows,
-        search = members.firstOrNull { it.visible && it.label == CODE_PROJECT_SEARCH_LABEL },
+        search = members.firstOrNull { it.visible && (it.label == CODE_PROJECT_SEARCH_LABEL || it.label == OLDER_PROJECT_SEARCH_LABEL) },
         recent = choice("Recent"),
         archived = choice("Archived"),
         close = buttons.firstOrNull { it.visible && it.label == "Close" },

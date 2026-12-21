@@ -645,7 +645,7 @@ class CodeTest {
 
     @Test
     fun readsTheProjectsSettingsWithWhatEachIsSetTo() {
-        val view = observed(CodeFixtures.MORE)
+        val view = observed(CodeFixtures.MORE_OLDER)
         val code = checkNotNull(codeScreen(view))
         val page = codePanel(view, checkNotNull(code.more), "Project settings")
         assertEquals("Project settings", page.title)

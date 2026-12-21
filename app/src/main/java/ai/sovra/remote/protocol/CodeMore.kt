@@ -20,6 +20,10 @@ const val ROW_STYLE = "Helper style"
 const val ROW_LANGUAGE = "Language for new code"
 const val SAVE_CHECKPOINT = "Save a checkpoint…"
 const val TRY_SEPARATELY = "Try something separately…"
+const val CHANGE_BRANCH = "Change branch…"
+/** The Code model's default, as the computer now says it (an older one says `Use the chat model`). */
+const val SAME_AS_CHAT = "Same as chat"
+const val CHECK_AGAIN = "Check again: refresh what is saved and the branch"
 const val ARCHIVE_AGENT = "Archive this agent"
 const val MORE_ARCHIVE = "Put this agent away"
 const val ARCHIVE_KEEPS = "It leaves the list of agents. Its conversation and its work are kept, and it stays under Archived."
@@ -41,10 +45,19 @@ private val SETTING_WORDS = mapOf(
 /** Settings that belong under Advanced, in the shared words. */
 private val ADVANCED_SETTINGS = setOf(ROW_STYLE, ROW_LANGUAGE)
 
+/** An older computer's Git words for the same buttons, and the group each belongs to. */
 private val BUTTON_WORDS = mapOf(
-    "Commit…" to SAVE_CHECKPOINT,
-    "Branch…" to TRY_SEPARATELY,
+    "Commit…" to (SAVE_CHECKPOINT to MoreGroup.Saving),
+    "Branch…" to (CHANGE_BRANCH to MoreGroup.Advanced),
+    "Refresh git status" to (CHECK_AGAIN to MoreGroup.Advanced),
 )
+
+/** The branch's own buttons under Advanced: the branch name is said right above them. */
+private val BRANCH_BUTTONS = setOf(CHANGE_BRANCH, "New worktree…", "Remove its own copy…", CHECK_AGAIN)
+
+/** An older computer's line after a commit, `Committed 1a2b3c4`, in the shared words. */
+private val COMMITTED = Regex("""^Committed (\S+)$""")
+private fun savedWords(text: String) = COMMITTED.matchEntire(text)?.let { "Checkpoint saved (${it.groupValues[1]})" } ?: text
 
 /** The computer's section titles, old and new, and the group each belongs to. */
 private val SECTION_TITLES = mapOf(
@@ -60,11 +73,11 @@ private val SECTION_TITLES = mapOf(
 private fun advancedButton(label: String) =
     label.startsWith("Terminal: ") || label.startsWith("Review changes: ") || label.startsWith("Instructions") ||
         label == "Show thinking" || label == "Hide thinking" || label == "Copy draft" || label == "New worktree…" ||
-        label == "Refresh git status" || label == "Remove its own copy…" || label == "Change branch…" ||
+        label == "Remove its own copy…" || label == CHANGE_BRANCH ||
         label.startsWith("Check again") || label == "Create worktree" || label == "New worktree branch name"
 
-/** Git's line about what changed: `No changes`, `1 changed`, `3+ changed`, or the newer plain words. */
-private val CHANGED = Regex("""^(No changes|\d+\+? changed|All saved|\d+ files? changed since the last save|More than \d+ files changed since the last save)(\. (Show|Hide) which)?$""")
+/** Git's line about what changed: `No changes`, `1 changed`, `3+ changed`, or the newer plain words (and the wait before git answers). */
+private val CHANGED = Regex("""^(No changes|Checking whether your work is saved…|\d+\+? changed|All saved|\d+ files? changed since the last save|More than \d+ files changed since the last save)(\. (Show|Hide) which)?$""")
 
 /** The status line without the button's own words for opening the list of files. */
 private fun statusWords(label: String) = label.removeSuffix(". Show which").removeSuffix(". Hide which")
@@ -159,8 +172,9 @@ fun codeMore(snapshot: InspectResult, frame: UiElement, mode: String? = codeScre
     fun setting(element: UiElement): MoreItem.Setting? {
         val read = codeSetting(element) ?: return null
         val shown = SETTING_WORDS[read.name] ?: read.name
+        val value = if (read.name == SETTING_MODEL && read.value == CHAT_MODEL) SAME_AS_CHAT else read.value
         return MoreItem.Setting(
-            element.target, shown, read.value, element, read.caption,
+            element.target, shown, value, element, read.caption,
             model = read.name == SETTING_MODEL, asks = shown == ROW_ASKS,
         )
     }
@@ -184,10 +198,12 @@ fun codeMore(snapshot: InspectResult, frame: UiElement, mode: String? = codeScre
                 val text = item.text
                 when {
                     text in captions || text in SAID_BY_SHEET || text in SECTION_TITLES -> Unit
+                    // The status line is said once, at the top of Saving your work.
+                    CHANGED.matches(text) -> if (savingStatus == null) savingStatus = text
                     // What Sovra says under a setting stays under that setting's row: the
                     // nearest one above it that has nothing said yet.
                     heldNote(text) && captionUnder(groups.values, byTarget[item.key], text) -> captions += text
-                    else -> add(sectionOf(item.key) ?: MoreGroup.How, MoreItem.Note(item.key, text))
+                    else -> add(sectionOf(item.key) ?: MoreGroup.How, MoreItem.Note(item.key, savedWords(text)))
                 }
             }
             is PageItem.Picker -> setting(item.element)?.let {
@@ -211,7 +227,7 @@ fun codeMore(snapshot: InspectResult, frame: UiElement, mode: String? = codeScre
                         savingStatus = statusWords(label)
                         savingFiles = element.takeIf { it.disabled != true }
                     }
-                    label in BUTTON_WORDS -> add(MoreGroup.Saving, MoreItem.Button(element, BUTTON_WORDS.getValue(label)))
+                    label in BUTTON_WORDS -> BUTTON_WORDS.getValue(label).let { (words, group) -> add(group, MoreItem.Button(element, words)) }
                     label == SAVE_CHECKPOINT || label == TRY_SEPARATELY -> add(MoreGroup.Saving, MoreItem.Button(element, label))
                     advancedButton(label) -> add(MoreGroup.Advanced, MoreItem.Button(element, label))
                     label.startsWith("Set up ") || label.startsWith("Stop ") || label.startsWith("Install ") -> add(MoreGroup.How, MoreItem.Button(element, label))
@@ -264,10 +280,27 @@ fun codeMore(snapshot: InspectResult, frame: UiElement, mode: String? = codeScre
     // The status line can be words rather than a button.
     if (savingStatus == null) savingStatus = inFrame.firstOrNull { it.role != "Button" && CHANGED.matches(it.named()) }?.named()
     // The branch is said as a status, which the settings reader leaves to the conversation.
+    // It sits directly above the branch's own buttons.
     val advanced = groups.getValue(MoreGroup.Advanced)
-    inFrame.filter { it.role == "Status" && it.named().startsWith("Branch ") }
-        .filter { branch -> advanced.none { it is MoreItem.Note && it.text == branch.named() } }
-        .forEach { advanced += MoreItem.Note(it.target, it.named()) }
+    val branchLines = inFrame.filter { it.role == "Status" && it.named().startsWith("Branch ") }.map { it.named() } +
+        advanced.filterIsInstance<MoreItem.Note>().filter { it.text.startsWith("Branch ") }.map { it.text }
+    val branchNotes = branchLines.distinct().map { line ->
+        advanced.filterIsInstance<MoreItem.Note>().firstOrNull { it.text == line } ?: MoreItem.Note(inFrame.first { it.named() == line }.target, line)
+    }
+    advanced.removeAll { it in branchNotes }
+    val firstBranchButton = advanced.indexOfFirst { it is MoreItem.Button && it.label in BRANCH_BUTTONS }
+    advanced.addAll(if (firstBranchButton >= 0) firstBranchButton else advanced.size, branchNotes)
+
+    // What the computer says after saving (`Checkpoint saved (1a2b3c4)`), a git problem, or that
+    // the folder keeps no checkpoints: said as a status, alert or note, which the settings
+    // reader also leaves to the conversation.
+    val saving = groups.getValue(MoreGroup.Saving)
+    inFrame.filter { it.role == "Status" || it.role == "Alert" || it.role == "Note" }
+        .filter { sectionOf(it.target) == MoreGroup.Saving && !CHANGED.matches(it.named()) && !heldNote(it.named()) && !it.named().startsWith("Branch ") }
+        .sortedBy { it.bounds.y }
+        .map { MoreItem.Note(it.target, savedWords(it.named())) }
+        .filter { said -> saving.none { it is MoreItem.Note && it.text == said.text } }
+        .forEach { saving += it }
 
     // An older computer says how much it asks as words, or only on the button under the
     // message box: the row is still there, and its choices are that button's.
@@ -283,7 +316,7 @@ fun codeMore(snapshot: InspectResult, frame: UiElement, mode: String? = codeScre
     return CodeMore(
         name = name, folder = folder, rename = rename, renaming = renaming,
         how = how, savingStatus = savingStatus, savingFiles = savingFiles,
-        saving = groups.getValue(MoreGroup.Saving), advanced = advanced,
+        saving = saving, advanced = advanced,
         advancedToggle = advancedToggle, archive = archive,
     )
 }

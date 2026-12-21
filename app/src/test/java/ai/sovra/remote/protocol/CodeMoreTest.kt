@@ -30,13 +30,13 @@ class CodeMoreTest {
 
     @Test
     fun groupsTheOlderPanelIntoTheSameSheet() {
-        val sheet = more(CodeFixtures.observed(CodeFixtures.MORE))
+        val sheet = more(CodeFixtures.observed(CodeFixtures.MORE_OLDER))
         assertNotNull(sheet.rename)
         assertEquals("Archive", sheet.archive?.label)
         // The everyday four, in the shared words, in order. An older computer names how much it
         // asks only on the button under the message box: the row reads it from there.
         assertEquals(
-            listOf(ROW_WHO to "Sovra", ROW_MODEL to "Use the chat model", ROW_THINKS to "Think a little", ROW_ASKS to "Edits allowed"),
+            listOf(ROW_WHO to "Sovra", ROW_MODEL to SAME_AS_CHAT, ROW_THINKS to "Think a little", ROW_ASKS to "Edits allowed"),
             sheet.how.settings(),
         )
         val asks = sheet.how.filterIsInstance<MoreItem.Setting>().single { it.asks }
@@ -65,14 +65,14 @@ class CodeMoreTest {
 
     @Test
     fun readsHowMuchItAsksFromTheComputersWordsInMore() {
-        val view = observedWith(CodeFixtures.MORE, listOf(added("$ROW_ASKS: Plan only", "Note", 700.0)))
+        val view = observedWith(CodeFixtures.MORE_OLDER, listOf(added("$ROW_ASKS: Plan only", "Note", 700.0)))
         val asks = more(view).how.filterIsInstance<MoreItem.Setting>().single { it.asks }
         assertEquals("Plan only", asks.value)
     }
 
     @Test
     fun withNothingSaidAboutAskingThereIsNoEmptyRow() {
-        val view = CodeFixtures.observed(CodeFixtures.MORE)
+        val view = CodeFixtures.observed(CodeFixtures.MORE_OLDER)
         val sheet = codeMore(view, checkNotNull(codeScreen(view)?.more), mode = null)
         assertTrue(sheet.how.none { it is MoreItem.Setting && it.asks })
     }
@@ -80,7 +80,7 @@ class CodeMoreTest {
     @Test
     fun saysGitInPlainWordsAndKeepsTheRestUnderAdvanced() {
         val view = observedWith(
-            CodeFixtures.MORE,
+            CodeFixtures.MORE_OLDER,
             listOf(
                 added("Git", "Heading", 770.0, height = 20.0),
                 added("Branch main", "Status", 795.0, width = 100.0),
@@ -96,17 +96,90 @@ class CodeMoreTest {
         val sheet = more(view)
         assertEquals("3 changed", sheet.savingStatus)
         assertNotNull(sheet.savingFiles)
-        assertEquals(listOf(SAVE_CHECKPOINT, TRY_SEPARATELY), sheet.saving.buttons())
+        // An older computer's Branch… changes the branch: it goes under Advanced, with refresh.
+        assertEquals(listOf(SAVE_CHECKPOINT), sheet.saving.buttons())
         // Each still presses the computer's own button.
         assertEquals("Commit…", sheet.saving.filterIsInstance<MoreItem.Button>().first().element.label)
-        assertTrue(sheet.advanced.buttons().containsAll(listOf("New worktree…", "Refresh git status")))
-        assertTrue(sheet.advanced.any { it is MoreItem.Note && it.text == "Branch main" })
+        assertTrue(sheet.advanced.buttons().toString(), sheet.advanced.buttons().containsAll(listOf(CHANGE_BRANCH, "New worktree…", CHECK_AGAIN)))
+        assertEquals("Branch…", sheet.advanced.filterIsInstance<MoreItem.Button>().single { it.label == CHANGE_BRANCH }.element.label)
+        assertEquals("Refresh git status", sheet.advanced.filterIsInstance<MoreItem.Button>().single { it.label == CHECK_AGAIN }.element.label)
+        // The branch name sits directly above the branch's own buttons.
+        val at = sheet.advanced.indexOfFirst { it is MoreItem.Note && it.text == "Branch main" }
+        assertTrue(sheet.advanced.toString(), at >= 0)
+        assertEquals(CHANGE_BRANCH, (sheet.advanced[at + 1] as MoreItem.Button).label)
+    }
+
+    @Test
+    fun anOlderComputersCommitLineSaysCheckpointSaved() {
+        val view = observedWith(
+            CodeFixtures.MORE_OLDER,
+            listOf(added("Git", "Heading", 770.0, height = 20.0), added("Committed 1a2b3c4", "Status", 795.0, width = 200.0)),
+            removing = setOf("Git"),
+        )
+        val sheet = more(view)
+        assertTrue(sheet.saving.toString(), sheet.saving.any { it is MoreItem.Note && it.text == "Checkpoint saved (1a2b3c4)" })
+    }
+
+    /** The computer's new More panel with Advanced closed, as it really sends it. */
+    @Test
+    fun followsTheNewPanelWithAdvancedClosed() {
+        val view = CodeFixtures.observed(CodeFixtures.MORE)
+        val sheet = more(view)
+        assertNotNull(sheet.rename)
+        assertEquals(ARCHIVE_AGENT, sheet.archive?.label)
+        assertEquals(
+            listOf(ROW_WHO to "Sovra", ROW_MODEL to "Same as chat", ROW_THINKS to "Think a little", ROW_ASKS to "Edits allowed"),
+            sheet.how.settings(),
+        )
+        // How much it asks is the computer's own picker now.
+        assertNotNull(sheet.how.filterIsInstance<MoreItem.Setting>().single { it.asks }.element)
+        assertTrue(sheet.how.filterIsInstance<MoreItem.Setting>().single { it.name == ROW_MODEL }.model)
+        assertEquals(listOf("Set up a model"), sheet.how.buttons())
+        // Change the Code model is not a row of its own: the Model row presses it to open the list.
+        assertTrue(CHANGE_CODE_MODEL !in sheet.how.buttons() + sheet.saving.buttons() + sheet.advanced.buttons())
+        assertNotNull(codeModelChoices(view.elements)?.opener)
+        assertEquals("Checking whether your work is saved…", sheet.savingStatus)
+        assertNull(sheet.savingFiles)
+        assertTrue("said once", sheet.saving.none { it is MoreItem.Note })
+        // Advanced is closed: the computer says so with `checked`, and sends nothing under it.
+        assertEquals(MORE_ADVANCED, sheet.advancedToggle?.label)
+        assertEquals(false, sheet.advancedToggle?.checked)
+        assertEquals(emptyList<MoreItem>(), sheet.advanced)
+        // No section title, the window's corner or Archive is offered as a row.
+        val everything = sheet.how + sheet.saving + sheet.advanced
+        assertTrue(everything.toString(), everything.none { it is MoreItem.Note })
+        assertTrue(everything.buttons().none { it in setOf(ARCHIVE_AGENT, "Rename", "Close More", MORE_ADVANCED, "Sovra") })
+    }
+
+    /** The same panel after pressing Advanced: what is under it, in order. */
+    @Test
+    fun followsTheNewPanelWithAdvancedOpen() {
+        val sheet = more(CodeFixtures.observed(CodeFixtures.MORE_ADVANCED))
+        assertEquals(true, sheet.advancedToggle?.checked)
+        assertEquals(listOf(ROW_STYLE to "Project default", ROW_LANGUAGE to "Let the helper decide"), sheet.advanced.settings())
+        assertEquals(listOf("Instructions · 0", "Copy draft"), sheet.advanced.buttons())
+        assertEquals(listOf("Show thinking" to false), sheet.advanced.filterIsInstance<MoreItem.Toggle>().map { it.element.label to it.on })
+        // Read even below Sovra's window, and the window's own corner is not taken for one of them.
+        assertEquals(
+            listOf("Helper style: Project default", "Language for new code: Let the helper decide", "Instructions · 0", "Show thinking", "Copy draft"),
+            sheet.advanced.map {
+                when (it) {
+                    is MoreItem.Setting -> it.element?.label
+                    is MoreItem.Button -> it.element.label
+                    is MoreItem.Toggle -> it.element.label
+                    else -> it.toString()
+                }
+            },
+        )
+        // Opening Advanced changes nothing above it.
+        assertEquals(more(CodeFixtures.observed(CodeFixtures.MORE)).how.settings(), sheet.how.settings())
+        assertEquals(ARCHIVE_AGENT, sheet.archive?.label)
     }
 
     @Test
     fun followsTheNewerPanelsOwnSectionsAndPickers() {
         val view = observedWith(
-            CodeFixtures.MORE,
+            CodeFixtures.MORE_OLDER,
             listOf(
                 added("$ROW_ASKS: Ask first", "ComboBox", 700.0, width = 381.0, height = 36.0),
                 added("Plan only from its next step", "Status", 740.0, width = 300.0, height = 18.0),
@@ -137,7 +210,7 @@ class CodeMoreTest {
     @Test
     fun readsTheNewerSavingWordsAndShowThinkingAsASwitch() {
         val changed = observedWith(
-            CodeFixtures.MORE,
+            CodeFixtures.MORE_OLDER,
             listOf(
                 added(MORE_SAVING, "Heading", 640.0, height = 20.0),
                 added("3 files changed since the last save. Show which", "Button", 662.0, width = 300.0),
@@ -153,7 +226,7 @@ class CodeMoreTest {
         assertEquals(listOf(true), sheet.advanced.filterIsInstance<MoreItem.Toggle>().map { it.on })
 
         val saved = observedWith(
-            CodeFixtures.MORE,
+            CodeFixtures.MORE_OLDER,
             listOf(added(MORE_SAVING, "Heading", 640.0, height = 20.0), added("All saved", "Status", 662.0, width = 300.0)),
         )
         assertEquals("All saved", more(saved).savingStatus)
@@ -164,7 +237,7 @@ class CodeMoreTest {
     fun aSettingThatWaitsShowsItsCaptionUnderItsRowAndStopAndSwitchStays() {
         val waits = "Grok is working. You can switch when it finishes this step."
         val view = observedWith(
-            CodeFixtures.MORE,
+            CodeFixtures.MORE_OLDER,
             listOf(
                 added(waits, "Status", 401.0, width = 300.0, height = 20.0),
                 added("Stop Grok now and choose who does the coding", "Button", 401.0, x = 1190.0, width = 70.0, height = 20.0),
@@ -185,7 +258,7 @@ class CodeMoreTest {
     @Test
     fun anotherHelpersOwnChoicesStayWithWhoDoesTheCoding() {
         val view = observedWith(
-            CodeFixtures.MORE,
+            CodeFixtures.MORE_OLDER,
             relabel = mapOf(
                 "Who does the coding: Sovra" to "Who does the coding: Grok",
                 "Code session model: Use the chat model" to "Model: Grok 4.7",
@@ -200,19 +273,19 @@ class CodeMoreTest {
     @Test
     fun theHeaderSaysTheNameAndTheFolder() {
         val named = observedWith(
-            CodeFixtures.MORE,
+            CodeFixtures.MORE_OLDER,
             listOf(added("Garden club site", "Heading", 100.0, width = 250.0, height = 22.0), added("~/Projects/garden", null, 124.0, width = 250.0, height = 16.0)),
         )
         assertEquals("Garden club site" to "~/Projects/garden", more(named).let { it.name to it.folder })
         // With only the folder said, it is never taken for the name.
-        val folderOnly = observedWith(CodeFixtures.MORE, listOf(added("~/Projects/garden", null, 124.0, width = 250.0, height = 16.0)))
+        val folderOnly = observedWith(CodeFixtures.MORE_OLDER, listOf(added("~/Projects/garden", null, 124.0, width = 250.0, height = 16.0)))
         assertEquals(null to "~/Projects/garden", more(folderOnly).let { it.name to it.folder })
     }
 
     @Test
     fun renamingShowsTheNameBoxWithItsButtons() {
         val view = observedWith(
-            CodeFixtures.MORE,
+            CodeFixtures.MORE_OLDER,
             listOf(
                 added("Session name", "TextInput", 150.0, width = 381.0, height = 30.0),
                 added("Save name", "Button", 186.0, width = 100.0, height = 30.0),
