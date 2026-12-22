@@ -669,6 +669,7 @@ private fun ChatModelPicker(store: RemoteStore, models: ModelChoices, busy: Bool
                 if (remote) "Search by model or provider" else "Search loaded models",
                 Modifier.weight(1f),
                 onSearch = ::search,
+                enabled = !remote || !busy,
             )
             if (remote) SButton("Search", ::search, compact = true, enabled = !busy, says = "Search chat models")
         }

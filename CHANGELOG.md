@@ -10,7 +10,7 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ### Fixed
 
-- In Chat, tap **Change** to search by model or provider and scroll the list. Models outside the computer’s visible window can be selected, and your unfinished message stays in place.
+- In Chat, tap **Change** to search by model or provider and scroll the list. Models outside the computer’s visible window can be selected, and your unfinished message stays in place. Search and Clear pause together while the computer updates the list.
 
 ## [0.20.0] - 2026-12-21
 

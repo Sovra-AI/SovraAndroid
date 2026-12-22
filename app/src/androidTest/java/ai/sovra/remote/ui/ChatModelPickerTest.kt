@@ -8,10 +8,13 @@ import ai.sovra.remote.data.Storage
 import ai.sovra.remote.protocol.Bounds
 import ai.sovra.remote.protocol.CHAT_MODELS
 import ai.sovra.remote.protocol.FakeDesktop
+import ai.sovra.remote.protocol.Outcome
 import ai.sovra.remote.protocol.desktopAddress
 import android.content.ContextWrapper
 import java.util.UUID
 import androidx.activity.compose.setContent
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -20,6 +23,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertTrue
@@ -87,7 +91,21 @@ class ChatModelPickerTest {
                 draft.performTextInput("Garden draft")
                 compose.onNodeWithText("Change").performClick()
                 compose.waitUntil(15_000) { store.state.value.snapshot?.elements?.any { it.target == "search" } == true }
-                compose.onNodeWithContentDescription("Search by model or provider").performTextInput("writer 64")
+                val field = compose.onNodeWithContentDescription("Search by model or provider")
+                field.performTextInput("writer 64")
+                // Hold a request open so Clear cannot silently discard only the phone's filter.
+                val release = CompletableDeferred<Unit>()
+                val request = store.launch { store.perform { release.await(); Outcome.Ok(Unit) } }
+                try {
+                    compose.waitUntil(15_000) { store.state.value.working }
+                    field.assertIsNotEnabled()
+                    compose.onNodeWithContentDescription("Clear search").assertIsNotEnabled()
+                } finally {
+                    release.complete(Unit)
+                }
+                compose.waitUntil(15_000) { request.isCompleted }
+                field.assertIsEnabled()
+                compose.onNodeWithContentDescription("Clear search").assertIsEnabled()
                 compose.onNodeWithContentDescription("Search chat models").performClick()
                 compose.waitUntil(15_000) { store.state.value.snapshot?.elements?.any { it.target == "writer64" } == true }
                 compose.onNodeWithText("Writer 64").performClick()
