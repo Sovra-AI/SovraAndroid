@@ -10,6 +10,8 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ## [0.23.0] - 2026-12-22
 
+- Android tests now check that starting an agent in a new folder shows only that folder’s agents and that a failed start restores the original request for retry.
+
 - **Agents → Git** shows the selected project’s branches and worktrees on a supported
   computer. Review the files, add an optional checklist and confirm a local merge,
   or pull updates separately. You can follow progress without keeping the window open.

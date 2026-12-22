@@ -516,6 +516,7 @@ class NeedsYouTest {
         startFails = true
         open()
         compose.onNodeWithContentDescription("Agents").performClick()
+        appears("Working · 6")
         appears("New agent")
         compose.onNodeWithText("New agent").performClick()
         compose.onNodeWithContentDescription("What the agent should do").performTextInput("Add a search box")
@@ -532,8 +533,12 @@ class NeedsYouTest {
         compose.waitUntil(15_000) { asked.isNotEmpty() }
         val sent = """{"act":"start","project":"/home/me/shop","text":"Add a search box","own_copy":true}"""
         assertEquals(sent, asked.single().toString())
-        // Away from Agents while the computer finds it cannot start it.
-        appears("Working · 6")
+        // Start selects the browsed folder. The six old cards have no matching
+        // project path, so only All projects can show them.
+        appears("0 agents")
+        assertEquals("/home/me/shop", store.agents.drafts.value.project)
+        assertFalse(shown("Working · 6"))
+        // Leave Agents and verify the failure survives the trip back.
         compose.onNodeWithContentDescription("Back").performClick()
         compose.waitUntil(15_000) { store.agents.drafts.value.failed.isNotEmpty() }
         compose.onNodeWithContentDescription("Agents").performClick()
