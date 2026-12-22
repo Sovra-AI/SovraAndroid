@@ -64,6 +64,14 @@ same Wi-Fi or over mobile data, end-to-end encrypted.
   work** says what changed since the last save and offers **Save a checkpoint…** and **Try
   an idea on a new branch…**. **Advanced** opens with one tap for everything else, and
   **Archive this agent** sits apart and says that its work is kept.
+- **Project Git** is available from **Agents** after you choose one project on an updated
+  computer. Tap **Git** to see the current branch, worktrees and who’s working in each.
+  Tap **Review changes** to see the commits and files that would come into the current
+  branch. Add a checklist if you need one. You can ask an idle agent on that branch
+  to check it, read the reply in Agents, then review the branch again. Confirm that
+  you’ve followed the checklist before **Merge now**. Only committed changes count.
+  **Pull updates** asks separately before downloading from the tracked branch and
+  updating the project if it can move forward without a merge. Neither action pushes.
 - **Agents:** tap **Agents** at the top of any page. Tap **All projects** or the current project
   to switch folders. The list shows that folder’s agents and shared goals. **See all** brings
   back requests in other projects. A fresh **New agent** form suggests the selected project.

@@ -260,6 +260,25 @@ long paths leave room for **Rename** and **Close**. An older computer can send a
 **Bring into project** opens a confirmation with the destination and the branch when known.
 **Cancel** sends nothing. **Bring in changes** sends one `bring_in` request for that agent.
 
+### Reviewing Git changes from a phone
+
+**Agents → Git** needs a single open project and a desktop that advertises
+`git_available`. It reads progress from the existing agent poll, including when the
+computer’s window is closed. The desktop shares a single latest `git` snapshot.
+`data/ProjectGit.kt` matches both the exact project folder and a fresh request ID
+before displaying a result. Only a ready review can authorize a change. A confirmation
+names the branch and full commit IDs from that review. A pull has its own confirmation
+and names the tracked branch. It can only move the current branch forward without
+a merge. Neither operation pushes. After 90 seconds without a result, check the
+computer before trying again. No write is replayed.
+
+Checklists stay in memory per project and source branch and are cleared when leaving
+the computer. A nonempty checklist requires acknowledgement in the confirmation
+dialog. The optional request to an idle helper on that exact project and branch
+uses a normal agent message and asks only for a check and report. Sending it retires
+the preview, so the user must review again before merging. Git never runs checklist
+text as commands.
+
 ### Choosing a folder
 
 `ui/FolderPicker.kt` shows one folder at a time from the `folders` read, through `FolderBrowser`

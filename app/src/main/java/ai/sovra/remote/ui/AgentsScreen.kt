@@ -136,6 +136,7 @@ fun AgentsScreen(
     // agent are kept with the computer's agents, not here: they outlive this page.
     val drafts by store.agents.drafts.collectAsState()
     val opened = drafts.project
+    var git by rememberSaveable(opened, focus) { mutableStateOf(false) }
     BackHandler { if (starting) starting = false else onBack() }
     DisposableEffect(store) {
         store.agents.watching = true
@@ -150,6 +151,9 @@ fun AgentsScreen(
             if (opened != null) store.agents.showProject(board.folderOf(agent))
             revealed = true
         }
+    }
+    if (git && board?.gitAvailable == true && opened != null && board.projects.any { it.folder == opened }) {
+        return ProjectGitPage(store, board, opened, live, away) { git = false }
     }
     if (browsing && !starting) return FolderPicker(store, live, madeLater = false, onClose = { browsing = false }) { chosen ->
         when (val result = store.ask(AgentRequest.OpenProject(chosen.folder.path, chosen.newFolder))) {
@@ -180,7 +184,7 @@ fun AgentsScreen(
                 store.agents.showProject(folder)
                 starting = false
             }
-            else -> AgentList(store, state, board, drafts, live, focus, windowClosed, onOpened, visible, opened, store.agents::showProject, { browsing = true }) {
+            else -> AgentList(store, state, board, drafts, live, focus, windowClosed, onOpened, visible, opened, store.agents::showProject, { browsing = true }, { git = true }) {
                 alerts()
                 for (failed in drafts.failed) StartFailed(
                     failed,
@@ -222,7 +226,7 @@ internal fun agentCount(count: Int) = if (count == 1) "1 agent" else "$count age
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ProjectSwitcher(
-    board: AgentBoard, opened: String?, visible: List<AgentCard>, live: Boolean, select: (String?) -> Unit, openFolder: () -> Unit,
+    board: AgentBoard, opened: String?, visible: List<AgentCard>, live: Boolean, select: (String?) -> Unit, openFolder: () -> Unit, openGit: () -> Unit,
 ) {
     var choosing by rememberSaveable { mutableStateOf(false) }
     val current = board.projects.firstOrNull { it.folder == opened }
@@ -241,6 +245,9 @@ private fun ProjectSwitcher(
                 SText(shortened(label, 36), Modifier.weight(1f, fill = false), style = Type.label)
                 SIcon(SovraIcons.Chevron, null, Modifier.rotate(90f), tint = p.link, size = 16.dp)
             }
+        }
+        if (current != null && board.gitAvailable) {
+            SButton("Git", openGit, compact = true, enabled = live, hint = "Review branches and worktrees for ${current.name}")
         }
         SButton("New project", openFolder, compact = true, enabled = live, hint = "Choose or create a folder on your computer")
     }
@@ -289,7 +296,7 @@ internal fun ProjectOption(label: String, detail: String, current: Boolean, choo
 }
 
 @Composable
-private fun AgentList(store: RemoteStore, state: AgentsState, board: AgentBoard, drafts: AgentDrafts, live: Boolean, focus: String?, windowClosed: Boolean, onOpened: () -> Unit, visible: List<AgentCard>, opened: String?, select: (String?) -> Unit, onOpenProject: () -> Unit, alerts: @Composable () -> Unit) {
+private fun AgentList(store: RemoteStore, state: AgentsState, board: AgentBoard, drafts: AgentDrafts, live: Boolean, focus: String?, windowClosed: Boolean, onOpened: () -> Unit, visible: List<AgentCard>, opened: String?, select: (String?) -> Unit, onOpenProject: () -> Unit, openGit: () -> Unit, alerts: @Composable () -> Unit) {
     val groups = remember(visible) { agentSections(visible) }
     val list = rememberLazyListState()
     val now = rememberNow(everyMs = 30_000) // labels change once a minute
@@ -314,7 +321,7 @@ private fun AgentList(store: RemoteStore, state: AgentsState, board: AgentBoard,
             Column(verticalArrangement = Arrangement.spacedBy(Space.small)) {
                 alerts()
                 state.problem?.let { NoticeBanner(Tone.Warning, it) }
-                ProjectSwitcher(board, opened, visible, live, select, onOpenProject)
+                ProjectSwitcher(board, opened, visible, live, select, onOpenProject, openGit)
             }
         }
         if (groups.isEmpty()) item("empty") {

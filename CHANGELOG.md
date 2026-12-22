@@ -8,6 +8,10 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ## [Unreleased]
 
+- **Agents → Git** shows the selected project’s branches and worktrees on a supported
+  computer. Review the files, add an optional checklist and confirm a local merge,
+  or pull updates separately. You can follow progress without keeping the window open.
+
 - Android compatibility tests now cover the desktop Code page with its new Git tab.
 
 - Switching a coding helper now targets the chosen agent directly. If another conversation

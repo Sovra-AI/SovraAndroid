@@ -55,8 +55,11 @@ sealed interface AgentRequest {
     /** Save the project's unsaved changes in exactly [files], the list the computer showed, after the person confirmed. */
     data class SaveProjectChanges(val agent: String, val files: List<String>) : AgentRequest
 
+    data class Git(val operation: GitOperation) : AgentRequest
+
     fun toJson(): JsonObject = buildJsonObject {
         when (val request = this@AgentRequest) {
+            is Git -> request.operation.writeTo(this)
             is Open -> { put("act", "open"); put("agent", request.agent) }
             is Seen -> { put("act", "seen"); put("agent", request.agent) }
             is Answer -> { put("act", "answer"); put("agent", request.agent); put("call", request.call); put("allow", request.allow) }
@@ -112,6 +115,7 @@ fun validateAgentRequest(request: AgentRequest): String? {
     }
     val gone = "Pick the agent again from the list."
     return when (request) {
+        is AgentRequest.Git -> request.operation.problem()
         is AgentRequest.Open -> if (id(request.agent)) null else gone
         is AgentRequest.Seen -> if (id(request.agent)) null else gone
         is AgentRequest.Stop -> if (id(request.agent)) null else gone
@@ -320,6 +324,8 @@ data class AgentBoard(
     val loading: Boolean,
     /** Helpers that are not ready, from a computer that lists them; an older one sends none. */
     val helpersToSetUp: List<HelperToSetUp> = emptyList(),
+    val gitAvailable: Boolean = false,
+    val git: GitReport? = null,
 )
 
 /** Old boards only named the project. Ambiguous cards stay reachable in All projects. */
@@ -457,6 +463,8 @@ fun parseAgents(value: JsonElement): AgentBoard? {
         },
         helpers = helpers,
         loading = root.flag("loading") == true,
+        gitAvailable = root.flag("git_available") == true,
+        git = if (root.flag("git_available") == true) parseGit(root["git"]) else null,
         // Optional and only shown: a row this version cannot read is left out by itself, and
         // never costs the other rows or the agents. A helper that is ready is never listed
         // here as well.

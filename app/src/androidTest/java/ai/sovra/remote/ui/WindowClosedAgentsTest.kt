@@ -6,6 +6,10 @@ import ai.sovra.remote.data.RemoteStore
 import ai.sovra.remote.data.SavedDesktop
 import ai.sovra.remote.data.Storage
 import ai.sovra.remote.protocol.FakeDesktop
+import ai.sovra.remote.protocol.GitFixtures
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import java.util.concurrent.CopyOnWriteArrayList
 import ai.sovra.remote.protocol.desktopAddress
 import android.content.Context
 import android.content.ContextWrapper
@@ -53,13 +57,16 @@ class WindowClosedAgentsTest {
     private lateinit var context: Context
     private lateinit var store: RemoteStore
 
+    private val gitReport = AtomicReference<JsonObject?>()
     private val desktop = FakeDesktop().apply {
         paired = true
         windowClosed = true
         element("w", "Workspace", "Group")
         onRead = { query ->
             when (query["kind"]?.jsonPrimitive?.content) {
-                "agents" -> if (testName.methodName == "switchesProjectsWithoutMovingAgents") {
+                "agents" -> if (testName.methodName == "reviewsGitBeforeMergingAndPulling") {
+                    GitFixtures.board(gitReport.get())
+                } else if (testName.methodName == "switchesProjectsWithoutMovingAgents") {
                     Json.parseToJsonElement("""{"agents":[
                         {"id":"search","title":"Search box","state":"needs_you","label":"Needs you","since_ms":1,
                         "project":"shop","project_folder":"/code/shop","own_copy":true,"worktree":"/trees/search",
@@ -114,6 +121,58 @@ class WindowClosedAgentsTest {
         val before = desktop.requests.size
         compose.waitUntil(15_000) { desktop.requests.drop(before).count { it == "control:inspect" } >= 2 && store.state.value.phase == then }
         compose.waitForIdle()
+    }
+
+    @Test
+    fun reviewsGitBeforeMergingAndPulling() {
+        val sent = CopyOnWriteArrayList<JsonObject>()
+        desktop.onAgent = { request ->
+            sent.add(request)
+            val action = request.getValue("action").jsonPrimitive.content
+            val id = request.getValue("request").jsonPrimitive.content
+            val snapshot = when (action) {
+                "merge" -> GitFixtures.report("done", id)
+                "pull" -> JsonObject(GitFixtures.report("updating", id) + mapOf(
+                    "phase" to JsonPrimitive("done"), "message" to JsonPrimitive("Updates downloaded.")
+                ))
+                else -> GitFixtures.report(action, id)
+            }
+            gitReport.set(snapshot)
+            null
+        }
+        appears("All projects")
+        if (InstrumentationRegistry.getArguments().getString("git-mcp") == "true") {
+            val folder = File(context.filesDir, "history-mcp").apply { mkdirs() }
+            File(folder, "ready").writeText("")
+            compose.waitUntil(180_000) { File(folder, "finished").exists() }
+        } else {
+            fun tap(label: String) {
+                appears(label)
+                val button = compose.onNodeWithText(label)
+                if (label !in listOf("Cancel", "Merge now", "Pull now")) button.performScrollTo()
+                button.performClick()
+            }
+            tap("All projects")
+            tap("garden")
+            tap("Git")
+            tap("Review changes")
+            tap("Review 2 files")
+            appears("alerts.md")
+            tap("Merge changes")
+            tap("Cancel")
+            assertEquals(2, sent.size)
+            tap("Merge changes")
+            tap("Merge now")
+            appears("Merged feature/alerts into main.")
+            tap("See branches")
+            tap("Pull updates")
+            tap("Pull now")
+        }
+        appears("Updates downloaded.")
+        assertEquals(listOf("list", "preview", "merge", "list", "pull"), sent.map { it["action"]?.jsonPrimitive?.content })
+        assertEquals(5, sent.map { it["request"] }.distinct().size)
+        assertTrue(sent.all { it["project"] == JsonPrimitive(GitFixtures.PROJECT) })
+        assertTrue(listOf(sent[2], sent[4]).all { it["confirmed"] == JsonPrimitive(true) })
     }
 
     @Test

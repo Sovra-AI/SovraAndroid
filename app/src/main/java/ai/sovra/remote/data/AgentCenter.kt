@@ -47,12 +47,18 @@ suspend fun onlyWindowClosed(refused: Outcome.Failed, client: RemoteClient, agen
 }
 
 class AgentCenter(private val now: () -> Long = System::currentTimeMillis) {
+    val git = ProjectGit()
     private val _state = MutableStateFlow(AgentsState())
     val state: StateFlow<AgentsState> = _state
 
     /** What the person wrote or sent here that the computer has not answered for yet. Outlives the Agents page. */
     private val _drafts = MutableStateFlow(AgentDrafts())
     val drafts: StateFlow<AgentDrafts> = _drafts
+
+    fun checklist(project: String, branch: String, value: String) = _drafts.update {
+        val key = project to branch
+        it.copy(checklists = if (value.isEmpty()) it.checklists - key else it.checklists + (key to value))
+    }
 
     private fun settle() {
         val read = _state.value
@@ -132,6 +138,7 @@ class AgentCenter(private val now: () -> Long = System::currentTimeMillis) {
         return when (val result = client.agents()) {
             is Outcome.Ok -> {
                 _state.update { it.copy(board = result.value, agentsTooOld = false, problem = null) }
+                git.observe(result.value.git)
                 settle()
                 true
             }
@@ -179,6 +186,7 @@ class AgentCenter(private val now: () -> Long = System::currentTimeMillis) {
     /** Another computer, or none. */
     fun reset() {
         asked = null
+        git.reset()
         _state.value = AgentsState()
         _drafts.value = AgentDrafts()
     }
