@@ -51,8 +51,13 @@ same Wi-Fi or over mobile data, end-to-end encrypted.
   shows the result beside the conversation. You can also save a copy.
   An agent's goal shows above the message box with **Pause**, **Resume** or **Clear**. When
   you give an agent with a goal more words, Code asks whether to **Add to its current goal**
-  or **Start it as a separate goal**. Under More, a setting changed while the helper works
-  says when it takes hold.
+  or **Start it as a separate goal**. **More** (the gear above the conversation) shows the
+  agent's name (tap it to rename) and its folder, then **How it works**: who does the coding,
+  the model, how much it thinks and how much it asks, each a row you tap to change. A change
+  made while the helper works says when it takes hold, right under its row. **Saving your
+  work** says what changed since the last save and offers **Save a checkpoint…** and **Try
+  something separately…**. **Advanced** opens with one tap for everything else, and
+  **Archive this agent** sits apart and says that its work is kept.
 - **Agents:** tap **Agents** at the top of any page to see every coding agent on the computer:
   who needs you, what is working, what couldn't finish and what is finished. Allow or
   decline a step, answer a question, send a message, stop one, or start another.
