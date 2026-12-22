@@ -136,10 +136,11 @@ matches the native iPhone and iPad app (SovraiOSNative, not yet public) screen f
 
 No Play Store build or APK release is published yet; [build from source](#build-from-source).
 
-1. On your computer, in Sovra: **Skills → Use Sovra from your phone** (or `/remote-control`).
-2. In the app: **Scan the code**, or open the `sovra://remote-control` link on the phone.
+1. In Sovra on your computer, open **Settings**, enter a **Computer name** like **Work** or **Personal** and choose **Save name**.
+2. Choose **Use Sovra from your phone**. If you don’t see a code, choose **Start phone control** or **Pair another phone**.
+3. On your phone, tap **Scan the code** or open the `sovra://remote-control` link.
    The code works once and expires after five minutes.
-3. Next time, just open the app: it connects by itself. Phone access stays on across
+4. Next time, open the app and it connects by itself. Phone access stays on across
    restarts of Sovra until the last phone disconnects.
 
 When a reply starts, Chat shows “Sovra is thinking…” until the computer
@@ -149,17 +150,17 @@ A reply that finishes on the computer can appear when the connection returns.
 If the phone lost confirmation of a message or tap, check the chat or agent
 before trying again. Sovra won’t send that input twice on its own.
 
-Give each computer a short **Name on your phone**, like **Work** or **Personal**.
-If a code is already showing, choose **Update pairing code** and scan the new one.
-Leave the name blank for an older phone app.
+You can change the name any time in **Settings** on the computer.
+Your phone picks up the new name the next time it connects.
 
-On your phone, open **Settings → Add a computer** to scan another code.
-Tap the computer name at the top of the screen or open Settings.
-Choose **Switch to Work** or **Switch to Personal** whenever you like.
-Only the selected computer opens. If it is offline, you can still switch back.
-Each computer keeps its own chats and work. Unsent text stays separate while
-the app is running. Computers with the same name get a number, like **Work (2)**.
-To change the name on a paired phone, scan a fresh code with the new name.
+On your phone, tap the computer name at the top and choose **Add a computer**.
+Scan the code on the other computer. Tap the name again and choose **Switch to Work**
+or **Switch to Personal**. These choices are also in **Settings**. Even if the
+selected computer is offline, you can switch back.
+
+Only the selected computer opens. Each computer keeps its own chats and work.
+Unsent Chat, Code and agent text stays separate while the app is running. Computers
+with the same name get a number, like **Work (2)**.
 
 Choose **Settings → Disconnect** on your phone (it asks first and says what it does) or
 **Disconnect** beside its name on the computer. To reconnect, scan a fresh code. If the computer cannot confirm

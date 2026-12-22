@@ -87,7 +87,11 @@ fun followed(saved: PeerAddress, reported: PeerAddress?): PeerAddress {
     return PeerAddress(saved.device, reported.relay ?: saved.relay, reported.addrs)
 }
 
-class RemoteClient(private val transport: PhoneTransport, private var desktop: PeerAddress?) {
+class RemoteClient(
+    private val transport: PhoneTransport,
+    private var desktop: PeerAddress?,
+    private val onReady: ((RemoteClient, String?) -> Unit)? = null,
+) {
     private var session: Session? = null
 
     /** The last whole view the computer sent, kept while it keeps answering "unchanged". */
@@ -581,9 +585,17 @@ class RemoteClient(private val transport: PhoneTransport, private var desktop: P
             is Outcome.Ok -> connected.value
         }
         val response = exchange(connection, RemoteOperation.Hello)
+        // Leaving a computer can close its endpoint while Hello is in flight.
+        if (closed) {
+            connection.close()
+            return fail(ErrorCode.Unreachable, "Remote control is paused.")
+        }
         if (response is RemoteResponse.Ready && response.version == PROTOCOL_VERSION) {
             session = Session(connection, response.generation, response.session, 1)
             desktop = followed(address, response.address)
+            val reported = response.address
+            val name = response.computerName.takeIf { reported == null || reported.device == address.device }
+            onReady?.invoke(this, name)
             return ok(Unit)
         }
         connection.close()

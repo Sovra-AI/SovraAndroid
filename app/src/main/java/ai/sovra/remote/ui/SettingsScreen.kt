@@ -126,24 +126,27 @@ fun SettingsScreen(store: RemoteStore, storage: Storage, onDone: () -> Unit, onF
             Card {
                 SText("Computers", style = Type.sectionTitle)
                 state.notice?.let { NoticeBanner(it.tone, it.text) { store.setNotice(null) } }
-                val computers = remember(store) { store.computers }
                 val desktop = state.desktop
+                val computers = remember(store, desktop) { store.computers }
                 if (desktop != null) {
                     SettingRow(desktop.name, "Selected · Paired ${DateFormat.getDateInstance().format(Date(desktop.pairedAt))}")
-                    computers.filter { it.address.device != desktop.address.device }.forEach { other ->
-                        SButton("Switch to ${other.name}", {
-                            if (store.selectComputer(other.address.device)) onDone()
-                        }, Modifier.fillMaxWidth(), enabled = !state.disconnecting)
-                    }
-                    SButton("Add a computer", onAdd, Modifier.fillMaxWidth(), enabled = !state.disconnecting)
+                    SText("To rename it, open Settings on that computer and change Computer name.", tone = TextTone.Secondary)
+                } else if (computers.isNotEmpty()) {
+                    SText("Choose a computer to continue.")
+                }
+                computers.filter { it.address.device != desktop?.address?.device }.forEach { other ->
+                    SButton("Switch to ${other.name}", {
+                        if (store.selectComputer(other.address.device)) onDone()
+                    }, Modifier.fillMaxWidth(), enabled = !state.disconnecting)
+                }
+                SButton("Add a computer", onAdd, Modifier.fillMaxWidth(), enabled = !state.disconnecting)
+                if (desktop != null) {
                     SText("Disconnect removes ${desktop.name} from this phone. It asks first.", tone = TextTone.Secondary)
                     SButton(
                         if (state.disconnecting) "Disconnecting…" else "Disconnect", { disconnecting = true },
                         Modifier.fillMaxWidth(), variant = ButtonVariant.Danger, enabled = !state.disconnecting,
                         hint = "Choose whether to disconnect from ${desktop.name}",
                     )
-                } else {
-                    SText("None yet.", tone = TextTone.Secondary)
                 }
             }
             if (state.desktop != null && notifier != null) {

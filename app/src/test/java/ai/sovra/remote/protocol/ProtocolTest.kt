@@ -266,9 +266,20 @@ class ProtocolTest {
             PeerAddress("02".repeat(32), "https://use1-1.relay.n0.iroh.link./", listOf("203.0.113.10:49152", "192.168.1.20:49152")),
             (decodeResponse(fixture("ready-response.json")) as RemoteResponse.Ready).address,
         )
+        val named = decodeResponse(fixture("named-ready-response.json")) as RemoteResponse.Ready
+        assertEquals("Work & travel", named.computerName)
+        assertEquals((decodeResponse(fixture("ready-response.json")) as RemoteResponse.Ready).address, named.address)
         // An older computer sends none, and a damaged one is dropped, not a failed Hello.
         val ready = """{"status":"ready","version":1,"generation":"${"01".repeat(32)}","session":"${"03".repeat(32)}","max_request_bytes":1,"max_response_bytes":1"""
         assertNull((decodeResponse("$ready}") as RemoteResponse.Ready).address)
+        fun name(json: String) = (decodeResponse("""$ready,"computer_name":$json}""") as RemoteResponse.Ready).computerName
+        assertNull((decodeResponse("$ready}") as RemoteResponse.Ready).computerName)
+        assertEquals("Work", name("\" Work \""))
+        assertEquals("", name("\"\""))
+        assertNull(name("123"))
+        assertNull(name("\"  \""))
+        assertNull(name("\"Work\\nHome\""))
+        assertNull(name("\"" + "é".repeat(41) + "\""))
         assertNull((decodeResponse("""$ready,"address":{"device":"zz","relay":null,"addrs":[]}}""") as RemoteResponse.Ready).address)
         assertTrue(decodeResponse(fixture("error-response.json")) is RemoteResponse.Error)
         assertFalse((decodeResponse(fixture("error-response.json")) as RemoteResponse.Error).windowClosed)

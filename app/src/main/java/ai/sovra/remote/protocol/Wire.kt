@@ -176,6 +176,8 @@ sealed interface RemoteResponse {
          * rather than failing Hello: it is a routing hint, never a credential.
          */
         val address: PeerAddress? = null,
+        /** Missing keeps the saved label. An explicit empty string clears it. */
+        val computerName: String? = null,
     ) : RemoteResponse
 
     data class Result(val value: JsonElement) : RemoteResponse
@@ -206,7 +208,10 @@ fun decodeResponse(text: String): RemoteResponse? {
             val maxRequest = value.int("max_request_bytes")
             val maxResponse = value.int("max_response_bytes")
             if (version != null && isHex32(generation) && isHex32(session) && maxRequest != null && maxResponse != null) {
-                RemoteResponse.Ready(version, generation!!, session!!, maxRequest, maxResponse, parseAddress(value["address"]))
+                val name = value.string("computer_name")?.takeIf {
+                    it.isEmpty() || (it.isNotBlank() && utf8Length(it) <= 80 && it.none(Char::isISOControl))
+                }?.trim()
+                RemoteResponse.Ready(version, generation!!, session!!, maxRequest, maxResponse, parseAddress(value["address"]), name)
             } else null
         }
         "result" -> value["value"]?.let(RemoteResponse::Result)

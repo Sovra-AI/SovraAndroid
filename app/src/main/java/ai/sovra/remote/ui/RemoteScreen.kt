@@ -140,6 +140,7 @@ fun RemoteScreen(
     notice: NoticeLink? = null,
     onNoticeUsed: () -> Unit = {},
     startOver: Over? = null,
+    onAdd: () -> Unit = onUnpaired,
 ) {
     val state by store.state.collectAsState()
     val agents by store.agents.state.collectAsState()
@@ -226,8 +227,7 @@ fun RemoteScreen(
         }
     }
 
-    // A computer that says it does not know this phone gets a page that says so, with Try again
-    // and Pair again: it is not thrown out, and it is not forgotten.
+    // A confirmed disconnect leaves the other computers available on the pairing screen.
     LaunchedEffect(state.phase) {
         if (state.phase == Phase.Unpaired) onUnpaired()
     }
@@ -410,6 +410,7 @@ fun RemoteScreen(
                             onNewChat = if (live && over == null && (tab == Tab.Chat || tab == Tab.Chats)) newChat else null,
                             newChatEnabled = !busy && !startingChat,
                             onSettings = onSettings,
+                            onAdd = onAdd,
                             // Agents are a tap away from every page, not only from Code.
                             // Not on the connection page: nothing there could be read or asked.
                             agentsNeedYou = if (over == null && offersAgents(state, agents)) agents.board?.needsYou ?: 0 else null,
@@ -598,7 +599,7 @@ private fun TopBar(
     store: RemoteStore,
     name: String, current: Status, working: Boolean, onNewChat: (() -> Unit)?, newChatEnabled: Boolean, onSettings: () -> Unit,
     /** How many agents wait for the person; null where the way to them is not offered. */
-    agentsNeedYou: Long?, onAgents: () -> Unit, unread: Long,
+    agentsNeedYou: Long?, onAgents: () -> Unit, unread: Long, onAdd: () -> Unit,
     /** Null where the bell has nothing to open. */
     onBell: (() -> Unit)?, compact: Boolean = false,
 ) {
@@ -622,12 +623,17 @@ private fun TopBar(
                 }
             }
             androidx.compose.material3.DropdownMenu(expanded = choosing, onDismissRequest = { choosing = false }, containerColor = p.surface) {
+                SText("Selected · $name", Modifier.padding(Space.medium), style = Type.sectionTitle)
                 computers.filter { it.address.device != store.state.value.desktop?.address?.device }.forEach { other ->
                     androidx.compose.material3.DropdownMenuItem(
                         text = { SText("Switch to ${other.name}") },
                         onClick = { choosing = false; store.selectComputer(other.address.device) },
                     )
                 }
+                androidx.compose.material3.DropdownMenuItem(
+                    text = { SText("Add a computer") },
+                    onClick = { choosing = false; onAdd() },
+                )
                 androidx.compose.material3.DropdownMenuItem(
                     text = { SText("Manage computers") },
                     onClick = { choosing = false; onSettings() },

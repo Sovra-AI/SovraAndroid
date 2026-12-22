@@ -18,7 +18,6 @@ import ai.sovra.remote.protocol.FolderListing
 import ai.sovra.remote.protocol.InspectResult
 import ai.sovra.remote.protocol.Intent
 import ai.sovra.remote.protocol.Outcome
-import ai.sovra.remote.protocol.PeerAddress
 import ai.sovra.remote.protocol.PhoneTransport
 import ai.sovra.remote.protocol.SavedOutput
 import ai.sovra.remote.protocol.RemoteClient
@@ -106,7 +105,9 @@ class RemoteStore internal constructor(
     private val _state = MutableStateFlow(RemoteState())
     val state: StateFlow<RemoteState> = _state
 
-    private val connection = OnlyOne { RemoteClient(factory(_state.value.preferences.reach), _state.value.desktop?.address) }
+    private val connection: OnlyOne<RemoteClient> = OnlyOne {
+        RemoteClient(factory(_state.value.preferences.reach), _state.value.desktop?.address, ::follow)
+    }
     private val client get() = connection.current
     private var timer: Job? = null
 
@@ -146,6 +147,7 @@ class RemoteStore internal constructor(
         kept = false
         shut()
         agents.onInbox = null
+        _state.value.desktop?.let { storage.agentWriting[it.address.device] = agents.unsent() }
         agents.reset()
         meetings.reset()
         onComputerGone?.invoke()
@@ -180,6 +182,7 @@ class RemoteStore internal constructor(
 
     init {
         val desktop = storage.loadDesktop()
+        desktop?.let { storage.agentWriting.remove(it.address.device) }?.let(agents::restoreWriting)
         _state.value = RemoteState(
             phase = if (desktop != null) Phase.Connecting else Phase.Unpaired,
             desktop = desktop,
@@ -207,16 +210,16 @@ class RemoteStore internal constructor(
         return remote
     }
 
-    /**
-     * The computer moved (another network, another relay): remember where it is now, so
-     * the next launch dials it there with no lookup service. A failed save changes
-     * nothing; the address in use stays good for this run and the next Hello tries again.
-     */
-    private fun follow(address: PeerAddress?) {
+    // Keep names and routing hints together. Storage disambiguates duplicate names,
+    // so use its final label in the UI too, including when the address did not move.
+    private fun follow(remote: RemoteClient, computerName: String?) {
+        if (retired || pairing || !live || _state.value.disconnecting || client !== remote) return
         val saved = _state.value.desktop ?: return
-        if (address == null || address == saved.address || address.device != saved.address.device) return
-        val desktop = saved.copy(address = address)
-        if (storage.saveDesktop(desktop)) _state.update { if (it.desktop == saved) it.copy(desktop = desktop) else it }
+        val address = remote.address ?: return
+        val name = computerName?.ifEmpty { "My computer" } ?: saved.name
+        if (address == saved.address && name == saved.name) return
+        val desktop = storage.refreshDesktop(saved, saved.copy(address = address, name = name)) ?: return
+        if (desktop != saved) _state.update { if (it.desktop == saved) it.copy(desktop = desktop) else it }
     }
 
     private suspend fun resetClient() {
@@ -253,26 +256,29 @@ class RemoteStore internal constructor(
         schedule(delayMs)
     }
 
-    suspend fun pair(link: String, phoneName: String, desktopName: String): Outcome<Unit> {
+    suspend fun pair(link: String, phoneName: String): Outcome<Unit> {
         if (retired || pairing || _state.value.disconnecting) return fail(ErrorCode.Busy, "Please wait and try again.")
         pairing = true
         return try {
-            pairOnce(link, phoneName, desktopName)
+            pairOnce(link, phoneName)
         } finally {
             pairing = false
             if (!retired && live) schedule(0)
         }
     }
 
-    private suspend fun pairOnce(link: String, phoneName: String, desktopName: String): Outcome<Unit> {
+    private suspend fun pairOnce(link: String, phoneName: String): Outcome<Unit> {
         // The link is a bearer credential: it is decoded here and never stored or logged.
         val ticket = decodeTicket(link)
             ?: return fail(ErrorCode.InvalidInvitation, "That is not a Sovra pairing code. Scan the code shown on your computer.")
         closing?.join()
-        resetClient()
+        kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { resetClient() }
+        kotlinx.coroutines.currentCoroutineContext().ensureActive()
         // A dedicated client: the shared one may be mid-refresh for another computer.
         val remote = try {
             RemoteClient(factory(_state.value.preferences.reach), null)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
         } catch (error: Exception) {
             return fail(ErrorCode.Unreachable, "Could not start a secure connection: ${error.message}")
         }
@@ -285,7 +291,9 @@ class RemoteStore internal constructor(
         kotlinx.coroutines.currentCoroutineContext().ensureActive()
         resetClient()
         kotlinx.coroutines.currentCoroutineContext().ensureActive()
-        val desktop = SavedDesktop((result as Outcome.Ok).value, ticket.computerName?.trim() ?: desktopName.trim().ifEmpty { "My computer" }, System.currentTimeMillis())
+        val address = (result as Outcome.Ok).value
+        val name = ticket.computerName?.trim() ?: computers.firstOrNull { it.address.device == address.device }?.name ?: "My computer"
+        val desktop = SavedDesktop(address, name, System.currentTimeMillis())
         if (!storage.saveDesktop(desktop)) {
             return fail(ErrorCode.StorageUnavailable, "Your computer paired this phone, but it could not be remembered. Pair again before closing the app.")
         }
@@ -404,7 +412,6 @@ class RemoteStore internal constructor(
                         detail = null, progress = null, route = remote.route, chatUpdate = update,
                     )
                 }
-                follow(remote.address)
                 scope.launch { agents.poll(remote) }
                 schedule(_state.value.preferences.refreshMs)
             }
@@ -424,7 +431,6 @@ class RemoteStore internal constructor(
                         backoff.reset()
                         windowWasClosed = true
                         _state.update { it.copy(phase = Phase.WindowClosed, updatedAt = System.currentTimeMillis(), detail = null, progress = null, route = remote.route) }
-                        follow(remote.address)
                         scope.launch { agents.poll(remote) }
                         // Nothing on screen waits for these looks: they only find out when the window opens.
                         schedule(closedLookMs(_state.value.preferences.refreshMs))
@@ -450,7 +456,7 @@ class RemoteStore internal constructor(
     private suspend fun refreshKept() {
         val remote = runCatching { ensureClient() }.getOrNull()
         val result = if (remote == null) fail(ErrorCode.Unreachable, "Could not start a secure connection.") else agents.pollInbox(remote)
-        if (retired || pairing || foreground || _state.value.desktop == null || _state.value.disconnecting) return // the screen came back and has its own refresh, or the phone was disconnected
+        if (retired || pairing || foreground || client !== remote || _state.value.desktop == null || _state.value.disconnecting) return // the screen came back and has its own refresh, or the phone was disconnected
         when (result) {
             is Outcome.Ok -> {
                 keptBackoff.reset()
@@ -459,7 +465,6 @@ class RemoteStore internal constructor(
                 // Also after a read that failed in between: the computer answering again does
                 // not mean its window opened.
                 _state.update { it.copy(phase = if (windowWasClosed) Phase.WindowClosed else Phase.Connected, detail = null, progress = null, route = remote?.route) }
-                follow(remote?.address)
                 schedule(if (agents.state.value.inboxTooOld) KEPT_MAX_MS else KEPT_MS)
             }
             is Outcome.Failed -> {
@@ -783,6 +788,7 @@ class RemoteStore internal constructor(
     val tourSeen: Boolean get() = storage.loadOnboarded()
 
     fun setPreferences(preferences: Preferences) {
+        if (retired) return
         storage.savePreferences(preferences)
         _state.update { it.copy(preferences = preferences) }
     }

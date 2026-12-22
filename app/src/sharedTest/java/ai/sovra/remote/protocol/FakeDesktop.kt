@@ -31,6 +31,7 @@ class FakeDesktop {
     var invitation: String? = SECRET
     /** What Hello reports as the computer's current address; null is an older computer. */
     var address: PeerAddress? = null
+    var computerName: String? = null
     /** A computer that names each view and answers "unchanged"; false is an older one. */
     var namesViews = false
     var unchangedReplies = 0
@@ -192,6 +193,7 @@ class FakeDesktop {
                     put("status", "ready"); put("version", 1); put("generation", next.first); put("session", next.second)
                     put("max_request_bytes", 32768); put("max_response_bytes", 8388608)
                     address?.let { put("address", it.toJson()) }
+                    computerName?.let { put("computer_name", it) }
                 }
             }
             // A server predating `data` cannot decode it and never consumes a sequence.
