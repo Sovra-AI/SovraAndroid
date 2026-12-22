@@ -78,12 +78,15 @@ private const val NOT_NOW = "Not available right now"
 /** The one gap between rows, everywhere in the sheet: no reserved blank space. */
 private val ROW_GAP = Space.small
 
+private data class Picking(val setting: MoreItem.Setting, val session: String?)
+
 @Composable
 internal fun CodeMoreSheet(
     store: RemoteStore,
     sheet: CodeMore,
     models: ModelChoices?,
     composer: CodeComposer?,
+    session: String?,
     /** The agent's name when the computer does not say it in More: the open project. */
     fallbackName: String?,
     busy: Boolean,
@@ -92,7 +95,8 @@ internal fun CodeMoreSheet(
 ) {
     val p = LocalPalette.current
     // Which picker is asking for a choice here, by the computer's target.
-    var picking by remember { mutableStateOf<String?>(null) }
+    var picking by remember(session) { mutableStateOf<Picking?>(null) }
+    val pick: (MoreItem.Setting?) -> Unit = { item -> picking = item?.let { Picking(it, session) } }
     var asking by remember { mutableStateOf(false) }
     var localAdvanced by rememberSaveable { mutableStateOf(false) }
     // The computer's own Advanced says it is open as `checked` (or `expanded`); a phone-only fold is kept here.
@@ -100,8 +104,9 @@ internal fun CodeMoreSheet(
     val name = sheet.name ?: fallbackName ?: "This agent"
 
     val closeChooser: () -> Unit = {
+        val local = picking?.setting?.name == ROW_WHO
         picking = null
-        store.launch { store.perform { closePickerInCode(it) } }
+        if (!local) store.launch { store.perform { closePickerInCode(it) } }
     }
     // How much it asks shares the choices of the button under the message box.
     val modeButton = composer?.modeButton
@@ -133,7 +138,7 @@ internal fun CodeMoreSheet(
                 sheet.how.forEach { item ->
                     Item(
                         store, item, busy, press,
-                        picking = picking, onPick = { picking = it },
+                        picking = picking, onPick = pick,
                         onCancelPick = closeChooser,
                         models = models,
                         asking = asking, composer = composer, onAsk = toggleAsking,
@@ -159,7 +164,7 @@ internal fun CodeMoreSheet(
                 }
                 sheet.saving.forEach { item ->
                     val primary = item is MoreItem.Button && item.label == SAVE_CHECKPOINT
-                    Item(store, item, busy, press, picking, { picking = it }, closeChooser, models, asking, composer, toggleAsking, { asking = false }, primary = primary)
+                    Item(store, item, busy, press, picking, pick, closeChooser, models, asking, composer, toggleAsking, { asking = false }, primary = primary)
                 }
             }
 
@@ -170,7 +175,7 @@ internal fun CodeMoreSheet(
                 }
                 if (!advancedOpen) SText(ADVANCED_HINT, Modifier.padding(horizontal = Space.compact), style = Type.caption, tone = TextTone.Muted)
                 if (advancedOpen) sheet.advanced.forEach { item ->
-                    Item(store, item, busy, press, picking, { picking = it }, closeChooser, models, asking, composer, toggleAsking, { asking = false })
+                    Item(store, item, busy, press, picking, pick, closeChooser, models, asking, composer, toggleAsking, { asking = false })
                 }
             }
 
@@ -255,8 +260,8 @@ private fun Item(
     item: MoreItem,
     busy: Boolean,
     press: (UiElement) -> Unit,
-    picking: String?,
-    onPick: (String?) -> Unit,
+    picking: Picking?,
+    onPick: (MoreItem.Setting?) -> Unit,
     onCancelPick: () -> Unit,
     models: ModelChoices?,
     asking: Boolean,
@@ -274,14 +279,15 @@ private fun Item(
             val tap: (() -> Unit)? = when {
                 modelList != null -> { { if (!modelList.open) modelList.opener?.let(press) } }
                 modes != null -> onAsk
-                element != null && element.disabled != true -> { { onPick(element.target) } }
+                element != null && element.disabled != true -> { { onPick(item) } }
                 else -> null
             }
             SettingRow(item.name, item.value, item.caption, if (busy) null else tap, meaning = STYLE_MEANING.takeIf { item.name == ROW_STYLE })
             when {
                 modelList != null && modelList.open -> ModelChoiceCard(store, modelList, CODE_MODELS, busy)
                 modes != null && asking -> AskChoices(modes, busy, press, onAsk, onChose)
-                element != null && picking == element.target -> TypeChoice(store, item, busy, onDone = { onPick(null) }, onCancel = onCancelPick)
+                element != null && picking != null && picking.setting.element?.ref() == element.ref() ->
+                    TypeChoice(store, item, picking.session, busy, onDone = { onPick(null) }, onCancel = onCancelPick)
             }
         }
         is MoreItem.Button -> {
@@ -384,15 +390,19 @@ private fun AskChoices(composer: CodeComposer, busy: Boolean, press: (UiElement)
     }
 }
 
-/** A picker that does not tell a phone its choices: the choice is typed, as into its search box. */
+/** Helpers use an addressed request. Other pickers still use the computer’s search box. */
 @Composable
-private fun TypeChoice(store: RemoteStore, setting: MoreItem.Setting, busy: Boolean, onDone: () -> Unit, onCancel: () -> Unit) {
+private fun TypeChoice(store: RemoteStore, setting: MoreItem.Setting, session: String?, busy: Boolean, onDone: () -> Unit, onCancel: () -> Unit) {
     val element = setting.element ?: return
     if (setting.name == ROW_WHO) {
         val agents by store.agents.state.collectAsState()
         val board = agents.board
-        // Computers that predate the helper list still have a searchable picker.
-        if (board != null && (board.helpers.isNotEmpty() || board.helpersToSetUp.isNotEmpty())) {
+        if (board == null || session.isNullOrBlank() || board.helpers.isEmpty()) {
+            Card {
+                SText("Choose the helper on your computer, or update Sovra there.", tone = TextTone.Secondary)
+                SButton("Cancel", onDone, variant = ButtonVariant.Ghost)
+            }
+        } else {
             val choices = board.codeHelpers()
             Card {
                 if (choices.isEmpty()) SText("Choose a helper on your computer.", tone = TextTone.Secondary)
@@ -403,7 +413,6 @@ private fun TypeChoice(store: RemoteStore, setting: MoreItem.Setting, busy: Bool
                             .clickable(enabled = !busy && !board.loading && element.disabled != true, role = Role.RadioButton) {
                                 onDone()
                                 if (!current) {
-                                    val session = store.state.value.snapshot?.codeSession
                                     store.launch { store.perform { chooseCodeHelper(it, element.ref(), helper, session) } }
                                 }
                             }
@@ -417,8 +426,8 @@ private fun TypeChoice(store: RemoteStore, setting: MoreItem.Setting, busy: Bool
                 }
                 SButton("Cancel", onDone, variant = ButtonVariant.Ghost)
             }
-            return
         }
+        return
     }
     var words by rememberSaveable(element.target) { mutableStateOf("") }
     val choose: () -> Unit = {

@@ -263,19 +263,31 @@ suspend fun sendCodeRequest(client: RemoteClient, text: String): Pair<Outcome<Un
     return ok(Unit) to false
 }
 
-/** New agent addresses a helper by id, but Code’s picker searches by name. */
+/** Only offer names people can tell apart, even though the request uses the helper’s id. */
 fun AgentBoard.codeHelpers(): List<AgentHelper> = helpers.filter { helper ->
     helper.name.isNotBlank() && helper.name.none(Char::isISOControl) &&
         helpers.count { it.name.trim().equals(helper.name.trim(), ignoreCase = true) } == 1
 }
 
-/** A helper can stop being ready while the list stays open. Check before touching the picker. */
+/** A helper can sign out, or the computer can switch agents while the choice is open. */
 suspend fun chooseCodeHelper(client: RemoteClient, picker: ElementRef, helper: AgentHelper, session: String?): Outcome<Unit> {
+    if (session.isNullOrBlank()) return fail(ErrorCode.InvalidRequest, "Choose the helper on your computer, or update Sovra there.")
     val board = client.agents().orStop { return it }
     if (board.loading || helper !in board.codeHelpers()) {
         return fail(ErrorCode.InvalidRequest, "That helper is no longer available. Check the list again.")
     }
-    return chooseInCode(client, picker, helper.name, session)
+    val view = client.inspect().orStop { return it }
+    val row = view.elements.singleOrNull { it.ref() == picker } ?: return gone()
+    if (view.codeSession != session || !showsCode(view) || !row.visible || row.disabled == true || codeSetting(row)?.name != ROW_WHO) return gone()
+    // Input focus on the computer can move after the last inspection. Never type the name or press Enter.
+    val result = client.agent(AgentRequest.SetHelper(session, helper.id ?: "sovra"))
+    if (result is Outcome.Failed) {
+        if (result.code == ErrorCode.InvalidRequest) {
+            return fail(result.code, "Check this agent and helper on your computer. If needed, update Sovra there to switch helpers.")
+        }
+        return result
+    }
+    return ok(Unit)
 }
 
 /** The search box Sovra shows inside a picker that is open. */
@@ -283,7 +295,7 @@ const val PICKER_SEARCH_LABEL = "Search..."
 
 /**
  * Choose from a picker that does not list its choices (language, how much the helper
- * thinks, who does the coding, or which board). Sovra reports that picker's search box
+ * thinks, or which board). Sovra reports that picker's search box
  * but not its choices, so the choice is typed there and Enter takes the match.
  * The chat model and the Code project's model are named buttons: [chooseModel].
  */

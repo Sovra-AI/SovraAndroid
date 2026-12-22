@@ -196,10 +196,11 @@ quiet first 1.5 s as the tabs' banner (`showConnectionCard`). Coming back to the
 reading the notification list after the app is left, also in `WindowClosed` (`keptStatus`).
 
 **Code → More → Who does the coding** shows the ready helpers advertised by the
-paired computer. For example, **New agent** sends `antigravity` as the helper id,
-while Code uses the display name **Antigravity** in the computer’s searchable picker.
-The phone omits ambiguous names there and checks availability again before switching.
-Older computers without a helper list keep their search box. The desktop runs
+paired computer. The phone omits ambiguous names, checks availability again and
+verifies that the same agent and helper row are still open. The single `set_helper`
+request names the agent and helper by id (`antigravity` for Google, `sovra` for
+the built-in helper). It never sends text or Enter to the computer. On older
+computers that lack this operation, choose the helper on the desktop. The desktop runs
 [Google’s Antigravity CLI](https://antigravity.google/docs/cli/acp/) with `agy acp`.
 
 In New agent, `helpers_to_set_up` is only shown, under "Not ready yet": a row that cannot be

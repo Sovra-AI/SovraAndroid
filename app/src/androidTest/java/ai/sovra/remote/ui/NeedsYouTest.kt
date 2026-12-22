@@ -8,8 +8,6 @@ import ai.sovra.remote.data.Storage
 import ai.sovra.remote.notify.PhoneNotifier
 import ai.sovra.remote.protocol.CodeFixtures
 import ai.sovra.remote.protocol.FakeDesktop
-import ai.sovra.remote.protocol.Input
-import ai.sovra.remote.protocol.PICKER_SEARCH_LABEL
 import ai.sovra.remote.protocol.desktopAddress
 import android.content.Context
 import android.content.ContextWrapper
@@ -322,15 +320,15 @@ class NeedsYouTest {
         readyHelpers = """[{"id":null,"name":"Sovra"},{"id":"antigravity","name":"Antigravity"}]"""
         desktop.show(CodeFixtures.observed(CodeFixtures.MORE))
         val picker = desktop.elements.single { it.label == "Who does the coding: Sovra" }
-        desktop.onDeliver = { input ->
-            if (input.target == picker.target) {
-                desktop.replace(picker, picker.copy(expanded = true))
-                desktop.element("search", PICKER_SEARCH_LABEL, "TextInput")
-            }
-            if (input.key == "enter") {
-                desktop.elements.removeAll { it.target == "search" }
-                desktop.replace(desktop.elements.single { it.target == picker.target }, picker.copy(label = "Who does the coding: Antigravity"))
-            }
+        desktop.codeSession = "garden"
+        val expected = json("""{"act":"set_helper","agent":"garden","helper":"antigravity"}""")
+        desktop.onAgent = { request ->
+            asked += request
+            if (request == expected) {
+                desktop.replace(picker, picker.copy(label = "Who does the coding: Antigravity"))
+                desktop.revision += 1
+                null
+            } else "Unexpected request"
         }
         open(Tab.Code)
         if (InstrumentationRegistry.getArguments().getString("helper-mcp") == "true") {
@@ -347,7 +345,8 @@ class NeedsYouTest {
             compose.onNodeWithText("Antigravity").performScrollTo().performClick()
         }
         compose.waitUntil(15_000) { shown("Antigravity") && !shown("Sovra") }
-        assertEquals(listOf(Input("click", picker.target), Input("click", "search"), Input("type", text = "Antigravity"), Input("key", key = "enter")), desktop.delivered)
+        assertEquals(listOf(expected), asked.toList())
+        assertTrue(desktop.delivered.isEmpty())
     }
 
     @Test

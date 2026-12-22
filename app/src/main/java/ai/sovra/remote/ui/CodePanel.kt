@@ -283,7 +283,7 @@ fun CodePanel(
                         else CodeMoreSheet(
                             store, remember(snapshot) { codeMore(snapshot, group) },
                             remember(snapshot) { codeModelChoices(snapshot.elements) }, code.composer,
-                            fallbackName = agentTitle ?: code.bar.project,
+                            session = snapshot.codeSession, fallbackName = agentTitle ?: code.bar.project,
                             busy = busy, press = press, onClose = leaveMore,
                         )
                     }

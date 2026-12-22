@@ -465,11 +465,51 @@ class AgentsTest {
         assertEquals(kept.form, settleDrafts(kept, ready, null, 0).form)
         assertEquals(kept.form.copy(helper = null), settleDrafts(kept, board, null, 0).form)
         assertFalse(helper in board.codeHelpers())
-        // Code’s picker searches by display name. Only New agent can tell equal names apart by id.
+        // Two identical display names would leave people guessing which helper was picked.
         assertEquals(listOf("Sovra"), ready.copy(helpers = ready.helpers + AgentHelper("other", "Antigravity")).codeHelpers().map { it.name })
-        val desktop = FakeDesktop().apply { onRead = { json(fixture("agents-response.json")) } }
-        val result = chooseCodeHelper(desktop.client(), ElementRef("who", "Who does the coding: Sovra", "ComboBox"), helper, null)
+        val desktop = FakeDesktop().apply {
+            codeSession = "garden"
+            onRead = { json(fixture("agents-response.json")) }
+        }
+        desktop.element("root", CODE_WORKSPACE, "Group")
+        val picker = desktop.element("who", "Who does the coding: Sovra", "ComboBox")
+        val result = chooseCodeHelper(desktop.client(), picker.ref(), helper, "garden")
         assertTrue(result is Outcome.Failed)
+        assertTrue(desktop.delivered.isEmpty())
+    }
+
+    @Test
+    fun helperSwitchTargetsOneSessionWithoutAnyKeyboardInput() = runTest {
+        val ready = json("""{"agents":[],"total":0,"needs_you":0,"working":0,"helpers":[{"id":null,"name":"Sovra"},{"id":"antigravity","name":"Antigravity"}]}""")
+        val desktop = FakeDesktop().apply {
+            codeSession = "garden"
+            onRead = { ready }
+        }
+        desktop.element("root", CODE_WORKSPACE, "Group")
+        val picker = desktop.element("who", "Who does the coding: Sovra", "ComboBox")
+        val sent = mutableListOf<JsonObject>()
+        desktop.onAgent = { sent += it; null }
+        val helper = AgentHelper("antigravity", "Antigravity")
+        val client = desktop.client()
+        assertTrue(chooseCodeHelper(client, picker.ref(), helper, "garden") is Outcome.Ok)
+        assertEquals(listOf(json("""{"act":"set_helper","agent":"garden","helper":"antigravity"}""")), sent)
+        assertTrue(desktop.delivered.isEmpty())
+        // A different agent can show exactly the same Who row when the helper list comes back.
+        desktop.onRead = { desktop.codeSession = "shop"; ready }
+        assertTrue(chooseCodeHelper(client, picker.ref(), helper, "garden") is Outcome.Failed)
+        assertTrue(chooseCodeHelper(client, picker.ref(), helper, null) is Outcome.Failed)
+        assertEquals(1, sent.size)
+        val changed = picker.copy(label = "Who does the coding: Antigravity")
+        desktop.replace(picker, changed)
+        assertTrue(chooseCodeHelper(client, picker.ref(), helper, "shop") is Outcome.Failed)
+        assertEquals(1, sent.size)
+        val builtIn = AgentHelper(null, "Sovra")
+        assertTrue(chooseCodeHelper(client, changed.ref(), builtIn, "shop") is Outcome.Ok)
+        assertEquals(json("""{"act":"set_helper","agent":"shop","helper":"sovra"}"""), sent.last())
+        // Older desktops may reject this operation. Preserve the draft and never fall back to typing.
+        desktop.onAgent = null
+        val rejected = chooseCodeHelper(client, changed.ref(), builtIn, "shop")
+        assertTrue(rejected is Outcome.Failed && rejected.code == ErrorCode.InvalidRequest && rejected.message.contains("update Sovra"))
         assertTrue(desktop.delivered.isEmpty())
     }
 

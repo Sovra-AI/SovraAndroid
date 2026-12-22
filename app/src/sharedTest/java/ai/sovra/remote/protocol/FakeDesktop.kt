@@ -38,6 +38,7 @@ class FakeDesktop {
     /** Null models a desktop predating records; otherwise replies by query kind. */
     var records: Map<String, JsonElement>? = null
     val elements = mutableListOf<UiElement>()
+    var codeSession: String? = null
     var chatSession: String? = null
     var liveTeam: JsonObject? = null
     var revision = 1
@@ -232,6 +233,7 @@ class FakeDesktop {
                             put("elements", JsonArray(elements.map(::elementJson)))
                             put("total", elements.size); put("truncated", false); put("appearance", "dark")
                             put("interface_scale_percent", 100); put("revision", "r$revision")
+                            codeSession?.let { put("code_session", it) }
                             chatSession?.let { put("chat_session", it) }
                             liveTeam?.let { put("live_team", it) }
                             if (namesViews) put("view", "v$revision")

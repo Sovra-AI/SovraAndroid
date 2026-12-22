@@ -8,6 +8,9 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ## [Unreleased]
 
+- Switching a coding helper now targets the chosen agent directly. If another conversation
+  opens on the computer, the phone won’t type a helper name into it.
+
 - **Choose Antigravity** for a new agent or an existing Code conversation once it’s ready on
   your computer. **Who does the coding** now lists ready helpers so you can tap a name.
 

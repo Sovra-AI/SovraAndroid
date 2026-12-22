@@ -82,6 +82,8 @@ same Wi-Fi or over mobile data, end-to-end encrypted.
   Choose **Antigravity** under **New agent → Helper** or **Code → More → Who does the coding**
   when your computer says it’s ready. If it appears under **Not ready yet**, set up
   [Google Antigravity CLI](https://antigravity.google/docs/cli/acp/) on the paired computer.
+  If an older desktop cannot switch an existing agent’s helper from your phone, choose
+  it on the computer or update Sovra there.
   **New agent** says what is missing while **Start** is unavailable, and keeps what you wrote
   and chose when the computer cannot start the agent, with the computer's reason. What you
   wrote on Agents is still there when you leave the page and come back.

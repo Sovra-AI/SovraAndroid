@@ -32,6 +32,8 @@ sealed interface AgentRequest {
     data class Reply(val agent: String, val call: String, val answers: List<List<String>>) : AgentRequest
     data class Send(val agent: String, val text: String) : AgentRequest
     data class Stop(val agent: String) : AgentRequest
+    /** Switch this agent only. The computer rechecks the helper before accepting it. */
+    data class SetHelper(val agent: String, val helper: String) : AgentRequest
     /**
      * @property project any folder of the computer, as it named it.
      * @property newFolder make this one inside it and work there; then there is nothing to copy.
@@ -64,6 +66,7 @@ sealed interface AgentRequest {
             }
             is Send -> { put("act", "send"); put("agent", request.agent); put("text", request.text) }
             is Stop -> { put("act", "stop"); put("agent", request.agent) }
+            is SetHelper -> { put("act", "set_helper"); put("agent", request.agent); put("helper", request.helper) }
             is Start -> {
                 put("act", "start"); put("project", request.project)
                 request.newFolder?.let { put("new_folder", it) }
@@ -120,6 +123,7 @@ fun validateAgentRequest(request: AgentRequest): String? {
             else -> null
         }
         is AgentRequest.Send -> if (id(request.agent)) words(request.text) else gone
+        is AgentRequest.SetHelper -> if (id(request.agent) && id(request.helper)) null else gone
         is AgentRequest.Start -> when {
             !isFolderPath(request.project) -> "Choose a project."
             request.newFolder != null && request.ownCopy -> "A new project has nothing to copy yet."
