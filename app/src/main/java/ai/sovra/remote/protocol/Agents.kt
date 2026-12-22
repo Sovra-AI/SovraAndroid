@@ -32,6 +32,8 @@ sealed interface AgentRequest {
     data class Reply(val agent: String, val call: String, val answers: List<List<String>>) : AgentRequest
     data class Send(val agent: String, val text: String) : AgentRequest
     data class Stop(val agent: String) : AgentRequest
+    /** Switch this agent only. The computer rechecks the helper before accepting it. */
+    data class SetHelper(val agent: String, val helper: String) : AgentRequest
     /**
      * @property project any folder of the computer, as it named it.
      * @property newFolder make this one inside it and work there; then there is nothing to copy.
@@ -44,7 +46,7 @@ sealed interface AgentRequest {
     /** Send the message waiting for this agent now, as Send now does on the computer. [message] is its `next` id. */
     data class SendWaiting(val agent: String, val message: Long) : AgentRequest
 
-    /** Bring an agent's work from its own copy into the project. No confirmation, as on the computer. */
+    /** Bring an agent's work from its own copy into the project. Only after local confirmation. */
     data class BringIn(val agent: String) : AgentRequest
 
     /** Ask the agent to fit its work to the project, or update its copy from it. */
@@ -53,8 +55,11 @@ sealed interface AgentRequest {
     /** Save the project's unsaved changes in exactly [files], the list the computer showed, after the person confirmed. */
     data class SaveProjectChanges(val agent: String, val files: List<String>) : AgentRequest
 
+    data class Git(val operation: GitOperation) : AgentRequest
+
     fun toJson(): JsonObject = buildJsonObject {
         when (val request = this@AgentRequest) {
+            is Git -> request.operation.writeTo(this)
             is Open -> { put("act", "open"); put("agent", request.agent) }
             is Seen -> { put("act", "seen"); put("agent", request.agent) }
             is Answer -> { put("act", "answer"); put("agent", request.agent); put("call", request.call); put("allow", request.allow) }
@@ -64,6 +69,7 @@ sealed interface AgentRequest {
             }
             is Send -> { put("act", "send"); put("agent", request.agent); put("text", request.text) }
             is Stop -> { put("act", "stop"); put("agent", request.agent) }
+            is SetHelper -> { put("act", "set_helper"); put("agent", request.agent); put("helper", request.helper) }
             is Start -> {
                 put("act", "start"); put("project", request.project)
                 request.newFolder?.let { put("new_folder", it) }
@@ -109,6 +115,7 @@ fun validateAgentRequest(request: AgentRequest): String? {
     }
     val gone = "Pick the agent again from the list."
     return when (request) {
+        is AgentRequest.Git -> request.operation.problem()
         is AgentRequest.Open -> if (id(request.agent)) null else gone
         is AgentRequest.Seen -> if (id(request.agent)) null else gone
         is AgentRequest.Stop -> if (id(request.agent)) null else gone
@@ -120,6 +127,7 @@ fun validateAgentRequest(request: AgentRequest): String? {
             else -> null
         }
         is AgentRequest.Send -> if (id(request.agent)) words(request.text) else gone
+        is AgentRequest.SetHelper -> if (id(request.agent) && id(request.helper)) null else gone
         is AgentRequest.Start -> when {
             !isFolderPath(request.project) -> "Choose a project."
             request.newFolder != null && request.ownCopy -> "A new project has nothing to copy yet."
@@ -218,6 +226,10 @@ data class AgentCard(
     val copyNote: CopyNote? = null,
     /** How much it thinks, in the computer's words ("Think hard"); null when it does not say. */
     val thinking: String? = null,
+    /** The original project, also for a separate copy. Older computers send only its name. */
+    val projectFolder: String? = null,
+    /** The agent's separate working folder, when the computer reports one. */
+    val worktree: String? = null,
 ) {
     /**
      * The one thing to say about it: what it is doing, or once it stops, what it said last.
@@ -312,7 +324,19 @@ data class AgentBoard(
     val loading: Boolean,
     /** Helpers that are not ready, from a computer that lists them; an older one sends none. */
     val helpersToSetUp: List<HelperToSetUp> = emptyList(),
+    val gitAvailable: Boolean = false,
+    val git: GitReport? = null,
 )
+
+/** Old boards only named the project. Ambiguous cards stay reachable in All projects. */
+fun AgentBoard.folderOf(agent: AgentCard): String? =
+    agent.projectFolder ?: projects.singleOrNull { it.name == agent.project }?.folder
+
+fun AgentBoard.agentsIn(folder: String?): List<AgentCard> =
+    if (folder == null) agents else agents.filter { folderOf(it) == folder }
+
+fun AgentBoard.projectLabel(project: AgentProject): String =
+    if (projects.any { it.name == project.name && it.folder != project.folder }) project.folder else project.name
 
 internal fun JsonObject.flag(key: String) = (get(key) as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull
 private fun JsonObject.rows(key: String): List<JsonObject>? = (get(key) as? JsonArray)?.map { it as? JsonObject ?: return null }
@@ -348,7 +372,9 @@ private fun parseCard(row: JsonObject): AgentCard? {
         model = row.textField("model")?.takeIf { it.isNotBlank() },
         title = row.textField("title") ?: return null,
         project = row.textField("project").orEmpty(),
-        branch = row.textField("branch"),
+        branch = row.textField("branch")?.takeIf(String::isNotBlank),
+        projectFolder = row.textField("project_folder")?.takeIf(::isFolderPath),
+        worktree = row.textField("worktree")?.takeIf(::isFolderPath),
         helper = row.textField("helper").orEmpty(),
         ownCopy = row.flag("own_copy") == true,
         state = AgentState.entries.firstOrNull { it.wire == state } ?: AgentState.Quiet,
@@ -437,6 +463,8 @@ fun parseAgents(value: JsonElement): AgentBoard? {
         },
         helpers = helpers,
         loading = root.flag("loading") == true,
+        gitAvailable = root.flag("git_available") == true,
+        git = if (root.flag("git_available") == true) parseGit(root["git"]) else null,
         // Optional and only shown: a row this version cannot read is left out by itself, and
         // never costs the other rows or the agents. A helper that is ready is never listed
         // here as well.

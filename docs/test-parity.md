@@ -84,6 +84,22 @@ in-memory desktop (`app/src/sharedTest/`, shared by unit and device tests) and s
 runs only with `adb shell am instrument -w -e gallery true …` and writes to
 `/sdcard/Android/data/ai.sovra.remote.native/files/gallery/`.
 
+Project switching has its own checks in `AgentsTest` for duplicate folder names,
+separate worktree paths, older computers and drafts. `CodeTest` checks that folder
+confirmation cannot approve a changed path. On an emulator, `WindowClosedAgentsTest`
+switches projects, checks branch and worktree details, starts a form in the selected
+folder and checks cancellation before bringing in a copy. `NeedsYouTest` also opens
+the project from Code and checks a folder can be browsed before sending anything.
+
+`CodeTest` covers older approval controls, exact step details, multiple files and a
+reused permission button after a stale response. `NeedsYouTest` opens and closes
+**More choices** and checks that only the final refusal answers the request.
+
+`AgentsTest` checks that Antigravity is available only when the desktop lists it as
+ready. It also checks that a changed agent or an older desktop prevents the switch
+without typing anything. `NeedsYouTest` starts an agent by helper id and switches helpers
+in **Code → More** using a single `set_helper` request for the open agent.
+
 Coding agents and notifications: `AgentsTest` (fixtures, request limits, refusals, a lost
 reply is never replayed, an older computer, one unreadable helper row, a kept helper that is no
 longer ready, a helper chosen by id, a project row without a name, the words both phones say,
@@ -94,7 +110,15 @@ bring-in, fit and save requests byte for byte, which bring-in buttons show and w
 of the files the computer showed, `/goal` added to a goal and the computer's `note`), `CodeTest`
 (a refused step and a mode's meaning said once, the goal and the buttons its state allows,
 the question when an agent with a goal is given another, a setting that waits for the step shown
-with a caption, and Stop and switch kept in the More sheet),
+with a caption, and Stop and switch kept in the More sheet), `CodeMoreTest` (the More sheet's
+groups from the computer's real new panel with Advanced closed and open (`code-more`,
+`code-more-advanced`), from the older panel kept as `code-more-older`, and from the newer one
+with its own section titles, the older Git words in the shared words with the branch name right
+above its buttons,
+How much it asks read from More's words, from the button under the message box or left out when
+neither says it, Git in plain words with the branch and refresh under Advanced, a caption kept
+under its row and said once, another helper's own choices kept with Who does the coding, and the
+name box while renaming),
 `WindowClosedStoreTest` (a refused Send now saying the computer's words and reading the agents again, Sovra's window closed, one refusal with a working screen
 never read as a closed window, access switched off closing the way to the agents, a failed read
 in the background keeping the closed window, a connection kept open not saying "reconnecting"),

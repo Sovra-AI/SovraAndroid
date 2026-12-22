@@ -548,7 +548,16 @@ fun RemoteScreen(
                                                 }
                                             }
                                         }
-                                        Tab.Code -> CodePanel(store = store, snapshot = snapshot, live = live, onScroll = scroll, agent = openAgentLine(agents.board, snapshot.codeSession))
+                                        Tab.Code -> CodePanel(
+                                            store = store, snapshot = snapshot, live = live, onScroll = scroll,
+                                            agent = openAgentLine(agents.board, snapshot.codeSession),
+                                            agentTitle = agents.board?.agents?.firstOrNull { it.id == snapshot.codeSession }?.title,
+                                            onProjectAgents = { folder ->
+                                                store.agents.showProject(folder)
+                                                focus = null
+                                                showAgents()
+                                            },
+                                        )
                                         Tab.Chats -> ChatsView(
                                             snapshot = snapshot,
                                             disabled = busy,

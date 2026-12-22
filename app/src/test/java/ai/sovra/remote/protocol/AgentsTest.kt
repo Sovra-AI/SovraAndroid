@@ -72,6 +72,49 @@ class AgentsTest {
     private val board = parseAgents(json(fixture("agents-response.json")))!!
     private fun card(id: String) = board.agents.single { it.id == id }
 
+    @Test
+    fun projectsUseTheOriginalFolderEvenInAWorktreeAndNeverGuessBetweenNames() {
+        val shop = AgentProject("/one/shop", "shop", true)
+        val other = AgentProject("/two/shop", "shop", false)
+        val card = card("login").copy(projectFolder = shop.folder, worktree = "/copies/login")
+        val old = card.copy(id = "legacy", projectFolder = null, worktree = null)
+        val board = board.copy(agents = listOf(card, old), projects = listOf(shop, other))
+        assertEquals(board.agents, board.agentsIn(null))
+        assertEquals(listOf(card), board.agentsIn(shop.folder))
+        assertTrue(board.agentsIn(other.folder).isEmpty())
+        assertTrue(board.agentsIn(card.worktree).isEmpty())
+        assertEquals(listOf(old), board.copy(projects = listOf(other)).agentsIn(other.folder))
+        assertEquals(shop.folder, board.projectLabel(shop))
+        assertEquals("shop", board.copy(projects = listOf(shop)).projectLabel(shop))
+    }
+
+    @Test
+    fun projectAndCopyPathsSurviveTheWireIndependently() {
+        val reply = json("""{"agents":[{"id":"a","state":"working","since_ms":1,"label":"Working","title":"Add search",
+            "project":"shop","project_folder":"/two/shop","worktree":"/copies/add search","own_copy":true,"branch":"feature/search"}],
+            "total":1,"working":1,"needs_you":0}""")
+        val card = parseAgents(reply)!!.agents.single()
+        assertEquals("/two/shop", card.projectFolder)
+        assertEquals("/copies/add search", card.worktree)
+        assertEquals("feature/search", card.branch)
+    }
+
+    @Test
+    fun theChosenProjectNeverMovesADraftOrGivesAnIndependentWorktreeCopyActions() {
+        val center = AgentCenter()
+        center.edit { it.copy(project = "/shop", text = "Make the basket clearer") }
+        center.message("login", "Keep this")
+        center.showProject("/new")
+        assertEquals("/shop", center.drafts.value.form.project)
+        assertEquals("Keep this", center.drafts.value.messages["login"])
+        assertEquals("/new", center.drafts.value.project)
+        center.reset()
+        assertNull(center.drafts.value.project)
+        assertFalse(copyActions(card("deploy").copy(worktree = "/external")).bringIn)
+        assertEquals("/home/me/shop", card("login").projectFolder)
+        assertEquals("/trees/login", card("login").worktree)
+    }
+
     private fun desktop() = FakeDesktop().also {
         it.onRead = { query ->
             when (query.textField("kind")) {
@@ -383,10 +426,14 @@ class AgentsTest {
 
     @Test
     fun listsHelpersThatAreNotReadyApartFromTheOnesToChoose() {
-        // The computer's fixture: three ready, two to set up.
+        // The computer's fixture: three ready, three to set up.
         assertEquals(listOf("Sovra", "Claude", "Codex"), board.helpers.map { it.name })
         assertEquals(
-            listOf(HelperToSetUp("grok", "Grok", "not_installed", "Not on this computer"), HelperToSetUp("opencode", "OpenCode", "not_installed", "Not on this computer")),
+            listOf(
+                HelperToSetUp("grok", "Grok", "not_installed", "Not on this computer"),
+                HelperToSetUp("opencode", "OpenCode", "not_installed", "Not on this computer"),
+                HelperToSetUp("antigravity", "Antigravity", "not_installed", "Not on this computer"),
+            ),
             board.helpersToSetUp,
         )
         assertEquals("Set this up on your computer first.", SET_UP_FIRST)
@@ -404,6 +451,66 @@ class AgentsTest {
         assertEquals(listOf("Sign in first", "Needs sign-in", "Not on this computer", "Not ready yet"), read.helpersToSetUp.map { it.label })
         // None of them is ever among the choices.
         assertEquals(listOf("Sovra"), read.helpers.map { it.name })
+    }
+
+    @Test
+    fun antigravityIsOfferedOnlyWhileTheComputerListsItAsReady() = runTest {
+        val ready = boardWith(""","helpers":[{"id":null,"name":"Sovra"},{"id":"antigravity","name":"Antigravity"}]""")
+        val helper = checkNotNull(chosenHelper(ready, "antigravity"))
+        assertEquals("Antigravity", helper.name)
+        assertEquals(listOf("Sovra", "Antigravity"), ready.codeHelpers().map { it.name })
+        assertEquals("""{"act":"start","project":"/shop","text":"Search","helper":"antigravity","own_copy":true}""",
+            AgentRequest.Start("/shop", "Search", helper.id, true).toJson().toString())
+        val kept = AgentDrafts(form = NewAgentForm(text = "Search", helper = helper.key))
+        assertEquals(kept.form, settleDrafts(kept, ready, null, 0).form)
+        assertEquals(kept.form.copy(helper = null), settleDrafts(kept, board, null, 0).form)
+        assertFalse(helper in board.codeHelpers())
+        // Two identical display names would leave people guessing which helper was picked.
+        assertEquals(listOf("Sovra"), ready.copy(helpers = ready.helpers + AgentHelper("other", "Antigravity")).codeHelpers().map { it.name })
+        val desktop = FakeDesktop().apply {
+            codeSession = "garden"
+            onRead = { json(fixture("agents-response.json")) }
+        }
+        desktop.element("root", CODE_WORKSPACE, "Group")
+        val picker = desktop.element("who", "Who does the coding: Sovra", "ComboBox")
+        val result = chooseCodeHelper(desktop.client(), picker.ref(), helper, "garden")
+        assertTrue(result is Outcome.Failed)
+        assertTrue(desktop.delivered.isEmpty())
+    }
+
+    @Test
+    fun helperSwitchTargetsOneSessionWithoutAnyKeyboardInput() = runTest {
+        val ready = json("""{"agents":[],"total":0,"needs_you":0,"working":0,"helpers":[{"id":null,"name":"Sovra"},{"id":"antigravity","name":"Antigravity"}]}""")
+        val desktop = FakeDesktop().apply {
+            codeSession = "garden"
+            onRead = { ready }
+        }
+        desktop.element("root", CODE_WORKSPACE, "Group")
+        val picker = desktop.element("who", "Who does the coding: Sovra", "ComboBox")
+        val sent = mutableListOf<JsonObject>()
+        desktop.onAgent = { sent += it; null }
+        val helper = AgentHelper("antigravity", "Antigravity")
+        val client = desktop.client()
+        assertTrue(chooseCodeHelper(client, picker.ref(), helper, "garden") is Outcome.Ok)
+        assertEquals(listOf(json("""{"act":"set_helper","agent":"garden","helper":"antigravity"}""")), sent)
+        assertTrue(desktop.delivered.isEmpty())
+        // A different agent can show exactly the same Who row when the helper list comes back.
+        desktop.onRead = { desktop.codeSession = "shop"; ready }
+        assertTrue(chooseCodeHelper(client, picker.ref(), helper, "garden") is Outcome.Failed)
+        assertTrue(chooseCodeHelper(client, picker.ref(), helper, null) is Outcome.Failed)
+        assertEquals(1, sent.size)
+        val changed = picker.copy(label = "Who does the coding: Antigravity")
+        desktop.replace(picker, changed)
+        assertTrue(chooseCodeHelper(client, picker.ref(), helper, "shop") is Outcome.Failed)
+        assertEquals(1, sent.size)
+        val builtIn = AgentHelper(null, "Sovra")
+        assertTrue(chooseCodeHelper(client, changed.ref(), builtIn, "shop") is Outcome.Ok)
+        assertEquals(json("""{"act":"set_helper","agent":"shop","helper":"sovra"}"""), sent.last())
+        // Older desktops may reject this operation. Preserve the draft and never fall back to typing.
+        desktop.onAgent = null
+        val rejected = chooseCodeHelper(client, changed.ref(), builtIn, "shop")
+        assertTrue(rejected is Outcome.Failed && rejected.code == ErrorCode.InvalidRequest && rejected.message.contains("update Sovra"))
+        assertTrue(desktop.delivered.isEmpty())
     }
 
     @Test

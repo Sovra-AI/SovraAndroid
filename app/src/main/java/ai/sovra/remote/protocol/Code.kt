@@ -15,9 +15,12 @@ const val CODE_FOLDER_LABEL = "Folder path, for example ~/Projects/my-app"
 /** The same box while the Start page asks where a new project should be saved. */
 const val CODE_SAVE_FOLDER_LABEL = "Folder for the new project"
 const val CODE_START = "Start a project"
-const val CODE_PROJECT_SEARCH_LABEL = "Find a Code session"
+const val CODE_PROJECT_SEARCH_LABEL = "Find an agent or project"
+/** An older computer's name for the same box. */
+private const val OLDER_PROJECT_SEARCH_LABEL = "Find a Code session"
 const val CODE_FILE_SEARCH_LABEL = "Find a file by name"
 private const val PLAN = "Plan"
+private const val CREATE_PROMPT = "This folder doesn't exist. Create it? "
 private const val PROJECTS = "Projects"
 private const val FILES = "Files"
 private const val VIEWER = "File viewer"
@@ -176,7 +179,7 @@ sealed interface CodeEntry {
         /** Why it asks, was refused or failed. */
         val note: String?,
         val output: String?,
-        val change: CodeChange?,
+        val changes: List<CodeChange>,
         /** Allow, Always allow, Allow all edits, Decline: only while it waits for you. */
         val answers: List<CodeAnswer>,
         val question: CodeQuestion?,
@@ -184,8 +187,26 @@ sealed interface CodeEntry {
         val instead: UiElement? = null,
         /** The box open under this step's card, if any. */
         val reply: CodeReply? = null,
-    ) : CodeEntry {
+        /** Disclosure controls never approve a step. Older computers show all options at once. */
+        val details: CodeAnswer? = null,
+        val moreChoices: UiElement? = null,
+    ) : CodeEntry, CodeReview {
+        // Several steps can reuse "Allow all edits". Recheck the card, including its
+        // file changes, on the fresh inspection used for every click and stale retry.
+        override fun matches(snapshot: InspectResult, button: UiElement, label: String?): Boolean {
+            val current = codeScreen(snapshot)?.conversation?.waiting ?: return false
+            if (button.label != label || current.id != id || current.element.label != element.label ||
+                current.note != note || current.changes != changes || current.output != output
+            ) return false
+            val question = current.question
+            return current.answers.any { it.element == button } || current.details?.element == button ||
+                current.moreChoices == button || current.instead == button ||
+                question?.options?.any { it.element == button } == true || question?.skip == button ||
+                question?.own == button || question?.sendAnswers == button
+        }
+
         override val id get() = element.target
+        val change get() = changes.firstOrNull()
         val waiting get() = state == ASKING || answers.isNotEmpty() || question != null
         val running get() = state.startsWith("Running")
         val failed get() = state == "Didn't work" || state == "Blocked" || state == "Declined"
@@ -297,7 +318,21 @@ data class CodeStart(
     val suggested: String?,
     /** `Start here`: starts in the folder the box holds. */
     val startHere: CodeAnswer?,
+    val review: CodeFolderReview? = null,
 )
+
+sealed interface CodeReview {
+    fun matches(snapshot: InspectResult, button: UiElement, label: String?): Boolean
+}
+
+data class CodeFolderReview(val folder: String, val request: String?, val create: UiElement, val cancel: UiElement) : CodeReview {
+    /** An identical button can belong to an entirely different folder after a refresh. */
+    override fun matches(snapshot: InspectResult, button: UiElement, label: String?): Boolean {
+        val current = codeScreen(snapshot)?.start?.review ?: return false
+        return current.folder == folder && current.request == request && button.label == label &&
+            (button == current.create || button == current.cancel)
+    }
+}
 
 data class CodeProject(val title: String, val element: UiElement, val working: Boolean, val archived: Boolean, val open: Boolean, val remove: UiElement?)
 
@@ -309,6 +344,8 @@ data class CodeProjects(
     val archived: CodeChoice?,
     val close: UiElement?,
     val startNew: UiElement?,
+    /** The new rail shows projects above agents. Older computers only had Resume rows. */
+    val separateProjects: Boolean,
 )
 
 data class CodeFile(val name: String, val element: UiElement, val folder: Boolean, val depth: Int, val open: Boolean)
@@ -489,14 +526,19 @@ private fun conversation(area: UiElement, all: List<UiElement>): CodeConversatio
             "ListItem" -> {
                 close()
                 val (what, state) = splitState(name)
-                val next = CodeEntry.Step(element, what, state, element.expanded, null, null, null, null, emptyList(), null)
+                val next = CodeEntry.Step(element, what, state, element.expanded, null, null, null, emptyList(), emptyList(), null)
                 entries += next
                 step = next
             }
             "Terminal" -> if (ofStep) update { it.copy(output = element.label?.trimEnd()) }
-            "Figure" -> if (ofStep) update { it.copy(change = parseChange(element.label.orEmpty())) }
+            "Figure" -> if (ofStep) parseChange(element.label.orEmpty())?.let { change ->
+                update { it.copy(changes = it.changes + change) }
+            }
             "Legend" -> if (ofStep) asked = name
-            "Note" -> if (ofStep && !name.startsWith("Visual preview · step ")) update { it.copy(note = name) } else { close(); entries += CodeEntry.Note(element.target, name, false) }
+            "Note" -> if (ofStep && !name.startsWith("Visual preview · step ")) {
+                // An expanded step can have a reason, the exact request and extra warnings.
+                update { it.copy(note = listOfNotNull(it.note, name).joinToString("\n")) }
+            } else { close(); entries += CodeEntry.Note(element.target, name, false) }
             "Alert" -> { close(); entries += CodeEntry.Note(element.target, name, true) }
             "TextInput", "MultilineTextInput" -> if (ofStep) update { it.copy(reply = CodeReply(element, null, null)) }
             "Button" -> if (name != REWIND && ofStep && element.disabled != true) {
@@ -509,6 +551,9 @@ private fun conversation(area: UiElement, all: List<UiElement>): CodeConversatio
                     name == INSTEAD -> update { it.copy(instead = element) }
                     name.startsWith(ALWAYS) -> update { it.copy(answers = it.answers + CodeAnswer("Always allow", element)) }
                     asked != null -> options += CodeAnswer(name, element)
+                    name == "More choices" || name == "Fewer choices" -> update { it.copy(moreChoices = element) }
+                    name == "Show the exact step it asks to take" -> update { it.copy(details = CodeAnswer("Show details", element)) }
+                    name == "Hide the exact step" -> update { it.copy(details = CodeAnswer("Hide details", element)) }
                     name.startsWith("Allow: ") -> update { it.copy(answers = it.answers + CodeAnswer("Allow", element)) }
                     name == "Allow all edits" || name == "Decline" -> update { it.copy(answers = it.answers + CodeAnswer(name, element)) }
                 }
@@ -587,7 +632,16 @@ private fun start(inside: List<UiElement>): CodeStart? {
     // What a box holds is not reported, so Sovra says the folder beside it.
     val place = members.firstOrNull { it.role == "Note" && it.label?.startsWith(SAVE_PLACE_PREFIX) == true }
     val here = members.firstOrNull { it.role == "Button" && it.label == START_HERE && it.disabled != true }
+    val review = members.singleOrNull { it.role == "Alert" && it.label?.startsWith(CREATE_PROMPT) == true }?.let { alert ->
+        val path = alert.label!!.removePrefix(CREATE_PROMPT)
+        // The full path is also read aloud separately. Never approve a clipped prompt.
+        if (path.isBlank() || members.none { it.role == "Note" && it.label == path }) return@let null
+        val create = members.singleOrNull { it.role == "Button" && it.label == "Create the folder" } ?: return@let null
+        val cancel = members.singleOrNull { it.role == "Button" && it.label == "Cancel" } ?: return@let null
+        CodeFolderReview(path, request, create, cancel)
+    }
     return CodeStart(
+        review = review,
         frame = frame,
         hint = hint?.named(),
         request = request,
@@ -614,8 +668,10 @@ private fun projects(list: UiElement, all: List<UiElement>): CodeProjects {
     fun choice(name: String) = buttons.firstOrNull { it.visible && it.label == name }?.let { CodeChoice(name, it, it.checked == true) }
     return CodeProjects(
         list = list,
+        separateProjects = members.any { it.role == "Heading" && it.label == "Projects" } ||
+            buttons.any { it.label!!.startsWith("Show project ") || (it.label.startsWith("Project ") && it.label.contains(", showing")) },
         rows = rows,
-        search = members.firstOrNull { it.visible && it.label == CODE_PROJECT_SEARCH_LABEL },
+        search = members.firstOrNull { it.visible && (it.label == CODE_PROJECT_SEARCH_LABEL || it.label == OLDER_PROJECT_SEARCH_LABEL) },
         recent = choice("Recent"),
         archived = choice("Archived"),
         close = buttons.firstOrNull { it.visible && it.label == "Close" },
@@ -691,7 +747,9 @@ fun codeScreen(snapshot: InspectResult): CodeScreen? {
     // What Sovra says above the panes: what it is busy with, or what went wrong.
     val above = inside.filter { it.visible && it.bounds.y < top && !it.label.isNullOrBlank() }
     val starting = if (area == null) start(inside) else null
-    val problem = (above + if (starting != null) inside.filter { it.visible } else emptyList()).firstOrNull { it.role == "Alert" }
+    val problem = (above + if (starting != null) inside.filter { it.visible } else emptyList()).firstOrNull {
+        it.role == "Alert" && (starting?.review == null || it.label != CREATE_PROMPT + starting.review.folder)
+    }
     return CodeScreen(
         root = root,
         bar = bar(inside.filter { it.bounds.y < top || frames.isEmpty() }),
@@ -850,7 +908,7 @@ internal fun settingsElements(snapshot: InspectResult, frame: UiElement): List<U
             add(step.element.target)
             step.answers.forEach { add(it.element.target) }
             step.question?.options?.forEach { add(it.element.target) }
-            listOfNotNull(step.question?.skip, step.question?.own, step.question?.sendAnswers, step.instead, step.reply?.box, step.reply?.send, step.reply?.cancel)
+            listOfNotNull(step.question?.skip, step.question?.own, step.question?.sendAnswers, step.instead, step.moreChoices, step.details?.element, step.reply?.box, step.reply?.send, step.reply?.cancel)
                 .forEach { add(it.target) }
         }
         screen?.conversation?.entries?.filterIsInstance<CodeEntry.Request>()?.forEach { request -> request.rewind?.let { add(it.target) } }

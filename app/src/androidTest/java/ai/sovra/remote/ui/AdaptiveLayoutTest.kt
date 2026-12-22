@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.requiredHeight
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
@@ -35,6 +36,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performClick
@@ -121,7 +123,7 @@ class AdaptiveLayoutTest {
         }
         val desktop = FakeDesktop().apply {
             paired = true
-            show(CodeFixtures.observed(CodeFixtures.APPROVAL))
+            show(CodeFixtures.observed(CodeFixtures.APPROVAL_MORE))
         }
         val storage = Storage(context)
         assertTrue(storage.saveDesktop(SavedDesktop(desktopAddress, "Layout test", 1)))
@@ -144,6 +146,66 @@ class AdaptiveLayoutTest {
         } finally {
             compose.runOnUiThread { store.stopLive() }
             base.getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear().commit()
+        }
+    }
+
+    /** More on a small phone at 200% text, in both themes: grouped, nothing cut, Advanced folded. */
+    @Test fun theMoreSheetIsGroupedAndReadableOnASmallPhoneAtLargeTextInLight() = moreSheetOnASmallPhone(Appearance.Light)
+
+    @Test fun theMoreSheetIsGroupedAndReadableOnASmallPhoneAtLargeTextInDark() = moreSheetOnASmallPhone(Appearance.Dark)
+
+    private fun moreSheetOnASmallPhone(appearance: Appearance) {
+        run {
+            val base = InstrumentationRegistry.getInstrumentation().targetContext
+            val name = "adaptive-more-${UUID.randomUUID()}"
+            val context = object : ContextWrapper(base) {
+                override fun getSharedPreferences(ignored: String, mode: Int) = super.getSharedPreferences(name, mode)
+            }
+            val desktop = FakeDesktop().apply {
+                paired = true
+                show(CodeFixtures.observed(CodeFixtures.MORE))
+                // The computer owns Advanced. Supply its real expanded observation after the click.
+                onDeliver = { input ->
+                    if (input.action == "click" && elements.any { it.target == input.target && it.label == "Advanced" }) {
+                        show(CodeFixtures.observed(CodeFixtures.MORE_ADVANCED))
+                    }
+                }
+            }
+            val storage = Storage(context)
+            assertTrue(storage.saveDesktop(SavedDesktop(desktopAddress, "Layout test", 1)))
+            val store = runBlocking(Dispatchers.Main) { RemoteStore(storage) { desktop.transport() } }
+            try {
+                runBlocking(Dispatchers.Main) { store.pullConnection() }
+                compose.setContent {
+                    val state by store.state.collectAsState()
+                    val snapshot = checkNotNull(state.snapshot)
+                    CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale = 2f)) {
+                        SovraTheme(appearance) {
+                            Box(Modifier.width(320.dp).requiredHeight(560.dp)) {
+                                CodePanel(store, snapshot, live = true, onScroll = { _, _ -> }, startPane = CodePane.More, agentTitle = "Garden site")
+                            }
+                        }
+                    }
+                }
+                compose.onNodeWithContentDescription("Close More").assertIsDisplayed().assertHeightIsAtLeast(Layout.control)
+                compose.onNodeWithText("Project folder\n/Users/sam/Projects/garden-site").assertIsDisplayed()
+                compose.onNodeWithText("How it works").assertIsDisplayed()
+                for (row in listOf("Who does the coding", "Model", "How much it thinks", "How much it asks")) {
+                    val layouts = mutableListOf<TextLayoutResult>()
+                    compose.onNodeWithText(row, useUnmergedTree = true).performScrollTo()
+                        .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+                    assertTextFits(layouts.single(), "The $row row in $appearance")
+                }
+                // Advanced starts folded; one tap opens it.
+                assertTrue(compose.onAllNodesWithText("Helper style").fetchSemanticsNodes().isEmpty())
+                compose.onNodeWithText("Advanced").performScrollTo().performClick()
+                compose.waitUntil(15_000) { compose.onAllNodesWithText("Helper style").fetchSemanticsNodes().isNotEmpty() }
+                compose.onNodeWithText("Helper style").performScrollTo().assertIsDisplayed()
+                compose.onNodeWithText("Archive this agent").performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(Layout.control)
+            } finally {
+                compose.runOnUiThread { store.stopLive() }
+                base.getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear().commit()
+            }
         }
     }
 

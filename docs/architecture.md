@@ -202,6 +202,14 @@ quiet first 1.5 s as the tabs' banner (`showConnectionCard`). Coming back to the
 `KeepConnectedService` kept open shows no banner and no waiting buttons. With notifications on, `KeepConnectedService` goes on
 reading the notification list after the app is left, also in `WindowClosed` (`keptStatus`).
 
+**Code → More → Who does the coding** shows the ready helpers advertised by the
+paired computer. The phone omits ambiguous names, checks availability again and
+verifies that the same agent and helper row are still open. The single `set_helper`
+request names the agent and helper by id (`antigravity` for Google, `sovra` for
+the built-in helper). It never sends text or Enter to the computer. On older
+computers that lack this operation, choose the helper on the desktop. The desktop runs
+[Google’s Antigravity CLI](https://antigravity.google/docs/cli/acp/) with `agy acp`.
+
 In New agent, `helpers_to_set_up` is only shown, under "Not ready yet": a row that cannot be
 read, has no id or names a helper that is ready is left out by itself (`parseAgents`). A row
 without a state or with no label is kept and shown with the app's own words ("Needs sign-in",
@@ -230,16 +238,68 @@ The phone's key is never replaced because it could not be read (the Keystore fai
 new phone to the computer, which would have to be paired again. A new one is made only when
 there is none, or when no computer is paired.
 
+### Reviewing a step in Code
+
+The Code approval card mirrors the computer’s visible choices. **Show details** and
+**Hide details** open or close the exact step on the computer. **More choices** and
+**Fewer choices** reveal or hide the additional permissions and the option to suggest a
+different step. Each control uses the button from the inspection. Opening it sends no
+answer. A computer without those toggles may already show all choices. The separate
+**Agents** list still offers one-time approval or refusal only.
+
+### Switching projects on Agents
+
+**All projects** opens the list of projects returned by the computer. Choosing a folder filters
+the current page of agents locally, before grouping by goal. The optional `project_folder`
+matches `projects[].folder` exactly, including when the agent works in its own `worktree`.
+Code also uses this list when its Projects panel separates projects from agent conversations.
+**New project** opens the folder browser or returns to the Start page when a request is waiting.
+Older computers only send a name. When two projects share it, their unassigned cards remain
+under **All projects**. **See all** shows waiting agents elsewhere, and opening a notification
+reveals the target. A fresh form suggests the active project. A draft keeps its own project.
+If a newly opened folder has yet to appear on the list, choose a project explicitly or wait
+for it to arrive. The app never falls back to a different folder in that case.
+
+Tap an agent’s folder row for its project and worktree paths when the computer provides them.
+**Code → More** also reads the computer’s location note above its settings and keeps the
+branch, goal, worktree and nested folder together. The location scrolls with the sheet so
+long paths leave room for **Rename** and **Close**. An older computer can send a plain path.
+**Bring into project** opens a confirmation with the destination and the branch when known.
+**Cancel** sends nothing. **Bring in changes** sends one `bring_in` request for that agent.
+
+### Reviewing Git changes from a phone
+
+**Agents → Git** needs a single open project and a desktop that advertises
+`git_available`. It reads progress from the existing agent poll, including when the
+computer’s window is closed. The desktop shares a single latest `git` snapshot.
+`data/ProjectGit.kt` matches both the exact project folder and a fresh request ID
+before displaying a result. Only a ready review can authorize a change. A confirmation
+names the branch and full commit IDs from that review. A pull has its own confirmation
+and names the tracked branch. It can only move the current branch forward without
+a merge. Neither operation pushes. After 90 seconds without a result, check the
+computer before trying again. No write is replayed.
+
+Checklists stay in memory per project and source branch and are cleared when leaving
+the computer. A nonempty checklist requires acknowledgement in the confirmation
+dialog. The optional request to an idle helper on that exact project and branch
+uses a normal agent message and asks only for a check and report. Sending it retires
+the preview, so the user must review again before merging. Git never runs checklist
+text as commands.
+
 ### Choosing a folder
 
 `ui/FolderPicker.kt` shows one folder at a time from the `folders` read, through `FolderBrowser`
-(`data/`, pure). Paths are opaque: the phone sends back what the computer gave and never builds
-or splits one, so a Windows path works too. A folder that cannot be opened leaves the list as it was, with the
+(`data/`, pure). The phone uses the path returned by the computer, including Windows paths.
+For a new subfolder, `ChosenFolder.path` joins the selected path and the validated name to
+identify the new project and show the intended location. Code’s Start page stages the path
+for review before **Start here** or **Open this folder**. If the computer asks to make a
+missing folder, **Create the folder** and **Cancel** check the path and waiting request on the
+same inspection as the click. A folder that cannot be opened leaves the list as it was, with the
 computer's message and **Try again**. An older computer and a refused folder both answer
 `invalid_request`; before any folder was shown it is taken for an older computer.
 
 A new project is a name inside the folder shown, checked on the phone by the computer's rules
-(`folderNameProblem`). **Open a project** makes it at once (`open_project`); for a new agent the
+(`folderNameProblem`). **New project** → **New project here** makes it on confirmation (`open_project`); for a new agent the
 computer makes it when the agent starts. **Give it its own copy of the project** is offered only for a repository.
 For a listed project the computer may say `can_copy`: when it is false the switch is replaced by
 a line that names the project, says it cannot give agents their own copy yet and that starting

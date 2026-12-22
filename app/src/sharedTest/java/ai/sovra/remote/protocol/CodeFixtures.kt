@@ -13,6 +13,8 @@ object CodeFixtures {
     const val PROJECTS = "code-projects"
     const val WORKING = "code-working"
     const val APPROVAL = "code-approval"
+    const val APPROVAL_MORE = "code-approval-more"
+    const val APPROVAL_OLDER = "code-approval-older"
     const val QUESTION = "code-question"
     const val DONE = "code-done"
     const val FILES = "code-files"
@@ -23,6 +25,13 @@ object CodeFixtures {
     const val MODES = "code-modes"
     const val MORE = "code-more"
     const val MORE_CHOICES = "code-more-choices"
+    /** More with Advanced open; `code-more` has it closed. */
+    const val MORE_ADVANCED = "code-more-advanced"
+    /**
+     * An older computer's More panel (Helper, Conversation and Git), kept from before the
+     * redesign so the phone keeps working with it. Not rewritten by the harness.
+     */
+    const val MORE_OLDER = "code-more-older"
 
     fun observed(name: String): InspectResult {
         val text = checkNotNull(CodeFixtures::class.java.getResource("/fixtures/code/$name.json")) { "$name.json is missing" }.readText()

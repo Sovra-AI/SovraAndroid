@@ -75,7 +75,17 @@ one, the app keeps the title and text of the current notifications in its privat
 preferences and removes them when the computer is forgotten. With **Notifications**
 on in Settings (off by default), the connection stays open after the app is left and
 reads only the notification list. An agent started from the phone asks before it changes
-anything, and the phone offers no way to allow a step permanently.
+anything. The **Agents** list offers one-time answers only. In **Code**, a paired phone
+can use the computer’s approval controls. **Always allow** accepts similar steps in this
+project without asking again. **Allow all edits** lets this agent edit files without
+asking and still asks about commands. Newer computers put these controls under
+**More choices**. Expanding the choices or inspecting the step grants no permission.
+The app checks the current step and its displayed changes again before clicking a
+permission button, including after a stale response.
+
+The paired phone can read coding agents’ project and worktree paths. Switching between
+listed projects filters cards locally. **Bring into project** asks for confirmation on
+the phone before requesting that the computer apply changes from an agent’s copy.
 
 Opening Meetings or typing a leading `@` in Chat requests project names from
 the paired computer. Opening a project requests its meeting summaries. Opening

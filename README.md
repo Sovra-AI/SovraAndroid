@@ -61,32 +61,59 @@ same Wi-Fi or over mobile data, end-to-end encrypted.
   you asked, what it wrote, and each step with the change or output behind it. Allow or
   decline a step, answer its questions, send the next request, **Stop** it, **Undo
   changes**, **Run** the project, read the files and what changed in them, and start in
-  one of your projects or a folder you name. When the keyboard leaves little room,
+  one of your projects. Tap the project at the top to see other folders and their agents.
+  **New project** lets you browse or create a folder on the computer. If you have a request
+  waiting, check the folder before tapping **Start here**. When the keyboard leaves little room,
   **Review request** reveals the approval without losing your unfinished message.
+  Use **Show details** to inspect the exact step. **Allow** approves one step.
+  **More choices** reveals any wider permissions the computer offers, with an explanation
+  of which future steps they cover. **Fewer choices** closes them without answering.
   Visual progress appears inside the Code conversation as a page or picture changes.
   Tap **Open website** to use a finished HTML app on your phone. A wide Code screen
   shows the result beside the conversation. You can also save a copy.
   An agent's goal shows above the message box with **Pause**, **Resume** or **Clear**. When
   you give an agent with a goal more words, Code asks whether to **Add to its current goal**
-  or **Start it as a separate goal**. Under More, a setting changed while the helper works
-  says when it takes hold.
-- **Agents:** tap **Agents** at the top of any page to see every coding agent on the computer:
-  who needs you, what is working, what couldn't finish and what is finished. Allow or
+  or **Start it as a separate goal**. **More** (the gear above the conversation) shows the
+  agent's name (tap it to rename), folder, and any branch, goal and worktree reported by
+  the computer. **How it works** shows who does the coding,
+  the model, how much it thinks and how much it asks, each a row you tap to change. A change
+  made while the helper works says when it takes hold, right under its row. **Saving your
+  work** says what changed since the last save and offers **Save a checkpoint…** and **Try
+  an idea on a new branch…**. **Advanced** opens with one tap for everything else, and
+  **Archive this agent** sits apart and says that its work is kept.
+- **Project Git** is available from **Agents** after you choose one project on an updated
+  computer. Tap **Git** to see the current branch, worktrees and who’s working in each.
+  Tap **Review changes** to see the commits and files that would come into the current
+  branch. Add a checklist if you need one. You can ask an idle agent on that branch
+  to check it, read the reply in Agents, then review the branch again. Confirm that
+  you’ve followed the checklist before **Merge now**. Only committed changes count.
+  **Pull updates** asks separately before downloading from the tracked branch and
+  updating the project if it can move forward without a merge. Neither action pushes.
+- **Agents:** tap **Agents** at the top of any page. Tap **All projects** or the current project
+  to switch folders. The list shows that folder’s agents and shared goals. **See all** brings
+  back requests in other projects. A fresh **New agent** form suggests the selected project.
+  Each card shows where the agent works, its branch and how many files changed when available.
+  Tap the folder row for the full project and worktree paths. Allow or
   decline a step, answer a question, send a message, stop one, or start another.
   A card keeps a line saying what you sent, and says what the agent is changing right now.
   It shows messages waiting for the agent, with **Send now**, and what the agent wrote with
   its formatting. An agent that couldn't finish says why first.
-  An agent working in its own copy of the project offers **Bring into project**, says what
+  An agent working in its own copy of the project asks you to confirm **Bring into project**, says what
   stands in the way and which files, and offers to fit its work to the project or update its
   copy. **Save these changes…** saves the project's unsaved changes only after you confirm
   the computer's own question, which lists every file.
   Agents started on one shared goal are grouped under "Goal: …", above the others.
   An open agent's conversation says which agent it is, and its goal.
+  Choose **Antigravity** under **New agent → Helper** or **Code → More → Who does the coding**
+  when your computer says it’s ready. If it appears under **Not ready yet**, set up
+  [Google Antigravity CLI](https://antigravity.google/docs/cli/acp/) on the paired computer.
+  If an older desktop cannot switch an existing agent’s helper from your phone, choose
+  it on the computer or update Sovra there.
   **New agent** says what is missing while **Start** is unavailable, and keeps what you wrote
   and chose when the computer cannot start the agent, with the computer's reason. What you
   wrote on Agents is still there when you leave the page and come back.
-  **Open a project** and **Choose a folder…** look through the folders on the computer, to open
-  one or make a new project in it. New agent also lists helpers that are not ready yet, and
+  Tap **New project** to browse the computer, then **Open this folder** or **New project here**.
+  **Choose a folder…** does the same inside **New agent**. New agent also lists helpers that are not ready yet, and
   says when a project cannot give agents their own copy yet.
 - **Sovra's window closed on the computer:** Sovra and its agents keep running there, and
   Agents and the bell keep working on the phone: allow a step, answer, message, stop or start

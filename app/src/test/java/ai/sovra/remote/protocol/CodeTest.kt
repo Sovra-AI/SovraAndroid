@@ -74,15 +74,19 @@ class CodeTest {
     @Test
     fun readsTheProjects() {
         val projects = checkNotNull(screen("code-projects").projects)
-        assertEquals(listOf("Garden site", "Recipe box"), projects.rows.map { it.title })
+        assertTrue(projects.separateProjects)
+        // Resume controls are agents within the selected project.
+        assertEquals(listOf("Garden site"), projects.rows.map { it.title })
         assertTrue(projects.rows.none { it.archived || it.working })
         // Nothing is open while Sovra asks where the new project goes.
         assertTrue(projects.rows.none { it.open })
         assertEquals("Remove Garden site from the list", projects.rows.first().remove?.label)
         assertEquals(CODE_PROJECT_SEARCH_LABEL, projects.search?.label)
-        assertEquals(true, projects.recent?.chosen)
-        assertEquals(false, projects.archived?.chosen)
-        assertNotNull(projects.close)
+        assertNull(projects.recent)
+        assertNull(projects.archived)
+        // The top-bar Projects button opens and closes the list.
+        assertNull(projects.close)
+        assertEquals("Projects", screen("code-projects").bar.projects?.label)
         // The way to the Start page, now that the top bar has no New project.
         assertEquals("Start something new", projects.startNew?.label)
         assertNull(screen("code-projects").bar.newProject)
@@ -128,16 +132,80 @@ class CodeTest {
         assertEquals("Ask first", composer.mode)
         assertEquals("Ask first. Choose how much the helper asks before it acts", composer.modeButton?.label)
         assertTrue(composer.modes.isEmpty())
-        assertEquals("the chat model · Think a little", composer.setup?.label)
-        assertEquals("Garden site", code.bar.project)
+        assertEquals("Same as chat · Think a little", composer.setup?.label)
+        assertEquals("garden-site", code.bar.project)
         assertEquals("Run", code.bar.run?.label)
         assertEquals(true, code.bar.run?.element?.disabled)
         assertNull(code.start)
     }
 
     @Test
+    fun desktopKeepsBroaderPermissionsBehindMoreChoices() {
+        val closed = checkNotNull(screen(CodeFixtures.APPROVAL).conversation?.waiting)
+        assertEquals(listOf("Allow", "Decline"), closed.answers.map { it.label })
+        assertEquals("More choices", closed.moreChoices?.label)
+        assertEquals("Hide details", closed.details?.label)
+        assertTrue(closed.note.orEmpty().contains("You chose Ask first, so it checks with you."))
+        assertEquals("src/app.js", closed.change?.path)
+        assertNull(closed.instead)
+        val expanded = checkNotNull(screen(CodeFixtures.APPROVAL_MORE).conversation?.waiting)
+        assertEquals(setOf("Allow", "Decline", "Always allow", "Allow all edits"), expanded.answers.map { it.label }.toSet())
+        assertEquals("Tell it what to do instead", expanded.instead?.label)
+        assertEquals("Fewer choices", expanded.moreChoices?.label)
+    }
+
+    @Test
+    fun readsApprovalChoicesAndDetailsWithoutTreatingThemAsAnswers() = runTest {
+        val desktop = FakeDesktop()
+        desktop.elements += listOf(
+            box("root", CODE_WORKSPACE, "Group", 256.0, 34.0, 1024.0, 760.0),
+            box("log", CODE_CONVERSATION, "Log", 256.0, 87.0, 1024.0, 600.0),
+            box("step", "Edit src/app.js · Waiting for you", "ListItem", 300.0, 120.0, 900.0, 40.0),
+            box("reason", "You chose Ask first.", "Note", 320.0, 170.0, 440.0, 22.0),
+            box("show", "Show the exact step it asks to take", "Button", 320.0, 210.0, 120.0, 36.0),
+            box("allow", "Allow: Edit src/app.js", "Button", 320.0, 300.0, 80.0, 36.0),
+            box("decline", "Decline", "Button", 410.0, 300.0, 80.0, 36.0),
+            box("more", "More choices", "Button", 540.0, 300.0, 110.0, 36.0),
+        )
+        val client = desktop.client()
+        fun step() = checkNotNull(codeScreen(desktop.snapshot())?.conversation?.waiting)
+        assertEquals(listOf("Allow", "Decline"), step().answers.map { it.label })
+        assertNull(step().instead)
+        assertTrue(pressInCode(client, checkNotNull(step().details).element.ref()) is Outcome.Ok)
+        assertTrue(pressInCode(client, checkNotNull(step().moreChoices).ref()) is Outcome.Ok)
+        assertEquals(listOf(Input("click", "show"), Input("click", "more")), desktop.delivered)
+        desktop.elements += box("exact", "Edit src/app.js", "Note", 320.0, 256.0, 450.0, 30.0)
+        assertEquals("You chose Ask first.\nEdit src/app.js", step().note)
+        desktop.elements += box("one", "Changes to a.js\n+ added", "Figure", 320.0, 350.0, 450.0, 30.0)
+        desktop.elements += box("two", "Changes to b.js\n− removed", "Figure", 320.0, 390.0, 450.0, 30.0)
+        assertEquals(listOf("a.js", "b.js"), step().changes.map { it.path })
+    }
+
+    @Test
+    fun aReusedApprovalButtonCannotAuthorizeAnotherStepOnRetry() = runTest {
+        val desktop = FakeDesktop()
+        val step = box("step", "Edit src/app.js · Waiting for you", "ListItem", 300.0, 120.0, 900.0, 40.0)
+        val button = box("all", "Allow all edits", "Button", 320.0, 300.0, 150.0, 36.0)
+        desktop.elements += listOf(
+            box("root", CODE_WORKSPACE, "Group", 256.0, 34.0, 1024.0, 760.0),
+            box("log", CODE_CONVERSATION, "Log", 256.0, 87.0, 1024.0, 600.0),
+            step, button,
+        )
+        val reviewed = checkNotNull(codeScreen(desktop.snapshot())?.conversation?.waiting)
+        desktop.churn = 1
+        desktop.replyDelayMs = {
+            if (desktop.requests.last() == "control:click") desktop.replace(step, step.copy(target = "another-step"))
+            0L
+        }
+        val result = pressInCode(desktop.client(), button.ref(), reviewed)
+        assertTrue(result is Outcome.Failed && result.code == ErrorCode.StaleObservation)
+        assertEquals(1, desktop.requests.count { it == "control:click" })
+        assertTrue(desktop.delivered.isEmpty())
+    }
+
+    @Test
     fun readsAStepThatWaitsForAnAnswer() {
-        val talk = checkNotNull(screen("code-approval").conversation)
+        val talk = checkNotNull(screen(CodeFixtures.APPROVAL_OLDER).conversation)
         val step = checkNotNull(talk.waiting)
         assertEquals("Edit src/app.js", step.what)
         assertEquals("Waiting for you", step.state)
@@ -261,7 +329,7 @@ class CodeTest {
         assertNull(files.composer)
         assertEquals(listOf("src", "README.md", "package.json"), checkNotNull(files.files).rows.map { it.name })
         assertEquals("Close", files.files?.close?.label)
-        assertEquals("Garden site", files.bar.project)
+        assertEquals("garden-site", files.bar.project)
     }
 
     @Test
@@ -367,8 +435,22 @@ class CodeTest {
     }
 
     @Test
+    fun reachesTheStartPageThroughNewProject() = runTest {
+        val desktop = FakeDesktop().also { it.show(observed("code-done")) }
+        desktop.onDeliver = { input ->
+            if (desktop.elements.firstOrNull { it.target == input.target }?.label == "New project") {
+                desktop.show(observed("code-start-request"))
+            }
+        }
+        assertTrue(openCodeFolder(desktop.client(), SUGGESTED) is Outcome.Ok)
+        assertEquals(2, desktop.delivered.size)
+    }
+
+    @Test
     fun reachesTheStartPageThroughTheProjectsList() = runTest {
         val desktop = FakeDesktop().also { it.show(observed("code-done")) }
+        // An older computer has no direct New project shortcut.
+        desktop.elements.removeAll { it.label == "New project" }
         desktop.onDeliver = { input ->
             when (desktop.elements.firstOrNull { it.target == input.target }?.label) {
                 "Projects" -> {
@@ -518,6 +600,28 @@ class CodeTest {
     }
 
     @Test
+    fun folderConsentOnlyAppliesToTheQuestionAndPathReviewed() = runTest {
+        val desktop = saving()
+        val alert = box("missing", "This folder doesn't exist. Create it? /code/new", "Alert", 430.0, 430.0, 540.0, 150.0)
+        val create = box("create", "Create the folder", "Button", 455.0, 510.0, 141.0, 32.0)
+        val cancel = box("cancel", "Cancel", "Button", 620.0, 510.0, 100.0, 32.0)
+        val path = box("full", "/code/new", "Note", 455.0, 465.0, 410.0, 18.0)
+        desktop.elements.addAll(listOf(alert, path, create, cancel))
+        val screen = codeScreen(desktop.snapshot())!!
+        val review = checkNotNull(screen.start?.review)
+        assertEquals("/code/new", review.folder)
+        assertNull(screen.problem)
+        desktop.replace(alert, alert.copy(label = "This folder doesn't exist. Create it? /code/different"))
+        desktop.replace(path, path.copy(label = "/code/different"))
+        val client = desktop.client()
+        assertTrue(pressInCode(client, create.ref(), review) is Outcome.Failed)
+        assertTrue(desktop.delivered.isEmpty())
+        val next = checkNotNull(codeScreen(desktop.snapshot())?.start?.review)
+        assertTrue(pressInCode(client, cancel.ref(), next) is Outcome.Ok)
+        assertEquals(listOf(Input("click", "cancel")), desktop.delivered)
+    }
+
+    @Test
     fun opensAFolderByTypingItsPathNeverByThePicker() = runTest {
         val desktop = FakeDesktop()
         desktop.elements += box("root", CODE_WORKSPACE, "Group", 256.0, 34.0, 1024.0, 760.0)
@@ -639,13 +743,13 @@ class CodeTest {
         // The list is drawn over the conversation; none of it is read as part of it.
         val talk = checkNotNull(screen(CodeFixtures.MODES).conversation)
         assertTrue(talk.entries.filterIsInstance<CodeEntry.Step>().all { it.answers.isEmpty() && it.question == null })
-        assertEquals("the chat model · Think a little", composer.setup?.label)
+        assertEquals("Same as chat · Think a little", composer.setup?.label)
         assertEquals("Undo changes", composer.undo?.label)
     }
 
     @Test
     fun readsTheProjectsSettingsWithWhatEachIsSetTo() {
-        val view = observed(CodeFixtures.MORE)
+        val view = observed(CodeFixtures.MORE_OLDER)
         val code = checkNotNull(codeScreen(view))
         val page = codePanel(view, checkNotNull(code.more), "Project settings")
         assertEquals("Project settings", page.title)
@@ -689,7 +793,7 @@ class CodeTest {
     }
 
     /**
-     * Sovra lets another helper (Claude, Codex or Grok) do the coding. Who codes is a
+     * Sovra lets another helper (for example Antigravity) do the coding. Who codes is a
      * setting like the others, and that helper's own choices take the place of Sovra's
      * model and thinking pickers, named in the helper's words.
      */
@@ -860,7 +964,7 @@ class CodeTest {
     @Test
     fun aStepSovraRefusedKeepsItsReasonAndIsMarkedRefused() {
         val element = box("s1", "Run dd", "ListItem", 0.0, 0.0, 100.0, 20.0)
-        fun step(state: String, note: String?) = CodeEntry.Step(element, "dd if=/dev/zero of=/dev/sda", state, null, null, note, null, null, emptyList(), null)
+        fun step(state: String, note: String?) = CodeEntry.Step(element, "dd if=/dev/zero of=/dev/sda", state, null, null, note, null, emptyList(), emptyList(), null)
         val blocked = step("Blocked", "Not allowed: this would erase a disk.")
         assertTrue(blocked.failed)
         assertTrue(blocked.refused)
@@ -954,10 +1058,13 @@ class CodeTest {
     @Test
     fun theMoreSheetShowsWhatWaitsForTheStepAndStopAndSwitch() {
         val waits = "Grok is working. You can switch when it finishes this step."
+        fun under(name: String) = observed("code-more").elements.single { it.label == name }.bounds.let { it.y + it.height + 1 }
+        val who = under("Who does the coding: Sovra")
+        val thinking = under("How much the helper thinks: Think a little")
         val view = observedWith("code-more", listOf(
-            added(waits, "Status", 882.0, 401.0, 300.0, 20.0),
-            added("Stop Grok now and choose who does the coding", "Button", 1190.0, 401.0, 70.0, 20.0),
-            added("Think hard from its next step", "Status", 882.0, 529.0, 300.0, 20.0),
+            added(waits, "Status", 882.0, who, 300.0, 20.0),
+            added("Stop Grok now and choose who does the coding", "Button", 1190.0, who, 70.0, 20.0),
+            added("Think hard from its next step", "Status", 882.0, thinking, 300.0, 20.0),
         ), mapOf("Who does the coding: Sovra" to "Who does the coding: Grok. $waits"))
         val page = codePanel(view, checkNotNull(codeScreen(view)?.more), "Project settings")
         val pickers = page.items.filterIsInstance<PageItem.Picker>()
