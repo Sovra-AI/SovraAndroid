@@ -31,7 +31,15 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 - **Code's More sheet is laid out like the computer's new More panel.** At the top: the agent's name, which you tap to rename (TalkBack also offers a **Rename** action), its folder in grey, and a close button at the end. **How it works** lists **Who does the coding**, **Model**, **How much it thinks** and **How much it asks** as rows of the same size with no empty gaps; each shows what it is set to and opens the same choice as on the computer. How much it asks offers the same choices as the button under the message box, each with its meaning. A change that waits for the helper's next step is said in one grey line right under its row. The lone "Change the Code model" button is gone: tapping **Model** opens the list of models (the computer offers it while phone control is on), and its default reads **Same as chat**. **Saving your work** says what changed since the last save (or that it is still checking), with **Save a checkpoint…** and **Try an idea on a new branch…**, and **Checkpoint saved (…)** after a save. **Advanced** starts closed and opens with one tap, following the computer when it says Advanced is open: helper style, language for new code, instructions, show thinking, copy draft, terminal, review changes, then the branch name right above **Change branch…**, new worktree and **Check again**. **Archive this agent** sits apart at the bottom and says that its work and conversation are kept. Each row still presses the computer's own control, and a computer with the older panel is sorted into the same groups in the same words (its **Branch…** becomes **Change branch…** under Advanced, **Refresh git status** becomes **Check again**, **Committed …** becomes **Checkpoint saved (…)**). The search box in the list of agents and projects is found under the computer's new name, **Find an agent or project**, as well as the older one.
 
-- Tap the computer name to add another computer or switch between saved computers. Changes to the name in Sovra’s desktop Settings appear on the next connection. A late reply from a previous computer cannot change your selection.
+## [0.22.0] - 2026-12-22
+
+### Added
+
+- Tap the computer name to add another computer or switch between saved
+  computers. A late reply from the previous computer cannot change your
+  selection.
+- If your computer sends its name when you reconnect, the app updates its
+  saved name automatically. Otherwise, the app keeps the saved name.
 
 ## [0.21.0] - 2026-12-22
 
