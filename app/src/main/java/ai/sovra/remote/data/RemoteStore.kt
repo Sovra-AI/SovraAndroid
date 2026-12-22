@@ -390,7 +390,7 @@ class RemoteStore internal constructor(
                 val update = if (session == null) {
                     ChatUpdate()
                 } else {
-                    when (val page = remote.messages(session)) {
+                    when (val page = remote.messages(session, view.value)) {
                         is Outcome.Ok -> page.value
                         is Outcome.Failed -> ChatUpdate()
                     }

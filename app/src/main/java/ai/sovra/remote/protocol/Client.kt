@@ -240,10 +240,11 @@ class RemoteClient(private val transport: PhoneTransport, private var desktop: P
         }
     }
 
-    /** Waiting approval cards for this chat. A missing list is an older computer: no cards. */
-    suspend fun messages(chat: String): Outcome<ChatUpdate> {
+    /** Every page includes approvals, so the same read can recover clipped replies. */
+    suspend fun messages(chat: String, view: InspectResult? = null): Outcome<ChatUpdate> {
         if (!idIsSendable(chat)) return fail(ErrorCode.InvalidRequest, "Pick a chat from the list first.")
-        return when (val result = readRecord(buildJsonObject { put("kind", "messages"); put("chat", chat); put("limit", 1) })) {
+        val query = chatUpdateQuery(chat, view)
+        return when (val result = readRecord(query.toJson())) {
             is Outcome.Failed -> result
             is Outcome.Ok -> parseChatUpdate(chat, result.value)?.let(::ok)
                 ?: fail(ErrorCode.InvalidRequest, "Your computer sent an unreadable chat.")

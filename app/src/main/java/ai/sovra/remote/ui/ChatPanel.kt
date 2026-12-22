@@ -346,9 +346,7 @@ fun ChatPanel(
                             }
                             entry.activityCards.forEach { activity -> ChatActivityCard(activity) }
                             if (entry.text.isNotBlank()) {
-                                Box(Modifier.semantics(mergeDescendants = true) {
-                                    contentDescription = "${entry.speaker?.name ?: "Sovra"}: ${entry.text}"
-                                }) { Markdown(entry.text) }
+                                AssistantReply(entry.text, entry.speaker?.name ?: "Sovra")
                             }
                         }
                     }

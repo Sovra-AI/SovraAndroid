@@ -9,6 +9,7 @@ import ai.sovra.remote.data.Storage
 import ai.sovra.remote.protocol.Bounds
 import ai.sovra.remote.protocol.FakeDesktop
 import ai.sovra.remote.protocol.desktopAddress
+import android.content.ClipboardManager
 import androidx.activity.compose.setContent
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -21,6 +22,9 @@ import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
@@ -40,6 +44,8 @@ class HistoryNavigationMcpTest {
     fun opensRememberedHistoryAndShowsFailures() {
         assumeTrue(InstrumentationRegistry.getArguments().getString("history-mcp") == "true")
         val reviews = InstrumentationRegistry.getArguments().getString("reviews") == "true"
+        val references = InstrumentationRegistry.getArguments().getString("references") == "true"
+        val answer = "July 22 [1]. Check [2].\n\n**Document references**\n\n- [1] `adgm/policy.pdf` · lines 12–15\n- [2] `rules.md` · line 7"
         val adaptive = InstrumentationRegistry.getArguments().getString("adaptive-history") == "true"
         val research = InstrumentationRegistry.getArguments().getString("research") == "true"
         val activity = compose.activity
@@ -77,6 +83,26 @@ class HistoryNavigationMcpTest {
         val decisions = mutableListOf<String>()
         runBlocking(Dispatchers.Main) {
             showRows()
+            if (references) {
+                records("launch")
+                showRows("July 22 [1]. Check [2]…")
+                val article = desktop.elements.single { it.target == "reply" }
+                desktop.replace(article, article.copy(messageId = "cited-answer", chatMessageIndex = 7))
+                desktop.onRead = { query ->
+                    if (query["kind"]?.jsonPrimitive?.content == "messages" && query["before"]?.jsonPrimitive?.content == "8") {
+                        buildJsonObject {
+                            put("chat", "launch")
+                            put("messages", buildJsonArray {
+                                add(buildJsonObject {
+                                    put("from", "sovra")
+                                    put("id", "cited-answer")
+                                    put("text", answer)
+                                })
+                            })
+                        }
+                    } else desktop.records?.get(query["kind"]?.jsonPrimitive?.content)?.jsonObject
+                }
+            }
             if (reviews) {
                 records("launch")
                 desktop.element("new", "Start a fresh conversation", "Button", 20.0)
@@ -126,12 +152,23 @@ class HistoryNavigationMcpTest {
         try {
             compose.runOnUiThread {
                 activity.setContent {
-                    SovraTheme(Appearance.Light) {
-                        RemoteScreen(store, onSettings = {}, onUnpaired = {}, startTab = if (adaptive || reviews) Tab.Chat else Tab.Chats)
+                    SovraTheme(if (references && activity.resources.configuration.fontScale > 1f) Appearance.Dark else Appearance.Light) {
+                        RemoteScreen(store, onSettings = {}, onUnpaired = {}, startTab = if (adaptive || reviews || references) Tab.Chat else Tab.Chats)
                     }
                 }
             }
             compose.waitUntil(15_000) { store.state.value.snapshot != null }
+            if (references) {
+                signal("ready")
+                waitFor("finished")
+                compose.runOnUiThread {
+                    val clipboard = checkNotNull(context.getSystemService(ClipboardManager::class.java))
+                    assertEquals(answer, clipboard.primaryClip?.getItemAt(0)?.text?.toString())
+                    assertTrue(clipboard.primaryClipDescription?.extras?.getBoolean("android.content.extra.IS_SENSITIVE") == true)
+                }
+                assertTrue("Copy stays on the phone", desktop.delivered.isEmpty())
+                return
+            }
             if (reviews) {
                 signal("ready")
                 waitFor("finished")

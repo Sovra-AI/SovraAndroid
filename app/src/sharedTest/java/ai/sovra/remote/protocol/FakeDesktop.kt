@@ -113,6 +113,8 @@ class FakeDesktop {
     private fun elementJson(element: UiElement) = buildJsonObject {
         put("target", element.target)
         element.label?.let { put("label", it) }
+        element.messageId?.let { put("message_id", it) }
+        element.chatMessageIndex?.let { put("chat_message_index", it) }
         element.role?.let { put("role", it) }
         put("visible", element.visible)
         put("disabled", element.disabled)

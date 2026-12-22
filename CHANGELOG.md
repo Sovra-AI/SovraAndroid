@@ -8,6 +8,10 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ## [Unreleased]
 
+### Added
+
+- In project Chat replies, match each number to the document and lines under **Document references**. **Copy answer and references** keeps them together, even when the computer shows only part of a long reply.
+
 ## [0.20.0] - 2026-12-21
 
 ### Added

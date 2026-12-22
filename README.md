@@ -85,11 +85,20 @@ same Wi-Fi or over mobile data, end-to-end encrypted.
   is closed. On wide screens, history sits beside the conversation; it yields as
   the window narrows or text grows. Older computers use the sidebar-based list.
 - **Skills** shows what each skill does. Pick a chat skill to see help and example messages, or tap **Help and examples** beside a workspace. You can also type the skill name in Chat or use `/help groups` or `/groups help`. Tap **Help** beside a selected skill to reopen its guide. Typing a name for help leaves Send off until you choose an example or start a new message. Opening help preserves an unfinished message. Clear that message before filling an example. Update Sovra on the computer if group names or examples are missing.
-- **More:** every other part of Sovra (Team, Schedules, Models, Settings…) and the pages a
+- **More:** every other part of Sovra (Projects, Schedules, Models, Settings…) and the pages a
   `/` command opens, such as `/help`, rebuilt as phone screens: text, buttons as rows,
   switches as switches, and a typing bar for text boxes. No pictures of the computer.
 
 Chat shows team progress, helper names, and research or work steps as they update on a compatible computer.
+
+To check a project document, first link the folder and open the project's conversation on
+the computer. In the same conversation on your phone, ask “What is the deadline in the linked documents?”
+When the computer supplies references, match a number such as `[1]` to the filename and
+lines under **Document references**. The names identify the source without opening the file
+or granting the phone access to a folder. If you see a note asking you to check the passages,
+the reply didn’t specify which passages support each claim. **Copy answer and references** copies the complete
+reply to the phone’s clipboard, including the references. If the reply ends in an ellipsis
+and the references are missing, pull down to refresh or check the conversation on your computer.
 
 Pull down on Chat, Code, Chats, Skills, More, or the connection page to ask the computer
 for a new view. Settings, the tour, pairing, and an open workspace do not, because a pull

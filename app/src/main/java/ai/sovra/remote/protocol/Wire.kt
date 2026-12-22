@@ -237,6 +237,7 @@ data class UiElement(
     val composerAction: String? = null,
     val attachments: List<ChatAttachment> = emptyList(),
     val messageId: String? = null,
+    val chatMessageIndex: Int? = null,
     val activityCards: List<ActivityCard> = emptyList(),
     val speaker: ChatSpeaker? = null,
 )
@@ -276,6 +277,7 @@ fun parseInspect(value: JsonElement): InspectResult? {
         UiElement(
             attachments = chatAttachments(element["attachments"]),
             messageId = element.string("message_id"),
+            chatMessageIndex = element.int("chat_message_index")?.takeIf { it in 0 until Int.MAX_VALUE },
             activityCards = chatActivityCards(element["activity_cards"]),
             speaker = chatSpeaker(element["speaker"]),
             composerAction = element.string("composer_action"),

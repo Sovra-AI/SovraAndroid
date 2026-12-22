@@ -129,3 +129,8 @@ in the Chat tab’s compact sidebar and checks that selection reveals the conver
 
 `HistoryNavigationMcpTest`, driven by `scripts/test-history.py`, verifies Android history
 through Development MCP against a fake computer, including visible failure recovery.
+
+`DocumentReferencesTest` checks inline numbers, paths and line ranges, the caution about
+passages supplied to the AI, malformed or partial replies and matching an excerpt to its
+full record in the correct chat. Run the [document reference check](development-mcp.md#reproduce-history-navigation-without-personal-data)
+for the accessible labels and clipboard on a phone.

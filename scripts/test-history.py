@@ -19,10 +19,13 @@ ROOT = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser()
 parser.add_argument("--research", action="store_true", help="Follow team updates across repeated outages with an unsent draft")
 parser.add_argument("--reviews", action="store_true", help="Check a report and review a draft against a fake desktop")
+parser.add_argument("--references", action="store_true", help="Read and copy a cited answer at 320 dp, dark theme at 200%%")
 parser.add_argument("--compact", action="store_true", help="Retap the active Chat tab at 320 dp with --reviews")
 parser.add_argument("--tablet", action="store_true", help="Exercise history beside Chat and resize the real window")
 parser.add_argument("--font-scale", type=float, choices=[1.0, 2.0], default=1.0)
 args = parser.parse_args()
+if args.references and (args.tablet or args.reviews or args.research):
+    parser.error("--references runs by itself on a phone")
 if args.compact and (not args.reviews or args.tablet):
     parser.error("--compact requires --reviews on a phone")
 OUT = ROOT / "build" / "history-mcp" / secrets.token_hex(6)
@@ -169,7 +172,7 @@ try:
     adb("shell", "settings", "put", "system", "font_scale", str(args.font_scale))
     adb("shell", "settings", "put", "secure", "show_ime_with_hard_keyboard", "1")
     # Changing density after the test host starts recreates the Activity.
-    if args.compact:
+    if args.compact or args.references:
         adb("shell", "wm", "density", "320")
         adb("shell", "wm", "size", "640x1600")
     if args.tablet:
@@ -188,8 +191,28 @@ try:
     bridge.save_state(device, token, port)
     with (OUT / "test.log").open("w") as log:
         process = subprocess.Popen([ADB, "-s", SERIAL, "shell", "am", "instrument", "-w", "-e", "history-mcp", "true",
-                                    "-e", "reviews", str(args.reviews).lower(), "-e", "adaptive-history", str(args.tablet).lower(), "-e", "research", str(args.research).lower(), "-e", "class", "ai.sovra.remote.ui.HistoryNavigationMcpTest", f"{bridge.PACKAGE}.test/androidx.test.runner.AndroidJUnitRunner"], stdout=log, stderr=subprocess.STDOUT)
+                                    "-e", "references", str(args.references).lower(), "-e", "reviews", str(args.reviews).lower(), "-e", "adaptive-history", str(args.tablet).lower(), "-e", "research", str(args.research).lower(), "-e", "class", "ai.sovra.remote.ui.HistoryNavigationMcpTest", f"{bridge.PACKAGE}.test/androidx.test.runner.AndroidJUnitRunner"], stdout=log, stderr=subprocess.STDOUT)
         wait(lambda: marker("ready"), "History fixture did not become ready", 90)
+        if args.references:
+            copy = "Copy answer and references"
+            wait(lambda: visible(copy) or visible("Document references"), "No cited reply")
+            if not visible("July 22 [1]. Check [2]."):
+                mcp("sovra_scroll", {"lines": 12})
+            wait(lambda: visible("July 22 [1]. Check [2].") and visible("Document references"), "Missing inline markers or heading")
+            snapshot("answer")
+            for label in ("Reference 1, adgm/policy.pdf, lines 12–15", "Reference 2, rules.md, line 7", copy):
+                if not visible(label):
+                    mcp("sovra_scroll", {"lines": -3})
+                wait(lambda: visible(label), f"Missing {label}")
+            snapshot("references")
+            wait(lambda: click(copy), "Cannot copy answer with references")
+            wait(lambda: visible("Copied"), "Copy did not complete")
+            signal("finished")
+            process.wait(timeout=90)
+            if process.returncode != 0 or "OK (1 test)" not in (OUT / "test.log").read_text():
+                raise AssertionError(f"Native clipboard assertions failed; see {OUT / 'test.log'}")
+            print(f"Cited reply, accessible rows and copy passed with fake transport. Evidence: {OUT}")
+            raise SystemExit(0)
         if args.reviews:
             wait(lambda: visible("Report with sources"), "Saved report missing")
             wait(lambda: click("Expired drafts (1)"), "Expired draft list missing")
