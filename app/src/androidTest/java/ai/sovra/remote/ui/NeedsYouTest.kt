@@ -29,6 +29,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -296,6 +297,50 @@ class NeedsYouTest {
         }
         compose.waitUntil(15_000) { notifier.allowed && store.state.value.preferences.keepConnected }
         compose.waitUntil(15_000) { !shown("Turn on notifications") }
+    }
+
+    @Test
+    fun reviewingChoicesSendsNoApproval() {
+        val clicks = CopyOnWriteArrayList<String>()
+        fun show(name: String) {
+            desktop.show(CodeFixtures.observed(name))
+        }
+        show(CodeFixtures.APPROVAL)
+        desktop.onDeliver = { input ->
+            val label = desktop.elements.firstOrNull { it.target == input.target }?.label
+            if (input.action == "click" && label != null) {
+                clicks += label
+                when (label) {
+                    "More choices" -> show(CodeFixtures.APPROVAL_MORE)
+                    "Fewer choices" -> show(CodeFixtures.APPROVAL)
+                    "Decline" -> show(CodeFixtures.DONE)
+                }
+            }
+        }
+        open(Tab.Code)
+        appears("More choices")
+        assertFalse(shown("Always allow"))
+        val mcp = InstrumentationRegistry.getArguments().getString("approval-mcp") == "true"
+        val folder = File(context.filesDir, "history-mcp")
+        if (mcp) {
+            folder.mkdirs()
+            File(folder, "ready").writeText("")
+            compose.waitUntil(120_000) { File(folder, "finished").exists() }
+        } else {
+            // Actions stay pinned unless the full set needs to scroll.
+            fun choice(label: String) = compose.onNodeWithText(label).apply {
+                if (!isDisplayed()) performScrollTo()
+                assertIsDisplayed()
+            }
+            choice("More choices").performClick()
+            appears("Always allow")
+            choice("Allow all edits")
+            choice("Fewer choices").performClick()
+            appears("More choices")
+            choice("Don’t allow").performClick()
+        }
+        compose.waitUntil(15_000) { !shown("More choices") && !shown("Fewer choices") }
+        assertEquals(listOf("More choices", "Fewer choices", "Decline"), clicks.toList())
     }
 
     @Test

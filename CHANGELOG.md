@@ -8,6 +8,9 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ## [Unreleased]
 
+- **Review a coding step before deciding.** Open its exact details, then allow it once
+  or decline. **More choices** shows wider permissions with explanations when available.
+
 - **Switch projects on Agents.** Tap **All projects** to choose a folder and see only its agents. **New project** opens the computer’s folders. Code also lets you browse folders and check where a request will start. A new agent starts with the selected project, while a saved draft keeps its own choice.
 - See the branch, changed file count and whether an agent works in the project or its own copy. Tap the folder row for the full paths. **Bring into project** now asks you to confirm before changing the project.
 

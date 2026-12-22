@@ -66,7 +66,7 @@ internal fun linesToReveal(frame: UiElement, element: UiElement): Int {
  * so one that has scrolled partly out of its frame is brought wholly into it first:
  * otherwise the press could land on whatever is drawn over the rest of it.
  */
-suspend fun pressInCode(client: RemoteClient, element: ElementRef, review: CodeFolderReview? = null): Outcome<Unit> {
+suspend fun pressInCode(client: RemoteClient, element: ElementRef, review: CodeReview? = null): Outcome<Unit> {
     repeat(MAX_STEPS) {
         val view = client.inspect().orStop { return it }
         val target = resolveElement(element, view) ?: return gone()
@@ -148,10 +148,10 @@ private suspend fun fill(client: RemoteClient, box: UiElement, text: String): Ou
  * what to do instead), which opens a box under the card on the computer, type `text` into
  * it and send it with the box's own Send (Enter when Sovra shows none).
  */
-suspend fun replyInCode(client: RemoteClient, open: ElementRef, text: String): Outcome<Unit> {
+suspend fun replyInCode(client: RemoteClient, open: ElementRef, text: String, review: CodeEntry.Step? = null): Outcome<Unit> {
     val words = text.replace("\u0000", "").trim()
     if (words.isEmpty()) return fail(ErrorCode.InvalidRequest, "Write your answer first.")
-    pressInCode(client, open).orStop { return it }
+    pressInCode(client, open, review).orStop { return it }
     var reply: CodeReply? = null
     repeat(5) {
         reply = codeScreen(client.inspect().orStop { return it })?.conversation?.waiting?.reply

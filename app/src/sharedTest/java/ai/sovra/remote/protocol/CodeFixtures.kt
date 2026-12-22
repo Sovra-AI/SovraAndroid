@@ -13,6 +13,8 @@ object CodeFixtures {
     const val PROJECTS = "code-projects"
     const val WORKING = "code-working"
     const val APPROVAL = "code-approval"
+    const val APPROVAL_MORE = "code-approval-more"
+    const val APPROVAL_OLDER = "code-approval-older"
     const val QUESTION = "code-question"
     const val DONE = "code-done"
     const val FILES = "code-files"

@@ -48,6 +48,9 @@ same Wi-Fi or over mobile data, end-to-end encrypted.
   **New project** lets you browse or create a folder on the computer. If you have a request
   waiting, check the folder before tapping **Start here**. When the keyboard leaves little room,
   **Review request** reveals the approval without losing your unfinished message.
+  Use **Show details** to inspect the exact step. **Allow** approves one step.
+  **More choices** reveals any wider permissions the computer offers, with an explanation
+  of which future steps they cover. **Fewer choices** closes them without answering.
   Visual progress appears inside the Code conversation as a page or picture changes.
   Tap **Open website** to use a finished HTML app on your phone. A wide Code screen
   shows the result beside the conversation. You can also save a copy.

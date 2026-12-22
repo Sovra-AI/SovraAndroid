@@ -223,6 +223,15 @@ The phone's key is never replaced because it could not be read (the Keystore fai
 new phone to the computer, which would have to be paired again. A new one is made only when
 there is none, or when no computer is paired.
 
+### Reviewing a step in Code
+
+The Code approval card mirrors the computer’s visible choices. **Show details** and
+**Hide details** open or close the exact step on the computer. **More choices** and
+**Fewer choices** reveal or hide the additional permissions and the option to suggest a
+different step. Each control uses the button from the inspection. Opening it sends no
+answer. A computer without those toggles may already show all choices. The separate
+**Agents** list still offers one-time approval or refusal only.
+
 ### Switching projects on Agents
 
 **All projects** opens the list of projects returned by the computer. Choosing a folder filters

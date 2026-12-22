@@ -179,7 +179,7 @@ sealed interface CodeEntry {
         /** Why it asks, was refused or failed. */
         val note: String?,
         val output: String?,
-        val change: CodeChange?,
+        val changes: List<CodeChange>,
         /** Allow, Always allow, Allow all edits, Decline: only while it waits for you. */
         val answers: List<CodeAnswer>,
         val question: CodeQuestion?,
@@ -187,8 +187,26 @@ sealed interface CodeEntry {
         val instead: UiElement? = null,
         /** The box open under this step's card, if any. */
         val reply: CodeReply? = null,
-    ) : CodeEntry {
+        /** Disclosure controls never approve a step. Older computers show all options at once. */
+        val details: CodeAnswer? = null,
+        val moreChoices: UiElement? = null,
+    ) : CodeEntry, CodeReview {
+        // Several steps can reuse "Allow all edits". Recheck the card, including its
+        // file changes, on the fresh inspection used for every click and stale retry.
+        override fun matches(snapshot: InspectResult, button: UiElement, label: String?): Boolean {
+            val current = codeScreen(snapshot)?.conversation?.waiting ?: return false
+            if (button.label != label || current.id != id || current.element.label != element.label ||
+                current.note != note || current.changes != changes || current.output != output
+            ) return false
+            val question = current.question
+            return current.answers.any { it.element == button } || current.details?.element == button ||
+                current.moreChoices == button || current.instead == button ||
+                question?.options?.any { it.element == button } == true || question?.skip == button ||
+                question?.own == button || question?.sendAnswers == button
+        }
+
         override val id get() = element.target
+        val change get() = changes.firstOrNull()
         val waiting get() = state == ASKING || answers.isNotEmpty() || question != null
         val running get() = state.startsWith("Running")
         val failed get() = state == "Didn't work" || state == "Blocked" || state == "Declined"
@@ -303,9 +321,13 @@ data class CodeStart(
     val review: CodeFolderReview? = null,
 )
 
-data class CodeFolderReview(val folder: String, val request: String?, val create: UiElement, val cancel: UiElement) {
+sealed interface CodeReview {
+    fun matches(snapshot: InspectResult, button: UiElement, label: String?): Boolean
+}
+
+data class CodeFolderReview(val folder: String, val request: String?, val create: UiElement, val cancel: UiElement) : CodeReview {
     /** An identical button can belong to an entirely different folder after a refresh. */
-    fun matches(snapshot: InspectResult, button: UiElement, label: String?): Boolean {
+    override fun matches(snapshot: InspectResult, button: UiElement, label: String?): Boolean {
         val current = codeScreen(snapshot)?.start?.review ?: return false
         return current.folder == folder && current.request == request && button.label == label &&
             (button == current.create || button == current.cancel)
@@ -504,14 +526,19 @@ private fun conversation(area: UiElement, all: List<UiElement>): CodeConversatio
             "ListItem" -> {
                 close()
                 val (what, state) = splitState(name)
-                val next = CodeEntry.Step(element, what, state, element.expanded, null, null, null, null, emptyList(), null)
+                val next = CodeEntry.Step(element, what, state, element.expanded, null, null, null, emptyList(), emptyList(), null)
                 entries += next
                 step = next
             }
             "Terminal" -> if (ofStep) update { it.copy(output = element.label?.trimEnd()) }
-            "Figure" -> if (ofStep) update { it.copy(change = parseChange(element.label.orEmpty())) }
+            "Figure" -> if (ofStep) parseChange(element.label.orEmpty())?.let { change ->
+                update { it.copy(changes = it.changes + change) }
+            }
             "Legend" -> if (ofStep) asked = name
-            "Note" -> if (ofStep && !name.startsWith("Visual preview · step ")) update { it.copy(note = name) } else { close(); entries += CodeEntry.Note(element.target, name, false) }
+            "Note" -> if (ofStep && !name.startsWith("Visual preview · step ")) {
+                // An expanded step can have a reason, the exact request and extra warnings.
+                update { it.copy(note = listOfNotNull(it.note, name).joinToString("\n")) }
+            } else { close(); entries += CodeEntry.Note(element.target, name, false) }
             "Alert" -> { close(); entries += CodeEntry.Note(element.target, name, true) }
             "TextInput", "MultilineTextInput" -> if (ofStep) update { it.copy(reply = CodeReply(element, null, null)) }
             "Button" -> if (name != REWIND && ofStep && element.disabled != true) {
@@ -524,6 +551,9 @@ private fun conversation(area: UiElement, all: List<UiElement>): CodeConversatio
                     name == INSTEAD -> update { it.copy(instead = element) }
                     name.startsWith(ALWAYS) -> update { it.copy(answers = it.answers + CodeAnswer("Always allow", element)) }
                     asked != null -> options += CodeAnswer(name, element)
+                    name == "More choices" || name == "Fewer choices" -> update { it.copy(moreChoices = element) }
+                    name == "Show the exact step it asks to take" -> update { it.copy(details = CodeAnswer("Show details", element)) }
+                    name == "Hide the exact step" -> update { it.copy(details = CodeAnswer("Hide details", element)) }
                     name.startsWith("Allow: ") -> update { it.copy(answers = it.answers + CodeAnswer("Allow", element)) }
                     name == "Allow all edits" || name == "Decline" -> update { it.copy(answers = it.answers + CodeAnswer(name, element)) }
                 }

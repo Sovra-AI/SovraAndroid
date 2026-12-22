@@ -451,8 +451,9 @@ private fun Talk(store: RemoteStore, code: CodeScreen, busy: Boolean, live: Bool
                 // What waits for you, or what the helper is doing now, is pinned here whatever the
                 // conversation is scrolled to.
                 if (waiting != null) {
-                    Asking(waiting, busy, if (reviewInComposer) 0.dp else limit, press,
-                        reply = { open, words -> store.launch { store.perform { replyInCode(it, open.ref(), words) } } },
+                    Asking(waiting, busy, if (reviewInComposer) 0.dp else limit,
+                        press = { button -> store.launch { store.perform { pressInCode(it, button.ref(), waiting) } } },
+                        reply = { open, words -> store.launch { store.perform { replyInCode(it, open.ref(), words, waiting) } } },
                         collapsed = reviewInComposer)
                 } else {
                     if (!tight) talk.working?.let { Working(it, compact = short) }
@@ -639,7 +640,7 @@ private fun StepRow(step: CodeEntry.Step, busy: Boolean, press: (UiElement) -> U
         if (!step.waiting && (step.note != null || change != null || output != null)) {
             Column(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(Space.small)) {
                 step.note?.let { SText(it, style = Type.caption, tone = if (step.refused) TextTone.Danger else TextTone.Secondary) }
-                change?.let { ChangeView(it) }
+                step.changes.forEach { ChangeView(it) }
                 output?.let { Output(it) }
             }
         }
@@ -785,7 +786,11 @@ private fun Asking(step: CodeEntry.Step, busy: Boolean, limit: Dp, press: (UiEle
                 SText("The helper is waiting for your OK", Modifier.semantics { heading() }, style = Type.label, tone = TextTone.Warning)
                 SText(step.what, style = Mono)
                 step.note?.let { SText(it, style = Type.caption, tone = if (step.refused) TextTone.Danger else TextTone.Secondary) }
-                step.change?.let { ChangeView(it, tall = true) }
+                step.details?.let { toggle ->
+                    SButton(toggle.label, { press(toggle.element) }, variant = ButtonVariant.Ghost, compact = true, enabled = !busy,
+                        says = toggle.element.label)
+                }
+                step.changes.forEach { ChangeView(it, tall = true) }
                 step.output?.takeIf { it.isNotBlank() && step.change == null }?.let { Output(it) }
             }
         }
@@ -811,19 +816,26 @@ private fun Asking(step: CodeEntry.Step, busy: Boolean, limit: Dp, press: (UiEle
                     question.own?.let { own -> SButton("Type your own answer", { writing = own }, variant = ButtonVariant.Ghost, enabled = !busy) }
                     question.skip?.let { skip -> SButton("Skip", { press(skip) }, variant = ButtonVariant.Ghost, enabled = !busy, hint = "Skip this question") }
                 } else {
-                    step.answers.forEach { answer ->
+                    step.answers.filter { it.label == "Allow" || it.label == "Decline" }.forEach { answer ->
+                        val allow = answer.label == "Allow"
                         SButton(
-                            answer.label, { press(answer.element) }, enabled = !busy,
-                            variant = when (answer.label) {
-                                "Allow" -> ButtonVariant.Primary
-                                "Decline" -> ButtonVariant.Ghost
-                                else -> ButtonVariant.Secondary
-                            },
-                            hint = when (answer.label) {
-                                "Always allow" -> "Allow it, and don't ask again for this kind of step in this project"
-                                else -> "${answer.label}: ${step.what}"
-                            },
+                            if (allow) "Allow" else "Don’t allow", { press(answer.element) }, enabled = !busy,
+                            variant = if (allow) ButtonVariant.Primary else ButtonVariant.Ghost,
+                            hint = if (allow) "Allow this step once" else "Refuse this step",
                         )
+                    }
+                    step.moreChoices?.let { toggle ->
+                        SButton(toggle.label.orEmpty(), { press(toggle) }, variant = ButtonVariant.Ghost, compact = true, enabled = !busy)
+                    }
+                    step.answers.filter { it.label == "Always allow" || it.label == "Allow all edits" }.forEach { answer ->
+                        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.compact)) {
+                            SButton(answer.label, { press(answer.element) }, enabled = !busy)
+                            SText(
+                                if (answer.label == "Always allow") "Allow this kind of step in this project without asking again."
+                                else "Let this agent change files without asking. It will still ask about commands.",
+                                style = Type.caption, tone = TextTone.Secondary,
+                            )
+                        }
                     }
                     step.instead?.let { instead ->
                         SButton("Tell it what to do instead", { writing = instead }, variant = ButtonVariant.Ghost, enabled = !busy, hint = "Decline, and say what the helper should do")

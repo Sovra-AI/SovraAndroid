@@ -122,7 +122,7 @@ class AdaptiveLayoutTest {
         }
         val desktop = FakeDesktop().apply {
             paired = true
-            show(CodeFixtures.observed(CodeFixtures.APPROVAL))
+            show(CodeFixtures.observed(CodeFixtures.APPROVAL_MORE))
         }
         val storage = Storage(context)
         assertTrue(storage.saveDesktop(SavedDesktop(desktopAddress, "Layout test", 1)))

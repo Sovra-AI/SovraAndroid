@@ -91,6 +91,10 @@ switches projects, checks branch and worktree details, starts a form in the sele
 folder and checks cancellation before bringing in a copy. `NeedsYouTest` also opens
 the project from Code and checks a folder can be browsed before sending anything.
 
+`CodeTest` covers older approval controls, exact step details, multiple files and a
+reused permission button after a stale response. `NeedsYouTest` opens and closes
+**More choices** and checks that only the final refusal answers the request.
+
 Coding agents and notifications: `AgentsTest` (fixtures, request limits, refusals, a lost
 reply is never replayed, an older computer, one unreadable helper row, a kept helper that is no
 longer ready, a helper chosen by id, a project row without a name, the words both phones say,

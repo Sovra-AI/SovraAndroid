@@ -84,7 +84,9 @@ class CodeTest {
         assertEquals(CODE_PROJECT_SEARCH_LABEL, projects.search?.label)
         assertNull(projects.recent)
         assertNull(projects.archived)
-        assertNotNull(projects.close)
+        // The top-bar Projects button opens and closes the list.
+        assertNull(projects.close)
+        assertEquals("Projects", screen("code-projects").bar.projects?.label)
         // The way to the Start page, now that the top bar has no New project.
         assertEquals("Start something new", projects.startNew?.label)
         assertNull(screen("code-projects").bar.newProject)
@@ -130,16 +132,80 @@ class CodeTest {
         assertEquals("Ask first", composer.mode)
         assertEquals("Ask first. Choose how much the helper asks before it acts", composer.modeButton?.label)
         assertTrue(composer.modes.isEmpty())
-        assertEquals("the chat model · Think a little", composer.setup?.label)
-        assertEquals("Garden site", code.bar.project)
+        assertEquals("Same as chat · Think a little", composer.setup?.label)
+        assertEquals("garden-site", code.bar.project)
         assertEquals("Run", code.bar.run?.label)
         assertEquals(true, code.bar.run?.element?.disabled)
         assertNull(code.start)
     }
 
     @Test
+    fun desktopKeepsBroaderPermissionsBehindMoreChoices() {
+        val closed = checkNotNull(screen(CodeFixtures.APPROVAL).conversation?.waiting)
+        assertEquals(listOf("Allow", "Decline"), closed.answers.map { it.label })
+        assertEquals("More choices", closed.moreChoices?.label)
+        assertEquals("Hide details", closed.details?.label)
+        assertTrue(closed.note.orEmpty().contains("You chose Ask first, so it checks with you."))
+        assertEquals("src/app.js", closed.change?.path)
+        assertNull(closed.instead)
+        val expanded = checkNotNull(screen(CodeFixtures.APPROVAL_MORE).conversation?.waiting)
+        assertEquals(setOf("Allow", "Decline", "Always allow", "Allow all edits"), expanded.answers.map { it.label }.toSet())
+        assertEquals("Tell it what to do instead", expanded.instead?.label)
+        assertEquals("Fewer choices", expanded.moreChoices?.label)
+    }
+
+    @Test
+    fun readsApprovalChoicesAndDetailsWithoutTreatingThemAsAnswers() = runTest {
+        val desktop = FakeDesktop()
+        desktop.elements += listOf(
+            box("root", CODE_WORKSPACE, "Group", 256.0, 34.0, 1024.0, 760.0),
+            box("log", CODE_CONVERSATION, "Log", 256.0, 87.0, 1024.0, 600.0),
+            box("step", "Edit src/app.js · Waiting for you", "ListItem", 300.0, 120.0, 900.0, 40.0),
+            box("reason", "You chose Ask first.", "Note", 320.0, 170.0, 440.0, 22.0),
+            box("show", "Show the exact step it asks to take", "Button", 320.0, 210.0, 120.0, 36.0),
+            box("allow", "Allow: Edit src/app.js", "Button", 320.0, 300.0, 80.0, 36.0),
+            box("decline", "Decline", "Button", 410.0, 300.0, 80.0, 36.0),
+            box("more", "More choices", "Button", 540.0, 300.0, 110.0, 36.0),
+        )
+        val client = desktop.client()
+        fun step() = checkNotNull(codeScreen(desktop.snapshot())?.conversation?.waiting)
+        assertEquals(listOf("Allow", "Decline"), step().answers.map { it.label })
+        assertNull(step().instead)
+        assertTrue(pressInCode(client, checkNotNull(step().details).element.ref()) is Outcome.Ok)
+        assertTrue(pressInCode(client, checkNotNull(step().moreChoices).ref()) is Outcome.Ok)
+        assertEquals(listOf(Input("click", "show"), Input("click", "more")), desktop.delivered)
+        desktop.elements += box("exact", "Edit src/app.js", "Note", 320.0, 256.0, 450.0, 30.0)
+        assertEquals("You chose Ask first.\nEdit src/app.js", step().note)
+        desktop.elements += box("one", "Changes to a.js\n+ added", "Figure", 320.0, 350.0, 450.0, 30.0)
+        desktop.elements += box("two", "Changes to b.js\n− removed", "Figure", 320.0, 390.0, 450.0, 30.0)
+        assertEquals(listOf("a.js", "b.js"), step().changes.map { it.path })
+    }
+
+    @Test
+    fun aReusedApprovalButtonCannotAuthorizeAnotherStepOnRetry() = runTest {
+        val desktop = FakeDesktop()
+        val step = box("step", "Edit src/app.js · Waiting for you", "ListItem", 300.0, 120.0, 900.0, 40.0)
+        val button = box("all", "Allow all edits", "Button", 320.0, 300.0, 150.0, 36.0)
+        desktop.elements += listOf(
+            box("root", CODE_WORKSPACE, "Group", 256.0, 34.0, 1024.0, 760.0),
+            box("log", CODE_CONVERSATION, "Log", 256.0, 87.0, 1024.0, 600.0),
+            step, button,
+        )
+        val reviewed = checkNotNull(codeScreen(desktop.snapshot())?.conversation?.waiting)
+        desktop.churn = 1
+        desktop.replyDelayMs = {
+            if (desktop.requests.last() == "control:click") desktop.replace(step, step.copy(target = "another-step"))
+            0L
+        }
+        val result = pressInCode(desktop.client(), button.ref(), reviewed)
+        assertTrue(result is Outcome.Failed && result.code == ErrorCode.StaleObservation)
+        assertEquals(1, desktop.requests.count { it == "control:click" })
+        assertTrue(desktop.delivered.isEmpty())
+    }
+
+    @Test
     fun readsAStepThatWaitsForAnAnswer() {
-        val talk = checkNotNull(screen("code-approval").conversation)
+        val talk = checkNotNull(screen(CodeFixtures.APPROVAL_OLDER).conversation)
         val step = checkNotNull(talk.waiting)
         assertEquals("Edit src/app.js", step.what)
         assertEquals("Waiting for you", step.state)
@@ -263,7 +329,7 @@ class CodeTest {
         assertNull(files.composer)
         assertEquals(listOf("src", "README.md", "package.json"), checkNotNull(files.files).rows.map { it.name })
         assertEquals("Close", files.files?.close?.label)
-        assertEquals("Garden site", files.bar.project)
+        assertEquals("garden-site", files.bar.project)
     }
 
     @Test
@@ -884,7 +950,7 @@ class CodeTest {
     @Test
     fun aStepSovraRefusedKeepsItsReasonAndIsMarkedRefused() {
         val element = box("s1", "Run dd", "ListItem", 0.0, 0.0, 100.0, 20.0)
-        fun step(state: String, note: String?) = CodeEntry.Step(element, "dd if=/dev/zero of=/dev/sda", state, null, null, note, null, null, emptyList(), null)
+        fun step(state: String, note: String?) = CodeEntry.Step(element, "dd if=/dev/zero of=/dev/sda", state, null, null, note, null, emptyList(), emptyList(), null)
         val blocked = step("Blocked", "Not allowed: this would erase a disk.")
         assertTrue(blocked.failed)
         assertTrue(blocked.refused)

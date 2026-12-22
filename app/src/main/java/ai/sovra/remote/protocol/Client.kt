@@ -47,7 +47,7 @@ data class ElementRef(val target: String, val label: String?, val role: String?)
 fun UiElement.ref() = ElementRef(target, label, role)
 
 sealed interface Intent {
-    data class Click(val element: ElementRef, val review: CodeFolderReview? = null) : Intent
+    data class Click(val element: ElementRef, val review: CodeReview? = null) : Intent
     data class Scroll(val element: ElementRef, val lines: Int) : Intent
     data class ChoosePictureModel(val chat: String) : Intent
     class AttachPhoto(val chat: String, val jpeg: String) : Intent
