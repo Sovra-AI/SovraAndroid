@@ -72,6 +72,49 @@ class AgentsTest {
     private val board = parseAgents(json(fixture("agents-response.json")))!!
     private fun card(id: String) = board.agents.single { it.id == id }
 
+    @Test
+    fun projectsUseTheOriginalFolderEvenInAWorktreeAndNeverGuessBetweenNames() {
+        val shop = AgentProject("/one/shop", "shop", true)
+        val other = AgentProject("/two/shop", "shop", false)
+        val card = card("login").copy(projectFolder = shop.folder, worktree = "/copies/login")
+        val old = card.copy(id = "legacy", projectFolder = null, worktree = null)
+        val board = board.copy(agents = listOf(card, old), projects = listOf(shop, other))
+        assertEquals(board.agents, board.agentsIn(null))
+        assertEquals(listOf(card), board.agentsIn(shop.folder))
+        assertTrue(board.agentsIn(other.folder).isEmpty())
+        assertTrue(board.agentsIn(card.worktree).isEmpty())
+        assertEquals(listOf(old), board.copy(projects = listOf(other)).agentsIn(other.folder))
+        assertEquals(shop.folder, board.projectLabel(shop))
+        assertEquals("shop", board.copy(projects = listOf(shop)).projectLabel(shop))
+    }
+
+    @Test
+    fun projectAndCopyPathsSurviveTheWireIndependently() {
+        val reply = json("""{"agents":[{"id":"a","state":"working","since_ms":1,"label":"Working","title":"Add search",
+            "project":"shop","project_folder":"/two/shop","worktree":"/copies/add search","own_copy":true,"branch":"feature/search"}],
+            "total":1,"working":1,"needs_you":0}""")
+        val card = parseAgents(reply)!!.agents.single()
+        assertEquals("/two/shop", card.projectFolder)
+        assertEquals("/copies/add search", card.worktree)
+        assertEquals("feature/search", card.branch)
+    }
+
+    @Test
+    fun theChosenProjectNeverMovesADraftOrGivesAnIndependentWorktreeCopyActions() {
+        val center = AgentCenter()
+        center.edit { it.copy(project = "/shop", text = "Make the basket clearer") }
+        center.message("login", "Keep this")
+        center.showProject("/new")
+        assertEquals("/shop", center.drafts.value.form.project)
+        assertEquals("Keep this", center.drafts.value.messages["login"])
+        assertEquals("/new", center.drafts.value.project)
+        center.reset()
+        assertNull(center.drafts.value.project)
+        assertFalse(copyActions(card("deploy").copy(worktree = "/external")).bringIn)
+        assertEquals("/home/me/shop", card("login").projectFolder)
+        assertEquals("/trees/login", card("login").worktree)
+    }
+
     private fun desktop() = FakeDesktop().also {
         it.onRead = { query ->
             when (query.textField("kind")) {

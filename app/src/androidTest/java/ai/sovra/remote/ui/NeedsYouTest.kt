@@ -6,6 +6,7 @@ import ai.sovra.remote.data.RemoteStore
 import ai.sovra.remote.data.SavedDesktop
 import ai.sovra.remote.data.Storage
 import ai.sovra.remote.notify.PhoneNotifier
+import ai.sovra.remote.protocol.CodeFixtures
 import ai.sovra.remote.protocol.FakeDesktop
 import ai.sovra.remote.protocol.desktopAddress
 import android.content.Context
@@ -295,6 +296,34 @@ class NeedsYouTest {
         }
         compose.waitUntil(15_000) { notifier.allowed && store.state.value.preferences.keepConnected }
         compose.waitUntil(15_000) { !shown("Turn on notifications") }
+    }
+
+    @Test
+    fun codeShowsTheAgentsOfTheChosenFolder() {
+        desktop.show(CodeFixtures.observed(CodeFixtures.PROJECTS))
+        open(Tab.Code)
+        appears("Choose one of your projects")
+        compose.onNodeWithText("Choose one of your projects").performScrollTo().performClick()
+        appears("code")
+        compose.onNodeWithText("code").performClick()
+        appears("No agents here yet")
+        assertTrue(asked.isEmpty())
+        assertEquals("/home/me/code", store.agents.drafts.value.project)
+    }
+
+    @Test
+    fun codeStagesTheBrowsedPathBeforeStarting() {
+        desktop.show(CodeFixtures.observed(CodeFixtures.START_REQUEST))
+        open(Tab.Code)
+        appears("Choose another folder…")
+        compose.onNodeWithText("Choose another folder…").performScrollTo().performClick()
+        appears("shop")
+        compose.onNodeWithText("shop").performClick()
+        appears("There are no folders in here.")
+        compose.onNodeWithText("Open this folder").performClick()
+        appears("It will be saved in /home/me/shop")
+        assertTrue(asked.isEmpty())
+        assertTrue(desktop.delivered.isEmpty())
     }
 
     @Test

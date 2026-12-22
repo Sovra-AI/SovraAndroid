@@ -74,14 +74,16 @@ class CodeTest {
     @Test
     fun readsTheProjects() {
         val projects = checkNotNull(screen("code-projects").projects)
-        assertEquals(listOf("Garden site", "Recipe box"), projects.rows.map { it.title })
+        assertTrue(projects.separateProjects)
+        // Resume controls are agents within the selected project.
+        assertEquals(listOf("Garden site"), projects.rows.map { it.title })
         assertTrue(projects.rows.none { it.archived || it.working })
         // Nothing is open while Sovra asks where the new project goes.
         assertTrue(projects.rows.none { it.open })
         assertEquals("Remove Garden site from the list", projects.rows.first().remove?.label)
         assertEquals(CODE_PROJECT_SEARCH_LABEL, projects.search?.label)
-        assertEquals(true, projects.recent?.chosen)
-        assertEquals(false, projects.archived?.chosen)
+        assertNull(projects.recent)
+        assertNull(projects.archived)
         assertNotNull(projects.close)
         // The way to the Start page, now that the top bar has no New project.
         assertEquals("Start something new", projects.startNew?.label)
@@ -515,6 +517,28 @@ class CodeTest {
         assertTrue(result.toString(), result is Outcome.Ok)
         assertEquals(listOf("nav-code", "close", "draft"), desktop.delivered.filter { it.action == "click" }.map { it.target })
         assertEquals(Input("key", key = "enter"), desktop.delivered.last())
+    }
+
+    @Test
+    fun folderConsentOnlyAppliesToTheQuestionAndPathReviewed() = runTest {
+        val desktop = saving()
+        val alert = box("missing", "This folder doesn't exist. Create it? /code/new", "Alert", 430.0, 430.0, 540.0, 150.0)
+        val create = box("create", "Create the folder", "Button", 455.0, 510.0, 141.0, 32.0)
+        val cancel = box("cancel", "Cancel", "Button", 620.0, 510.0, 100.0, 32.0)
+        val path = box("full", "/code/new", "Note", 455.0, 465.0, 410.0, 18.0)
+        desktop.elements.addAll(listOf(alert, path, create, cancel))
+        val screen = codeScreen(desktop.snapshot())!!
+        val review = checkNotNull(screen.start?.review)
+        assertEquals("/code/new", review.folder)
+        assertNull(screen.problem)
+        desktop.replace(alert, alert.copy(label = "This folder doesn't exist. Create it? /code/different"))
+        desktop.replace(path, path.copy(label = "/code/different"))
+        val client = desktop.client()
+        assertTrue(pressInCode(client, create.ref(), review) is Outcome.Failed)
+        assertTrue(desktop.delivered.isEmpty())
+        val next = checkNotNull(codeScreen(desktop.snapshot())?.start?.review)
+        assertTrue(pressInCode(client, cancel.ref(), next) is Outcome.Ok)
+        assertEquals(listOf(Input("click", "cancel")), desktop.delivered)
     }
 
     @Test

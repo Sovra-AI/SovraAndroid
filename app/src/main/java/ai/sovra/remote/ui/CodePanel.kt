@@ -11,6 +11,10 @@
 package ai.sovra.remote.ui
 
 import ai.sovra.remote.data.RemoteStore
+import ai.sovra.remote.protocol.AgentRequest
+import ai.sovra.remote.protocol.Outcome
+import ai.sovra.remote.protocol.agentsIn
+import ai.sovra.remote.protocol.folderOf
 import ai.sovra.remote.protocol.SavedOutput
 import ai.sovra.remote.protocol.CodeAnswer
 import ai.sovra.remote.protocol.CodeChange
@@ -137,8 +141,13 @@ fun CodePanel(
     agent: String? = null,
     /** The open agent's own name, for More when the computer does not say it there. */
     agentTitle: String? = null,
+    onProjectAgents: ((String) -> Unit)? = null,
 ) {
     val state by store.state.collectAsState()
+    val agents by store.agents.state.collectAsState()
+    val board = agents.board
+    val currentAgent = board?.agents?.firstOrNull { it.id == snapshot.codeSession }
+    val projectFolder = currentAgent?.let { board.folderOf(it) }
     val code = remember(snapshot) { codeScreen(snapshot) }
     var pane by rememberSaveable { mutableStateOf(startPane) }
     val busy = !live || state.working
@@ -191,7 +200,7 @@ fun CodePanel(
             // Keep the draft and Stop reachable when a landscape keyboard fills most of the pane.
             if (showProjectBar && pane == CodePane.Talk && (code.conversation != null || code.start == null)) {
                 ProjectBar(
-                    project = code.bar.project,
+                    project = currentAgent?.project?.ifBlank { null } ?: code.bar.project,
                     canBrowse = code.bar.files != null,
                     canSet = code.bar.more != null,
                     disabled = busy,
@@ -234,7 +243,10 @@ fun CodePanel(
                         Talk(store, code, busy, live, press, snapshot.codeSession, previews, onProjects = { pane = CodePane.Projects })
                     }
                     CodePane.Projects -> Projects(
-                        store, code.projects, code.bar.project, busy, press,
+                        store, code.projects, currentAgent?.project?.ifBlank { null } ?: code.bar.project, busy, press,
+                        currentFolder = projectFolder,
+                        starting = code.start,
+                        onProjectAgents = onProjectAgents,
                         onBack = { pane = CodePane.Talk },
                         onOpen = { title ->
                             pane = CodePane.Talk
@@ -981,11 +993,15 @@ private fun Pill(icon: ImageVector, label: String, hint: String, enabled: Boolea
 @Composable
 private fun Start(store: RemoteStore, start: CodeStart, busy: Boolean, press: (UiElement) -> Unit, onProjects: () -> Unit) {
     var folder by rememberSaveable { mutableStateOf("") }
+    var browsing by rememberSaveable { mutableStateOf(false) }
     // What the box was last filled with from the computer: the folder Sovra suggests goes
     // in until the person types a place of their own, and never over their typing.
     var filled by rememberSaveable { mutableStateOf<String?>(null) }
     // A request from chat starts a new project: Sovra asks where to save it first.
     val saving = start.sends && start.folder != null
+    LaunchedEffect(start.review?.folder) {
+        start.review?.let { folder = it.folder; browsing = false }
+    }
     LaunchedEffect(start.suggested, saving) {
         val offered = start.suggested.takeIf { saving }
         if (offered != null && (folder.isBlank() || folder == filled)) {
@@ -993,13 +1009,18 @@ private fun Start(store: RemoteStore, start: CodeStart, busy: Boolean, press: (U
             filled = offered
         }
     }
+    // This is the paired folder browser. Opening a native picker on the desktop
+    // would leave the phone unable to see the choices or dismiss the window.
+    if (browsing && start.review == null) return FolderPicker(store, live = !busy, madeLater = true, onClose = { browsing = false }) {
+        folder = it.path
+        filled = null
+        browsing = false
+        null
+    }
     val open: () -> Unit = {
         val path = folder
         if (path.isNotBlank()) store.launch {
-            if (store.perform { openCodeFolder(it, path) }) {
-                folder = ""
-                filled = null
-            }
+            store.perform { openCodeFolder(it, path) }
         }
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Space.compact), verticalArrangement = Arrangement.spacedBy(Space.medium)) {
@@ -1021,15 +1042,28 @@ private fun Start(store: RemoteStore, start: CodeStart, busy: Boolean, press: (U
                 )
             }
         }
+        start.review?.let { review ->
+            fun answer(button: UiElement) {
+                store.launch { store.perform { pressInCode(it, button.ref(), review) } }
+            }
+            Card {
+                SText("This folder doesn’t exist. Create it?", style = Type.label)
+                SText(review.folder)
+                SButton("Create the folder", { answer(review.create) }, Modifier.fillMaxWidth(), variant = ButtonVariant.Primary, enabled = !busy && review.create.disabled != true)
+                SButton("Cancel", { answer(review.cancel) }, Modifier.fillMaxWidth(), enabled = !busy && review.cancel.disabled != true)
+            }
+            return@Column
+        }
         if (saving) {
             // The first thing asked, as on the computer: the folder, one press to start.
             Card {
                 SText("Folder for the new project", style = Type.label)
                 SText(
-                    "Your new project gets a folder of its own on your computer. Keep this one or type another place. Nothing is made until you start.",
+                    "Your new project gets a folder of its own on your computer. Keep this one or choose another place. Nothing is made until you start.",
                     style = Type.caption, tone = TextTone.Secondary,
                 )
                 SearchBox(folder, { folder = it }, "~/Projects/my-app", onSearch = open, icon = SovraIcons.Folder, clearLabel = "Clear the folder")
+                SButton("Choose another folder…", { browsing = true }, Modifier.fillMaxWidth(), enabled = !busy)
                 // The box shows one line; the end of a path is the new folder's name.
                 if (folder.isNotBlank()) SText("It will be saved in ${folder.trim()}", style = Type.caption, tone = TextTone.Secondary)
                 SButton("Start here", open, Modifier.fillMaxWidth(), variant = ButtonVariant.Primary, enabled = !busy && folder.isNotBlank())
@@ -1050,7 +1084,8 @@ private fun Start(store: RemoteStore, start: CodeStart, busy: Boolean, press: (U
         if (start.folder != null) {
             Card(subtle = true) {
                 SText("Or start in a folder", style = Type.label)
-                SText("Type where it is on your computer. A folder that does not exist yet is made for you.", style = Type.caption, tone = TextTone.Secondary)
+                SButton("Choose a folder…", { browsing = true }, Modifier.fillMaxWidth(), enabled = !busy)
+                SText("Browse your computer or type a folder path. Check the location before opening it.", style = Type.caption, tone = TextTone.Secondary)
                 SearchBox(folder, { folder = it }, "~/Projects/my-app", onSearch = open, icon = SovraIcons.Folder, clearLabel = "Clear the folder")
                 SButton("Open this folder", open, Modifier.fillMaxWidth(), enabled = !busy && folder.isNotBlank())
             }
@@ -1070,14 +1105,56 @@ private fun Projects(
     current: String?,
     busy: Boolean,
     press: (UiElement) -> Unit,
+    currentFolder: String?,
+    starting: CodeStart?,
+    onProjectAgents: ((String) -> Unit)?,
     onBack: () -> Unit,
     onOpen: (String) -> Unit,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
+    var browsing by rememberSaveable { mutableStateOf(false) }
+    val state by store.agents.state.collectAsState()
+    val board = state.board
+    val modern = projects?.separateProjects == true && board != null && onProjectAgents != null
+    if (browsing && onProjectAgents != null) return FolderPicker(store, live = !busy, madeLater = false, onClose = { browsing = false }) { chosen ->
+        when (val result = store.ask(AgentRequest.OpenProject(chosen.folder.path, chosen.newFolder))) {
+            is Outcome.Failed -> result.message
+            is Outcome.Ok -> {
+                browsing = false
+                onProjectAgents(chosen.path)
+                null
+            }
+        }
+    }
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
         PaneTitle("Your projects", "Back to the conversation", onBack, subtitle = current?.let { "Open now: $it" })
         if (projects == null) {
             Waiting("Getting your projects from your computer…", spinning = true)
+            return@Column
+        }
+        if (modern) {
+            // Use the board’s exact paths, including empty projects. A Resume button
+            // identifies an agent in the current project, never another repository.
+            val folders = board.projects.filter { it.name.contains(query, true) || it.folder.contains(query, true) }
+            if (board.projects.size > 5 || query.isNotEmpty()) SearchBox(query, { query = it }, "Find a project")
+            LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
+                if (folders.isEmpty()) item {
+                    SText(if (query.isNotEmpty()) "No matching projects" else "No projects yet", tone = TextTone.Secondary)
+                }
+                items(folders, key = { it.folder }) { project ->
+                    val count = board.agentsIn(project.folder).size
+                    ProjectOption(project.name, "${project.folder} · ${agentCount(count)}", project.folder == currentFolder) {
+                        onProjectAgents(project.folder)
+                    }
+                }
+                if (starting?.request != null && projects.rows.isNotEmpty()) {
+                    item { SText("Continue with an agent", style = Type.label) }
+                    items(projects.rows.filter { it.title.contains(query, true) }, key = { it.element.target }) { row ->
+                        ListRow(row.title, icon = SovraIcons.Team, enabled = !busy) { onOpen(row.title) }
+                    }
+                }
+            }
+            SButton("New project", { if (starting?.request != null) onBack() else browsing = true }, Modifier.fillMaxWidth(), enabled = !busy)
             return@Column
         }
         projects.search?.let { box ->
@@ -1109,7 +1186,7 @@ private fun Projects(
             }
         }
         projects.startNew?.let { fresh ->
-            SButton("Start something new", { onBack(); press(fresh) }, Modifier.fillMaxWidth(), enabled = !busy, hint = "Open another folder")
+            SButton("New project", { onBack(); press(fresh) }, Modifier.fillMaxWidth(), enabled = !busy, hint = "Open another folder")
         }
     }
 }

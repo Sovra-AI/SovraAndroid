@@ -66,7 +66,7 @@ internal fun linesToReveal(frame: UiElement, element: UiElement): Int {
  * so one that has scrolled partly out of its frame is brought wholly into it first:
  * otherwise the press could land on whatever is drawn over the rest of it.
  */
-suspend fun pressInCode(client: RemoteClient, element: ElementRef): Outcome<Unit> {
+suspend fun pressInCode(client: RemoteClient, element: ElementRef, review: CodeFolderReview? = null): Outcome<Unit> {
     repeat(MAX_STEPS) {
         val view = client.inspect().orStop { return it }
         val target = resolveElement(element, view) ?: return gone()
@@ -75,7 +75,8 @@ suspend fun pressInCode(client: RemoteClient, element: ElementRef): Outcome<Unit
         val lines = frame?.let { linesToReveal(it, target) } ?: 0
         if (lines == 0) {
             if (!target.visible) return fail(ErrorCode.InvalidRequest, "That is hidden on your computer right now.")
-            client.act(Intent.Click(target.ref())).orStop { return it }
+            if (review != null && target.label != element.label) return gone()
+            client.act(Intent.Click(target.ref(), review)).orStop { return it }
             return ok(Unit)
         }
         client.act(Intent.Scroll(frame!!.ref(), lines)).orStop { return it }
@@ -198,7 +199,7 @@ suspend fun openCodeProject(client: RemoteClient, title: String): Outcome<Unit> 
 }
 
 /**
- * Open the folder at `path` as a project (Sovra makes a folder that does not exist yet).
+ * Open the folder at `path` as a project. A missing folder can prompt for confirmation.
  * A request waiting on the Start page goes to it. When the folder box already holds
  * `path` (the folder Sovra suggested), Sovra's own "Start here" is pressed; otherwise
  * the folder is typed over what the box holds. Never Sovra's "Choose a folder…": it

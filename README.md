@@ -44,7 +44,9 @@ same Wi-Fi or over mobile data, end-to-end encrypted.
   you asked, what it wrote, and each step with the change or output behind it. Allow or
   decline a step, answer its questions, send the next request, **Stop** it, **Undo
   changes**, **Run** the project, read the files and what changed in them, and start in
-  one of your projects or a folder you name. When the keyboard leaves little room,
+  one of your projects. Tap the project at the top to see other folders and their agents.
+  **New project** lets you browse or create a folder on the computer. If you have a request
+  waiting, check the folder before tapping **Start here**. When the keyboard leaves little room,
   **Review request** reveals the approval without losing your unfinished message.
   Visual progress appears inside the Code conversation as a page or picture changes.
   Tap **Open website** to use a finished HTML app on your phone. A wide Code screen
@@ -56,15 +58,18 @@ same Wi-Fi or over mobile data, end-to-end encrypted.
   the model, how much it thinks and how much it asks, each a row you tap to change. A change
   made while the helper works says when it takes hold, right under its row. **Saving your
   work** says what changed since the last save and offers **Save a checkpoint…** and **Try
-  something separately…**. **Advanced** opens with one tap for everything else, and
+  an idea on a new branch…**. **Advanced** opens with one tap for everything else, and
   **Archive this agent** sits apart and says that its work is kept.
-- **Agents:** tap **Agents** at the top of any page to see every coding agent on the computer:
-  who needs you, what is working, what couldn't finish and what is finished. Allow or
+- **Agents:** tap **Agents** at the top of any page. Tap **All projects** or the current project
+  to switch folders. The list shows that folder’s agents and shared goals. **See all** brings
+  back requests in other projects. A fresh **New agent** form suggests the selected project.
+  Each card shows where the agent works, its branch and how many files changed when available.
+  Tap the folder row for the full project and worktree paths. Allow or
   decline a step, answer a question, send a message, stop one, or start another.
   A card keeps a line saying what you sent, and says what the agent is changing right now.
   It shows messages waiting for the agent, with **Send now**, and what the agent wrote with
   its formatting. An agent that couldn't finish says why first.
-  An agent working in its own copy of the project offers **Bring into project**, says what
+  An agent working in its own copy of the project asks you to confirm **Bring into project**, says what
   stands in the way and which files, and offers to fit its work to the project or update its
   copy. **Save these changes…** saves the project's unsaved changes only after you confirm
   the computer's own question, which lists every file.
@@ -73,8 +78,8 @@ same Wi-Fi or over mobile data, end-to-end encrypted.
   **New agent** says what is missing while **Start** is unavailable, and keeps what you wrote
   and chose when the computer cannot start the agent, with the computer's reason. What you
   wrote on Agents is still there when you leave the page and come back.
-  **Open a project** and **Choose a folder…** look through the folders on the computer, to open
-  one or make a new project in it. New agent also lists helpers that are not ready yet, and
+  Tap **New project** to browse the computer, then **Open this folder** or **New project here**.
+  **Choose a folder…** does the same inside **New agent**. New agent also lists helpers that are not ready yet, and
   says when a project cannot give agents their own copy yet.
 - **Sovra's window closed on the computer:** Sovra and its agents keep running there, and
   Agents and the bell keep working on the phone: allow a step, answer, message, stop or start

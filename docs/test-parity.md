@@ -84,6 +84,13 @@ in-memory desktop (`app/src/sharedTest/`, shared by unit and device tests) and s
 runs only with `adb shell am instrument -w -e gallery true …` and writes to
 `/sdcard/Android/data/ai.sovra.remote.native/files/gallery/`.
 
+Project switching has its own checks in `AgentsTest` for duplicate folder names,
+separate worktree paths, older computers and drafts. `CodeTest` checks that folder
+confirmation cannot approve a changed path. On an emulator, `WindowClosedAgentsTest`
+switches projects, checks branch and worktree details, starts a form in the selected
+folder and checks cancellation before bringing in a copy. `NeedsYouTest` also opens
+the project from Code and checks a folder can be browsed before sending anything.
+
 Coding agents and notifications: `AgentsTest` (fixtures, request limits, refusals, a lost
 reply is never replayed, an older computer, one unreadable helper row, a kept helper that is no
 longer ready, a helper chosen by id, a project row without a name, the words both phones say,

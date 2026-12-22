@@ -77,6 +77,10 @@ on in Settings (off by default), the connection stays open after the app is left
 reads only the notification list. An agent started from the phone asks before it changes
 anything, and the phone offers no way to allow a step permanently.
 
+The paired phone can read coding agents’ project and worktree paths. Switching between
+listed projects filters cards locally. **Bring into project** asks for confirmation on
+the phone before requesting that the computer apply changes from an agent’s copy.
+
 The paired phone reads the enabled skill catalogue, including help and example messages. Opening Groups help requests a summary of Sovra group names on that computer. The phone displays it in memory. This lookup does not send the question to a model or open a messaging account.
 
 Chat shares the photo you explicitly capture or select with the paired computer. The phone re-encodes it as a smaller JPEG without the original location metadata. Dictation uses the operating system’s speech recognition service, which may process audio online. The chat draft receives the recognized text.

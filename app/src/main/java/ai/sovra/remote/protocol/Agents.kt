@@ -44,7 +44,7 @@ sealed interface AgentRequest {
     /** Send the message waiting for this agent now, as Send now does on the computer. [message] is its `next` id. */
     data class SendWaiting(val agent: String, val message: Long) : AgentRequest
 
-    /** Bring an agent's work from its own copy into the project. No confirmation, as on the computer. */
+    /** Bring an agent's work from its own copy into the project. Only after local confirmation. */
     data class BringIn(val agent: String) : AgentRequest
 
     /** Ask the agent to fit its work to the project, or update its copy from it. */
@@ -218,6 +218,10 @@ data class AgentCard(
     val copyNote: CopyNote? = null,
     /** How much it thinks, in the computer's words ("Think hard"); null when it does not say. */
     val thinking: String? = null,
+    /** The original project, also for a separate copy. Older computers send only its name. */
+    val projectFolder: String? = null,
+    /** The agent's separate working folder, when the computer reports one. */
+    val worktree: String? = null,
 ) {
     /**
      * The one thing to say about it: what it is doing, or once it stops, what it said last.
@@ -314,6 +318,16 @@ data class AgentBoard(
     val helpersToSetUp: List<HelperToSetUp> = emptyList(),
 )
 
+/** Old boards only named the project. Ambiguous cards stay reachable in All projects. */
+fun AgentBoard.folderOf(agent: AgentCard): String? =
+    agent.projectFolder ?: projects.singleOrNull { it.name == agent.project }?.folder
+
+fun AgentBoard.agentsIn(folder: String?): List<AgentCard> =
+    if (folder == null) agents else agents.filter { folderOf(it) == folder }
+
+fun AgentBoard.projectLabel(project: AgentProject): String =
+    if (projects.any { it.name == project.name && it.folder != project.folder }) project.folder else project.name
+
 internal fun JsonObject.flag(key: String) = (get(key) as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull
 private fun JsonObject.rows(key: String): List<JsonObject>? = (get(key) as? JsonArray)?.map { it as? JsonObject ?: return null }
 
@@ -348,7 +362,9 @@ private fun parseCard(row: JsonObject): AgentCard? {
         model = row.textField("model")?.takeIf { it.isNotBlank() },
         title = row.textField("title") ?: return null,
         project = row.textField("project").orEmpty(),
-        branch = row.textField("branch"),
+        branch = row.textField("branch")?.takeIf(String::isNotBlank),
+        projectFolder = row.textField("project_folder")?.takeIf(::isFolderPath),
+        worktree = row.textField("worktree")?.takeIf(::isFolderPath),
         helper = row.textField("helper").orEmpty(),
         ownCopy = row.flag("own_copy") == true,
         state = AgentState.entries.firstOrNull { it.wire == state } ?: AgentState.Quiet,

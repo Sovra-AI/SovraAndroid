@@ -59,6 +59,9 @@ class AgentCenter(private val now: () -> Long = System::currentTimeMillis) {
         _drafts.update { settleDrafts(it, read.board, read.inbox, now()) }
     }
 
+    /** Local filter only. An unfinished request keeps its original project. */
+    fun showProject(folder: String?) = _drafts.update { it.copy(project = folder) }
+
     /** New agent was filled in. */
     fun edit(change: (NewAgentForm) -> NewAgentForm) = _drafts.update { it.copy(form = change(it.form)) }
 

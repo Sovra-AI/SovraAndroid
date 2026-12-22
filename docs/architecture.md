@@ -223,16 +223,37 @@ The phone's key is never replaced because it could not be read (the Keystore fai
 new phone to the computer, which would have to be paired again. A new one is made only when
 there is none, or when no computer is paired.
 
+### Switching projects on Agents
+
+**All projects** opens the list of projects returned by the computer. Choosing a folder filters
+the current page of agents locally, before grouping by goal. The optional `project_folder`
+matches `projects[].folder` exactly, including when the agent works in its own `worktree`.
+Code also uses this list when its Projects panel separates projects from agent conversations.
+**New project** opens the folder browser or returns to the Start page when a request is waiting.
+Older computers only send a name. When two projects share it, their unassigned cards remain
+under **All projects**. **See all** shows waiting agents elsewhere, and opening a notification
+reveals the target. A fresh form suggests the active project. A draft keeps its own project.
+If a newly opened folder has yet to appear on the list, choose a project explicitly or wait
+for it to arrive. The app never falls back to a different folder in that case.
+
+Tap an agent’s folder row for its project and worktree paths when the computer provides them.
+**Bring into project** opens a confirmation with the destination and the branch when known.
+**Cancel** sends nothing. **Bring in changes** sends one `bring_in` request for that agent.
+
 ### Choosing a folder
 
 `ui/FolderPicker.kt` shows one folder at a time from the `folders` read, through `FolderBrowser`
-(`data/`, pure). Paths are opaque: the phone sends back what the computer gave and never builds
-or splits one, so a Windows path works too. A folder that cannot be opened leaves the list as it was, with the
+(`data/`, pure). The phone uses the path returned by the computer, including Windows paths.
+For a new subfolder, `ChosenFolder.path` joins the selected path and the validated name to
+identify the new project and show the intended location. Code’s Start page stages the path
+for review before **Start here** or **Open this folder**. If the computer asks to make a
+missing folder, **Create the folder** and **Cancel** check the path and waiting request on the
+same inspection as the click. A folder that cannot be opened leaves the list as it was, with the
 computer's message and **Try again**. An older computer and a refused folder both answer
 `invalid_request`; before any folder was shown it is taken for an older computer.
 
 A new project is a name inside the folder shown, checked on the phone by the computer's rules
-(`folderNameProblem`). **Open a project** makes it at once (`open_project`); for a new agent the
+(`folderNameProblem`). **New project** → **New project here** makes it on confirmation (`open_project`); for a new agent the
 computer makes it when the agent starts. **Give it its own copy of the project** is offered only for a repository.
 For a listed project the computer may say `can_copy`: when it is false the switch is replaced by
 a line that names the project, says it cannot give agents their own copy yet and that starting

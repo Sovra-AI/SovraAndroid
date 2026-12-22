@@ -77,6 +77,8 @@ data class AgentDrafts(
     /** A message being written to an agent, by the agent's id. */
     val messages: Map<String, String> = emptyMap(),
     val sent: Map<String, SentNote> = emptyMap(),
+    /** The current folder filter. Cleared together with drafts when leaving this computer. */
+    val project: String? = null,
 )
 
 private const val SENT_SHOWN = 60

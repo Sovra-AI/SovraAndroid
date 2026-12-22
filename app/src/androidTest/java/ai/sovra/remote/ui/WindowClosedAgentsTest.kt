@@ -16,6 +16,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.assertIsSelected
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.io.File
@@ -58,7 +59,17 @@ class WindowClosedAgentsTest {
         element("w", "Workspace", "Group")
         onRead = { query ->
             when (query["kind"]?.jsonPrimitive?.content) {
-                "agents" -> if (testName.methodName == "bringsTheFinishedCopyIntoTheProject") {
+                "agents" -> if (testName.methodName == "switchesProjectsWithoutMovingAgents") {
+                    Json.parseToJsonElement("""{"agents":[
+                        {"id":"search","title":"Search box","state":"needs_you","label":"Needs you","since_ms":1,
+                        "project":"shop","project_folder":"/code/shop","own_copy":true,"worktree":"/trees/search",
+                        "feature":{"id":"find","goal":"Find a product"},"branch":"feature/search","files_changed":2},
+                        {"id":"cover","title":"Cover page","state":"working","label":"Working","since_ms":1,
+                        "project":"books","project_folder":"/code/books","branch":"main"}
+                    ],"total":2,"needs_you":1,"working":1,"projects":[
+                        {"folder":"/code/shop","name":"shop","busy":true},{"folder":"/code/books","name":"books","busy":true}
+                    ],"helpers":[{"id":null,"name":"Sovra"}],"loading":false}""").jsonObject
+                } else if (testName.methodName == "bringsTheFinishedCopyIntoTheProject") {
                     val pending = sentBring.get() == null
                     val note = if (pending) "null" else """{"ok":true,"text":"Brought in the search box"}"""
                     Json.parseToJsonElement("""{"agents":[{
@@ -106,6 +117,36 @@ class WindowClosedAgentsTest {
     }
 
     @Test
+    fun switchesProjectsWithoutMovingAgents() {
+        val sent = AtomicReference<kotlinx.serialization.json.JsonObject>()
+        desktop.onAgent = { sent.set(it); null }
+        appears("All projects")
+        val mcp = InstrumentationRegistry.getArguments().getString("projects-mcp") == "true"
+        val folder = File(context.filesDir, "history-mcp")
+        if (mcp) {
+            folder.mkdirs()
+            File(folder, "ready").writeText("")
+            compose.waitUntil(120_000) { File(folder, "finished").exists() }
+        } else {
+            compose.onNodeWithText("All projects").performClick()
+            compose.onNodeWithText("shop").performClick()
+            appears("Goal: Find a product")
+            assertFalse(shown("Cover page"))
+            compose.onNodeWithText("shop · Own copy · Branch feature/search · 2 files changed").performClick()
+            appears("Worktree · /trees/search")
+            compose.onNodeWithText("shop").performClick()
+            compose.onNodeWithText("books").performClick()
+            appears("Cover page")
+            assertFalse(shown("Search box"))
+            appears("1 needs you elsewhere · See all")
+            compose.onNodeWithText("New agent").performClick()
+        }
+        appears("What should it do?")
+        compose.onNodeWithText("books · an agent is working here").assertIsSelected()
+        assertEquals(null, sent.get())
+    }
+
+    @Test
     fun bringsTheFinishedCopyIntoTheProject() {
         desktop.onAgent = { sentBring.set(it); null }
         val button = compose.onNodeWithContentDescription("Bring into project,", substring = true)
@@ -118,6 +159,12 @@ class WindowClosedAgentsTest {
             File(folder, "ready").writeText("")
         } else {
             button.performScrollTo().performClick()
+            appears("Bring these changes into the project?")
+            compose.onNodeWithText("Cancel").performClick()
+            compose.waitForIdle()
+            assertEquals(null, sentBring.get())
+            button.performClick()
+            compose.onNodeWithText("Bring in changes").performClick()
         }
         compose.waitUntil(60_000) { sentBring.get() != null }
         assertEquals(Json.parseToJsonElement("""{"act":"bring_in","agent":"search"}"""), sentBring.get())

@@ -19,7 +19,7 @@ const val ROW_ASKS = "How much it asks"
 const val ROW_STYLE = "Helper style"
 const val ROW_LANGUAGE = "Language for new code"
 const val SAVE_CHECKPOINT = "Save a checkpoint…"
-const val TRY_SEPARATELY = "Try something separately…"
+const val TRY_SEPARATELY = "Try an idea on a new branch…"
 const val CHANGE_BRANCH = "Change branch…"
 /** The Code model's default, as the computer now says it (an older one says `Use the chat model`). */
 const val SAME_AS_CHAT = "Same as chat"
@@ -47,6 +47,7 @@ private val ADVANCED_SETTINGS = setOf(ROW_STYLE, ROW_LANGUAGE)
 
 /** An older computer's Git words for the same buttons, and the group each belongs to. */
 private val BUTTON_WORDS = mapOf(
+    "Try something separately…" to (TRY_SEPARATELY to MoreGroup.Saving),
     "Commit…" to (SAVE_CHECKPOINT to MoreGroup.Saving),
     "Branch…" to (CHANGE_BRANCH to MoreGroup.Advanced),
     "Refresh git status" to (CHECK_AGAIN to MoreGroup.Advanced),

@@ -223,6 +223,10 @@ class CodeMoreTest {
         assertEquals("3 files changed since the last save", sheet.savingStatus)
         assertNotNull("pressing it shows which files", sheet.savingFiles)
         assertEquals(listOf(SAVE_CHECKPOINT, TRY_SEPARATELY), sheet.saving.buttons())
+        val older = changed.copy(elements = changed.elements.map {
+            if (it.label == TRY_SEPARATELY) it.copy(label = "Try something separately…") else it
+        })
+        assertEquals(sheet.saving.buttons(), more(older).saving.buttons())
         assertEquals(listOf(true), sheet.advanced.filterIsInstance<MoreItem.Toggle>().map { it.on })
 
         val saved = observedWith(

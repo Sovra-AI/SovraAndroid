@@ -20,6 +20,7 @@ const val CODE_PROJECT_SEARCH_LABEL = "Find an agent or project"
 private const val OLDER_PROJECT_SEARCH_LABEL = "Find a Code session"
 const val CODE_FILE_SEARCH_LABEL = "Find a file by name"
 private const val PLAN = "Plan"
+private const val CREATE_PROMPT = "This folder doesn't exist. Create it? "
 private const val PROJECTS = "Projects"
 private const val FILES = "Files"
 private const val VIEWER = "File viewer"
@@ -299,7 +300,17 @@ data class CodeStart(
     val suggested: String?,
     /** `Start here`: starts in the folder the box holds. */
     val startHere: CodeAnswer?,
+    val review: CodeFolderReview? = null,
 )
+
+data class CodeFolderReview(val folder: String, val request: String?, val create: UiElement, val cancel: UiElement) {
+    /** An identical button can belong to an entirely different folder after a refresh. */
+    fun matches(snapshot: InspectResult, button: UiElement, label: String?): Boolean {
+        val current = codeScreen(snapshot)?.start?.review ?: return false
+        return current.folder == folder && current.request == request && button.label == label &&
+            (button == current.create || button == current.cancel)
+    }
+}
 
 data class CodeProject(val title: String, val element: UiElement, val working: Boolean, val archived: Boolean, val open: Boolean, val remove: UiElement?)
 
@@ -311,6 +322,8 @@ data class CodeProjects(
     val archived: CodeChoice?,
     val close: UiElement?,
     val startNew: UiElement?,
+    /** The new rail shows projects above agents. Older computers only had Resume rows. */
+    val separateProjects: Boolean,
 )
 
 data class CodeFile(val name: String, val element: UiElement, val folder: Boolean, val depth: Int, val open: Boolean)
@@ -589,7 +602,16 @@ private fun start(inside: List<UiElement>): CodeStart? {
     // What a box holds is not reported, so Sovra says the folder beside it.
     val place = members.firstOrNull { it.role == "Note" && it.label?.startsWith(SAVE_PLACE_PREFIX) == true }
     val here = members.firstOrNull { it.role == "Button" && it.label == START_HERE && it.disabled != true }
+    val review = members.singleOrNull { it.role == "Alert" && it.label?.startsWith(CREATE_PROMPT) == true }?.let { alert ->
+        val path = alert.label!!.removePrefix(CREATE_PROMPT)
+        // The full path is also read aloud separately. Never approve a clipped prompt.
+        if (path.isBlank() || members.none { it.role == "Note" && it.label == path }) return@let null
+        val create = members.singleOrNull { it.role == "Button" && it.label == "Create the folder" } ?: return@let null
+        val cancel = members.singleOrNull { it.role == "Button" && it.label == "Cancel" } ?: return@let null
+        CodeFolderReview(path, request, create, cancel)
+    }
     return CodeStart(
+        review = review,
         frame = frame,
         hint = hint?.named(),
         request = request,
@@ -616,6 +638,8 @@ private fun projects(list: UiElement, all: List<UiElement>): CodeProjects {
     fun choice(name: String) = buttons.firstOrNull { it.visible && it.label == name }?.let { CodeChoice(name, it, it.checked == true) }
     return CodeProjects(
         list = list,
+        separateProjects = members.any { it.role == "Heading" && it.label == "Projects" } ||
+            buttons.any { it.label!!.startsWith("Show project ") || (it.label.startsWith("Project ") && it.label.contains(", showing")) },
         rows = rows,
         search = members.firstOrNull { it.visible && (it.label == CODE_PROJECT_SEARCH_LABEL || it.label == OLDER_PROJECT_SEARCH_LABEL) },
         recent = choice("Recent"),
@@ -693,7 +717,9 @@ fun codeScreen(snapshot: InspectResult): CodeScreen? {
     // What Sovra says above the panes: what it is busy with, or what went wrong.
     val above = inside.filter { it.visible && it.bounds.y < top && !it.label.isNullOrBlank() }
     val starting = if (area == null) start(inside) else null
-    val problem = (above + if (starting != null) inside.filter { it.visible } else emptyList()).firstOrNull { it.role == "Alert" }
+    val problem = (above + if (starting != null) inside.filter { it.visible } else emptyList()).firstOrNull {
+        it.role == "Alert" && (starting?.review == null || it.label != CREATE_PROMPT + starting.review.folder)
+    }
     return CodeScreen(
         root = root,
         bar = bar(inside.filter { it.bounds.y < top || frames.isEmpty() }),
