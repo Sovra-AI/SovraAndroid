@@ -8,6 +8,8 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ## [Unreleased]
 
+- Android compatibility tests now cover the desktop Code page with its new Git tab.
+
 - Switching a coding helper now targets the chosen agent directly. If another conversation
   opens on the computer, the phone won’t type a helper name into it.
 
