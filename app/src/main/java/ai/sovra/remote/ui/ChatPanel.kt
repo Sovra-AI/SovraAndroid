@@ -6,7 +6,15 @@
 package ai.sovra.remote.ui
 
 import ai.sovra.remote.data.RemoteStore
+import ai.sovra.remote.protocol.CANCEL_MODEL_CHANGE
 import ai.sovra.remote.protocol.CHAT_MODELS
+import ai.sovra.remote.protocol.ModelChoices
+import ai.sovra.remote.protocol.NO_MATCHING_MODELS
+import ai.sovra.remote.protocol.SHOW_MORE_MODELS
+import ai.sovra.remote.protocol.cancelModelChange
+import ai.sovra.remote.protocol.chooseModel
+import ai.sovra.remote.protocol.pressInCode
+import ai.sovra.remote.protocol.searchChatModels
 import ai.sovra.remote.protocol.ActivityCard
 import ai.sovra.remote.protocol.ChatApproval
 import ai.sovra.remote.protocol.approvalCards
@@ -32,6 +40,7 @@ import ai.sovra.remote.protocol.skillHelpName
 import ai.sovra.remote.protocol.skillNotice
 import ai.sovra.remote.protocol.slashQuery
 import ai.sovra.remote.protocol.transcript
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -166,6 +175,12 @@ fun ChatPanel(
         val next = chosen ?: return@LaunchedEffect
         chooseSkill(next.name)
         onChosenUsed()
+    }
+
+    val models = remember(snapshot) { chatModelChoices(snapshot.elements) }
+    if (models?.open == true) {
+        ChatModelPicker(store, models, !live || state.working)
+        return
     }
 
     // The sent bubble stays until the computer shows a newer view.
@@ -411,7 +426,7 @@ fun ChatPanel(
             }
         }
 
-        chatModelChoices(snapshot.elements)?.let { models -> ModelChoiceCard(store, models, CHAT_MODELS, busy = !live) }
+        if (models != null) ModelChoiceCard(store, models, CHAT_MODELS, busy = !live || state.working)
 
         (snapshot.attachmentNotice ?: inputNotice ?: if (attaching) "Adding photo…" else null)?.let { SText(it, style = Type.caption, tone = TextTone.Warning) }
         pictureModel?.let { item ->
@@ -610,5 +625,80 @@ private fun Bubble(text: String, sending: Boolean = false) {
                 .semantics(mergeDescendants = true) { contentDescription = if (sending) "Sending: $text" else "You: $text" }
                 .padding(horizontal = Space.medium, vertical = 10.dp),
         ) { SText(text) }
+    }
+}
+
+/** Keep the filter and exit within reach while a long list scrolls independently. */
+@Composable
+private fun ChatModelPicker(store: RemoteStore, models: ModelChoices, busy: Boolean) {
+    var query by rememberSaveable { mutableStateOf("") }
+    var applied by rememberSaveable { mutableStateOf("") }
+    val list = rememberLazyListState()
+    val focus = LocalFocusManager.current
+    val remote = models.search != null
+    // Older computers can only filter the names they have sent so far.
+    val choices = if (remote) models.choices else models.choices.filter { it.label.contains(query.trim(), ignoreCase = true) }
+    LaunchedEffect(if (remote) applied else query) { list.scrollToItem(0) }
+
+    fun cancel() {
+        if (!busy) store.launch { store.perform { cancelModelChange(it, CHAT_MODELS) } }
+    }
+
+    fun search() {
+        focus.clearFocus()
+        if (busy || !remote) return
+        val text = query.trim()
+        store.launch {
+            if (store.perform { searchChatModels(it, text) }) applied = text
+        }
+    }
+
+    BackHandler { cancel() }
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            SText(CHAT_MODELS, Modifier.weight(1f).semantics { heading() }, style = Type.label)
+            SButton(CANCEL_MODEL_CHANGE, ::cancel, compact = true, variant = ButtonVariant.Ghost, enabled = !busy)
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.small)) {
+            SearchBox(
+                query,
+                { text ->
+                    query = text
+                    if (text.isEmpty() && applied.isNotEmpty()) search()
+                },
+                if (remote) "Search by model or provider" else "Search loaded models",
+                Modifier.weight(1f),
+                onSearch = ::search,
+            )
+            if (remote) SButton("Search", ::search, compact = true, enabled = !busy, says = "Search chat models")
+        }
+        LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, verticalArrangement = Arrangement.spacedBy(Space.small)) {
+            models.current?.let { current ->
+                item { SText("Current model: $current", style = Type.caption, tone = TextTone.Secondary) }
+            }
+            if (busy) item { SText("Updating models…", tone = TextTone.Secondary) }
+            val message = models.empty ?: when {
+                choices.isNotEmpty() || busy -> null
+                !remote && query.isNotBlank() -> NO_MATCHING_MODELS
+                else -> "Getting the choices from your computer…"
+            }
+            if (message != null) item { SText(message) }
+            items(choices) { choice ->
+                ListRow(
+                    choice.label,
+                    subtitle = if (choice.chosen) "In use" else null,
+                    enabled = !busy && choice.element.disabled != true,
+                    selected = choice.chosen,
+                    chevron = false,
+                    hint = "Choose ${choice.label}",
+                ) { store.launch { store.perform { chooseModel(it, CHAT_MODELS, choice.label) } } }
+            }
+            models.more?.let { more ->
+                item {
+                    SButton(SHOW_MORE_MODELS, { store.launch { store.perform { pressInCode(it, more.ref()) } } },
+                        Modifier.fillMaxWidth(), enabled = !busy)
+                }
+            }
+        }
     }
 }

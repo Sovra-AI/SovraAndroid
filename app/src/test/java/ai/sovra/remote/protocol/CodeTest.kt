@@ -762,6 +762,70 @@ class CodeTest {
         assertEquals(Input("click", "thinking-toggle"), desktop.delivered.last())
     }
 
+    @Test
+    fun chatPickerReadsClippedModelsAndScrollsBeforePressing() = runTest {
+        val desktop = FakeDesktop()
+        val viewport = box("viewport", "Chat model choices", "ScrollView", 20.0, 100.0, 400.0, 94.0)
+        val field = box("search", "Search chat models", "TextInput", 20.0, 50.0, 300.0, 36.0)
+        val cancel = modelCancel().copy(bounds = Bounds(20.0, 4.0, 180.0, 36.0))
+        val clear = box("clear", "Clear", "Button", 336.0, 50.0, 48.0, 36.0)
+        fun scrolled(offset: Double) {
+            desktop.elements.clear()
+            desktop.elements += listOf(viewport, field, cancel, clear,
+                box("group", CHAT_MODELS, "RadioGroup", 20.0, 100.0 - offset, 400.0, 220.0))
+            listOf("Garden writer", "Field notes", "Seed", "Kitchen helper", SHOW_MORE_MODELS).forEachIndexed { index, name ->
+                val y = 104.0 + index * 44 - offset
+                desktop.elements += modelButton("item$index", name, y, checked = index == 0).copy(visible = y >= 100 && y < 188)
+            }
+        }
+        scrolled(0.0)
+        val models = checkNotNull(chatModelChoices(desktop.elements))
+        assertEquals(listOf("Garden writer", "Field notes", "Seed", "Kitchen helper"), models.choices.map { it.label })
+        assertEquals("item4", models.more?.target)
+        desktop.onDeliver = { if (it.action == "scroll") scrolled(132.0) }
+        val client = desktop.client()
+        assertTrue(chooseModel(client, CHAT_MODELS, "Kitchen helper") is Outcome.Ok)
+        assertEquals(listOf("viewport", "item3"), desktop.delivered.map { it.target })
+        val after = checkNotNull(chatModelChoices(desktop.elements))
+        assertEquals("Garden writer", after.current)
+        assertEquals(models.choices.map { it.label }, after.choices.map { it.label })
+        assertEquals(cancel.target, after.opener?.target)
+        scrolled(0.0)
+        desktop.delivered.clear()
+        assertTrue(pressInCode(client, models.more!!.ref()) is Outcome.Ok)
+        assertEquals(listOf("viewport", "item4"), desktop.delivered.map { it.target })
+    }
+
+    @Test
+    fun chatSearchOnlyChangesTheModelSearchField() = runTest {
+        val desktop = FakeDesktop()
+        desktop.elements += openChatModels()
+        val client = desktop.client()
+        val search = desktop.element("search", "Search chat models", "TextInput")
+        val model = checkNotNull(chatModelChoices(desktop.elements))
+        assertEquals(search.target, model.search?.target)
+        assertTrue(searchChatModels(client, "  Anthropic  ") is Outcome.Ok)
+        assertEquals(listOf(Input("click", "search"), Input("key", key = "secondary-a"),
+            Input("key", key = "backspace"), Input("type", text = "Anthropic")), desktop.delivered)
+        desktop.delivered.clear()
+        assertTrue(searchChatModels(client, "") is Outcome.Ok)
+        assertEquals(listOf("click", "key", "key"), desktop.delivered.map { it.action })
+        desktop.delivered.clear()
+        desktop.onDeliver = { if (it.target == "search") desktop.elements.clear() }
+        assertTrue(searchChatModels(client, "Garden") is Outcome.Failed)
+        assertEquals(listOf(Input("click", "search")), desktop.delivered)
+        desktop.delivered.clear()
+        desktop.elements += search
+        assertTrue(searchChatModels(client, "Garden") is Outcome.Failed)
+        assertTrue(desktop.delivered.isEmpty())
+        val noMatch = modelGroup(CHAT_MODELS)
+        desktop.elements += noMatch
+        desktop.elements += box("note", "No matching models. Try another name.", "Note", 32.0, 110.0, 280.0, 30.0)
+        desktop.element("current", "Current model: Garden writer", "Status")
+        assertEquals("No matching models. Try another name.", chatModelChoices(desktop.elements)?.empty)
+        assertEquals("Garden writer", chatModelChoices(desktop.elements)?.current)
+    }
+
     /** The same names the computer offers, tapped rather than typed into Search... */
     @Test
     fun changesTheChatAndCodeModelByPressingItsName() = runTest {

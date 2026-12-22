@@ -46,6 +46,9 @@ private const val MODE_BUTTON_SUFFIX = ". Choose how much the helper asks before
 /** Names from SovraHarness `docs/remote-control.md`: the chat model and the Code model's list. */
 const val NO_CHAT_MODEL = "No chat model yet"
 const val CHAT_MODELS = "Chat models"
+private const val SEARCH_CHAT_MODELS = "Search chat models"
+private const val CHAT_MODEL_VIEWPORT = "Chat model choices"
+const val NO_MATCHING_MODELS = "No matching models. Try another name."
 const val CHANGE_CHAT_SUFFIX = ". Change the chat model"
 const val CANCEL_MODEL_CHANGE = "Cancel change"
 const val NO_OTHER_MODELS = "No other models are listed yet."
@@ -771,6 +774,9 @@ data class ModelChoices(
     /** The next page of names, when the list is longer than one page. */
     val more: UiElement?,
     val open: Boolean,
+    /** Newer computers can search the whole catalogue, including unloaded pages. */
+    val search: UiElement? = null,
+    val viewport: UiElement? = null,
 )
 
 /** The chat composer's model: closed, the chip is `<name>. Change the chat model`. */
@@ -788,15 +794,29 @@ fun codeModelChoices(elements: List<UiElement>): ModelChoices? =
 private fun modelList(elements: List<UiElement>, groupName: String, closed: (UiElement) -> Boolean): ModelChoices? {
     val group = part(elements, "RadioGroup", groupName)
     if (group != null) {
-        val buttons = elements.filter { it.visible && it.role == "Button" && contains(group, it) && !it.label.isNullOrBlank() }
-            .sortedWith(readingOrder)
+        val chat = groupName == CHAT_MODELS
+        val search = if (chat) part(elements, "TextInput", SEARCH_CHAT_MODELS) else null
+        val viewport = if (chat) part(elements, "ScrollView", CHAT_MODEL_VIEWPORT) else null
+        // The group covers all rows. Its scrolled bounds may overlap the search and Cancel
+        // controls, which sit outside the viewport and must never appear as model choices.
+        // Keep even a hidden row whose edge just touches the viewport.
+        val buttons = elements.filter {
+            it.role == "Button" && !it.label.isNullOrBlank() && contains(group, it) &&
+                (if (viewport != null) !it.visible || within(viewport, it) else it.visible)
+        }.sortedWith(readingOrder)
         val more = buttons.firstOrNull { it.label == SHOW_MORE_MODELS }
         val choices = buttons.filter { it.label != SHOW_MORE_MODELS }.map { CodeChoice(it.named(), it, it.checked == true) }
-        val empty = elements.firstOrNull { it.visible && it.role == "Note" && it.label == NO_OTHER_MODELS && contains(group, it) }?.label
-        // Cancel sits outside the group. The nearest one belongs to this list.
-        val opener = elements.filter { it.visible && it.role == "Button" && it.label == CANCEL_MODEL_CHANGE && !contains(group, it) }
-            .minByOrNull { kotlin.math.abs(it.bounds.y - group.bounds.y) }
-        return ModelChoices(choices.firstOrNull { it.chosen }?.label, opener, choices, empty, more, true)
+        val empty = elements.firstOrNull {
+            it.visible && it.role == "Note" && contains(group, it) &&
+                (it.label == NO_OTHER_MODELS || chat && it.label == NO_MATCHING_MODELS)
+        }?.label
+        val frame = viewport ?: group
+        val opener = elements.filter { it.visible && it.role == "Button" && it.label == CANCEL_MODEL_CHANGE && !contains(frame, it) }
+            .minByOrNull { kotlin.math.abs(it.bounds.y - frame.bounds.y) }
+        val current = if (chat) elements.firstOrNull {
+            it.visible && it.role == "Status" && it.label?.startsWith("Current model: ") == true
+        }?.label?.removePrefix("Current model: ") else null
+        return ModelChoices(current ?: choices.firstOrNull { it.chosen }?.label, opener, choices, empty, more, true, search, viewport)
     }
     val opener = elements.firstOrNull { it.visible && it.role == "Button" && closed(it) } ?: return null
     val label = opener.label.orEmpty()

@@ -405,11 +405,15 @@ class RemoteClient(private val transport: PhoneTransport, private var desktop: P
      * Inspect, re-find the control, then send the input against that fresh revision.
      * Never replays input whose outcome is unknown.
      */
-    suspend fun act(intent: Intent, attachmentChat: String? = null): Outcome<Delivered> = lock.withLock {
+    suspend fun act(intent: Intent, attachmentChat: String? = null, modelSearch: ElementRef? = null): Outcome<Delivered> = lock.withLock {
         repeat(MAX_STALE_RETRIES) {
             val snapshot = when (val inspected = inspectLocked()) {
                 is Outcome.Failed -> return@withLock inspected
                 is Outcome.Ok -> inspected.value
+            }
+            // A computer user may have closed the picker between focusing search and editing it.
+            if (modelSearch != null && chatModelChoices(snapshot.elements)?.search?.ref() != modelSearch) {
+                return@withLock fail(ErrorCode.StaleObservation, "Reopen the chat model list to search again.")
             }
             if (attachmentChat != null && (snapshot.chatSession != attachmentChat || snapshot.attachmentNotice != null ||
                     snapshot.elements.none { it.composerAction == "remove" })) {
