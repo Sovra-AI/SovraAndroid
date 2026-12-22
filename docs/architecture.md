@@ -308,6 +308,10 @@ The computer saves a found document as a file artifact and chat attachment with 
 The native Meetings page reads `meeting_projects`, `meetings` and `meeting` only as
 needed. Typing a leading `@` in ordinary Chat also reads the project list. Selecting
 a unique name inserts an explicit project reference into the draft.
+After Enter on an `@` message, Android inspects the desktop once for a new
+composer alert or attachment explanation. The original chat keeps its draft
+if the message was refused or the inspection failed. A successful check clears
+only the sent text, preserving any edits made while waiting.
 `RemoteClient.saveMeeting` reads the project’s current meeting revisions under
 the connection lock before sending a single `save_meeting` operation. A mismatch
 opens the comparison. An uncertain save keeps the same ID for **Check save**.

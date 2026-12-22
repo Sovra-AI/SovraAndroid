@@ -138,7 +138,10 @@ for the accessible labels and clipboard on a phone.
 ## Project meetings
 
 `ProtocolTest` checks the desktop save request and response, reminder and project
-suggestions. `MeetingNotebookTest` covers duplicate actions, notes-only saves,
+suggestions. It also checks that an `@` message gets one Enter even when the
+computer declines the request or becomes unreachable. `WindowClosedStoreTest`
+checks the warning and original chat draft through a corrected project send.
+`MeetingNotebookTest` covers duplicate actions, notes-only saves,
 edits, older desktops, conflicting changes and recovery after a lost reply.
 `NotificationsTest` checks that a high-priority project reminder alerts once
 and stays readable when its desktop action has no native equivalent.

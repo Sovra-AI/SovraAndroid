@@ -30,6 +30,73 @@ class ProtocolTest {
     }
 
     @Test
+    fun rejectedProjectMessagesReturnTheDesktopExplanationWithoutRepeatingEnter() = runTest {
+        for ((prompt, explanation) in listOf(
+            "  @missing add todo to order tiles" to "I couldn’t find that project. Type @ and choose a project.",
+            "@project Kitchen: read the file" to "Open the project before adding files, or remove these attachments first.",
+            "@Kitchen read the notes" to "I couldn’t open that project. Your message hasn’t been sent. Open Projects and choose it there.",
+            "@Kitchen check measurements" to "This project already had a draft. Review both parts before sending.",
+        )) {
+            val desktop = FakeDesktop()
+            desktop.chatSession = "home"
+            desktop.element("composer", "Message Sovra", "MultilineTextInput", 500.0)
+            desktop.element("old", "Already showing", "Alert")
+            val attachment = prompt.contains("file")
+            if (attachment) {
+                val button = desktop.element("remove", "Remove file", "Button")
+                desktop.replace(button, button.copy(composerAction = "remove"))
+            }
+            desktop.onDeliver = { input ->
+                if (input.key == "enter") {
+                    if (prompt.contains("measurements")) desktop.chatSession = "project"
+                    desktop.element("alert", explanation, "Alert")
+                }
+            }
+            val (sent, partial) = sendChatMessage(desktop.client(), prompt, if (attachment) "home" else null)
+            assertEquals(explanation, (sent as? Outcome.Failed)?.message)
+            assertTrue(partial)
+            assertEquals(1, desktop.delivered.count { it.key == "enter" })
+        }
+    }
+
+    @Test
+    fun lateAttachmentRefusalAlsoKeepsTheDraft() = runTest {
+        val desktop = FakeDesktop()
+        desktop.element("composer", "Message Sovra", "MultilineTextInput", 500.0)
+        desktop.onDeliver = { if (it.key == "enter") desktop.attachmentNotice = "The photo is still loading." }
+        val result = sendChatMessage(desktop.client(), "@Kitchen what’s in this photo?").first
+        assertEquals("The photo is still loading.", (result as? Outcome.Failed)?.message)
+        assertEquals(1, desktop.delivered.count { it.key == "enter" })
+    }
+
+    @Test
+    fun staleAndNonComposerNoticesDoNotRejectProjectQuestions() = runTest {
+        val desktop = FakeDesktop()
+        desktop.element("composer", "Message Sovra", "MultilineTextInput", 500.0)
+        desktop.element("alert", "An unrelated desktop alert", "Alert")
+        val client = desktop.client()
+        assertTrue(sendChatMessage(client, "@Kitchen check the notes").first is Outcome.Ok)
+        desktop.onDeliver = {
+            if (it.key == "enter") {
+                desktop.elements.clear()
+                desktop.element("other", "Review the changes in Code", "Alert")
+            }
+        }
+        assertTrue(sendChatMessage(client, "@Kitchen open code").first is Outcome.Ok)
+    }
+
+    @Test
+    fun unconfirmedProjectSendAsksForVerificationAndNeverRepeatsEnter() = runTest {
+        val desktop = FakeDesktop()
+        desktop.element("composer", "Message Sovra", "MultilineTextInput", 500.0)
+        desktop.onDeliver = { if (it.key == "enter") desktop.windowClosed = true }
+        val (sent, partial) = sendChatMessage(desktop.client(), "@Kitchen add todo to order tiles")
+        assertEquals(ErrorCode.OutcomeUnknown, (sent as? Outcome.Failed)?.code)
+        assertTrue(partial)
+        assertEquals(1, desktop.delivered.count { it.key == "enter" })
+    }
+
+    @Test
     fun suggestionsSkipAmbiguousNamesAndNeverChangeAnExistingPrompt() {
         val projects = listOf("Kitchen refit", "Kitchen", "Kitchen", "Part: two").mapIndexed { i, s -> MeetingProject("p$i", s, 0) }
         assertEquals(listOf("Kitchen refit"), projectSuggestions("@kit", projects))

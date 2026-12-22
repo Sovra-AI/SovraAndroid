@@ -88,9 +88,14 @@ fun matchSkills(skills: List<Skill>, query: String): List<Skill> {
 /** "/web" while still typing the command (no space yet) → "web"; otherwise null. */
 fun slashQuery(draft: String): String? = Regex("^\\s*/([A-Za-z0-9-]*)$").matchEntire(draft.trimEnd(' ', '\t'))?.groupValues?.get(1)
 
-/** Sovra's message about the last `/` command ("Usage: /table <what to present>"). */
-fun skillNotice(snapshot: InspectResult): String? =
-    snapshot.elements.firstOrNull { it.visible && it.role == "Alert" && !it.label.isNullOrBlank() }?.label?.trim()
+/** An explanation from the desktop composer after a slash command or project mention. */
+fun skillNotice(snapshot: InspectResult, before: InspectResult? = null): String? {
+    fun alerts(view: InspectResult) = view.elements.asSequence()
+        .filter { it.visible && it.role == "Alert" }
+        .mapNotNull { it.label?.trim()?.takeIf(String::isNotEmpty) }
+    val previous = before?.let { alerts(it).toSet() }.orEmpty()
+    return alerts(snapshot).firstOrNull { it !in previous }
+}
 
 /** Turn the desktop's terse skill notices into plain words for the phone. */
 fun explainNotice(notice: String): String {

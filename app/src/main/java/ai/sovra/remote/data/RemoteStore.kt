@@ -618,9 +618,12 @@ class RemoteStore internal constructor(
 
     suspend fun perform(task: suspend (RemoteClient) -> Outcome<*>): Boolean = run { task(it) } is Outcome.Ok
 
-    suspend fun send(text: String, attachmentChat: String? = null): Boolean = scope.async { sendHere(text, attachmentChat) }.await()
+    private var projectSendWarning: Notice? = null
 
-    private suspend fun sendHere(text: String, attachmentChat: String?): Boolean {
+    suspend fun send(text: String, attachmentChat: String? = null, projectDraftKey: String? = null): Boolean =
+        scope.async { sendHere(text, attachmentChat, projectDraftKey) }.await()
+
+    private suspend fun sendHere(text: String, attachmentChat: String?, projectDraftKey: String?): Boolean {
         fetchingSkills?.await()
         val remote = runCatching { ensureClient() }.getOrNull() ?: return false
         _state.update { it.copy(working = true) }
@@ -629,7 +632,16 @@ class RemoteStore internal constructor(
         } finally {
             _state.update { it.copy(working = false) }
         }
-        if (result is Outcome.Failed && phaseFor(result.code) == Phase.Connected) _state.update { it.copy(notice = Notice(if (partial) Tone.Warning else Tone.Danger, result.message)) }
+        if (result is Outcome.Failed && phaseFor(result.code) == Phase.Connected) {
+            val warning = Notice(if (partial) Tone.Warning else Tone.Danger, result.message)
+            if (projectDraftKey != null) projectSendWarning = warning
+            setNotice(warning)
+        } else if (result is Outcome.Ok && projectDraftKey != null) {
+            // The person may have switched tabs or continued editing while we checked.
+            drafts.remove(projectDraftKey, text)
+            projectSendWarning?.let { if (_state.value.notice == it) setNotice(null) }
+            projectSendWarning = null
+        }
         scope.launch { refresh() }
         return result is Outcome.Ok
     }

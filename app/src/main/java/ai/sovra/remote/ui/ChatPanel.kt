@@ -254,11 +254,15 @@ fun ChatPanel(
         follow.resume()
         asked = text.startsWith("/")
         if (asked) onSkillSent()
-        draft = ""
+        // A project switch can change the active chat before the acknowledgement.
+        // Keep the original chat's draft until the computer accepts the message.
+        val project = text.startsWith('@')
+        if (!project) draft = ""
         skillName = null
         helpName = null
         store.launch {
-            if (store.send(outgoing, attachmentChat)) {
+            if (store.send(outgoing, attachmentChat, projectDraftKey = draftKey.takeIf { project })) {
+                if (project && draft == sentDraft) draft = ""
                 pending = Pending(text, System.currentTimeMillis())
                 if (text.startsWith("/")) {
                     store.refresh()
@@ -273,8 +277,10 @@ fun ChatPanel(
                 // Nothing was lost: put the words back so they can be sent again.
                 pending = null
                 request = null
-                draft = sentDraft
-                skillName = sentSkill
+                if (!project) {
+                    draft = sentDraft
+                    skillName = sentSkill
+                }
             }
         }
     }

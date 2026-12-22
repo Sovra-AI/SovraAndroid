@@ -147,6 +147,50 @@ class WindowClosedStoreTest {
     }
 
     @Test
+    fun projectNoticeKeepsTheOriginalDraftAndOnlyClearsOnAnAcceptedCorrection() = onMain {
+        val desktop = desktop()
+        val store = store(desktop)
+        val alert = "I couldn’t find that project. Type @ and choose a project."
+        val original = "@missing add todo to order tiles"
+        val corrected = "@Kitchen add todo to order tiles"
+        val key = "chat:home"
+        desktop.chatSession = "home"
+        desktop.element("composer", "Message Sovra", "MultilineTextInput", 500.0)
+        try {
+            open(desktop, store)
+            store.drafts[key] = original
+            desktop.onDeliver = {
+                if (it.text != null) desktop.elements.removeAll { e -> e.role == "Alert" }
+                if (it.key == "enter") desktop.element("notice", alert, "Alert")
+            }
+            // Two deliberate attempts. The same warning must still clear on correction.
+            repeat(2) {
+                assertEquals(false, store.send(original, projectDraftKey = key))
+                assertEquals(Notice(Tone.Warning, alert), store.state.value.notice)
+                assertEquals(original, store.drafts[key])
+            }
+
+            store.drafts[key] = corrected
+            desktop.onDeliver = {
+                if (it.text != null) desktop.elements.removeAll { e -> e.role == "Alert" }
+                if (it.key == "enter") desktop.chatSession = "kitchen"
+            }
+            assertEquals(true, store.send(corrected, projectDraftKey = key))
+            assertNull(store.state.value.notice)
+            assertNull(store.drafts[key])
+
+            store.drafts["chat:kitchen"] = corrected
+            desktop.onDeliver = { if (it.key == "enter") store.drafts["chat:kitchen"] = "Newer draft" }
+            assertEquals(true, store.send(corrected, projectDraftKey = "chat:kitchen"))
+            assertEquals("Newer draft", store.drafts["chat:kitchen"])
+            assertEquals(4, desktop.delivered.count { it.key == "enter" })
+        } finally {
+            store.keepLive(false)
+            store.stopLive()
+        }
+    }
+
+    @Test
     fun leavingTheTabDuringASlowPullDoesNotStopAutomaticReconnection() = onMain {
         val desktop = desktop()
         val store = store(desktop)

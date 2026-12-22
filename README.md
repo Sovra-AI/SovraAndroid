@@ -44,6 +44,9 @@ same Wi-Fi or over mobile data, end-to-end encrypted.
   From Chat you can also type `@`, choose a project and finish the message with
   “Add todo to call Malik tomorrow at 9am”. For a one-word project, try
   `@Kitchen add todo to call Malik tomorrow at 9am`. Tap **Send** when ready.
+  If the computer can’t open the project or needs you to remove an attachment,
+  the phone shows the reason and keeps your draft in the original chat. If
+  delivery is uncertain, check the computer before sending again.
 - A lost save reply offers **Check save**. If someone changed the notes, compare
   their version with your draft before choosing which to keep. Save your draft
   before closing the app or switching computers.
