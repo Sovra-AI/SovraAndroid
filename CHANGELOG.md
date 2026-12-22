@@ -8,6 +8,8 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-12-22
+
 - **Agents → Git** shows the selected project’s branches and worktrees on a supported
   computer. Review the files, add an optional checklist and confirm a local merge,
   or pull updates separately. You can follow progress without keeping the window open.
