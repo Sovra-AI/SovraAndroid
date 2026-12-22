@@ -263,6 +263,21 @@ suspend fun sendCodeRequest(client: RemoteClient, text: String): Pair<Outcome<Un
     return ok(Unit) to false
 }
 
+/** New agent addresses a helper by id, but Code’s picker searches by name. */
+fun AgentBoard.codeHelpers(): List<AgentHelper> = helpers.filter { helper ->
+    helper.name.isNotBlank() && helper.name.none(Char::isISOControl) &&
+        helpers.count { it.name.trim().equals(helper.name.trim(), ignoreCase = true) } == 1
+}
+
+/** A helper can stop being ready while the list stays open. Check before touching the picker. */
+suspend fun chooseCodeHelper(client: RemoteClient, picker: ElementRef, helper: AgentHelper, session: String?): Outcome<Unit> {
+    val board = client.agents().orStop { return it }
+    if (board.loading || helper !in board.codeHelpers()) {
+        return fail(ErrorCode.InvalidRequest, "That helper is no longer available. Check the list again.")
+    }
+    return chooseInCode(client, picker, helper.name, session)
+}
+
 /** The search box Sovra shows inside a picker that is open. */
 const val PICKER_SEARCH_LABEL = "Search..."
 
@@ -272,15 +287,17 @@ const val PICKER_SEARCH_LABEL = "Search..."
  * but not its choices, so the choice is typed there and Enter takes the match.
  * The chat model and the Code project's model are named buttons: [chooseModel].
  */
-suspend fun chooseInCode(client: RemoteClient, picker: ElementRef, choice: String): Outcome<Unit> {
+suspend fun chooseInCode(client: RemoteClient, picker: ElementRef, choice: String, session: String? = null): Outcome<Unit> {
     val text = choice.replace("\u0000", "").trim()
     if (text.isEmpty()) return fail(ErrorCode.InvalidRequest, "Write the choice first.")
     var view = client.inspect().orStop { return it }
     val target = resolveElement(picker, view) ?: return gone()
+    if (target.label != picker.label || target.disabled == true || (session != null && session != view.codeSession)) return gone()
     if (target.expanded != true) {
         pressInCode(client, target.ref()).orStop { return it }
         view = client.inspect().orStop { return it }
     }
+    if (session != null && session != view.codeSession) return gone()
     val search = view.elements.firstOrNull { it.visible && it.label == PICKER_SEARCH_LABEL }
         ?: return fail(ErrorCode.InvalidRequest, "The list of choices did not open on your computer.")
     client.act(Intent.Click(search.ref())).orStop { return it }

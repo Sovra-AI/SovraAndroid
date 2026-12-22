@@ -195,6 +195,13 @@ quiet first 1.5 s as the tabs' banner (`showConnectionCard`). Coming back to the
 `KeepConnectedService` kept open shows no banner and no waiting buttons. With notifications on, `KeepConnectedService` goes on
 reading the notification list after the app is left, also in `WindowClosed` (`keptStatus`).
 
+**Code → More → Who does the coding** shows the ready helpers advertised by the
+paired computer. For example, **New agent** sends `antigravity` as the helper id,
+while Code uses the display name **Antigravity** in the computer’s searchable picker.
+The phone omits ambiguous names there and checks availability again before switching.
+Older computers without a helper list keep their search box. The desktop runs
+[Google’s Antigravity CLI](https://antigravity.google/docs/cli/acp/) with `agy acp`.
+
 In New agent, `helpers_to_set_up` is only shown, under "Not ready yet": a row that cannot be
 read, has no id or names a helper that is ready is left out by itself (`parseAgents`). A row
 without a state or with no label is kept and shown with the app's own words ("Needs sign-in",

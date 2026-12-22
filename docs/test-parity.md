@@ -95,6 +95,10 @@ the project from Code and checks a folder can be browsed before sending anything
 reused permission button after a stale response. `NeedsYouTest` opens and closes
 **More choices** and checks that only the final refusal answers the request.
 
+`AgentsTest` checks that Antigravity is available only when the desktop lists it as
+ready. `NeedsYouTest` starts an agent by helper id and switches helpers in **Code → More**
+using the desktop picker.
+
 Coding agents and notifications: `AgentsTest` (fixtures, request limits, refusals, a lost
 reply is never replayed, an older computer, one unreadable helper row, a kept helper that is no
 longer ready, a helper chosen by id, a project row without a name, the words both phones say,

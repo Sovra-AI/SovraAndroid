@@ -426,10 +426,14 @@ class AgentsTest {
 
     @Test
     fun listsHelpersThatAreNotReadyApartFromTheOnesToChoose() {
-        // The computer's fixture: three ready, two to set up.
+        // The computer's fixture: three ready, three to set up.
         assertEquals(listOf("Sovra", "Claude", "Codex"), board.helpers.map { it.name })
         assertEquals(
-            listOf(HelperToSetUp("grok", "Grok", "not_installed", "Not on this computer"), HelperToSetUp("opencode", "OpenCode", "not_installed", "Not on this computer")),
+            listOf(
+                HelperToSetUp("grok", "Grok", "not_installed", "Not on this computer"),
+                HelperToSetUp("opencode", "OpenCode", "not_installed", "Not on this computer"),
+                HelperToSetUp("antigravity", "Antigravity", "not_installed", "Not on this computer"),
+            ),
             board.helpersToSetUp,
         )
         assertEquals("Set this up on your computer first.", SET_UP_FIRST)
@@ -447,6 +451,26 @@ class AgentsTest {
         assertEquals(listOf("Sign in first", "Needs sign-in", "Not on this computer", "Not ready yet"), read.helpersToSetUp.map { it.label })
         // None of them is ever among the choices.
         assertEquals(listOf("Sovra"), read.helpers.map { it.name })
+    }
+
+    @Test
+    fun antigravityIsOfferedOnlyWhileTheComputerListsItAsReady() = runTest {
+        val ready = boardWith(""","helpers":[{"id":null,"name":"Sovra"},{"id":"antigravity","name":"Antigravity"}]""")
+        val helper = checkNotNull(chosenHelper(ready, "antigravity"))
+        assertEquals("Antigravity", helper.name)
+        assertEquals(listOf("Sovra", "Antigravity"), ready.codeHelpers().map { it.name })
+        assertEquals("""{"act":"start","project":"/shop","text":"Search","helper":"antigravity","own_copy":true}""",
+            AgentRequest.Start("/shop", "Search", helper.id, true).toJson().toString())
+        val kept = AgentDrafts(form = NewAgentForm(text = "Search", helper = helper.key))
+        assertEquals(kept.form, settleDrafts(kept, ready, null, 0).form)
+        assertEquals(kept.form.copy(helper = null), settleDrafts(kept, board, null, 0).form)
+        assertFalse(helper in board.codeHelpers())
+        // Code’s picker searches by display name. Only New agent can tell equal names apart by id.
+        assertEquals(listOf("Sovra"), ready.copy(helpers = ready.helpers + AgentHelper("other", "Antigravity")).codeHelpers().map { it.name })
+        val desktop = FakeDesktop().apply { onRead = { json(fixture("agents-response.json")) } }
+        val result = chooseCodeHelper(desktop.client(), ElementRef("who", "Who does the coding: Sovra", "ComboBox"), helper, null)
+        assertTrue(result is Outcome.Failed)
+        assertTrue(desktop.delivered.isEmpty())
     }
 
     @Test

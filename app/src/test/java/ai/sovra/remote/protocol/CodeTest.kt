@@ -793,7 +793,7 @@ class CodeTest {
     }
 
     /**
-     * Sovra lets another helper (Claude, Codex or Grok) do the coding. Who codes is a
+     * Sovra lets another helper (for example Antigravity) do the coding. Who codes is a
      * setting like the others, and that helper's own choices take the place of Sovra's
      * model and thinking pickers, named in the helper's words.
      */

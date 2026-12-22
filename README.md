@@ -79,6 +79,9 @@ same Wi-Fi or over mobile data, end-to-end encrypted.
   the computer's own question, which lists every file.
   Agents started on one shared goal are grouped under "Goal: …", above the others.
   An open agent's conversation says which agent it is, and its goal.
+  Choose **Antigravity** under **New agent → Helper** or **Code → More → Who does the coding**
+  when your computer says it’s ready. If it appears under **Not ready yet**, set up
+  [Google Antigravity CLI](https://antigravity.google/docs/cli/acp/) on the paired computer.
   **New agent** says what is missing while **Start** is unavailable, and keeps what you wrote
   and chose when the computer cannot start the agent, with the computer's reason. What you
   wrote on Agents is still there when you leave the page and come back.

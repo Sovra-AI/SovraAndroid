@@ -20,6 +20,9 @@ import ai.sovra.remote.protocol.MORE_SAVING
 import ai.sovra.remote.protocol.ModelChoices
 import ai.sovra.remote.protocol.MoreItem
 import ai.sovra.remote.protocol.ROW_STYLE
+import ai.sovra.remote.protocol.ROW_WHO
+import ai.sovra.remote.protocol.chooseCodeHelper
+import ai.sovra.remote.protocol.codeHelpers
 import ai.sovra.remote.protocol.SAVE_CHECKPOINT
 import ai.sovra.remote.protocol.STYLE_MEANING
 import ai.sovra.remote.protocol.UiElement
@@ -48,6 +51,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -65,6 +69,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 
@@ -383,6 +388,38 @@ private fun AskChoices(composer: CodeComposer, busy: Boolean, press: (UiElement)
 @Composable
 private fun TypeChoice(store: RemoteStore, setting: MoreItem.Setting, busy: Boolean, onDone: () -> Unit, onCancel: () -> Unit) {
     val element = setting.element ?: return
+    if (setting.name == ROW_WHO) {
+        val agents by store.agents.state.collectAsState()
+        val board = agents.board
+        // Computers that predate the helper list still have a searchable picker.
+        if (board != null && (board.helpers.isNotEmpty() || board.helpersToSetUp.isNotEmpty())) {
+            val choices = board.codeHelpers()
+            Card {
+                if (choices.isEmpty()) SText("Choose a helper on your computer.", tone = TextTone.Secondary)
+                choices.forEach { helper ->
+                    val current = helper.name == setting.value
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = Layout.control).clip(RoundedCornerShape(Radius.button))
+                            .clickable(enabled = !busy && !board.loading && element.disabled != true, role = Role.RadioButton) {
+                                onDone()
+                                if (!current) {
+                                    val session = store.state.value.snapshot?.codeSession
+                                    store.launch { store.perform { chooseCodeHelper(it, element.ref(), helper, session) } }
+                                }
+                            }
+                            .semantics { selected = current }
+                            .padding(horizontal = Space.medium, vertical = Space.small),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        SText(helper.name, Modifier.weight(1f), style = Type.label)
+                        if (current) SIcon(SovraIcons.Check, "Chosen", tint = LocalPalette.current.link, size = 18.dp)
+                    }
+                }
+                SButton("Cancel", onDone, variant = ButtonVariant.Ghost)
+            }
+            return
+        }
+    }
     var words by rememberSaveable(element.target) { mutableStateOf("") }
     val choose: () -> Unit = {
         val text = words

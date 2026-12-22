@@ -8,6 +8,8 @@ import ai.sovra.remote.data.Storage
 import ai.sovra.remote.notify.PhoneNotifier
 import ai.sovra.remote.protocol.CodeFixtures
 import ai.sovra.remote.protocol.FakeDesktop
+import ai.sovra.remote.protocol.Input
+import ai.sovra.remote.protocol.PICKER_SEARCH_LABEL
 import ai.sovra.remote.protocol.desktopAddress
 import android.content.Context
 import android.content.ContextWrapper
@@ -80,13 +82,14 @@ class NeedsYouTest {
     private fun agent(id: String, needs: Boolean) = """{"id":"$id","title":"Shop $id","project":"shop","helper":"Claude","state":"${if (needs) "needs_you" else "working"}","label":"${if (needs) "Needs you" else "Working"}","since_ms":1,"doing":"Working on it","asks":[${if (needs) """{"kind":"step","call":"c-$id","summary":"Edit $id.md"}""" else ""}]}"""
     private fun notice(id: String) = """{"key":"agent:$id","kind":"agent","priority":"high","title":"Shop $id needs your OK","body":"Edit $id.md","at_ms":5,"read":false,"count":1,"action":{"label":"Open","detail":{"type":"open_agent","session_id":"$id"}}}"""
 
+    private var readyHelpers = """[{"id":null,"name":"Sovra"}]"""
     private val desktop = FakeDesktop().apply {
         paired = true
         element("w", "Workspace", "Group")
         onRead = { query ->
             when (query["kind"]?.jsonPrimitive?.content) {
                 // Enough others that the one that waits is not simply the only card.
-                "agents" -> json("""{"agents":[${(waiting.map { agent(it, true) } + List(6) { agent("busy$it", false) }).joinToString(",")}],"total":${waiting.size + 6},"needs_you":${waiting.size},"working":6,"projects":[{"folder":"/home/me/code","name":"code","busy":false}],"helpers":[{"id":null,"name":"Sovra"}],"loading":false}""")
+                "agents" -> json("""{"agents":[${(waiting.map { agent(it, true) } + List(6) { agent("busy$it", false) }).joinToString(",")}],"total":${waiting.size + 6},"needs_you":${waiting.size},"working":6,"projects":[{"folder":"/home/me/code","name":"code","busy":false}],"helpers":$readyHelpers,"loading":false}""")
                 "notifications" -> json("""{"notifications":[${(waiting.map { notice(it) } + listOfNotNull(couldNotStart)).joinToString(",")}],"unread":${waiting.size},"total":${waiting.size},"update":null}""")
                 "folders" -> if (query["path"]?.jsonPrimitive?.content == "/home/me/shop") json("""{"path":"/home/me/shop","name":"shop","parent":"/home/me","repository":true,"folders":[],"more":false,"places":[{"path":"/home/me","name":"Home"}]}""")
                 else json("""{"path":"/home/me","name":"me","parent":"/home","repository":false,"folders":[{"path":"/home/me/shop","name":"shop","repository":true}],"more":false,"places":[{"path":"/home/me","name":"Home"}]}""")
@@ -297,6 +300,54 @@ class NeedsYouTest {
         }
         compose.waitUntil(15_000) { notifier.allowed && store.state.value.preferences.keepConnected }
         compose.waitUntil(15_000) { !shown("Turn on notifications") }
+    }
+
+    @Test
+    fun startsAnAgentWithAntigravityById() {
+        readyHelpers = """[{"id":null,"name":"Sovra"},{"id":"antigravity","name":"Antigravity"}]"""
+        open()
+        compose.onNodeWithContentDescription("Agents").performClick()
+        appears("New agent")
+        compose.onNodeWithText("New agent").performClick()
+        compose.onNodeWithContentDescription("What the agent should do").performTextInput("Add a search box")
+        compose.onNodeWithText("Antigravity").performScrollTo().performClick()
+        compose.onNodeWithText("Antigravity").assertIsSelected()
+        compose.onNodeWithText("Start").performScrollTo().performClick()
+        compose.waitUntil(15_000) { asked.isNotEmpty() }
+        assertEquals("""{"act":"start","project":"/home/me/code","text":"Add a search box","helper":"antigravity","own_copy":false}""", asked.single().toString())
+    }
+
+    @Test
+    fun choosesAntigravityInCodeWithoutTyping() {
+        readyHelpers = """[{"id":null,"name":"Sovra"},{"id":"antigravity","name":"Antigravity"}]"""
+        desktop.show(CodeFixtures.observed(CodeFixtures.MORE))
+        val picker = desktop.elements.single { it.label == "Who does the coding: Sovra" }
+        desktop.onDeliver = { input ->
+            if (input.target == picker.target) {
+                desktop.replace(picker, picker.copy(expanded = true))
+                desktop.element("search", PICKER_SEARCH_LABEL, "TextInput")
+            }
+            if (input.key == "enter") {
+                desktop.elements.removeAll { it.target == "search" }
+                desktop.replace(desktop.elements.single { it.target == picker.target }, picker.copy(label = "Who does the coding: Antigravity"))
+            }
+        }
+        open(Tab.Code)
+        if (InstrumentationRegistry.getArguments().getString("helper-mcp") == "true") {
+            val folder = File(context.filesDir, "history-mcp")
+            folder.mkdirs()
+            File(folder, "ready").writeText("")
+            compose.waitUntil(120_000) { File(folder, "finished").exists() }
+        } else {
+            compose.onNodeWithContentDescription("More: name, model, how much it thinks and asks, and saving your work").performClick()
+            appears("Who does the coding")
+            compose.onNodeWithText("Who does the coding").performClick()
+            appears("Antigravity")
+            assertTrue(desktop.delivered.isEmpty())
+            compose.onNodeWithText("Antigravity").performScrollTo().performClick()
+        }
+        compose.waitUntil(15_000) { shown("Antigravity") && !shown("Sovra") }
+        assertEquals(listOf(Input("click", picker.target), Input("click", "search"), Input("type", text = "Antigravity"), Input("key", key = "enter")), desktop.delivered)
     }
 
     @Test

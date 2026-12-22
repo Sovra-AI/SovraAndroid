@@ -8,6 +8,9 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ## [Unreleased]
 
+- **Choose Antigravity** for a new agent or an existing Code conversation once it’s ready on
+  your computer. **Who does the coding** now lists ready helpers so you can tap a name.
+
 - **Code → More** shows where this agent works, including its branch, goal and
   worktree when available. You can scroll to read long paths at larger text sizes.
 
