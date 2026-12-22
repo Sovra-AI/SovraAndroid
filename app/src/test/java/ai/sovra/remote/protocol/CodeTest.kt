@@ -75,7 +75,7 @@ class CodeTest {
     fun readsTheProjects() {
         val projects = checkNotNull(screen("code-projects").projects)
         assertTrue(projects.separateProjects)
-        // Resume controls are agents within the selected project.
+        // Resume controls open sessions within the selected project.
         assertEquals(listOf("Garden site"), projects.rows.map { it.title })
         assertTrue(projects.rows.none { it.archived || it.working })
         // Nothing is open while Sovra asks where the new project goes.
@@ -90,9 +90,26 @@ class CodeTest {
         // The way to the Start page, now that the top bar has no New project.
         assertEquals("Start something new", projects.startNew?.label)
         assertNull(screen("code-projects").bar.newProject)
-        assertEquals("Agents", screen("code-projects").bar.agents?.label)
+        assertEquals("Sessions", screen("code-projects").bar.agents?.label)
         // The Start page is still there beside the list in a wide window.
         assertEquals(REQUEST, screen("code-projects").start?.request)
+    }
+
+    @Test
+    fun readsOlderProjectSearchAndOverviewLabels() {
+        val view = observed("code-projects")
+        for (search in listOf("Find an agent or project", "Find a Code session")) {
+            val old = view.copy(elements = view.elements.map {
+                when (it.label) {
+                    "Sessions" -> it.copy(label = "Agents")
+                    CODE_PROJECT_SEARCH_LABEL -> it.copy(label = search)
+                    else -> it
+                }
+            })
+            val code = checkNotNull(codeScreen(old))
+            assertEquals("Agents", code.bar.agents?.label)
+            assertEquals(search, code.projects?.search?.label)
+        }
     }
 
     @Test
@@ -284,7 +301,7 @@ class CodeTest {
         assertEquals(CODE_FILE_SEARCH_LABEL, files.search?.label)
         // No file is open, so there is no viewer; the conversation is beside the files.
         assertNull(code.viewer)
-        assertEquals("Agents: 1 finished", code.bar.agents?.label)
+        assertEquals("Sessions: 1 finished", code.bar.agents?.label)
         assertNotNull(code.conversation)
     }
 
@@ -345,14 +362,16 @@ class CodeTest {
         assertNotNull(findComposer(chat))
     }
 
-    /** Sovra showing every agent, or New agent, with the projects list beside it in a wide window. */
+    /** Sovra showing every session, or New session, with the projects list beside it in a wide window. */
     private fun overview(page: String, wide: Boolean = true): FakeDesktop {
+        val legacy = "agent" in page
+        val all = if (legacy) "All agents" else "All sessions"
         val desktop = FakeDesktop()
         desktop.elements += box("root", CODE_WORKSPACE, "Group", 256.0, 34.0, 1024.0, 760.0)
         desktop.elements += box("projects", "Projects", "Button", 264.0, 42.0, 32.0, 36.0)
         if (wide) {
-            desktop.elements += box("agents", "Agents: 1 working", "Button", 304.0, 42.0, 107.0, 36.0).copy(checked = page == "All agents")
-            desktop.elements += box("new", "New agent", "Button", 419.0, 42.0, 132.0, 36.0)
+            desktop.elements += box("agents", if (legacy) "Agents: 1 working" else "Sessions: 1 working", "Button", 304.0, 42.0, 107.0, 36.0).copy(checked = page == all)
+            desktop.elements += box("new", if (legacy) "New agent" else "New session", "Button", 419.0, 42.0, 132.0, 36.0)
             desktop.elements += box("list", "Projects", "List", 256.0, 87.0, 255.0, 707.0)
             desktop.elements += box("close", "Close", "Button", 471.0, 95.0, 32.0, 36.0)
         }
@@ -363,11 +382,11 @@ class CodeTest {
             if (input.target == "agents") {
                 val shown = desktop.elements.first { it.target == "page" }
                 desktop.elements.remove(shown)
-                if (shown.label == "All agents") {
+                if (shown.label == all) {
                     desktop.elements.removeAll { it.target == "summary" || it.target == "stop" }
                     desktop.elements += box("files-button", "Files", "Button", 559.0, 42.0, 32.0, 36.0).copy(checked = false)
                     desktop.elements += box("log", CODE_CONVERSATION, "Log", 512.0, 87.0, 768.0, 552.0)
-                } else desktop.elements += shown.copy(label = "All agents")
+                } else desktop.elements += shown.copy(label = all)
             }
             if (input.target == "files-button") desktop.elements += box("files", "Files", "Group", 256.0, 87.0, 255.0, 707.0)
         }
@@ -375,12 +394,12 @@ class CodeTest {
     }
 
     @Test
-    fun theComputersAgentsPageIsNotTakenForAConversation() = runTest {
-        for (page in listOf("All agents", "New agent")) {
+    fun theComputersSessionsPageIsNotTakenForAConversation() = runTest {
+        for (page in listOf("All sessions", "New session", "All agents", "New agent")) {
             val code = checkNotNull(codeScreen(overview(page).snapshot()))
             assertEquals(page, code.overview?.label)
             assertNull(code.conversation)
-            // What it says of the agents is not Sovra being busy, and an agent's Stop is not the message box's.
+            // The session count is not Sovra being busy, and a session's Stop is not the message box's.
             assertNull(code.busy)
             assertNull(code.composer)
         }
@@ -388,22 +407,22 @@ class CodeTest {
     }
 
     @Test
-    fun comesBackFromTheAgentsToTheConversationLeavingTheListAlone() = runTest {
-        for ((page, presses) in listOf("All agents" to 1, "New agent" to 2)) {
+    fun comesBackFromSessionsToTheConversationLeavingTheListAlone() = runTest {
+        for ((page, presses) in listOf("All sessions" to 1, "New session" to 2, "All agents" to 1, "New agent" to 2)) {
             val desktop = overview(page)
             val result = showCodeConversation(desktop.client())
             assertNotNull(codeScreen((result as Outcome.Ok).value)?.conversation)
             assertEquals(List(presses) { Input("click", "agents") }, desktop.delivered)
         }
         // A narrow window has no way back but choosing a project: nothing is pressed at random.
-        val narrow = overview("All agents", wide = false)
+        val narrow = overview("All sessions", wide = false)
         assertTrue(showCodeConversation(narrow.client()) is Outcome.Ok)
         assertTrue(narrow.delivered.isEmpty())
     }
 
     @Test
     fun opensTheFilesWithoutClosingAListThatStandsBesideTheConversation() = runTest {
-        val desktop = overview("New agent")
+        val desktop = overview("New session")
         val result = showCodeFiles(desktop.client())
         assertNotNull(codeScreen((result as Outcome.Ok).value)?.files)
         assertEquals(listOf("agents", "agents", "files-button"), desktop.delivered.map { it.target })
@@ -1029,9 +1048,17 @@ class CodeTest {
     }
 
     @Test
-    fun readsTheQuestionWhenAnAgentWithAGoalIsGivenAnother() {
+    fun readsTheQuestionWhenASessionWithAGoalIsGivenAnother() {
+        assertEquals("This session already has a goal. Add these words to it, or start them as a separate goal?", GOAL_CHOICE)
+        checkGoalChoice(GOAL_CHOICE)
+        checkGoalChoice("This agent already has a goal. Add these words to it, or start them as a separate goal?")
+        assertNull(codeScreen(observed("code-working"))?.goalChoice)
+    }
+
+    private fun checkGoalChoice(question: String) {
         val asked = observedWith("code-working", listOf(
-            added(GOAL_CHOICE, "Group", 300.0, 641.0, 700.0, 30.0),
+            added(question, "Group", 300.0, 641.0, 700.0, 30.0),
+            added(question, "Label", 310.0, 643.0),
             added("“Also search by price”", "Label", 310.0, 644.0),
             added("Add these words to its current goal", "Button", 450.0, 644.0),
             added("Start these words as a separate goal", "Button", 600.0, 644.0),
@@ -1042,7 +1069,6 @@ class CodeTest {
         assertEquals("Add these words to its current goal", choice.add.label)
         assertEquals("Start these words as a separate goal", choice.separate?.label)
         assertEquals("Cancel and keep the words in the box", choice.cancel?.label)
-        assertNull(codeScreen(observed("code-working"))?.goalChoice)
     }
 
     @Test

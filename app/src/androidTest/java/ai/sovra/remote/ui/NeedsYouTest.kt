@@ -304,10 +304,10 @@ class NeedsYouTest {
     fun startsAnAgentWithAntigravityById() {
         readyHelpers = """[{"id":null,"name":"Sovra"},{"id":"antigravity","name":"Antigravity"}]"""
         open()
-        compose.onNodeWithContentDescription("Agents").performClick()
-        appears("New agent")
-        compose.onNodeWithText("New agent").performClick()
-        compose.onNodeWithContentDescription("What the agent should do").performTextInput("Add a search box")
+        compose.onNodeWithContentDescription("Sessions").performClick()
+        appears("New session")
+        compose.onNodeWithText("New session").performClick()
+        compose.onNodeWithContentDescription("What should the helper do?").performTextInput("Add a search box")
         compose.onNodeWithText("Antigravity").performScrollTo().performClick()
         compose.onNodeWithText("Antigravity").assertIsSelected()
         compose.onNodeWithText("Start").performScrollTo().performClick()
@@ -421,7 +421,7 @@ class NeedsYouTest {
         compose.onNodeWithText("Choose one of your projects").performScrollTo().performClick()
         appears("code")
         compose.onNodeWithText("code").performClick()
-        appears("No agents here yet")
+        appears("No sessions here yet")
         assertTrue(asked.isEmpty())
         assertEquals("/home/me/code", store.agents.drafts.value.project)
     }
@@ -447,9 +447,9 @@ class NeedsYouTest {
         open()
         appears("Open")
         compose.onNodeWithText("Open").performClick()
-        appears("New agent")
-        compose.onNodeWithText("New agent").performClick()
-        compose.onNodeWithContentDescription("What the agent should do").performTextInput("Add a search box")
+        appears("New session")
+        compose.onNodeWithText("New session").performClick()
+        compose.onNodeWithContentDescription("What should the helper do?").performTextInput("Add a search box")
         compose.onNodeWithText("Choose a folder…").performScrollTo().performClick()
         appears("shop")
         compose.onNodeWithText("Project").assertIsDisplayed()
@@ -492,7 +492,7 @@ class NeedsYouTest {
     @Test
     fun aSentMessageKeepsItsLineAfterLeavingThePage() {
         open()
-        compose.onNodeWithContentDescription("Agents").performClick()
+        compose.onNodeWithContentDescription("Sessions").performClick()
         appears("Working · 6")
         compose.onAllNodesWithText("Message")[0].performClick()
         compose.onNodeWithContentDescription("Message to Shop busy0").performTextInput("also add tests")
@@ -506,7 +506,7 @@ class NeedsYouTest {
         compose.onNodeWithContentDescription("Back").performClick()
         compose.waitForIdle()
         assertFalse(shown(line))
-        compose.onNodeWithContentDescription("Agents").performClick()
+        compose.onNodeWithContentDescription("Sessions").performClick()
         appears(line)
         assertTrue(shown("and the"))
     }
@@ -515,10 +515,10 @@ class NeedsYouTest {
     fun aStartThatFailsLaterBringsEverythingBack() {
         startFails = true
         open()
-        compose.onNodeWithContentDescription("Agents").performClick()
-        appears("New agent")
-        compose.onNodeWithText("New agent").performClick()
-        compose.onNodeWithContentDescription("What the agent should do").performTextInput("Add a search box")
+        compose.onNodeWithContentDescription("Sessions").performClick()
+        appears("New session")
+        compose.onNodeWithText("New session").performClick()
+        compose.onNodeWithContentDescription("What should the helper do?").performTextInput("Add a search box")
         // Not the first project, and not the switch as it stands by itself.
         compose.onNodeWithText("Choose a folder…").performScrollTo().performClick()
         appears("shop")
@@ -532,16 +532,18 @@ class NeedsYouTest {
         compose.waitUntil(15_000) { asked.isNotEmpty() }
         val sent = """{"act":"start","project":"/home/me/shop","text":"Add a search box","own_copy":true}"""
         assertEquals(sent, asked.single().toString())
-        // Away from Agents while the computer finds it cannot start it.
-        appears("Working · 6")
+        // The new session opened its folder. The six running sessions belong elsewhere.
+        appears("No sessions here yet")
+        assertEquals("/home/me/shop", store.agents.drafts.value.project)
+        assertFalse(shown("Working · 6"))
         compose.onNodeWithContentDescription("Back").performClick()
         compose.waitUntil(15_000) { store.agents.drafts.value.failed.isNotEmpty() }
-        compose.onNodeWithContentDescription("Agents").performClick()
+        compose.onNodeWithContentDescription("Sessions").performClick()
         appears("Try again")
         picture("start-failed")
         assertTrue(shown("Add a search box couldn’t start"))
         compose.onNodeWithText("Try again").performClick()
-        appears("The agent did not start. This folder has nothing saved to copy yet.")
+        appears("The session did not start. This folder has nothing saved to copy yet.")
         assertTrue(shown("Add a search box"))
         compose.onNodeWithText("shop").performScrollTo().assertIsSelected()
         compose.onNodeWithContentDescription("Give it its own copy of the project").performScrollTo().assertIsOn()
@@ -553,16 +555,16 @@ class NeedsYouTest {
     @Test
     fun whatIsWrittenForANewAgentIsKeptAfterLeavingThePage() {
         open()
-        compose.onNodeWithContentDescription("Agents").performClick()
-        appears("New agent")
-        compose.onNodeWithText("New agent").performClick()
-        compose.onNodeWithContentDescription("What the agent should do").performTextInput("Add a search box")
-        compose.onNodeWithContentDescription("Back to agents").performClick()
+        compose.onNodeWithContentDescription("Sessions").performClick()
+        appears("New session")
+        compose.onNodeWithText("New session").performClick()
+        compose.onNodeWithContentDescription("What should the helper do?").performTextInput("Add a search box")
+        compose.onNodeWithContentDescription("Back to sessions").performClick()
         compose.onNodeWithContentDescription("Back").performClick()
         compose.waitForIdle()
-        compose.onNodeWithContentDescription("Agents").performClick()
-        appears("New agent")
-        compose.onNodeWithText("New agent").performClick()
+        compose.onNodeWithContentDescription("Sessions").performClick()
+        appears("New session")
+        compose.onNodeWithText("New session").performClick()
         appears("Add a search box")
     }
 

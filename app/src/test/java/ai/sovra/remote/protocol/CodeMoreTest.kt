@@ -132,7 +132,7 @@ class CodeMoreTest {
         })
         assertEquals(worktree, more(copy).folder)
         assertNotNull(sheet.rename)
-        assertEquals(ARCHIVE_AGENT, sheet.archive?.label)
+        assertEquals(ARCHIVE_SESSION, sheet.archive?.label)
         assertEquals(
             listOf(ROW_WHO to "Sovra", ROW_MODEL to "Same as chat", ROW_THINKS to "Think a little", ROW_ASKS to "Edits allowed"),
             sheet.how.settings(),
@@ -154,7 +154,7 @@ class CodeMoreTest {
         // No section title, the window's corner or Archive is offered as a row.
         val everything = sheet.how + sheet.saving + sheet.advanced
         assertTrue(everything.toString(), everything.none { it is MoreItem.Note })
-        assertTrue(everything.buttons().none { it in setOf(ARCHIVE_AGENT, "Rename", "Close More", MORE_ADVANCED, "Sovra") })
+        assertTrue(everything.buttons().none { it in setOf(ARCHIVE_SESSION, "Rename", "Close More", MORE_ADVANCED, "Sovra") })
     }
 
     /** The same panel after pressing Advanced: what is under it, in order. */
@@ -179,7 +179,7 @@ class CodeMoreTest {
         )
         // Opening Advanced changes nothing above it.
         assertEquals(more(CodeFixtures.observed(CodeFixtures.MORE)).how.settings(), sheet.how.settings())
-        assertEquals(ARCHIVE_AGENT, sheet.archive?.label)
+        assertEquals(ARCHIVE_SESSION, sheet.archive?.label)
     }
 
     @Test

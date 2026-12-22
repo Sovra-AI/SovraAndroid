@@ -137,7 +137,7 @@ fun CodePanel(
     onScroll: (UiElement, Int) -> Unit,
     /** Test and gallery hook: which part opens first. */
     startPane: CodePane = CodePane.Talk,
-    /** Which agent the open conversation belongs to ("Agent 2 · Fix login · Claude"), when the computer's list holds it. */
+    /** Which session the open conversation belongs to ("Session 2 · Fix login · Claude"), when the computer's list holds it. */
     agent: String? = null,
     /** The open agent's own name, for More when the computer does not say it there. */
     agentTitle: String? = null,
@@ -209,10 +209,10 @@ fun CodePanel(
                     onMore = { pane = CodePane.More },
                 )
             }
-            // With several agents going, the conversation says whose it is, even when the keyboard hides the project.
+            // Show the current session above the conversation, even when the keyboard hides the project.
             if (agent != null && pane == CodePane.Talk && code.conversation != null) {
                 Row(Modifier.semantics(mergeDescendants = true) { heading() }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.snug)) {
-                    SIcon(SovraIcons.Team, null, tint = LocalPalette.current.link, size = 16.dp)
+                    SIcon(SovraIcons.Sessions, null, tint = LocalPalette.current.link, size = 16.dp)
                     SText(agent, Modifier.weight(1f), style = Type.caption, tone = TextTone.Secondary, maxLines = 2)
                 }
             }
@@ -391,7 +391,7 @@ private fun Talk(store: RemoteStore, code: CodeScreen, busy: Boolean, live: Bool
         else Elsewhere(
             // Someone at the computer opened its projects, files or a file over the conversation.
             what = when {
-                code.overview != null -> "Your computer is showing your agents."
+                code.overview != null -> "Your computer is showing your sessions."
                 code.projects != null -> "Your computer is showing your projects."
                 code.viewer != null -> "Your computer is showing a file."
                 code.files != null -> "Your computer is showing this project’s files."
@@ -519,7 +519,7 @@ private fun GoalChoiceCard(choice: CodeGoalChoice, enabled: Boolean, press: (UiE
         choice.words?.let { SText(it, maxLines = 6) }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.small), verticalArrangement = Arrangement.spacedBy(Space.small)) {
             SButton("Add to its current goal", { press(choice.add) }, variant = ButtonVariant.Primary, compact = true, enabled = enabled, hint = "It goes on with its goal, now including these words")
-            choice.separate?.let { SButton("Start it as a separate goal", { press(it) }, compact = true, enabled = enabled, hint = "A new agent on this project works on it now; this one keeps its goal") }
+            choice.separate?.let { SButton("Start it as a separate goal", { press(it) }, compact = true, enabled = enabled, hint = "A new session starts on this project. This session keeps its goal.") }
             choice.cancel?.let { SButton("Cancel", { press(it) }, variant = ButtonVariant.Ghost, compact = true, enabled = enabled, hint = "Keeps the words in the box on your computer", says = "Cancel and keep the words in the box") }
         }
     }
@@ -832,7 +832,7 @@ private fun Asking(step: CodeEntry.Step, busy: Boolean, limit: Dp, press: (UiEle
                             SButton(answer.label, { press(answer.element) }, enabled = !busy)
                             SText(
                                 if (answer.label == "Always allow") "Allow this kind of step in this project without asking again."
-                                else "Let this agent change files without asking. It will still ask about commands.",
+                                else "Let the helper change files without asking. It will still ask about commands.",
                                 style = Type.caption, tone = TextTone.Secondary,
                             )
                         }
@@ -1155,14 +1155,14 @@ private fun Projects(
                 }
                 items(folders, key = { it.folder }) { project ->
                     val count = board.agentsIn(project.folder).size
-                    ProjectOption(project.name, "${project.folder} · ${agentCount(count)}", project.folder == currentFolder) {
+                    ProjectOption(project.name, "${project.folder} · ${sessionCount(count)}", project.folder == currentFolder) {
                         onProjectAgents(project.folder)
                     }
                 }
                 if (starting?.request != null && projects.rows.isNotEmpty()) {
-                    item { SText("Continue with an agent", style = Type.label) }
+                    item { SText("Continue a session", style = Type.label) }
                     items(projects.rows.filter { it.title.contains(query, true) }, key = { it.element.target }) { row ->
-                        ListRow(row.title, icon = SovraIcons.Team, enabled = !busy) { onOpen(row.title) }
+                        ListRow(row.title, icon = SovraIcons.Sessions, enabled = !busy) { onOpen(row.title) }
                     }
                 }
             }

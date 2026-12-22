@@ -113,7 +113,7 @@ fun validateAgentRequest(request: AgentRequest): String? {
         utf8Length(value) > MAX_WORDS_BYTES -> "That message is too long to send in one go."
         else -> null
     }
-    val gone = "Pick the agent again from the list."
+    val gone = "Pick the session again from the list."
     return when (request) {
         is AgentRequest.Git -> request.operation.problem()
         is AgentRequest.Open -> if (id(request.agent)) null else gone

@@ -92,7 +92,7 @@ class ConnectionStatusTest {
     fun aClosedWindowIsNotPhoneControlSwitchedOff() {
         // Nothing to fix and nothing to wait for: no connection page, only the one line.
         assertNull(connectionView(RemoteState(phase = Phase.WindowClosed), 0))
-        assertEquals("Sovra’s window is closed on your computer. Your agents are still running.", WINDOW_CLOSED)
+        assertEquals("Sovra’s window is closed on your computer. Your sessions are still running.", WINDOW_CLOSED)
         // Access switched off still gets its own page, with what to do about it.
         assertEquals("Phone control is off", connectionView(RemoteState(phase = Phase.Disabled), 0)?.title)
     }
@@ -164,12 +164,12 @@ class ConnectionStatusTest {
         val desktop = SavedDesktop(ai.sovra.remote.protocol.PeerAddress("01".repeat(32), null, emptyList()), "Studio Mac", 7)
         var state = RemoteState(phase = Phase.Connecting, desktop = desktop)
         assertEquals(
-            "Reconnecting to Studio Mac… This is how your agents were when it last answered. The buttons work again once it is connected.",
+            "Reconnecting to Studio Mac… This is how your sessions were when it last answered. The buttons work again once it is connected.",
             agentsAwayNote(state),
         )
-        assertEquals("Reconnecting to Studio Mac… Your agents will show here once it is connected.", agentsAwayNote(state, held = false))
+        assertEquals("Reconnecting to Studio Mac… Your sessions will show here once it is connected.", agentsAwayNote(state, held = false))
         state = state.copy(phase = Phase.Unreachable)
-        assertEquals("Can’t reach Studio Mac. Sovra keeps trying. Your agents will show here once it is connected.", agentsAwayNote(state, held = false))
+        assertEquals("Can’t reach Studio Mac. Sovra keeps trying. Your sessions will show here once it is connected.", agentsAwayNote(state, held = false))
         // Between two tries it has not reached it either.
         state = state.copy(phase = Phase.Connecting, progress = at(ConnectionProgress.Step.Waiting, attempt = 2, retryAt = 5))
         assertTrue(agentsAwayNote(state)!!.startsWith("Can’t reach Studio Mac. Sovra keeps trying."))
@@ -177,7 +177,7 @@ class ConnectionStatusTest {
         assertEquals("Studio Mac is busy. Close this page to see what to do.", agentsAwayNote(state))
         assertEquals("Phone control is off. Close this page to see what to do.", agentsAwayNote(state.copy(phase = Phase.Disabled)))
         for (answering in listOf(Phase.Connected, Phase.WindowClosed)) assertNull(agentsAwayNote(state.copy(phase = answering)))
-        assertEquals("Reconnecting to your computer… Your agents will show here once it is connected.", agentsAwayNote(RemoteState(phase = Phase.Connecting), held = false))
+        assertEquals("Reconnecting to your computer… Your sessions will show here once it is connected.", agentsAwayNote(RemoteState(phase = Phase.Connecting), held = false))
     }
 
     @Test

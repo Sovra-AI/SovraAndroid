@@ -133,10 +133,10 @@ fun describeProblem(phase: Phase, computer: String, detail: String?): Connection
 }
 
 /** The one line said while Sovra's window is closed on the computer and Sovra itself still runs. */
-const val WINDOW_CLOSED = "Sovra’s window is closed on your computer. Your agents are still running."
+const val WINDOW_CLOSED = "Sovra’s window is closed on your computer. Your sessions are still running."
 
 /** Under it, on a page that needs the computer's screen: what still works and how to get the rest back. */
-const val WINDOW_CLOSED_HELP = "You can still see your agents here, answer them, message them, stop them and start new ones. To use this page, open Sovra on your computer."
+const val WINDOW_CLOSED_HELP = "You can still see your sessions here, answer questions, send messages, stop a session or start a new one. To use this page, open Sovra on your computer."
 
 /** The computer answers about its agents and its bell: connected, also with its window closed. */
 val RemoteState.reachesAgents: Boolean get() = phase == Phase.Connected || phase == Phase.WindowClosed
@@ -186,8 +186,8 @@ fun agentsAwayNote(state: RemoteState, held: Boolean = true, now: Long? = null):
     if (now != null && state.progress?.let { showConnectionCard(it, now) } != true) return null
     val waiting = state.phase == Phase.Unreachable || state.progress?.step == ConnectionProgress.Step.Waiting
     val lead = if (waiting) "Can’t reach $computer. Sovra keeps trying." else "Reconnecting to $computer…"
-    return lead + if (held) " This is how your agents were when it last answered. The buttons work again once it is connected."
-    else " Your agents will show here once it is connected."
+    return lead + if (held) " This is how your sessions were when it last answered. The buttons work again once it is connected."
+    else " Your sessions will show here once it is connected."
 }
 
 /** The label on a connection button. */

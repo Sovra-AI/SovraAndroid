@@ -255,7 +255,7 @@ class RemoteClient(
     /** Every coding agent on the computer. `invalid_request` from a Sovra that predates them. */
     suspend fun agents(): Outcome<AgentBoard> = when (val result = readRecord(agentsQuery())) {
         is Outcome.Failed -> result
-        is Outcome.Ok -> parseAgents(result.value)?.let(::ok) ?: fail(ErrorCode.InvalidRequest, "Your computer sent an unreadable list of agents.")
+        is Outcome.Ok -> parseAgents(result.value)?.let(::ok) ?: fail(ErrorCode.InvalidRequest, "Your computer sent an unreadable list of sessions.")
     }
 
     /** Folders inside `path`, or where the computer suggests to start. A refusal's message is for the person. */
@@ -283,7 +283,7 @@ class RemoteClient(
         }
         when (val result = sendLocked(false) { RemoteOperation.Agent(it.generation, it.nonce, it.next, request) }) {
             is Outcome.Failed ->
-                if (result.code == ErrorCode.OutcomeUnknown) fail(result.code, "The connection dropped before your computer replied. Look at the agent before trying again.")
+                if (result.code == ErrorCode.OutcomeUnknown) fail(result.code, "The connection dropped before your computer replied. Look at the session before trying again.")
                 else result
             is Outcome.Ok -> ok(AgentReply.from(result.value))
         }

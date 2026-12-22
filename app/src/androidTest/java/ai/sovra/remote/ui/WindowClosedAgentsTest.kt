@@ -198,10 +198,10 @@ class WindowClosedAgentsTest {
             appears("Cover page")
             assertFalse(shown("Search box"))
             appears("1 needs you elsewhere · See all")
-            compose.onNodeWithText("New agent").performClick()
+            compose.onNodeWithText("New session").performClick()
         }
         appears("What should it do?")
-        compose.onNodeWithText("books · an agent is working here").assertIsSelected()
+        compose.onNodeWithText("books · a session is running here").assertIsSelected()
         assertEquals(null, sent.get())
     }
 
@@ -245,8 +245,8 @@ class WindowClosedAgentsTest {
     @Test
     fun theNewAgentFormStaysOpen() {
         compose.waitUntil(15_000) { store.state.value.phase == Phase.WindowClosed }
-        appears("New agent")
-        compose.onNodeWithText("New agent").performClick()
+        appears("New session")
+        compose.onNodeWithText("New session").performClick()
         appears("What should it do?")
 
         // Another app, or the screen locked, and back.
@@ -262,7 +262,7 @@ class WindowClosedAgentsTest {
         desktop.windowClosed = false
         looksAgain(Phase.Connected)
         assertTrue(shown("What should it do?"))
-        assertFalse(shown("Sovra’s window is closed on your computer. Your agents are still running."))
+        assertFalse(shown("Sovra’s window is closed on your computer. Your sessions are still running."))
         desktop.windowClosed = true
         looksAgain(Phase.WindowClosed)
         assertTrue(shown("What should it do?"))

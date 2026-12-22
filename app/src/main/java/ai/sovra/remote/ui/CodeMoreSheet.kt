@@ -7,7 +7,7 @@
 package ai.sovra.remote.ui
 
 import ai.sovra.remote.data.RemoteStore
-import ai.sovra.remote.protocol.ARCHIVE_AGENT
+import ai.sovra.remote.protocol.ARCHIVE_SESSION
 import ai.sovra.remote.protocol.ARCHIVE_KEEPS
 import ai.sovra.remote.protocol.ADVANCED_HINT
 import ai.sovra.remote.protocol.MORE_ARCHIVE
@@ -101,7 +101,7 @@ internal fun CodeMoreSheet(
     var localAdvanced by rememberSaveable { mutableStateOf(false) }
     // The computer's own Advanced says it is open as `checked` (or `expanded`); a phone-only fold is kept here.
     val advancedOpen = sheet.advancedToggle?.let { it.checked == true || it.expanded == true } ?: localAdvanced
-    val name = sheet.name ?: fallbackName ?: "This agent"
+    val name = sheet.name ?: fallbackName ?: "This session"
 
     val closeChooser: () -> Unit = {
         val local = picking?.setting?.name == ROW_WHO
@@ -184,7 +184,7 @@ internal fun CodeMoreSheet(
                 SectionTitle(MORE_ARCHIVE, "code-more-archive")
                 Column(verticalArrangement = Arrangement.spacedBy(Space.compact)) {
                     SButton(
-                        ARCHIVE_AGENT, { press(archive) }, Modifier.fillMaxWidth(),
+                        ARCHIVE_SESSION, { press(archive) }, Modifier.fillMaxWidth(),
                         variant = ButtonVariant.Ghost, enabled = !busy && archive.disabled != true,
                         whyNot = NOT_NOW,
                     )
@@ -457,7 +457,7 @@ private fun Renaming(store: RemoteStore, items: List<MoreItem>, name: String, bu
     var words by rememberSaveable(field?.target) { mutableStateOf(name) }
     Card {
         SText("Rename", Modifier.semantics { heading() }, style = Type.label)
-        if (field != null) SearchBox(words, { words = it }, "A name for this agent", icon = SovraIcons.Compose, clearLabel = "Clear the name")
+        if (field != null) SearchBox(words, { words = it }, "A name for this session", icon = SovraIcons.Compose, clearLabel = "Clear the name")
         Row(horizontalArrangement = Arrangement.spacedBy(Space.small)) {
             cancel?.let { SButton("Cancel", { press(it) }, Modifier.weight(1f), variant = ButtonVariant.Ghost, enabled = !busy) }
             if (field != null && save != null) {

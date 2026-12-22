@@ -8,28 +8,32 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ## [Unreleased]
 
-- **Agents → Git** shows the selected project’s branches and worktrees on a supported
+- **Sessions** lists coding conversations. **New session** starts one with your chosen helper.
+  The same names appear in project counts, Git, notifications and TalkBack. The phone can
+  still open a conversation on computers that use the older names.
+
+- **Sessions → Git** shows the selected project’s branches and worktrees on a supported
   computer. Review the files, add an optional checklist and confirm a local merge,
   or pull updates separately. You can follow progress without keeping the window open.
 
 - Android compatibility tests now cover the desktop Code page with its new Git tab.
 
-- Switching a coding helper now targets the chosen agent directly. If another conversation
+- Switching a coding helper now targets the chosen session directly. If another conversation
   opens on the computer, the phone won’t type a helper name into it.
 
-- **Choose Antigravity** for a new agent or an existing Code conversation once it’s ready on
+- **Choose Antigravity** for a new session or an existing Code conversation once it’s ready on
   your computer. **Who does the coding** now lists ready helpers so you can tap a name.
 
-- **Code → More** shows where this agent works, including its branch, goal and
+- **Code → More** shows where this session works, including its branch, goal and
   worktree when available. You can scroll to read long paths at larger text sizes.
 
 - **Review a coding step before deciding.** Open its exact details, then allow it once
   or decline. **More choices** shows wider permissions with explanations when available.
 
-- **Switch projects on Agents.** Tap **All projects** to choose a folder and see only its agents. **New project** opens the computer’s folders. Code also lets you browse folders and check where a request will start. A new agent starts with the selected project, while a saved draft keeps its own choice.
-- See the branch, changed file count and whether an agent works in the project or its own copy. Tap the folder row for the full paths. **Bring into project** now asks you to confirm before changing the project.
+- **Switch projects on Sessions.** Tap **All projects** to choose a folder and see only its sessions. **New project** opens the computer’s folders. Code also lets you browse folders and check where a request will start. A new session starts with the selected project, while a saved draft keeps its own choice.
+- See the branch, changed file count and whether a session works in the project or its own copy. Tap the folder row for the full paths. **Bring into project** now asks you to confirm before changing the project.
 
-- **Code's More sheet is laid out like the computer's new More panel.** At the top: the agent's name, which you tap to rename (TalkBack also offers a **Rename** action), its folder in grey, and a close button at the end. **How it works** lists **Who does the coding**, **Model**, **How much it thinks** and **How much it asks** as rows of the same size with no empty gaps; each shows what it is set to and opens the same choice as on the computer. How much it asks offers the same choices as the button under the message box, each with its meaning. A change that waits for the helper's next step is said in one grey line right under its row. The lone "Change the Code model" button is gone: tapping **Model** opens the list of models (the computer offers it while phone control is on), and its default reads **Same as chat**. **Saving your work** says what changed since the last save (or that it is still checking), with **Save a checkpoint…** and **Try an idea on a new branch…**, and **Checkpoint saved (…)** after a save. **Advanced** starts closed and opens with one tap, following the computer when it says Advanced is open: helper style, language for new code, instructions, show thinking, copy draft, terminal, review changes, then the branch name right above **Change branch…**, new worktree and **Check again**. **Archive this agent** sits apart at the bottom and says that its work and conversation are kept. Each row still presses the computer's own control, and a computer with the older panel is sorted into the same groups in the same words (its **Branch…** becomes **Change branch…** under Advanced, **Refresh git status** becomes **Check again**, **Committed …** becomes **Checkpoint saved (…)**). The search box in the list of agents and projects is found under the computer's new name, **Find an agent or project**, as well as the older one.
+- **Code's More sheet is laid out like the computer's new More panel.** At the top: the session's name, which you tap to rename (TalkBack also offers a **Rename** action), its folder in grey, and a close button at the end. **How it works** lists **Who does the coding**, **Model**, **How much it thinks** and **How much it asks** as rows of the same size with no empty gaps; each shows what it is set to and opens the same choice as on the computer. How much it asks offers the same choices as the button under the message box, each with its meaning. A change that waits for the helper's next step is said in one grey line right under its row. The lone "Change the Code model" button is gone: tapping **Model** opens the list of models (the computer offers it while phone control is on), and its default reads **Same as chat**. **Saving your work** says what changed since the last save (or that it is still checking), with **Save a checkpoint…** and **Try an idea on a new branch…**, and **Checkpoint saved (…)** after a save. **Advanced** starts closed and opens with one tap, following the computer when it says Advanced is open: helper style, language for new code, instructions, show thinking, copy draft, terminal, review changes, then the branch name right above **Change branch…**, new worktree and **Check again**. **Archive this session** sits apart at the bottom and says that its work and conversation are kept. Each row still presses the computer's own control, and a computer with the older panel is sorted into the same groups in the same words (its **Branch…** becomes **Change branch…** under Advanced, **Refresh git status** becomes **Check again**, **Committed …** becomes **Checkpoint saved (…)**). The search box in the list of sessions and projects is found under the computer's new name, **Find a session or project**, as well as the older one.
 
 - Tap the computer name to add another computer or switch between saved computers. Changes to the name in Sovra’s desktop Settings appear on the next connection. A late reply from a previous computer cannot change your selection.
 

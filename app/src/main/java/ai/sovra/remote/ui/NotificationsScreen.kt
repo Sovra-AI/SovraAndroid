@@ -142,7 +142,7 @@ fun rememberNotificationSwitch(store: RemoteStore, notifier: PhoneNotifier): Not
 fun NotificationOffer(notifications: NotificationSwitch) {
     if (notifications.alerts != Alerts.Off) return
     Card {
-        SText("Know when an agent needs you", style = Type.label)
+        SText("Know when a session needs you", style = Type.label)
         SText(NOTIFICATIONS_COST, style = Type.caption, tone = TextTone.Secondary)
         SButton("Turn on notifications", { notifications.turn(true) }, variant = ButtonVariant.Primary)
     }
@@ -171,7 +171,7 @@ fun NotificationsScreen(state: AgentsState, focus: String?, notifications: Notif
                         when {
                             state.inboxTooOld -> "Update Sovra on your computer to see its notifications here."
                             inbox == null -> "Asking your computer…"
-                            else -> "Nothing new. When an agent needs you or finishes, it shows here."
+                            else -> "Nothing new. When a session needs you or finishes, it shows here."
                         },
                         style = Type.body.copy(textAlign = TextAlign.Center), tone = TextTone.Secondary,
                     )
@@ -201,7 +201,7 @@ private fun Item(item: DesktopNotice, goal: String?, now: Long, focused: Boolean
             .clip(shape)
             .background(p.surface)
             .border(if (focused) 2.dp else 1.dp, if (focused) p.ring else p.border, shape)
-            .then(if (agent != null) Modifier.clickable(role = Role.Button, onClickLabel = "Go to this agent") { onAgent(agent) } else Modifier)
+            .then(if (agent != null) Modifier.clickable(role = Role.Button, onClickLabel = "Go to this session") { onAgent(agent) } else Modifier)
             .semantics(mergeDescendants = true) { stateDescription = if (item.read) "Read" else "Unread" }
             .padding(horizontal = Space.medium, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
