@@ -20,6 +20,7 @@ import ai.sovra.remote.protocol.Intent
 import ai.sovra.remote.protocol.Outcome
 import ai.sovra.remote.protocol.PhoneTransport
 import ai.sovra.remote.protocol.SavedOutput
+import ai.sovra.remote.protocol.startConnectorSetup
 import ai.sovra.remote.protocol.RemoteClient
 import ai.sovra.remote.protocol.Route
 import ai.sovra.remote.protocol.Skill
@@ -691,7 +692,7 @@ class RemoteStore internal constructor(
 
     suspend fun installConnector(connector: String, skill: String): Outcome<ai.sovra.remote.protocol.ConnectorSetup> {
         val remote = client ?: return fail(ErrorCode.Unreachable, "Reconnect to start setup.")
-        val result = remote.installConnector(connector, skill)
+        val result = remote.startConnectorSetup(connector, skill)
         if (client !== remote) return fail(ErrorCode.StaleSession, "Connection changed. Try again.")
         if (result is Outcome.Ok) updateSkillConnector(result.value)
         return result

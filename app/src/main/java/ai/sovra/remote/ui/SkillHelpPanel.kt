@@ -5,7 +5,6 @@ import ai.sovra.remote.protocol.ConnectorPhase
 import ai.sovra.remote.protocol.ConnectorSetup
 import ai.sovra.remote.protocol.ConnectorStep
 import ai.sovra.remote.protocol.ConnectorStepState
-import ai.sovra.remote.protocol.ErrorCode
 import ai.sovra.remote.protocol.Outcome
 import ai.sovra.remote.protocol.Skill
 import ai.sovra.remote.protocol.SkillCapability
@@ -15,6 +14,7 @@ import ai.sovra.remote.protocol.opensCapabilityDirectly
 import ai.sovra.remote.protocol.opensDesktopDirectly
 import ai.sovra.remote.protocol.skillDraft
 import ai.sovra.remote.protocol.visibleCapabilities
+import ai.sovra.remote.protocol.watchConnector
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -49,11 +49,6 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.delay
-
-private const val CONNECTOR_POLL_INTERVAL_MS = 1_000L
-private const val CONNECTOR_MAX_POLLS = 90
-private const val CONNECTOR_MAX_POLL_FAILURES = 5
 
 /** A local guide in Chat that explains a skill, sets up its helper, and arms or opens it cleanly. */
 @Composable
@@ -109,7 +104,7 @@ internal fun SkillHelpPanel(
             }
         }
         skill.connector?.let { initialConnector ->
-            ConnectorSetupSection(store, skill.name, initialConnector)
+            ConnectorSetupSection(store, skill.name, initialConnector, live)
         }
         val explanation = skill.help.ifBlank { skill.description }
         if (explanation.isNotBlank()) {
@@ -215,74 +210,42 @@ private fun ConnectorSetupSection(
     store: RemoteStore,
     skillName: String,
     initialConnector: ConnectorSetup,
+    live: Boolean,
 ) {
-    var connector by remember(skillName, initialConnector.id) { mutableStateOf(initialConnector) }
-    var actionError by remember(skillName, initialConnector.id) { mutableStateOf<String?>(null) }
-    var requesting by remember(skillName, initialConnector.id) { mutableStateOf(false) }
+    val id = initialConnector.id
+    var connector by remember(store, skillName, id) { mutableStateOf(initialConnector) }
+    var actionError by remember(store, skillName, id) { mutableStateOf<String?>(null) }
+    var requesting by remember(store, skillName, id) { mutableStateOf(false) }
+    var refresh by remember(store, skillName, id) { mutableStateOf(0) }
 
-    LaunchedEffect(initialConnector) {
-        if (!requesting) connector = initialConnector
+    // One reader owns both the initial refresh and ongoing progress. A manual
+    // check restarts the bounded read loop even if the phase has not changed.
+    LaunchedEffect(store, skillName, id, live, refresh, requesting) {
+        if (!live || requesting || actionError != null) return@LaunchedEffect
+        actionError = watchConnector({ store.connectorStatus(id, skillName) }) { connector = it }
     }
 
-    LaunchedEffect(skillName, initialConnector.id) {
-        val fresh = store.connectorStatus(initialConnector.id, initialConnector.skill)
-        if (fresh is Outcome.Ok && !requesting) {
-            connector = fresh.value
-            actionError = null
-        }
-    }
-
-    LaunchedEffect(connector.id, connector.skill, connector.phase) {
-        if (connector.phase != ConnectorPhase.Installing) return@LaunchedEffect
-        var failures = 0
-        for (attempt in 0 until CONNECTOR_MAX_POLLS) {
-            delay(CONNECTOR_POLL_INTERVAL_MS)
-            when (val status = store.connectorStatus(connector.id, connector.skill)) {
-                is Outcome.Ok -> {
-                    failures = 0
-                    connector = status.value
-                    actionError = null
-                    if (status.value.phase != ConnectorPhase.Installing) break
-                }
-                is Outcome.Failed -> {
-                    failures += 1
-                    if (status.code == ErrorCode.NotPaired || status.code == ErrorCode.Disabled || failures >= CONNECTOR_MAX_POLL_FAILURES) {
-                        actionError = status.message
-                        break
+    ConnectorSetupCard(connector, requesting || !live, actionError) {
+        if (live && !requesting) {
+            if (actionError != null || !connector.canInstallInChat || connector.phase == ConnectorPhase.Installing) {
+                actionError = null
+                refresh++
+            } else {
+                requesting = true
+                store.launch {
+                    try {
+                        when (val result = store.installConnector(id, skillName)) {
+                            is Outcome.Ok -> connector = result.value
+                            is Outcome.Failed -> actionError = result.message
+                        }
+                    } finally {
+                        requesting = false
+                        if (actionError == null) refresh++
                     }
                 }
             }
         }
     }
-
-    val startInstall: () -> Unit = {
-        if (!requesting) {
-            val target = connector
-            requesting = true
-            actionError = null
-            store.launch {
-                try {
-                    when (val result = store.installConnector(target.id, target.skill)) {
-                        is Outcome.Ok -> {
-                            connector = result.value
-                        }
-                        is Outcome.Failed -> {
-                            actionError = result.message
-                            // Never replay install_connector; check status once if reply was lost.
-                            if (result.code == ErrorCode.OutcomeUnknown) {
-                                val checked = store.connectorStatus(target.id, target.skill)
-                                if (checked is Outcome.Ok) connector = checked.value
-                            }
-                        }
-                    }
-                } finally {
-                    requesting = false
-                }
-            }
-        }
-    }
-
-    ConnectorSetupCard(connector, requesting, actionError, startInstall)
 }
 
 @Composable
@@ -330,7 +293,7 @@ private fun ConnectorSetupCard(
             SText("Ready to use on your computer.", style = Type.caption, tone = TextTone.Secondary)
         }
 
-        if (connector.phase == ConnectorPhase.Installing) {
+        if (!ready && connector.phase == ConnectorPhase.Installing) {
             val activeStep = connector.steps.firstOrNull { it.state == ConnectorStepState.InProgress }?.label
             val progressTitle = activeStep ?: "Installing…"
             val percent = connector.percent
@@ -377,7 +340,9 @@ private fun ConnectorSetupCard(
             SText("Setup didn’t finish. Try again or check Sovra on your computer.", style = Type.caption, tone = TextTone.Danger)
         }
 
-        if (!ready && connector.canInstallInChat && connector.phase != ConnectorPhase.Installing) {
+        if (actionError != null || (!ready && !connector.canInstallInChat && connector.phase != ConnectorPhase.Installing)) {
+            SButton("Check status", onAction, Modifier.fillMaxWidth(), enabled = !requesting)
+        } else if (!ready && connector.canInstallInChat && connector.phase != ConnectorPhase.Installing) {
             val buttonLabel = when {
                 connector.phase == ConnectorPhase.Failed -> "Try again"
                 connector.actionLabel.isNotBlank() -> connector.actionLabel

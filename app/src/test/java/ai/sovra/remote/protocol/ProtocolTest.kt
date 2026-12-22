@@ -140,6 +140,72 @@ class ProtocolTest {
     }
 
     @Test
+    fun rejectsSetupForAnotherSkillOrConnector() = runTest {
+        val base = fixture("connector-status-response.json")
+        val available = Json.parseToJsonElement(base.replace("installing", "not_connected")).jsonObject
+        for (wrong in listOf(base.replace("browse-the-web", "voice"), base.replace("chrome", "github"))) {
+            val mismatch = Json.parseToJsonElement(wrong).jsonObject
+            val desktop = FakeDesktop()
+            val client = desktop.client()
+            desktop.onRead = { mismatch }
+            assertTrue(client.connectorStatus("chrome", "browse-the-web") is Outcome.Failed)
+            assertTrue(client.installConnector("chrome", "browse-the-web") is Outcome.Failed)
+            assertFalse(desktop.requests.contains("data:install_connector"))
+            desktop.onRead = { if (it.textField("kind") == "connector_status") available else mismatch }
+            assertTrue(client.installConnector("chrome", "browse-the-web") is Outcome.Failed)
+            assertEquals(1, desktop.requests.count { it == "data:install_connector" })
+        }
+        val connector = Json.parseToJsonElement(base).jsonObject["connector"]
+        val row = """{"name":"voice","title":"Voice","description":"","argument_hint":"","connector":$connector}"""
+        assertNull(parseWorkspaceSkills(Json.parseToJsonElement("""{"skills":[$row]}"""))!!.single().connector)
+    }
+
+    @Test
+    fun setupAlreadyRunningReadyOrDesktopOnlyNeverStartsAgain() = runTest {
+        val base = fixture("connector-status-response.json")
+        val desktop = FakeDesktop()
+        val client = desktop.client()
+        for (reply in listOf(base, base.replace("installing", "connected"),
+            base.replace("installing", "needs_setup").replace("true", "false"))) {
+            desktop.onRead = { Json.parseToJsonElement(reply).jsonObject }
+            assertTrue(client.installConnector("chrome", "browse-the-web") is Outcome.Ok)
+        }
+        assertEquals(List(3) { "data:connector_status" }, desktop.requests.filter { it.startsWith("data:") })
+    }
+
+    @Test
+    fun lostSetupReplyRecoversByStatusOnly() = runTest {
+        val base = fixture("connector-status-response.json")
+        val desktop = FakeDesktop()
+        var started = false
+        desktop.onRead = {
+            if (it.textField("kind") == "install_connector") started = true
+            Json.parseToJsonElement(base.replace("installing", if (started) "connected" else "not_connected")).jsonObject
+        }
+        desktop.dropReplyFor = "install_connector"
+        val result = desktop.client().startConnectorSetup("chrome", "browse-the-web")
+        assertEquals(ConnectorPhase.Connected, (result as Outcome.Ok).value.phase)
+        assertEquals(listOf("data:connector_status", "data:install_connector", "data:connector_status"),
+            desktop.requests.filter { it.startsWith("data:") })
+    }
+
+    @Test
+    fun pollingStopsAndCanBeRestartedAfterTimeoutOrLostConnection() = runTest {
+        val setup = parseConnectorResponse(Json.parseToJsonElement(fixture("connector-status-response.json")))!!
+        var calls = 0
+        val timeout = watchConnector({ calls++; ok(setup) }) {}
+        assertTrue(timeout != null)
+        assertEquals(90, calls)
+        calls = 0
+        assertEquals("Offline", watchConnector({ calls++; fail(ErrorCode.Unreachable, "Offline") }) {})
+        assertEquals(5, calls)
+        val updates = mutableListOf<ConnectorSetup>()
+        val ready = setup.copy(phase = ConnectorPhase.Connected, ready = true)
+        assertNull(watchConnector({ ok(ready) }) { updates.add(it) })
+        assertEquals(listOf(ready), updates)
+    }
+
+    @Test
     fun connectorStatusAndInstallMatchDesktopFixturesByteForByte() = runTest {
         assertEquals(
             compact(fixture("connector-status-request.json")),
@@ -176,12 +242,14 @@ class ProtocolTest {
         )
 
         val desktop = FakeDesktop()
+        var installationAllowed = false
         desktop.onRead = { query ->
             when (query.textField("kind")) {
                 "connector_status" -> {
                     assertEquals("chrome", query.textField("connector"))
                     assertEquals("browse-the-web", query.textField("skill"))
-                    Json.parseToJsonElement(fixture("connector-status-response.json")).jsonObject
+                    val reply = fixture("connector-status-response.json")
+                    Json.parseToJsonElement(if (installationAllowed) reply.replace("installing", "not_connected") else reply).jsonObject
                 }
                 "install_connector" -> {
                     assertEquals("chrome", query.textField("connector"))
@@ -193,8 +261,11 @@ class ProtocolTest {
         }
         val client = desktop.client()
         assertEquals(expected, (client.connectorStatus("chrome", "browse-the-web") as Outcome.Ok).value)
+        // A fresh status in the same session must allow the action.
+        installationAllowed = true
         assertEquals(expected, (client.installConnector("chrome", "browse-the-web") as Outcome.Ok).value)
         assertTrue(desktop.delivered.isEmpty())
+        assertEquals(listOf("data:connector_status", "data:install_connector"), desktop.requests.takeLast(2))
 
         // install_connector is a mutation: a dropped reply returns OutcomeUnknown and is never replayed.
         desktop.requests.clear()

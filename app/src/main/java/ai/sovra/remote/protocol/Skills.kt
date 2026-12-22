@@ -59,6 +59,39 @@ data class ConnectorSetup(
     val steps: List<ConnectorStep> = emptyList(),
 )
 
+/** A lost reply may mean setup already started. Only repeat the read on this computer. */
+internal suspend fun RemoteClient.startConnectorSetup(connector: String, skill: String): Outcome<ConnectorSetup> {
+    val result = installConnector(connector, skill)
+    return if (result is Outcome.Failed && result.code == ErrorCode.OutcomeUnknown) {
+        connectorStatus(connector, skill)
+    } else result
+}
+
+/** Return a reason to offer a manual status check when automatic checks stop. */
+internal suspend fun watchConnector(
+    read: suspend () -> Outcome<ConnectorSetup>,
+    update: (ConnectorSetup) -> Unit,
+): String? {
+    var failures = 0
+    repeat(90) { attempt ->
+        if (attempt > 0) delay(1_000)
+        when (val result = read()) {
+            is Outcome.Ok -> {
+                failures = 0
+                update(result.value)
+                if (result.value.ready || result.value.phase != ConnectorPhase.Installing) return null
+            }
+            is Outcome.Failed -> {
+                failures++
+                if (result.code == ErrorCode.NotPaired || result.code == ErrorCode.Disabled ||
+                    result.code == ErrorCode.InvalidRequest || failures >= 5
+                ) return result.message
+            }
+        }
+    }
+    return "Setup is taking longer than usual. Check its progress again."
+}
+
 data class Skill(
     /** Command name without the slash: "web-search". */
     val name: String,

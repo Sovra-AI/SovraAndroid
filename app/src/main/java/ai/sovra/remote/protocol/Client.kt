@@ -204,31 +204,33 @@ class RemoteClient(
     }
 
     /** Current setup status for one skill's helper or connector. Safe to retry on reconnect. */
-    suspend fun connectorStatus(connector: String, skill: String): Outcome<ConnectorSetup> {
+    suspend fun connectorStatus(connector: String, skill: String): Outcome<ConnectorSetup> = lock.withLock {
+        connectorLocked(connector, skill, install = false)
+    }
+
+    /** Read and act under the same lock. A reopened card may still show an old Install button. */
+    suspend fun installConnector(connector: String, skill: String): Outcome<ConnectorSetup> = lock.withLock {
+        val fresh = connectorLocked(connector, skill, install = false)
+        if (fresh is Outcome.Failed) return@withLock fresh
+        val setup = (fresh as Outcome.Ok).value
+        if (setup.ready || setup.phase == ConnectorPhase.Connected ||
+            setup.phase == ConnectorPhase.Installing || !setup.canInstallInChat
+        ) return@withLock fresh
+        connectorLocked(connector, skill, install = true)
+    }
+
+    private suspend fun connectorLocked(connector: String, skill: String, install: Boolean): Outcome<ConnectorSetup> {
         if (!idIsSendable(connector) || !idIsSendable(skill)) {
             return fail(ErrorCode.InvalidRequest, "This connector setup is not available.")
         }
-        return when (val result = readRecord(connectorStatusQuery(connector, skill))) {
+        val query = if (install) installConnectorQuery(connector, skill) else connectorStatusQuery(connector, skill)
+        val result = sendLocked(read = !install) { RemoteOperation.Data(it.generation, it.nonce, it.next, query) }
+        return when (result) {
             is Outcome.Failed -> result
-            is Outcome.Ok -> parseConnectorResponse(result.value)?.let(::ok)
-                ?: fail(ErrorCode.InvalidRequest, "Your computer sent an unreadable connector status.")
-        }
-    }
-
-    /** Start installing or connecting one skill's helper. Sent once and never replayed. */
-    suspend fun installConnector(connector: String, skill: String): Outcome<ConnectorSetup> = lock.withLock {
-        if (!idIsSendable(connector) || !idIsSendable(skill)) {
-            return@withLock fail(ErrorCode.InvalidRequest, "This connector setup is not available.")
-        }
-        if (session?.let { it.next > MAX_SESSION_REQUESTS || it.connection.isClosed() } == true) disconnect()
-        if (session == null) {
-            val hello = hello()
-            if (hello is Outcome.Failed) return@withLock hello
-        }
-        when (val result = sendLocked(false) { RemoteOperation.Data(it.generation, it.nonce, it.next, installConnectorQuery(connector, skill)) }) {
-            is Outcome.Failed -> result
-            is Outcome.Ok -> parseConnectorResponse(result.value)?.let(::ok)
-                ?: fail(ErrorCode.InvalidRequest, "Your computer sent an unreadable connector status.")
+            is Outcome.Ok -> parseConnectorResponse(result.value)
+                ?.takeIf { it.id == connector && it.skill == skill }
+                ?.let(::ok)
+                ?: fail(ErrorCode.InvalidRequest, "Your computer sent an unexpected setup status. Check again.")
         }
     }
 

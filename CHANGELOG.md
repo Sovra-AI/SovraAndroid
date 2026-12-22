@@ -8,6 +8,10 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ## [Unreleased]
 
+### Fixed
+
+- Chat checks the selected helper before starting setup and offers **Check status** if updates stop. Lost replies trigger a status check without repeating installation.
+
 ### Added
 
 - Typing a bare `/<skill>` (with or without a trailing space) in Chat now opens that skill's local help right inside Chat instead of running it or leaving Chat. Commands with arguments and file paths still send normally.

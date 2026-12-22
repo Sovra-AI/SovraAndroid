@@ -163,7 +163,7 @@ fun parseWorkspaceSkills(value: JsonElement): List<Skill>? {
             highlights = strings("highlights"),
             placeholder = row.stringField("placeholder")?.trim()?.takeIf(String::isNotEmpty),
             capabilities = parseSkillCapabilities(row["capabilities"]),
-            connector = parseConnectorSetup(row["connector"]),
+            connector = parseConnectorSetup(row["connector"])?.takeIf { it.skill == name },
         )
     }
     return result
