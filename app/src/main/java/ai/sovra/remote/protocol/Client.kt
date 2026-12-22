@@ -203,8 +203,38 @@ class RemoteClient(
         return summary.takeIf { it.isString }?.content?.takeIf(String::isNotBlank)
     }
 
+    /** Current setup status for one skill's helper or connector. Safe to retry on reconnect. */
+    suspend fun connectorStatus(connector: String, skill: String): Outcome<ConnectorSetup> {
+        if (!idIsSendable(connector) || !idIsSendable(skill)) {
+            return fail(ErrorCode.InvalidRequest, "This connector setup is not available.")
+        }
+        return when (val result = readRecord(connectorStatusQuery(connector, skill))) {
+            is Outcome.Failed -> result
+            is Outcome.Ok -> parseConnectorResponse(result.value)?.let(::ok)
+                ?: fail(ErrorCode.InvalidRequest, "Your computer sent an unreadable connector status.")
+        }
+    }
+
+    /** Start installing or connecting one skill's helper. Sent once and never replayed. */
+    suspend fun installConnector(connector: String, skill: String): Outcome<ConnectorSetup> = lock.withLock {
+        if (!idIsSendable(connector) || !idIsSendable(skill)) {
+            return@withLock fail(ErrorCode.InvalidRequest, "This connector setup is not available.")
+        }
+        if (session?.let { it.next > MAX_SESSION_REQUESTS || it.connection.isClosed() } == true) disconnect()
+        if (session == null) {
+            val hello = hello()
+            if (hello is Outcome.Failed) return@withLock hello
+        }
+        when (val result = sendLocked(false) { RemoteOperation.Data(it.generation, it.nonce, it.next, installConnectorQuery(connector, skill)) }) {
+            is Outcome.Failed -> result
+            is Outcome.Ok -> parseConnectorResponse(result.value)?.let(::ok)
+                ?: fail(ErrorCode.InvalidRequest, "Your computer sent an unreadable connector status.")
+        }
+    }
+
     private suspend fun readRecord(query: JsonObject): Outcome<JsonElement> = lock.withLock {
-        sendLocked(query.textField("kind") != "approval") { RemoteOperation.Data(it.generation, it.nonce, it.next, query) }
+        val kind = query.textField("kind")
+        sendLocked(kind != "approval" && kind != "install_connector") { RemoteOperation.Data(it.generation, it.nonce, it.next, query) }
     }
 
     internal suspend fun meetingProjects(): Outcome<List<MeetingProject>> =

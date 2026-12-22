@@ -20,12 +20,13 @@ import ai.sovra.remote.protocol.Skill
 import ai.sovra.remote.protocol.UiElement
 import ai.sovra.remote.protocol.chatModelChoices
 import ai.sovra.remote.protocol.conversationArea
+import ai.sovra.remote.protocol.examplePlaceholder
 import ai.sovra.remote.protocol.explainNotice
 import ai.sovra.remote.protocol.findComposer
 import ai.sovra.remote.protocol.findStop
-import ai.sovra.remote.protocol.hintPrompt
 import ai.sovra.remote.protocol.matchSkills
 import ai.sovra.remote.protocol.needsText
+import ai.sovra.remote.protocol.opensCapabilityDirectly
 import ai.sovra.remote.protocol.readableText
 import ai.sovra.remote.protocol.skillDraft
 import ai.sovra.remote.protocol.skillHelpName
@@ -162,7 +163,7 @@ fun ChatPanel(
 
     fun chooseSkill(name: String, consumeQuery: Boolean = false) {
         if (consumeQuery) draft = ""
-        if (draft.isBlank()) skillName = name
+        skillName = null
         showHelp(name)
     }
 
@@ -214,7 +215,11 @@ fun ChatPanel(
         }
     }
     val message = if (current != null) "/${current.name}${if (draft.isNotBlank()) " ${draft.trim()}" else ""}" else draft
-    val helpRequest = remember(message, skills) { skillHelpName(message, skills.orEmpty()) }
+    // Only treat bare input in the composer as a help lookup; an armed chip with no extra text
+    // lets the user press Send to actually run the command (e.g. "Open Groups").
+    val helpRequest = remember(draft, current, skills) {
+        if (current != null) null else skillHelpName(draft, skills.orEmpty())
+    }
     // "/web-search" typed out in full counts as choosing it; "/" or an unknown name does not send.
     val typedSkill = query?.let { q -> skills?.firstOrNull { it.name == q.lowercase() || q.lowercase() in it.aliases } }
     val ready = when {
@@ -225,7 +230,40 @@ fun ChatPanel(
         query != null -> typedSkill != null || (skills == null && query.isNotEmpty())
         else -> draft.isNotBlank() || (hasFiles && sendControl != null)
     }
-    val canSend = live && !state.working && pending == null && !attaching && snapshot.attachmentNotice == null && ready
+    val canRunCommand = live && !state.working && pending == null && !attaching && snapshot.attachmentNotice == null
+    val canSend = canRunCommand && ready
+
+    fun runCommand(command: String) {
+        if (!canRunCommand) return
+        val text = command.trim()
+        if (text.isEmpty()) return
+        val previousHelp = helpName
+        val previousSkill = skillName
+        pending = Pending(text, null)
+        follow.resume()
+        asked = text.startsWith("/")
+        if (asked) onSkillSent()
+        if (previousSkill == previousHelp) skillName = null
+        helpName = null
+        store.launch {
+            if (store.send(text, attachmentChat = null)) {
+                pending = Pending(text, System.currentTimeMillis())
+                if (text.startsWith("/")) {
+                    store.refresh()
+                    val after = store.state.value.snapshot
+                    if (after != null && findComposer(after) == null) {
+                        pending = null
+                        val opened = text.removePrefix("/").substringBefore(' ').lowercase()
+                        onOpenedPage(state.skills?.firstOrNull { it.name == opened }?.title ?: opened.replaceFirstChar { it.uppercase() })
+                    }
+                }
+            } else {
+                pending = null
+                skillName = previousSkill
+                helpName = previousHelp
+            }
+        }
+    }
 
     fun send() {
         if (!canSend) return
@@ -297,15 +335,34 @@ fun ChatPanel(
             val showing = helpName
             when {
                 showing != null -> SkillHelpPanel(
-                    store, showing, skills, skillsFailed, draft.isBlank(),
+                    store = store,
+                    name = showing,
+                    skills = skills,
+                    failed = skillsFailed,
+                    live = live,
+                    canRunCommand = canRunCommand,
+                    canFill = draft.isBlank(),
                     onClose = { helpName = null; if (current == null) skillName = null },
                     onRetry = { store.launch { skillsFailed = !store.refreshSkillMenu(recordsOnly = true) } },
-                    onFill = { example ->
-                        val selected = skillDraft(example, skills.orEmpty())
-                        skillName = selected.skill?.name
-                        draft = selected.text
+                    onUseSkill = { selectedSkill ->
+                        skillName = selectedSkill.name
+                        if (draft.isBlank()) draft = ""
                         helpName = null
-                        if (selected.skill?.desktopAction != true) focus.requestFocus()
+                        runCatching { focus.requestFocus() }
+                    },
+                    onRunCommand = { runCommand(it) },
+                    onSelectCapability = { capabilityDraft ->
+                        val catalog = skills.orEmpty()
+                        if (opensCapabilityDirectly(capabilityDraft, catalog)) {
+                            runCommand(capabilityDraft)
+                        } else {
+                            val selected = skillDraft(capabilityDraft, catalog)
+                            if (selected.text.isNotEmpty() && draft.isNotBlank()) return@SkillHelpPanel
+                            skillName = selected.skill?.name
+                            if (selected.text.isNotEmpty() || draft.isBlank()) draft = selected.text
+                            helpName = null
+                            runCatching { focus.requestFocus() }
+                        }
                     },
                 )
                 composer == null && cards.isEmpty() -> Column(
@@ -500,9 +557,9 @@ fun ChatPanel(
                     onOptions = controls.firstOrNull { it.composerAction == "options" }?.let { item -> { press(item) } },
                 )
                 Box(Modifier.weight(1f).heightIn(min = Layout.control).padding(vertical = 10.dp), contentAlignment = Alignment.CenterStart) {
-                    val placeholder = current?.hintPrompt() ?: "Message Sovra"
-                    if (draft.isEmpty()) SText(placeholder, tone = TextTone.Muted, maxLines = 1)
-                    // Inserting a project or a skill example leaves the cursor after the inserted words.
+                    val placeholder = current?.examplePlaceholder() ?: "Message Sovra"
+                    if (draft.isEmpty()) SText(placeholder, tone = TextTone.Muted, maxLines = 2)
+                    // Inserting a project or capability draft leaves the cursor after the inserted words.
                     var typing by remember(draftKey) { mutableStateOf(TextFieldValue(draft, TextRange(draft.length))) }
                     val field = if (typing.text == draft) typing else TextFieldValue(draft, TextRange(draft.length))
                     BasicTextField(

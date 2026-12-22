@@ -140,6 +140,71 @@ class ProtocolTest {
     }
 
     @Test
+    fun connectorStatusAndInstallMatchDesktopFixturesByteForByte() = runTest {
+        assertEquals(
+            compact(fixture("connector-status-request.json")),
+            encodeRequest(
+                RemoteOperation.Data("01".repeat(32), "03".repeat(32), 8, connectorStatusQuery("chrome", "browse-the-web")),
+            ),
+        )
+        assertEquals(
+            compact(fixture("connector-install-request.json")),
+            encodeRequest(
+                RemoteOperation.Data("01".repeat(32), "03".repeat(32), 9, installConnectorQuery("chrome", "browse-the-web")),
+            ),
+        )
+
+        val expected = ConnectorSetup(
+            id = "chrome",
+            skill = "browse-the-web",
+            title = "Chrome helper",
+            kind = "helper",
+            phase = ConnectorPhase.Installing,
+            ready = false,
+            canInstallInChat = true,
+            summary = "Install the Chrome helper so Sovra can open websites in a visible browser window.",
+            actionLabel = "Install Chrome helper",
+            fallbackTab = "plugins",
+            fallbackLabel = "Open Plugins",
+            percent = 55,
+            error = null,
+            steps = listOf(
+                ConnectorStep("Check Google Chrome", ConnectorStepState.Completed, "Checking browser installation."),
+                ConnectorStep("Install the Sovra Chrome helper", ConnectorStepState.InProgress, "Preparing the helper on this computer…"),
+                ConnectorStep("Connect Chrome to Sovra", ConnectorStepState.Pending, ""),
+            ),
+        )
+
+        val desktop = FakeDesktop()
+        desktop.onRead = { query ->
+            when (query.textField("kind")) {
+                "connector_status" -> {
+                    assertEquals("chrome", query.textField("connector"))
+                    assertEquals("browse-the-web", query.textField("skill"))
+                    Json.parseToJsonElement(fixture("connector-status-response.json")).jsonObject
+                }
+                "install_connector" -> {
+                    assertEquals("chrome", query.textField("connector"))
+                    assertEquals("browse-the-web", query.textField("skill"))
+                    Json.parseToJsonElement(fixture("connector-install-response.json")).jsonObject
+                }
+                else -> null
+            }
+        }
+        val client = desktop.client()
+        assertEquals(expected, (client.connectorStatus("chrome", "browse-the-web") as Outcome.Ok).value)
+        assertEquals(expected, (client.installConnector("chrome", "browse-the-web") as Outcome.Ok).value)
+        assertTrue(desktop.delivered.isEmpty())
+
+        // install_connector is a mutation: a dropped reply returns OutcomeUnknown and is never replayed.
+        desktop.requests.clear()
+        desktop.dropReplyFor = "install_connector"
+        val lost = client.installConnector("chrome", "browse-the-web")
+        assertEquals(ErrorCode.OutcomeUnknown, (lost as Outcome.Failed).code)
+        assertEquals(1, desktop.requests.count { it == "data:install_connector" })
+    }
+
+    @Test
     fun teamProgressIsVisibleBeforeAnyHelperHasWritten() {
         val snapshot = checkNotNull(parseInspect(Json.parseToJsonElement(fixture("chat-activity-inspect.json"))))
         val (board, reply) = transcript(snapshot).messages

@@ -681,6 +681,33 @@ class RemoteStore internal constructor(
         return remote.groupSummary()?.takeIf { client === remote }
     }
 
+    suspend fun connectorStatus(connector: String, skill: String): Outcome<ai.sovra.remote.protocol.ConnectorSetup> {
+        val remote = client ?: return fail(ErrorCode.Unreachable, "Reconnect to check setup status.")
+        val result = remote.connectorStatus(connector, skill)
+        if (client !== remote) return fail(ErrorCode.StaleSession, "Connection changed. Try again.")
+        if (result is Outcome.Ok) updateSkillConnector(result.value)
+        return result
+    }
+
+    suspend fun installConnector(connector: String, skill: String): Outcome<ai.sovra.remote.protocol.ConnectorSetup> {
+        val remote = client ?: return fail(ErrorCode.Unreachable, "Reconnect to start setup.")
+        val result = remote.installConnector(connector, skill)
+        if (client !== remote) return fail(ErrorCode.StaleSession, "Connection changed. Try again.")
+        if (result is Outcome.Ok) updateSkillConnector(result.value)
+        return result
+    }
+
+    private fun updateSkillConnector(updated: ai.sovra.remote.protocol.ConnectorSetup) {
+        _state.update { current ->
+            val list = current.skills ?: return@update current
+            current.copy(skills = list.map { skill ->
+                if (skill.name == updated.skill && skill.connector?.id == updated.id) {
+                    skill.copy(connector = updated)
+                } else skill
+            })
+        }
+    }
+
     suspend fun refreshSkillMenu(recordsOnly: Boolean = false): Boolean {
         if (!recordsOnly && _state.value.skills == null) return fetchSkills()
         val remote = client ?: return false

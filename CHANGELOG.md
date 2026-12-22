@@ -8,6 +8,12 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ## [Unreleased]
 
+### Added
+
+- Typing a bare `/<skill>` (with or without a trailing space) in Chat now opens that skill's local help right inside Chat instead of running it or leaving Chat. Commands with arguments and file paths still send normally.
+- Skill help explains what the skill does with optional highlight bullets, renders an in-chat helper/connector setup card with live progress, step checklist, error reporting, Install/Connect/Try again action, and desktop fallback guidance, and offers one **Use skill** action that arms the skill chip with a greyed-out example placeholder in the empty message box (or opens a no-input desktop page directly) without putting example text into your draft. Multi-page skills such as Sovra Groups list their sub-pages (falling back to group actions on older computers).
+- Expanded group question matching for phrasings such as `"I just asked if it can see a group I creat"` and `"I asked if you can see a group I created?"` while keeping chat-app messages separate.
+
 ## [0.22.0] - 2026-12-22
 
 ### Added
