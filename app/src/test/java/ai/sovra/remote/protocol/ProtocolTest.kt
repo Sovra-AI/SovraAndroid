@@ -16,8 +16,24 @@ private fun compact(text: String) = Json.parseToJsonElement(text).toString()
 
 class ProtocolTest {
     @Test
-    fun sendsBothProjectTodoFormsOnceThroughTheRegularChatBox() = runTest {
+    fun recognizesOnlyProjectPrefixesAndWholeShortcuts() {
+        for (text in listOf(" @test", " /NOTE @test", "/project-note", "/todo\tCall", "/project-task",
+            "/project-todo", "/project-meeting", "/new-meeting", "/project-help", "/project-commands",
+            "/record screen", "/project-record")) {
+            assertTrue(text, isProjectChatRequest(text))
+        }
+        for (text in listOf("", "mail@test", "Explain /note", "/notebook", "/recording", "/table")) {
+            assertFalse(text, isProjectChatRequest(text))
+        }
+    }
+
+    @Test
+    fun sendsProjectCommandsOnceThroughTheRegularChatBox() = runTest {
         for (prompt in listOf(
+            "@test add new note Budget: Allow €500",
+            "/note @test Budget: Include delivery",
+            "@project Kitchen refit: Link note Budget to meeting Weekly",
+            "@test Add actions from meeting Weekly",
             "@test add todo to call Malik tomorrow at 9am",
             "@project Kitchen refit: Add todo to order tiles at 2027-05-14 09:00",
         )) {
@@ -32,6 +48,9 @@ class ProtocolTest {
     @Test
     fun rejectedProjectMessagesReturnTheDesktopExplanationWithoutRepeatingEnter() = runTest {
         for ((prompt, explanation) in listOf(
+            "/note @missing Budget: Keep the quote" to "I couldn’t find that project. Type @ and choose a project.",
+            "/project-meeting @test Weekly" to "This chat belongs to another project.",
+            "/todo @test Call Malik" to "Send or remove your attachments before using a project shortcut.",
             "  @missing add todo to order tiles" to "I couldn’t find that project. Type @ and choose a project.",
             "@project Kitchen: read the file" to "Open the project before adding files, or remove these attachments first.",
             "@Kitchen read the notes" to "I couldn’t open that project. Your message hasn’t been sent. Open Projects and choose it there.",

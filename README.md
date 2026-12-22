@@ -33,6 +33,15 @@ same Wi-Fi or over mobile data, end-to-end encrypted.
 
 ## What you can do
 
+- **Run a project from Chat.** With [project chat on your computer](https://github.com/Sovra-AI/SovraHarness/pull/148),
+  try `@Kitchen project help`. Save a note with `@Kitchen add note Budget: Allow 500`
+  or `/note @Kitchen Budget: Allow 500`. If the computer declines the request,
+  check its explanation and edit your draft before trying again.
+- **Turn a note into a follow-up.** Send `@Kitchen create meeting: Weekly`, then
+  `@Kitchen link note Budget to meeting Weekly` to copy the note once.
+  Send `@Kitchen add note to meeting Weekly: Action: Call Malik`, then
+  `@Kitchen add actions from meeting Weekly` to put the task on the board.
+  Get everyone's permission and start any recording on the computer.
 - Open **More → Meetings**, choose a project and tap **New meeting**. Type a title
   and notes. Tap **Add action**, or write “Alex will send the quote” on a line of
   its own. Review the suggested cards, then tap **Save and add cards**. Turn off
