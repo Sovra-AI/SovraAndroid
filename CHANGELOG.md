@@ -8,6 +8,8 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-12-22
+
 ### Added
 
 - Take and edit meeting notes in **More → Meetings**, review the suggested
