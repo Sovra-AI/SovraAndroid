@@ -8,6 +8,7 @@ import ai.sovra.remote.data.SavedDesktop
 import ai.sovra.remote.data.Storage
 import ai.sovra.remote.protocol.Bounds
 import ai.sovra.remote.protocol.FakeDesktop
+import ai.sovra.remote.protocol.MeetingComputer
 import ai.sovra.remote.protocol.desktopAddress
 import android.content.ClipboardManager
 import androidx.activity.compose.setContent
@@ -45,6 +46,8 @@ class HistoryNavigationMcpTest {
         assumeTrue(InstrumentationRegistry.getArguments().getString("history-mcp") == "true")
         val reviews = InstrumentationRegistry.getArguments().getString("reviews") == "true"
         val references = InstrumentationRegistry.getArguments().getString("references") == "true"
+        val meetings = InstrumentationRegistry.getArguments().getString("meetings") == "true"
+        val project = MeetingComputer()
         val answer = "July 22 [1]. Check [2].\n\n**Document references**\n\n- [1] `adgm/policy.pdf` · lines 12–15\n- [2] `rules.md` · line 7"
         val adaptive = InstrumentationRegistry.getArguments().getString("adaptive-history") == "true"
         val research = InstrumentationRegistry.getArguments().getString("research") == "true"
@@ -126,6 +129,10 @@ class HistoryNavigationMcpTest {
                     }
                 }
             }
+            if (meetings) {
+                records("launch")
+                desktop.onRead = { query -> project.answer(query) ?: desktop.records?.get(query["kind"]?.jsonPrimitive?.content)?.jsonObject }
+            }
             if (adaptive) records("current")
             desktop.onDeliver = { input ->
                 if (input.action == "type" && input.text == "/" && desktop.elements.none { it.target == "find" }) {
@@ -152,12 +159,23 @@ class HistoryNavigationMcpTest {
         try {
             compose.runOnUiThread {
                 activity.setContent {
-                    SovraTheme(if (references && activity.resources.configuration.fontScale > 1f) Appearance.Dark else Appearance.Light) {
-                        RemoteScreen(store, onSettings = {}, onUnpaired = {}, startTab = if (adaptive || reviews || references) Tab.Chat else Tab.Chats)
+                    SovraTheme(if ((meetings || references) && activity.resources.configuration.fontScale > 1f) Appearance.Dark else Appearance.Light) {
+                        RemoteScreen(store, onSettings = {}, onUnpaired = {}, startTab = if (adaptive || reviews || references || meetings) Tab.Chat else Tab.Chats)
                     }
                 }
             }
             compose.waitUntil(15_000) { store.state.value.snapshot != null }
+            if (meetings) {
+                signal("ready")
+                compose.waitUntil(180_000) { File(folder, "finished").exists() }
+                assertEquals(2, project.writes.size)
+                assertEquals(2L, project.revision)
+                assertEquals("Site visit", project.title)
+                assertEquals("Measured the room.\nAction: Call Malik\nDone.", project.notes)
+                assertEquals(listOf("Call Malik"), project.actions)
+                assertTrue("Meetings don't type through the desktop UI", desktop.delivered.isEmpty())
+                return
+            }
             if (references) {
                 signal("ready")
                 waitFor("finished")

@@ -16,6 +16,48 @@ private fun compact(text: String) = Json.parseToJsonElement(text).toString()
 
 class ProtocolTest {
     @Test
+    fun sendsBothProjectTodoFormsOnceThroughTheRegularChatBox() = runTest {
+        for (prompt in listOf(
+            "@test add todo to call Malik tomorrow at 9am",
+            "@project Kitchen refit: Add todo to order tiles at 2027-05-14 09:00",
+        )) {
+            val desktop = FakeDesktop()
+            desktop.element("composer", "Message Sovra", "MultilineTextInput", 500.0)
+            assertTrue(sendChatMessage(desktop.client(), prompt).first is Outcome.Ok)
+            assertEquals(listOf(prompt), desktop.delivered.mapNotNull { it.text })
+            assertEquals(1, desktop.delivered.count { it.key == "enter" })
+        }
+    }
+
+    @Test
+    fun suggestionsSkipAmbiguousNamesAndNeverChangeAnExistingPrompt() {
+        val projects = listOf("Kitchen refit", "Kitchen", "Kitchen", "Part: two").mapIndexed { i, s -> MeetingProject("p$i", s, 0) }
+        assertEquals(listOf("Kitchen refit"), projectSuggestions("@kit", projects))
+        assertEquals(listOf("Kitchen refit"), projectSuggestions("@project kitchen r", projects))
+        assertTrue(projectSuggestions("@Kitchen add todo to send quotes", projects).isEmpty())
+        assertTrue(projectSuggestions("@project Kitchen: ", projects).isEmpty())
+    }
+
+    @Test
+    fun meetingWireMatchesDesktop() {
+        val request = MeetingDraft("kitchen", "visit-1", 0, "Site visit", "Measurements agreed.\nAction: Call Malik")
+        val operation = RemoteOperation.Data("01".repeat(32), "03".repeat(32), 7, request.query())
+        assertEquals(compact(fixture("save-meeting-request.json")), encodeRequest(operation))
+        val value = Json.parseToJsonElement(fixture("meeting-response.json"))
+        val result = checkNotNull(meetingDetail(value, request.project, request.id))
+        assertEquals(request.notes, result.notes)
+        assertEquals(1, result.added)
+        assertEquals(MeetingCard("Call Malik", 1, "Call Malik", "To do", false), result.cards.single())
+        val timed = Json.parseToJsonElement(value.toString().replace("\"archived\"", "\"reminder\":\"2028-04-01T09:00\",\"archived\""))
+        assertEquals("2028-04-01T09:00", meetingDetail(timed, request.project, request.id)?.cards?.single()?.reminder)
+        assertNull(meetingDetail(value, "other", request.id))
+        assertNull(meetingDetail(value, request.project, "other"))
+        for ((old, new) in listOf("to_do" to "not_a_column", "card_id" to "other", "action_count" to "total")) {
+            assertNull(meetingDetail(Json.parseToJsonElement(value.toString().replace(old, new)), request.project, request.id))
+        }
+    }
+
+    @Test
     fun groupsReturnsNamesWithoutSendingAnythingToChat() = runTest {
         val desktop = FakeDesktop()
         desktop.onRead = { query ->

@@ -304,13 +304,23 @@ The optional `help`, `examples`, `aliases` and `desktop_action` fields of a skil
 
 The computer saves a found document as a file artifact and chat attachment with the same ID. The phone recognizes a new `found-file-` attachment on its own outgoing message and shows Artifacts over chat. File results use the chat attachment download so the original bytes stay intact.
 
-The phone never shows a picture of the computer. Every screen is rebuilt from the desktop's
-Inspect snapshot: each element's label, role, state and bounds.
+**Meeting notes.** `MeetingNotebook` holds one draft for the current paired computer.
+The native Meetings page reads `meeting_projects`, `meetings` and `meeting` only as
+needed. Typing a leading `@` in ordinary Chat also reads the project list. Selecting
+a unique name inserts an explicit project reference into the draft.
+`RemoteClient.saveMeeting` reads the project’s current meeting revisions under
+the connection lock before sending a single `save_meeting` operation. A mismatch
+opens the comparison. An uncertain save keeps the same ID for **Check save**.
+The desktop owns the board, timestamps and reminders. The phone previews
+actions by line and shows saved cards using their current titles and status.
+
+The phone rebuilds mirrored controls from the desktop's Inspect snapshot,
+including each element's label, role, state and bounds.
 
 - Tapping **Chat** starts a fresh conversation through the computer’s New chat button. Restoring a tab or selecting a history row keeps its conversation. **Chat** reads the conversation's labelled messages and sends through Sovra's own chat box.
   Typing `/` offers the enabled skills from the paired computer.
 - **Chats** and **Skills** list Sovra's sidebar chats and its `/` skills.
-- **More** lists Sovra's sidebar pages. Whatever page is open there, or one a `/` command
+- **More** offers native Meetings and lists Sovra's sidebar pages. Whatever page is open there, or one a `/` command
   opened (such as `/help`), is read by `openPage` (`protocol/Desktop.kt`) into phone items in reading order:
   headings and text, buttons as rows, switches, tabs and choices, and text boxes that get a
   typing bar.

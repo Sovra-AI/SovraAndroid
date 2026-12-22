@@ -10,6 +10,10 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ### Added
 
+- Take and edit meeting notes in **More → Meetings**, review the suggested
+  actions and save them to the project board. Check linked cards and reminders,
+  or type `@` in Chat to pick a project for a to-do.
+
 - In project Chat replies, match each number to the document and lines under **Document references**. **Copy answer and references** keeps them together, even when the computer shows only part of a long reply.
 
 ## [0.20.0] - 2026-12-21

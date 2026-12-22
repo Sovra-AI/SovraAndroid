@@ -134,3 +134,13 @@ through Development MCP against a fake computer, including visible failure recov
 passages supplied to the AI, malformed or partial replies and matching an excerpt to its
 full record in the correct chat. Run the [document reference check](development-mcp.md#reproduce-history-navigation-without-personal-data)
 for the accessible labels and clipboard on a phone.
+
+## Project meetings
+
+`ProtocolTest` checks the desktop save request and response, reminder and project
+suggestions. `MeetingNotebookTest` covers duplicate actions, notes-only saves,
+edits, older desktops, conflicting changes and recovery after a lost reply.
+`NotificationsTest` checks that a high-priority project reminder alerts once
+and stays readable when its desktop action has no native equivalent.
+Run the [meeting journey](development-mcp.md#reproduce-history-navigation-without-personal-data)
+with `--meetings` to exercise the native controls.

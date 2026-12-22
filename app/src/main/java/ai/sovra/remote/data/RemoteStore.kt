@@ -126,6 +126,7 @@ class RemoteStore internal constructor(
 
     /** The computer's coding agents and its notifications. */
     val agents = AgentCenter()
+    internal val meetings = MeetingNotebook(scope) { if (retired) null else client }
 
     /** The paired computer was forgotten or replaced: drop what was shown of it. */
     var onComputerGone: (() -> Unit)? = null
@@ -146,6 +147,7 @@ class RemoteStore internal constructor(
         shut()
         agents.onInbox = null
         agents.reset()
+        meetings.reset()
         onComputerGone?.invoke()
         onComputerGone = null
         val replace = replaceSession ?: return
@@ -609,6 +611,8 @@ class RemoteStore internal constructor(
         result to lookOnce()
     }.await()
 
+    internal suspend fun projectNames() = (client?.meetingProjects() as? Outcome.Ok)?.value.orEmpty()
+
     suspend fun folders(path: String?): Outcome<FolderListing> =
         runCatching { ensureClient() }.getOrNull()?.folders(path) ?: fail(ErrorCode.Unreachable, "Your computer is not reachable right now.")
 
@@ -747,6 +751,7 @@ class RemoteStore internal constructor(
         }
         setPreferences(_state.value.preferences.copy(keepConnected = false))
         agents.reset()
+        meetings.reset()
         onComputerGone?.invoke()
         _state.update {
             RemoteState(

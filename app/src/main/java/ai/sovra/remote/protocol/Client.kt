@@ -203,6 +203,51 @@ class RemoteClient(private val transport: PhoneTransport, private var desktop: P
         sendLocked(query.textField("kind") != "approval") { RemoteOperation.Data(it.generation, it.nonce, it.next, query) }
     }
 
+    internal suspend fun meetingProjects(): Outcome<List<MeetingProject>> =
+        when (val result = readRecord(buildJsonObject { put("kind", "meeting_projects") })) {
+            is Outcome.Failed -> if (result.code == ErrorCode.InvalidRequest) {
+                fail(result.code, "Update Sovra on your computer to use project meetings.")
+            } else result
+            is Outcome.Ok -> meetingProjects(result.value)?.let(::ok) ?: unreadableMeeting()
+        }
+
+    private fun unreadableMeeting() = fail(ErrorCode.InvalidRequest, "Couldn’t read the meeting details. Update Sovra on both devices and try again.")
+
+    internal suspend fun meetings(project: String): Outcome<MeetingList> =
+        when (val result = readRecord(meetingsQuery(project))) {
+            is Outcome.Failed -> result
+            is Outcome.Ok -> meetingList(result.value, project)?.let(::ok) ?: unreadableMeeting()
+        }
+
+    internal suspend fun meeting(project: String, id: String): Outcome<Meeting> =
+        when (val result = readRecord(meetingsQuery(project, id))) {
+            is Outcome.Failed -> result
+            is Outcome.Ok -> meetingDetail(result.value, project, id)?.let(::ok) ?: unreadableMeeting()
+        }
+
+    /** Read and save in one session. An uncertain save is checked by ID, never sent again here. */
+    internal suspend fun saveMeeting(draft: MeetingDraft): Outcome<Meeting> = lock.withLock {
+        draft.problem()?.let { return@withLock fail(ErrorCode.InvalidRequest, it) }
+        val list = when (val read = sendLocked(true) {
+            RemoteOperation.Data(it.generation, it.nonce, it.next, meetingsQuery(draft.project))
+        }) {
+            is Outcome.Failed -> return@withLock read
+            is Outcome.Ok -> meetingList(read.value, draft.project) ?: return@withLock unreadableMeeting()
+        }
+        val current = list.meetings.singleOrNull { it.id == draft.id }
+        if ((current?.revision ?: 0L) != draft.revision) {
+            return@withLock fail(ErrorCode.StaleObservation, "This meeting changed on your computer.")
+        }
+        when (val result = sendLocked(false) {
+            RemoteOperation.Data(it.generation, it.nonce, it.next, draft.query())
+        }) {
+            is Outcome.Failed -> result
+            is Outcome.Ok -> meetingDetail(result.value, draft.project, draft.id)
+                ?.takeIf { it.summary.revision > draft.revision }?.let(::ok)
+                ?: fail(ErrorCode.OutcomeUnknown, "Couldn’t confirm this save. Check the meeting before trying again.")
+        }
+    }
+
     /** Every coding agent on the computer. `invalid_request` from a Sovra that predates them. */
     suspend fun agents(): Outcome<AgentBoard> = when (val result = readRecord(agentsQuery())) {
         is Outcome.Failed -> result

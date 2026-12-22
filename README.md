@@ -33,6 +33,20 @@ same Wi-Fi or over mobile data, end-to-end encrypted.
 
 ## What you can do
 
+- Open **More → Meetings**, choose a project and tap **New meeting**. Type a title
+  and notes. Tap **Add action**, or write “Alex will send the quote” on a line of
+  its own. Review the suggested cards, then tap **Save and add cards**. Turn off
+  the board switch to save just the notes. Previously skipped actions stay off
+  when you reopen the meeting. Open a saved meeting to edit it or
+  check the status of its cards.
+- For a reminder, write “Todo: Call Malik tomorrow at 9am” in the notes. Times
+  follow your computer. Turn on notifications on your phone to receive alerts.
+  From Chat you can also type `@`, choose a project and finish the message with
+  “Add todo to call Malik tomorrow at 9am”. For a one-word project, try
+  `@Kitchen add todo to call Malik tomorrow at 9am`. Tap **Send** when ready.
+- A lost save reply offers **Check save**. If someone changed the notes, compare
+  their version with your draft before choosing which to keep. Save your draft
+  before closing the app or switching computers.
 - In Chat, type **group** and press **Send** or Enter. You can also ask “Can you see the group I created?” The guide lists your Sovra groups on the paired computer and explains how to invite someone, share notes or ask the group. Tap an example, review the message, then tap **Send** to open the page. To ask about a WhatsApp or Telegram group, name the app.
 - Type `/` in Chat to browse all enabled skills on your connected computer. Type `/find` to look for **Find and open a file**. The skill must be installed and enabled on that computer.
 

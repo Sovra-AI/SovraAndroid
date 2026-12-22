@@ -19,11 +19,14 @@ ROOT = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser()
 parser.add_argument("--research", action="store_true", help="Follow team updates across repeated outages with an unsent draft")
 parser.add_argument("--reviews", action="store_true", help="Check a report and review a draft against a fake desktop")
+parser.add_argument("--meetings", action="store_true", help="Create, reopen and edit notes and verify one board action")
 parser.add_argument("--references", action="store_true", help="Read and copy a cited answer at 320 dp, dark theme at 200%%")
 parser.add_argument("--compact", action="store_true", help="Retap the active Chat tab at 320 dp with --reviews")
 parser.add_argument("--tablet", action="store_true", help="Exercise history beside Chat and resize the real window")
 parser.add_argument("--font-scale", type=float, choices=[1.0, 2.0], default=1.0)
 args = parser.parse_args()
+if args.meetings and (args.tablet or args.reviews or args.references or args.research):
+    parser.error("--meetings runs by itself on a phone")
 if args.references and (args.tablet or args.reviews or args.research):
     parser.error("--references runs by itself on a phone")
 if args.compact and (not args.reviews or args.tablet):
@@ -172,7 +175,7 @@ try:
     adb("shell", "settings", "put", "system", "font_scale", str(args.font_scale))
     adb("shell", "settings", "put", "secure", "show_ime_with_hard_keyboard", "1")
     # Changing density after the test host starts recreates the Activity.
-    if args.compact or args.references:
+    if args.compact or args.references or args.meetings:
         adb("shell", "wm", "density", "320")
         adb("shell", "wm", "size", "640x1600")
     if args.tablet:
@@ -191,8 +194,57 @@ try:
     bridge.save_state(device, token, port)
     with (OUT / "test.log").open("w") as log:
         process = subprocess.Popen([ADB, "-s", SERIAL, "shell", "am", "instrument", "-w", "-e", "history-mcp", "true",
-                                    "-e", "references", str(args.references).lower(), "-e", "reviews", str(args.reviews).lower(), "-e", "adaptive-history", str(args.tablet).lower(), "-e", "research", str(args.research).lower(), "-e", "class", "ai.sovra.remote.ui.HistoryNavigationMcpTest", f"{bridge.PACKAGE}.test/androidx.test.runner.AndroidJUnitRunner"], stdout=log, stderr=subprocess.STDOUT)
+                                    "-e", "meetings", str(args.meetings).lower(), "-e", "references", str(args.references).lower(), "-e", "reviews", str(args.reviews).lower(), "-e", "adaptive-history", str(args.tablet).lower(), "-e", "research", str(args.research).lower(), "-e", "class", "ai.sovra.remote.ui.HistoryNavigationMcpTest", f"{bridge.PACKAGE}.test/androidx.test.runner.AndroidJUnitRunner"], stdout=log, stderr=subprocess.STDOUT)
         wait(lambda: marker("ready"), "History fixture did not become ready", 90)
+        if args.meetings:
+            def find_line(label):
+                for _ in range(12):
+                    if visible(label):
+                        return
+                    mcp("sovra_scroll", {"lines": -4})
+                    time.sleep(0.35)
+                raise AssertionError(f"Missing {label}: {inspect()[0]}")
+
+            def tap(label):
+                find_line(label)
+                _, rows = inspect()
+                labels = [row["label"] for row in rows if row["role"] == "button" and row["visible"] and row["enabled"]
+                          and (row["label"] == label or row["label"].startswith(label + " "))]
+                if len(labels) != 1 or not click(labels[0]):
+                    raise AssertionError(f"Cannot tap {label}: {inspect()[0]}")
+                time.sleep(0.5)
+
+            type_into("Message to Sovra", "@kit")
+            tap("@Kitchen")
+            wait(lambda: visible("Add todo to call Malik tomorrow at 9am"), "No reminder example for this project")
+            snapshot("project-suggestion")
+            tap("More")
+            tap("Meetings")
+            tap("Kitchen")
+            tap("New meeting")
+            type_into("Meeting title", "Site visit")
+            find_line("Meeting notes")
+            type_into("Meeting notes", "Measured the room.\nAction: Call Malik")
+            find_line("• Call Malik")
+            snapshot("actions")
+            tap("Save and add cards")
+            wait(lambda: visible("Saved and added 1 card to the board."), "No saved meeting confirmation")
+            find_line("Call Malik · To do")
+            snapshot("saved")
+            tap("Back to meetings")
+            tap("Site visit")
+            find_line("Meeting notes")
+            type_into("Meeting notes", "\nDone.")
+            tap("Save notes")
+            wait(lambda: visible("Meeting saved."), "No edit confirmation")
+            find_line("Call Malik · To do")
+            snapshot("edited")
+            signal("finished")
+            process.wait(timeout=90)
+            if process.returncode != 0 or "OK (1 test)" not in (OUT / "test.log").read_text():
+                raise AssertionError(f"Native meeting assertions failed; see {OUT / 'test.log'}")
+            print(f"Project meeting, preview, save, reopen and edit passed. Evidence: {OUT}")
+            raise SystemExit(0)
         if args.references:
             copy = "Copy answer and references"
             wait(lambda: visible(copy) or visible("Document references"), "No cited reply")
