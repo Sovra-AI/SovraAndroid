@@ -8,6 +8,9 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ## [Unreleased]
 
+- **Code → More** shows where this agent works, including its branch, goal and
+  worktree when available. You can scroll to read long paths at larger text sizes.
+
 - **Review a coding step before deciding.** Open its exact details, then allow it once
   or decline. **More choices** shows wider permissions with explanations when available.
 

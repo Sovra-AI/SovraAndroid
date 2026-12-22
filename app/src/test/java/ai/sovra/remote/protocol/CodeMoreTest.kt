@@ -125,6 +125,12 @@ class CodeMoreTest {
     fun followsTheNewPanelWithAdvancedClosed() {
         val view = CodeFixtures.observed(CodeFixtures.MORE)
         val sheet = more(view)
+        assertEquals("Project folder\n/Users/sam/Projects/garden-site", sheet.folder)
+        val worktree = "Own copy · feature/login\nGoal · Login\nWorktree · /code/login\nFolder · /code/login/server"
+        val copy = view.copy(elements = view.elements.map {
+            if (it.label == sheet.folder) it.copy(label = worktree) else it
+        })
+        assertEquals(worktree, more(copy).folder)
         assertNotNull(sheet.rename)
         assertEquals(ARCHIVE_AGENT, sheet.archive?.label)
         assertEquals(

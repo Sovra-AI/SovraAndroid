@@ -246,6 +246,9 @@ If a newly opened folder has yet to appear on the list, choose a project explici
 for it to arrive. The app never falls back to a different folder in that case.
 
 Tap an agent’s folder row for its project and worktree paths when the computer provides them.
+**Code → More** also reads the computer’s location note above its settings and keeps the
+branch, goal, worktree and nested folder together. The location scrolls with the sheet so
+long paths leave room for **Rename** and **Close**. An older computer can send a plain path.
 **Bring into project** opens a confirmation with the destination and the branch when known.
 **Cancel** sends nothing. **Bring in changes** sends one `bring_in` request for that agent.
 

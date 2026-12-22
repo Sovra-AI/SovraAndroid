@@ -908,7 +908,7 @@ internal fun settingsElements(snapshot: InspectResult, frame: UiElement): List<U
             add(step.element.target)
             step.answers.forEach { add(it.element.target) }
             step.question?.options?.forEach { add(it.element.target) }
-            listOfNotNull(step.question?.skip, step.question?.own, step.question?.sendAnswers, step.instead, step.reply?.box, step.reply?.send, step.reply?.cancel)
+            listOfNotNull(step.question?.skip, step.question?.own, step.question?.sendAnswers, step.instead, step.moreChoices, step.details?.element, step.reply?.box, step.reply?.send, step.reply?.cancel)
                 .forEach { add(it.target) }
         }
         screen?.conversation?.entries?.filterIsInstance<CodeEntry.Request>()?.forEach { request -> request.rewind?.let { add(it.target) } }

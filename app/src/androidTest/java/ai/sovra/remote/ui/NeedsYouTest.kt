@@ -300,6 +300,26 @@ class NeedsYouTest {
     }
 
     @Test
+    fun codeMoreShowsTheWorkingFolder() {
+        desktop.show(CodeFixtures.observed(CodeFixtures.MORE))
+        open(Tab.Code)
+        val label = "More: name, model, how much it thinks and asks, and saving your work"
+        val button = compose.onNodeWithContentDescription(label)
+        button.assertIsDisplayed()
+        if (InstrumentationRegistry.getArguments().getString("location-mcp") == "true") {
+            val folder = File(context.filesDir, "history-mcp")
+            folder.mkdirs()
+            File(folder, "ready").writeText("")
+            compose.waitUntil(120_000) { File(folder, "finished").exists() }
+        } else {
+            button.performClick()
+        }
+        appears("Project folder\n/Users/sam/Projects/garden-site")
+        compose.onNodeWithText("How it works").assertIsDisplayed()
+        assertTrue(desktop.delivered.isEmpty())
+    }
+
+    @Test
     fun reviewingChoicesSendsNoApproval() {
         val clicks = CopyOnWriteArrayList<String>()
         fun show(name: String) {

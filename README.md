@@ -57,7 +57,8 @@ same Wi-Fi or over mobile data, end-to-end encrypted.
   An agent's goal shows above the message box with **Pause**, **Resume** or **Clear**. When
   you give an agent with a goal more words, Code asks whether to **Add to its current goal**
   or **Start it as a separate goal**. **More** (the gear above the conversation) shows the
-  agent's name (tap it to rename) and its folder, then **How it works**: who does the coding,
+  agent's name (tap it to rename), folder, and any branch, goal and worktree reported by
+  the computer. **How it works** shows who does the coding,
   the model, how much it thinks and how much it asks, each a row you tap to change. A change
   made while the helper works says when it takes hold, right under its row. **Saving your
   work** says what changed since the last save and offers **Save a checkpoint…** and **Try

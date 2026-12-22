@@ -435,8 +435,22 @@ class CodeTest {
     }
 
     @Test
+    fun reachesTheStartPageThroughNewProject() = runTest {
+        val desktop = FakeDesktop().also { it.show(observed("code-done")) }
+        desktop.onDeliver = { input ->
+            if (desktop.elements.firstOrNull { it.target == input.target }?.label == "New project") {
+                desktop.show(observed("code-start-request"))
+            }
+        }
+        assertTrue(openCodeFolder(desktop.client(), SUGGESTED) is Outcome.Ok)
+        assertEquals(2, desktop.delivered.size)
+    }
+
+    @Test
     fun reachesTheStartPageThroughTheProjectsList() = runTest {
         val desktop = FakeDesktop().also { it.show(observed("code-done")) }
+        // An older computer has no direct New project shortcut.
+        desktop.elements.removeAll { it.label == "New project" }
         desktop.onDeliver = { input ->
             when (desktop.elements.firstOrNull { it.target == input.target }?.label) {
                 "Projects" -> {
@@ -729,7 +743,7 @@ class CodeTest {
         // The list is drawn over the conversation; none of it is read as part of it.
         val talk = checkNotNull(screen(CodeFixtures.MODES).conversation)
         assertTrue(talk.entries.filterIsInstance<CodeEntry.Step>().all { it.answers.isEmpty() && it.question == null })
-        assertEquals("the chat model · Think a little", composer.setup?.label)
+        assertEquals("Same as chat · Think a little", composer.setup?.label)
         assertEquals("Undo changes", composer.undo?.label)
     }
 
@@ -1044,10 +1058,13 @@ class CodeTest {
     @Test
     fun theMoreSheetShowsWhatWaitsForTheStepAndStopAndSwitch() {
         val waits = "Grok is working. You can switch when it finishes this step."
+        fun under(name: String) = observed("code-more").elements.single { it.label == name }.bounds.let { it.y + it.height + 1 }
+        val who = under("Who does the coding: Sovra")
+        val thinking = under("How much the helper thinks: Think a little")
         val view = observedWith("code-more", listOf(
-            added(waits, "Status", 882.0, 401.0, 300.0, 20.0),
-            added("Stop Grok now and choose who does the coding", "Button", 1190.0, 401.0, 70.0, 20.0),
-            added("Think hard from its next step", "Status", 882.0, 529.0, 300.0, 20.0),
+            added(waits, "Status", 882.0, who, 300.0, 20.0),
+            added("Stop Grok now and choose who does the coding", "Button", 1190.0, who, 70.0, 20.0),
+            added("Think hard from its next step", "Status", 882.0, thinking, 300.0, 20.0),
         ), mapOf("Who does the coding: Sovra" to "Who does the coding: Grok. $waits"))
         val page = codePanel(view, checkNotNull(codeScreen(view)?.more), "Project settings")
         val pickers = page.items.filterIsInstance<PageItem.Picker>()

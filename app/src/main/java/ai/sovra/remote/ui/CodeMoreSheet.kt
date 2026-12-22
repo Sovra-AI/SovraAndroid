@@ -114,11 +114,13 @@ internal fun CodeMoreSheet(
     }
 
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
-        Header(name, sheet.folder, sheet.rename, busy, press, close)
+        Header(name, sheet.rename, busy, press, close)
         Column(
             Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = Space.compact),
             verticalArrangement = Arrangement.spacedBy(ROW_GAP),
         ) {
+            // Long paths and goals scroll with the sheet, keeping Close and Rename reachable.
+            sheet.folder?.let { SText(it, style = Type.caption, tone = TextTone.Muted) }
             if (sheet.renaming.isNotEmpty()) Renaming(store, sheet.renaming, name, busy, press)
 
             if (sheet.how.isNotEmpty()) {
@@ -183,9 +185,9 @@ internal fun CodeMoreSheet(
     }
 }
 
-/** The agent's name (tap to rename), its folder, and the close button at the far end. */
+/** The agent's name (tap to rename) and the close button at the far end. */
 @Composable
-private fun Header(name: String, folder: String?, rename: UiElement?, busy: Boolean, press: (UiElement) -> Unit, onClose: () -> Unit) {
+private fun Header(name: String, rename: UiElement?, busy: Boolean, press: (UiElement) -> Unit, onClose: () -> Unit) {
     val p = LocalPalette.current
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.compact)) {
         val canRename = rename != null && !busy && rename.disabled != true
@@ -206,7 +208,6 @@ private fun Header(name: String, folder: String?, rename: UiElement?, busy: Bool
                 SText(name, Modifier.weight(1f, fill = false), style = Type.sectionTitle)
                 if (rename != null) SIcon(SovraIcons.Compose, null, tint = p.link, size = 16.dp)
             }
-            folder?.let { SText(it, style = Type.caption, tone = TextTone.Muted, maxLines = 2) }
         }
         IconAction(SovraIcons.Close, "Close More", onClose)
     }

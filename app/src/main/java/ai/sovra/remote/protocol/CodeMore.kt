@@ -123,7 +123,7 @@ sealed interface MoreItem {
 data class CodeMore(
     /** The agent's name, when the computer says it in the panel. */
     val name: String?,
-    /** The project folder, in muted text. */
+    /** Where the agent works, including any goal, branch and worktree sent by the computer. */
     val folder: String?,
     val rename: UiElement?,
     /** The name box and its Save name and Cancel, while renaming on the computer. */
@@ -275,7 +275,14 @@ fun codeMore(snapshot: InspectResult, frame: UiElement, mode: String? = codeScre
         (it.role == null || it.role == "Heading") && it.bounds.y < top && it.named() !in SAID_BY_SHEET && it.named() !in SECTION_TITLES &&
             !heldNote(it.named()) && !CHANGED.matches(it.named())
     }.sortedBy { it.bounds.y }.map { it.named() }
-    val folder = words.firstOrNull(::looksLikePath) ?: words.drop(1).firstOrNull()
+    // Newer computers send a single Note above the first setting. Keep every line
+    // together so a linked worktree and its nested working folder stay distinguishable.
+    val location = inFrame.singleOrNull {
+        it.role == "Note" && it.bounds.y < top && !heldNote(it.named()) &&
+            (it.named().substringBefore(" · ").substringBefore('\n') in setOf("Project folder", "Project", "Own copy", "Worktree") ||
+                looksLikePath(it.named()))
+    }
+    val folder = location?.named() ?: words.firstOrNull(::looksLikePath) ?: words.drop(1).firstOrNull()
     val name = words.firstOrNull { it != folder }
 
     // The status line can be words rather than a button.

@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.requiredHeight
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
@@ -163,14 +164,21 @@ class AdaptiveLayoutTest {
             val desktop = FakeDesktop().apply {
                 paired = true
                 show(CodeFixtures.observed(CodeFixtures.MORE))
+                // The computer owns Advanced. Supply its real expanded observation after the click.
+                onDeliver = { input ->
+                    if (input.action == "click" && elements.any { it.target == input.target && it.label == "Advanced" }) {
+                        show(CodeFixtures.observed(CodeFixtures.MORE_ADVANCED))
+                    }
+                }
             }
             val storage = Storage(context)
             assertTrue(storage.saveDesktop(SavedDesktop(desktopAddress, "Layout test", 1)))
             val store = runBlocking(Dispatchers.Main) { RemoteStore(storage) { desktop.transport() } }
             try {
                 runBlocking(Dispatchers.Main) { store.pullConnection() }
-                val snapshot = checkNotNull(store.state.value.snapshot)
                 compose.setContent {
+                    val state by store.state.collectAsState()
+                    val snapshot = checkNotNull(state.snapshot)
                     CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale = 2f)) {
                         SovraTheme(appearance) {
                             Box(Modifier.width(320.dp).requiredHeight(560.dp)) {
@@ -180,6 +188,7 @@ class AdaptiveLayoutTest {
                     }
                 }
                 compose.onNodeWithContentDescription("Close More").assertIsDisplayed().assertHeightIsAtLeast(Layout.control)
+                compose.onNodeWithText("Project folder\n/Users/sam/Projects/garden-site").assertIsDisplayed()
                 compose.onNodeWithText("How it works").assertIsDisplayed()
                 for (row in listOf("Who does the coding", "Model", "How much it thinks", "How much it asks")) {
                     val layouts = mutableListOf<TextLayoutResult>()
@@ -190,6 +199,7 @@ class AdaptiveLayoutTest {
                 // Advanced starts folded; one tap opens it.
                 assertTrue(compose.onAllNodesWithText("Helper style").fetchSemanticsNodes().isEmpty())
                 compose.onNodeWithText("Advanced").performScrollTo().performClick()
+                compose.waitUntil(15_000) { compose.onAllNodesWithText("Helper style").fetchSemanticsNodes().isNotEmpty() }
                 compose.onNodeWithText("Helper style").performScrollTo().assertIsDisplayed()
                 compose.onNodeWithText("Archive this agent").performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(Layout.control)
             } finally {
