@@ -60,6 +60,25 @@ class AgentCenter(private val now: () -> Long = System::currentTimeMillis) {
         it.copy(checklists = if (value.isEmpty()) it.checklists - key else it.checklists + (key to value))
     }
 
+    private val inFlight = mutableListOf<AgentRequest>()
+
+    // Save only unsent words. Project choices, confirmations and pending actions
+    // must be resolved against the next live board, never carried across sessions.
+    internal fun unsent(): AgentDrafts {
+        val current = drafts.value
+        val text = current.form.text.takeUnless { words ->
+            inFlight.any { it is AgentRequest.Start && it.text == words.trim() }
+        }.orEmpty()
+        val messages = current.messages.filterNot { (id, words) ->
+            inFlight.any { it is AgentRequest.Send && it.agent == id && it.text == words.trim() }
+        }
+        return AgentDrafts(form = NewAgentForm(text = text), messages = messages)
+    }
+
+    internal fun restoreWriting(writing: AgentDrafts) {
+        _drafts.value = writing
+    }
+
     private fun settle() {
         val read = _state.value
         _drafts.update { settleDrafts(it, read.board, read.inbox, now()) }
@@ -176,11 +195,16 @@ class AgentCenter(private val now: () -> Long = System::currentTimeMillis) {
     /** Ask one agent for something, then read what came of it. */
     suspend fun act(client: RemoteClient, request: AgentRequest): Outcome<AgentReply> {
         meet(client)
-        val result = client.agent(request)
-        agentsAt = 0
-        inboxAt = 0
-        poll(client)
-        return result
+        inFlight.add(request)
+        try {
+            val result = client.agent(request)
+            agentsAt = 0
+            inboxAt = 0
+            poll(client)
+            return result
+        } finally {
+            inFlight.remove(request)
+        }
     }
 
     /** Another computer, or none. */

@@ -26,6 +26,22 @@ private fun plan(inbox: DesktopInbox, told: Map<String, Told>?, seen: Boolean = 
 
 class NotificationsTest {
     @Test
+    fun projectRemindersReachTheBellWithoutRunningAnUnknownAction() {
+        val notification = Json.parseToJsonElement("""
+            {"notifications":[{"key":"todo:1","kind":"schedule","priority":"high","title":"Kitchen",
+              "body":"Call Malik","at_ms":$NOW,"read":false,"action":{"label":"Open board",
+              "detail":{"type":"open_project_board","project":"kitchen"}}}],"unread":1,"total":1}""")
+        val list = checkNotNull(parseNotifications(notification))
+        val item = list.items.single()
+        assertEquals(NoticePriority.High, item.priority)
+        assertEquals("Call Malik", item.body)
+        assertNull(item.agent)
+        val first = plan(list, emptyMap())
+        assertTrue(first.post.single().alert)
+        assertTrue(plan(list, first.told).post.isEmpty())
+    }
+
+    @Test
     fun readsTheDesktopFixture() {
         val text = checkNotNull(javaClass.getResource("/fixtures/notifications-response.json")).readText()
         val list = parseNotifications(Json.parseToJsonElement(text))!!

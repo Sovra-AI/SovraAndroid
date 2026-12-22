@@ -59,9 +59,13 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.TextRange
 import androidx.compose.foundation.verticalScroll
 import ai.sovra.remote.protocol.ChatAttachment
 import ai.sovra.remote.protocol.FileRequest
+import ai.sovra.remote.protocol.MeetingProject
+import ai.sovra.remote.protocol.projectSuggestions
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -250,11 +254,15 @@ fun ChatPanel(
         follow.resume()
         asked = text.startsWith("/")
         if (asked) onSkillSent()
-        draft = ""
+        // A project switch can change the active chat before the acknowledgement.
+        // Keep the original chat's draft until the computer accepts the message.
+        val project = text.startsWith('@')
+        if (!project) draft = ""
         skillName = null
         helpName = null
         store.launch {
-            if (store.send(outgoing, attachmentChat)) {
+            if (store.send(outgoing, attachmentChat, projectDraftKey = draftKey.takeIf { project })) {
+                if (project && draft == sentDraft) draft = ""
                 pending = Pending(text, System.currentTimeMillis())
                 if (text.startsWith("/")) {
                     store.refresh()
@@ -269,8 +277,10 @@ fun ChatPanel(
                 // Nothing was lost: put the words back so they can be sent again.
                 pending = null
                 request = null
-                draft = sentDraft
-                skillName = sentSkill
+                if (!project) {
+                    draft = sentDraft
+                    skillName = sentSkill
+                }
             }
         }
     }
@@ -346,9 +356,7 @@ fun ChatPanel(
                             }
                             entry.activityCards.forEach { activity -> ChatActivityCard(activity) }
                             if (entry.text.isNotBlank()) {
-                                Box(Modifier.semantics(mergeDescendants = true) {
-                                    contentDescription = "${entry.speaker?.name ?: "Sovra"}: ${entry.text}"
-                                }) { Markdown(entry.text) }
+                                AssistantReply(entry.text, entry.speaker?.name ?: "Sovra")
                             }
                         }
                     }
@@ -408,6 +416,21 @@ fun ChatPanel(
                         }
                     }
                 }
+            }
+        }
+
+        if (live && current == null && helpName == null && draft.startsWith("@") && '\n' !in draft) {
+            var projects by remember(store) { mutableStateOf(emptyList<MeetingProject>()) }
+            LaunchedEffect(store) { projects = store.projectNames() }
+            val names = projectSuggestions(draft, projects)
+            if (names.isNotEmpty()) Row(
+                Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Space.small),
+            ) {
+                names.forEach { name ->
+                    SButton("@$name", { draft = "@project $name: " }, compact = true, hint = "Ask in the project $name")
+                }
+            } else if (projects.any { draft == "@project ${it.name}: " }) {
+                SText("Try “Add todo to call Malik tomorrow at 9am”", style = Type.caption, tone = TextTone.Secondary)
             }
         }
 
@@ -479,8 +502,11 @@ fun ChatPanel(
                 Box(Modifier.weight(1f).heightIn(min = Layout.control).padding(vertical = 10.dp), contentAlignment = Alignment.CenterStart) {
                     val placeholder = current?.hintPrompt() ?: "Message Sovra"
                     if (draft.isEmpty()) SText(placeholder, tone = TextTone.Muted, maxLines = 1)
+                    // Inserting a project or a skill example leaves the cursor after the inserted words.
+                    var typing by remember(draftKey) { mutableStateOf(TextFieldValue(draft, TextRange(draft.length))) }
+                    val field = if (typing.text == draft) typing else TextFieldValue(draft, TextRange(draft.length))
                     BasicTextField(
-                        draft, { draft = it; helpName = null; if (current == null) skillName = null },
+                        field, { typing = it; draft = it.text; helpName = null; if (current == null) skillName = null },
                         Modifier
                             .fillMaxWidth()
                             .heightIn(max = 140.dp)

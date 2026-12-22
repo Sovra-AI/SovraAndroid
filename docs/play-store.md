@@ -142,8 +142,9 @@ Sovra on Android is a remote control for Sovra, a desktop app that runs on the u
 Mac or PC. The app does nothing until it has been paired with that desktop app.
 
 1. Install Sovra on a Mac or PC: TODO <desktop download link>.
-2. Open Sovra, then go to Skills → "Use Sovra from your phone". A pairing QR code appears.
-   It works once and expires after five minutes.
+2. In Sovra on the computer, open Settings, enter a computer name and choose "Save name".
+   Choose "Use Sovra from your phone". If you don’t see a code, choose "Start phone control"
+   or "Pair another phone". The code works once and expires after five minutes.
 3. In the app, tap "Scan the code" and scan it. Allow camera access when asked.
 4. A short tour explains the app, then the Chat screen opens. Send a message, then open
    Chats, Skills and More.

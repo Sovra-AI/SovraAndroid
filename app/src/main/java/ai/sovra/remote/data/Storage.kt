@@ -133,6 +133,7 @@ data class Preferences(
 class Storage(context: Context) {
     // Unsent writing lives only for this app run and belongs to one paired device.
     internal val drafts = mutableMapOf<String, MutableMap<String, String>>()
+    internal val agentWriting = mutableMapOf<String, AgentDrafts>()
     private val prefs = context.getSharedPreferences("sovra", Context.MODE_PRIVATE)
 
     private fun key(): SecretKey {
@@ -182,18 +183,36 @@ class Storage(context: Context) {
 
     fun hasPairings(): Boolean = computers()?.all?.isNotEmpty() ?: true
 
+    /** A late Hello can never reselect a computer after a switch or disconnect. */
+    internal fun refreshDesktop(saved: SavedDesktop, updated: SavedDesktop): SavedDesktop? {
+        val current = computers() ?: return null
+        if (current.selected != saved || saved.address.device != updated.address.device) return null
+        val next = current.select(updated)
+        if (next.selected == saved) return saved
+        return if (write(next)) next.selected else null
+    }
+
     fun saveDesktop(desktop: SavedDesktop): Boolean {
         val current = computers() ?: return false
         return write(current.select(desktop))
     }
 
-    private fun write(next: Computers): Boolean =
-        prefs.edit().putString(DESKTOP, next.encode()).commit()
+    private fun write(next: Computers): Boolean {
+        val previous = prefs.getString(DESKTOP, null)
+        if (prefs.edit().putString(DESKTOP, next.encode()).commit()) return true
+        // Even a failed commit changes SharedPreferences in memory. Keep the old
+        // selection for notification taps and any subsequent disconnect.
+        prefs.edit().putString(DESKTOP, previous).apply()
+        return false
+    }
 
     fun deleteDesktop(): Boolean {
         val current = computers() ?: return false
         val removed = write(current.removeSelected())
-        if (removed) current.active?.let { drafts.remove(it) }
+        if (removed) current.active?.let {
+            drafts.remove(it)
+            agentWriting.remove(it)
+        }
         return removed
     }
 

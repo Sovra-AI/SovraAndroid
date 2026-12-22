@@ -86,6 +86,7 @@ class MainActivity : ComponentActivity() {
                 val state by app.store.state.collectAsState()
                 SovraTheme(state.preferences.appearance) {
                     val home: () -> Unit = { screen = if (app.store.state.value.desktop != null) Screen.Remote else Screen.Pair }
+                    val addComputer: () -> Unit = { screen = Screen.Pair }
                     when (val current = screen) {
                         is Screen.Tour -> {
                             val done: () -> Unit = {
@@ -111,7 +112,7 @@ class MainActivity : ComponentActivity() {
                             else screen = if (!app.store.tourSeen) Screen.Tour(Screen.Remote) else Screen.Remote
                         }
                         Screen.Remote -> RemoteScreen(
-                            app.store, onSettings = { screen = Screen.Settings }, onUnpaired = { screen = Screen.Pair },
+                            app.store, onSettings = { screen = Screen.Settings }, onUnpaired = { screen = Screen.Pair }, onAdd = addComputer,
                             notifier = app.notifier, notice = notice.takeIf { noticeStore === store }, onNoticeUsed = { notice = null },
                         )
                         Screen.Settings -> {
@@ -119,7 +120,7 @@ class MainActivity : ComponentActivity() {
                             SettingsScreen(
                                 app.store, app.storage, onDone = home, onForgotten = { screen = Screen.Pair }, onTour = { screen = Screen.Tour(Screen.Settings) },
                                 notifier = app.notifier,
-                                onAdd = { app.names.desktopName = "My computer"; screen = Screen.Pair },
+                                onAdd = addComputer,
                             )
                         }
                     }

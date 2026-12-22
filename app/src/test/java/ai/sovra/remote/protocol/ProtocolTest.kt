@@ -16,6 +16,115 @@ private fun compact(text: String) = Json.parseToJsonElement(text).toString()
 
 class ProtocolTest {
     @Test
+    fun sendsBothProjectTodoFormsOnceThroughTheRegularChatBox() = runTest {
+        for (prompt in listOf(
+            "@test add todo to call Malik tomorrow at 9am",
+            "@project Kitchen refit: Add todo to order tiles at 2027-05-14 09:00",
+        )) {
+            val desktop = FakeDesktop()
+            desktop.element("composer", "Message Sovra", "MultilineTextInput", 500.0)
+            assertTrue(sendChatMessage(desktop.client(), prompt).first is Outcome.Ok)
+            assertEquals(listOf(prompt), desktop.delivered.mapNotNull { it.text })
+            assertEquals(1, desktop.delivered.count { it.key == "enter" })
+        }
+    }
+
+    @Test
+    fun rejectedProjectMessagesReturnTheDesktopExplanationWithoutRepeatingEnter() = runTest {
+        for ((prompt, explanation) in listOf(
+            "  @missing add todo to order tiles" to "I couldn’t find that project. Type @ and choose a project.",
+            "@project Kitchen: read the file" to "Open the project before adding files, or remove these attachments first.",
+            "@Kitchen read the notes" to "I couldn’t open that project. Your message hasn’t been sent. Open Projects and choose it there.",
+            "@Kitchen check measurements" to "This project already had a draft. Review both parts before sending.",
+        )) {
+            val desktop = FakeDesktop()
+            desktop.chatSession = "home"
+            desktop.element("composer", "Message Sovra", "MultilineTextInput", 500.0)
+            desktop.element("old", "Already showing", "Alert")
+            val attachment = prompt.contains("file")
+            if (attachment) {
+                val button = desktop.element("remove", "Remove file", "Button")
+                desktop.replace(button, button.copy(composerAction = "remove"))
+            }
+            desktop.onDeliver = { input ->
+                if (input.key == "enter") {
+                    if (prompt.contains("measurements")) desktop.chatSession = "project"
+                    desktop.element("alert", explanation, "Alert")
+                }
+            }
+            val (sent, partial) = sendChatMessage(desktop.client(), prompt, if (attachment) "home" else null)
+            assertEquals(explanation, (sent as? Outcome.Failed)?.message)
+            assertTrue(partial)
+            assertEquals(1, desktop.delivered.count { it.key == "enter" })
+        }
+    }
+
+    @Test
+    fun lateAttachmentRefusalAlsoKeepsTheDraft() = runTest {
+        val desktop = FakeDesktop()
+        desktop.element("composer", "Message Sovra", "MultilineTextInput", 500.0)
+        desktop.onDeliver = { if (it.key == "enter") desktop.attachmentNotice = "The photo is still loading." }
+        val result = sendChatMessage(desktop.client(), "@Kitchen what’s in this photo?").first
+        assertEquals("The photo is still loading.", (result as? Outcome.Failed)?.message)
+        assertEquals(1, desktop.delivered.count { it.key == "enter" })
+    }
+
+    @Test
+    fun staleAndNonComposerNoticesDoNotRejectProjectQuestions() = runTest {
+        val desktop = FakeDesktop()
+        desktop.element("composer", "Message Sovra", "MultilineTextInput", 500.0)
+        desktop.element("alert", "An unrelated desktop alert", "Alert")
+        val client = desktop.client()
+        assertTrue(sendChatMessage(client, "@Kitchen check the notes").first is Outcome.Ok)
+        desktop.onDeliver = {
+            if (it.key == "enter") {
+                desktop.elements.clear()
+                desktop.element("other", "Review the changes in Code", "Alert")
+            }
+        }
+        assertTrue(sendChatMessage(client, "@Kitchen open code").first is Outcome.Ok)
+    }
+
+    @Test
+    fun unconfirmedProjectSendAsksForVerificationAndNeverRepeatsEnter() = runTest {
+        val desktop = FakeDesktop()
+        desktop.element("composer", "Message Sovra", "MultilineTextInput", 500.0)
+        desktop.onDeliver = { if (it.key == "enter") desktop.windowClosed = true }
+        val (sent, partial) = sendChatMessage(desktop.client(), "@Kitchen add todo to order tiles")
+        assertEquals(ErrorCode.OutcomeUnknown, (sent as? Outcome.Failed)?.code)
+        assertTrue(partial)
+        assertEquals(1, desktop.delivered.count { it.key == "enter" })
+    }
+
+    @Test
+    fun suggestionsSkipAmbiguousNamesAndNeverChangeAnExistingPrompt() {
+        val projects = listOf("Kitchen refit", "Kitchen", "Kitchen", "Part: two").mapIndexed { i, s -> MeetingProject("p$i", s, 0) }
+        assertEquals(listOf("Kitchen refit"), projectSuggestions("@kit", projects))
+        assertEquals(listOf("Kitchen refit"), projectSuggestions("@project kitchen r", projects))
+        assertTrue(projectSuggestions("@Kitchen add todo to send quotes", projects).isEmpty())
+        assertTrue(projectSuggestions("@project Kitchen: ", projects).isEmpty())
+    }
+
+    @Test
+    fun meetingWireMatchesDesktop() {
+        val request = MeetingDraft("kitchen", "visit-1", 0, "Site visit", "Measurements agreed.\nAction: Call Malik")
+        val operation = RemoteOperation.Data("01".repeat(32), "03".repeat(32), 7, request.query())
+        assertEquals(compact(fixture("save-meeting-request.json")), encodeRequest(operation))
+        val value = Json.parseToJsonElement(fixture("meeting-response.json"))
+        val result = checkNotNull(meetingDetail(value, request.project, request.id))
+        assertEquals(request.notes, result.notes)
+        assertEquals(1, result.added)
+        assertEquals(MeetingCard("Call Malik", 1, "Call Malik", "To do", false), result.cards.single())
+        val timed = Json.parseToJsonElement(value.toString().replace("\"archived\"", "\"reminder\":\"2028-04-01T09:00\",\"archived\""))
+        assertEquals("2028-04-01T09:00", meetingDetail(timed, request.project, request.id)?.cards?.single()?.reminder)
+        assertNull(meetingDetail(value, "other", request.id))
+        assertNull(meetingDetail(value, request.project, "other"))
+        for ((old, new) in listOf("to_do" to "not_a_column", "card_id" to "other", "action_count" to "total")) {
+            assertNull(meetingDetail(Json.parseToJsonElement(value.toString().replace(old, new)), request.project, request.id))
+        }
+    }
+
+    @Test
     fun groupsReturnsNamesWithoutSendingAnythingToChat() = runTest {
         val desktop = FakeDesktop()
         desktop.onRead = { query ->
@@ -157,9 +266,20 @@ class ProtocolTest {
             PeerAddress("02".repeat(32), "https://use1-1.relay.n0.iroh.link./", listOf("203.0.113.10:49152", "192.168.1.20:49152")),
             (decodeResponse(fixture("ready-response.json")) as RemoteResponse.Ready).address,
         )
+        val named = decodeResponse(fixture("named-ready-response.json")) as RemoteResponse.Ready
+        assertEquals("Work & travel", named.computerName)
+        assertEquals((decodeResponse(fixture("ready-response.json")) as RemoteResponse.Ready).address, named.address)
         // An older computer sends none, and a damaged one is dropped, not a failed Hello.
         val ready = """{"status":"ready","version":1,"generation":"${"01".repeat(32)}","session":"${"03".repeat(32)}","max_request_bytes":1,"max_response_bytes":1"""
         assertNull((decodeResponse("$ready}") as RemoteResponse.Ready).address)
+        fun name(json: String) = (decodeResponse("""$ready,"computer_name":$json}""") as RemoteResponse.Ready).computerName
+        assertNull((decodeResponse("$ready}") as RemoteResponse.Ready).computerName)
+        assertEquals("Work", name("\" Work \""))
+        assertEquals("", name("\"\""))
+        assertNull(name("123"))
+        assertNull(name("\"  \""))
+        assertNull(name("\"Work\\nHome\""))
+        assertNull(name("\"" + "é".repeat(41) + "\""))
         assertNull((decodeResponse("""$ready,"address":{"device":"zz","relay":null,"addrs":[]}}""") as RemoteResponse.Ready).address)
         assertTrue(decodeResponse(fixture("error-response.json")) is RemoteResponse.Error)
         assertFalse((decodeResponse(fixture("error-response.json")) as RemoteResponse.Error).windowClosed)

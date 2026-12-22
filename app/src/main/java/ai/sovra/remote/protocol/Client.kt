@@ -87,7 +87,11 @@ fun followed(saved: PeerAddress, reported: PeerAddress?): PeerAddress {
     return PeerAddress(saved.device, reported.relay ?: saved.relay, reported.addrs)
 }
 
-class RemoteClient(private val transport: PhoneTransport, private var desktop: PeerAddress?) {
+class RemoteClient(
+    private val transport: PhoneTransport,
+    private var desktop: PeerAddress?,
+    private val onReady: ((RemoteClient, String?) -> Unit)? = null,
+) {
     private var session: Session? = null
 
     /** The last whole view the computer sent, kept while it keeps answering "unchanged". */
@@ -203,6 +207,51 @@ class RemoteClient(private val transport: PhoneTransport, private var desktop: P
         sendLocked(query.textField("kind") != "approval") { RemoteOperation.Data(it.generation, it.nonce, it.next, query) }
     }
 
+    internal suspend fun meetingProjects(): Outcome<List<MeetingProject>> =
+        when (val result = readRecord(buildJsonObject { put("kind", "meeting_projects") })) {
+            is Outcome.Failed -> if (result.code == ErrorCode.InvalidRequest) {
+                fail(result.code, "Update Sovra on your computer to use project meetings.")
+            } else result
+            is Outcome.Ok -> meetingProjects(result.value)?.let(::ok) ?: unreadableMeeting()
+        }
+
+    private fun unreadableMeeting() = fail(ErrorCode.InvalidRequest, "Couldn’t read the meeting details. Update Sovra on both devices and try again.")
+
+    internal suspend fun meetings(project: String): Outcome<MeetingList> =
+        when (val result = readRecord(meetingsQuery(project))) {
+            is Outcome.Failed -> result
+            is Outcome.Ok -> meetingList(result.value, project)?.let(::ok) ?: unreadableMeeting()
+        }
+
+    internal suspend fun meeting(project: String, id: String): Outcome<Meeting> =
+        when (val result = readRecord(meetingsQuery(project, id))) {
+            is Outcome.Failed -> result
+            is Outcome.Ok -> meetingDetail(result.value, project, id)?.let(::ok) ?: unreadableMeeting()
+        }
+
+    /** Read and save in one session. An uncertain save is checked by ID, never sent again here. */
+    internal suspend fun saveMeeting(draft: MeetingDraft): Outcome<Meeting> = lock.withLock {
+        draft.problem()?.let { return@withLock fail(ErrorCode.InvalidRequest, it) }
+        val list = when (val read = sendLocked(true) {
+            RemoteOperation.Data(it.generation, it.nonce, it.next, meetingsQuery(draft.project))
+        }) {
+            is Outcome.Failed -> return@withLock read
+            is Outcome.Ok -> meetingList(read.value, draft.project) ?: return@withLock unreadableMeeting()
+        }
+        val current = list.meetings.singleOrNull { it.id == draft.id }
+        if ((current?.revision ?: 0L) != draft.revision) {
+            return@withLock fail(ErrorCode.StaleObservation, "This meeting changed on your computer.")
+        }
+        when (val result = sendLocked(false) {
+            RemoteOperation.Data(it.generation, it.nonce, it.next, draft.query())
+        }) {
+            is Outcome.Failed -> result
+            is Outcome.Ok -> meetingDetail(result.value, draft.project, draft.id)
+                ?.takeIf { it.summary.revision > draft.revision }?.let(::ok)
+                ?: fail(ErrorCode.OutcomeUnknown, "Couldn’t confirm this save. Check the meeting before trying again.")
+        }
+    }
+
     /** Every coding agent on the computer. `invalid_request` from a Sovra that predates them. */
     suspend fun agents(): Outcome<AgentBoard> = when (val result = readRecord(agentsQuery())) {
         is Outcome.Failed -> result
@@ -240,10 +289,11 @@ class RemoteClient(private val transport: PhoneTransport, private var desktop: P
         }
     }
 
-    /** Waiting approval cards for this chat. A missing list is an older computer: no cards. */
-    suspend fun messages(chat: String): Outcome<ChatUpdate> {
+    /** Every page includes approvals, so the same read can recover clipped replies. */
+    suspend fun messages(chat: String, view: InspectResult? = null): Outcome<ChatUpdate> {
         if (!idIsSendable(chat)) return fail(ErrorCode.InvalidRequest, "Pick a chat from the list first.")
-        return when (val result = readRecord(buildJsonObject { put("kind", "messages"); put("chat", chat); put("limit", 1) })) {
+        val query = chatUpdateQuery(chat, view)
+        return when (val result = readRecord(query.toJson())) {
             is Outcome.Failed -> result
             is Outcome.Ok -> parseChatUpdate(chat, result.value)?.let(::ok)
                 ?: fail(ErrorCode.InvalidRequest, "Your computer sent an unreadable chat.")
@@ -537,9 +587,17 @@ class RemoteClient(private val transport: PhoneTransport, private var desktop: P
             is Outcome.Ok -> connected.value
         }
         val response = exchange(connection, RemoteOperation.Hello)
+        // Leaving a computer can close its endpoint while Hello is in flight.
+        if (closed) {
+            connection.close()
+            return fail(ErrorCode.Unreachable, "Remote control is paused.")
+        }
         if (response is RemoteResponse.Ready && response.version == PROTOCOL_VERSION) {
             session = Session(connection, response.generation, response.session, 1)
             desktop = followed(address, response.address)
+            val reported = response.address
+            val name = response.computerName.takeIf { reported == null || reported.device == address.device }
+            onReady?.invoke(this, name)
             return ok(Unit)
         }
         connection.close()

@@ -10,6 +10,7 @@ import ai.sovra.remote.R
 import ai.sovra.remote.SovraApp
 import ai.sovra.remote.data.Phase
 import ai.sovra.remote.data.RemoteState
+import ai.sovra.remote.data.RemoteStore
 import android.app.Notification
 import android.app.PendingIntent
 import android.app.Service
@@ -24,6 +25,7 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.combine
@@ -44,7 +46,8 @@ fun keptStatus(state: RemoteState, tooOld: Boolean): String? {
 
 class KeepConnectedService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private var started = false
+    private var bound: RemoteStore? = null
+    private var statusJob: Job? = null
     private val app get() = application as SovraApp
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -66,11 +69,16 @@ class KeepConnectedService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        if (!started) {
-            started = true
-            app.store.keepLive(true)
-            scope.launch {
-                combine(app.store.state, app.store.agents.state) { state, agents -> keptStatus(state, agents.inboxTooOld) }
+        // A rapid switch can start the new session before Android destroys the
+        // old service. Observe and release only the store this service owns.
+        val store = app.store
+        if (bound !== store) {
+            statusJob?.cancel()
+            bound?.keepLive(false)
+            bound = store
+            store.keepLive(true)
+            statusJob = scope.launch {
+                combine(store.state, store.agents.state) { state, agents -> keptStatus(state, agents.inboxTooOld) }
                     .distinctUntilChanged()
                     .collect { if (it == null) end() else show(it) }
             }
@@ -116,7 +124,7 @@ class KeepConnectedService : Service() {
 
     override fun onDestroy() {
         scope.cancel()
-        if (started) app.store.keepLive(false)
+        bound?.keepLive(false)
         super.onDestroy()
     }
 
