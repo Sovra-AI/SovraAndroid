@@ -5,6 +5,12 @@ builds (see [Development](docs/development.md)). The desktop contract is canonic
 [SovraHarness `docs/remote-control.md`](https://github.com/Sovra-AI/SovraHarness/blob/main/docs/remote-control.md). Keep behaviour identical to the
 SovraiOS app: a change to its `src/remote/` belongs here too, and the other way round.
 
+## Writing a PR
+
+Use [write-pr](.agents/skills/write-pr/SKILL.md) to check for parallel harness
+work, record exact dependencies, verify the published body, report results and
+release task-owned resources. The watcher installer also installs this skill.
+
 ## PR watcher
 
 Use [start-adriod-pr-watcher](.agents/skills/start-adriod-pr-watcher/SKILL.md) in an active coding

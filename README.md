@@ -341,6 +341,12 @@ revision before generating bindings.
 
 In Chat, use `/deep-research` followed by a question to read the report. Review WhatsApp and Telegram drafts with **Send** or **Cancel**. Open **Expired drafts** and choose **Review again** for a fresh review. Terminal requests show their own permission choices.
 
+## Writing a PR
+
+Use [write-pr](.agents/skills/write-pr/SKILL.md) to check for parallel harness
+work, record exact dependencies, verify the published body, report results and
+release task-owned resources. The watcher installer also installs this skill.
+
 ## PR watcher
 
 Use [start-adriod-pr-watcher](.agents/skills/start-adriod-pr-watcher/SKILL.md) in an active coding

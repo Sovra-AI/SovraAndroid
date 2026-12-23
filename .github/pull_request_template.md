@@ -8,10 +8,10 @@
 
 ## Desktop dependency
 
-<!-- Keep one line. For a linked change, replace both placeholders. -->
-- None — Android UI only. No desktop job.
-- Existing main — reuse an authorized, verified running desktop for a live connection.
-- Linked change — `desktop PR or commit URL` at `full desktop commit SHA`.
+<!-- Keep one line only and remove this comment. Replace NUMBER and FULL_SHA. -->
+- None
+- Existing main
+- Linked change — https://github.com/Sovra-AI/SovraHarness/pull/NUMBER at FULL_SHA
 
 ## Validation
 

@@ -8,6 +8,8 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ## [Unreleased]
 
+- The write-pr skill records and verifies the harness dependency before handoff.
+
 - The PR watcher syncs main and hands one PR at a time to the active coding agent.
 
 ### Changed

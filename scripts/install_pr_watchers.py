@@ -3,7 +3,7 @@
 from pathlib import Path
 import shutil
 
-SKILLS = ("start-adriod-pr-watcher",)
+SKILLS = ("start-adriod-pr-watcher", "write-pr")
 CLIENTS = (".codex/skills", ".claude/skills", ".grok/skills", ".config/opencode/skills",
            ".cursor/skills", ".gemini/skills")
 MARKER = ".sovra-watcher"
@@ -33,7 +33,8 @@ def install(home):
             folder.mkdir(exist_ok=True)
             (folder / MARKER).touch()
             shutil.copyfile(source / "SKILL.md", folder / "SKILL.md")
-            shutil.copyfile(ROOT / "scripts/pr_watch.py", folder / "pr_watch.py")
+            if name != "write-pr":
+                shutil.copyfile(ROOT / "scripts/pr_watch.py", folder / "pr_watch.py")
         print("Installed", name)
 
 
