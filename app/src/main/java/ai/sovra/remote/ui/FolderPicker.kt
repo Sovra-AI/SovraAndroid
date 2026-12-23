@@ -196,7 +196,7 @@ private fun NewFolder(name: String, onName: (String) -> Unit, parent: String, ma
         WordsBox(name, { onName(it.replace("\n", "")) }, "For example: My shop", "Name of the new project")
         when {
             problem != null && name.isNotBlank() -> SText(problem, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = Type.caption, tone = TextTone.Danger)
-            madeLater -> SText("Its folder is made when the agent starts.", style = Type.caption, tone = TextTone.Secondary)
+            madeLater -> SText("Check the folder on the next screen before starting.", style = Type.caption, tone = TextTone.Secondary)
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.small), verticalArrangement = Arrangement.spacedBy(Space.small)) {
             SButton(if (madeLater) "Use this name" else "Create project", onDone, variant = ButtonVariant.Primary, enabled = enabled && problem == null)

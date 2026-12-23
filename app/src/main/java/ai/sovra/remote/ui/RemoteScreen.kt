@@ -30,6 +30,7 @@ import ai.sovra.remote.protocol.AgentBoard
 import ai.sovra.remote.protocol.Intent
 import ai.sovra.remote.protocol.Skill
 import ai.sovra.remote.protocol.UiElement
+import ai.sovra.remote.protocol.chatModelChoices
 import ai.sovra.remote.protocol.findComposer
 import ai.sovra.remote.protocol.moreChats
 import ai.sovra.remote.protocol.openChatPage
@@ -123,7 +124,7 @@ enum class Over { Agents, Bell }
 
 private const val QUIET_NOTICE_MS = 5000L
 
-/** What the agents page keeps of itself (New agent open, a folder being chosen) while the connection page has taken its place. */
+/** What the agents page keeps of itself (New session open, a folder being chosen) while the connection page has taken its place. */
 private const val AGENTS_PAGE = "agents"
 private const val SKILL_PAGE_GRACE_MS = 15_000L
 
@@ -158,7 +159,7 @@ fun RemoteScreen(
     // The person chose something else: Agents is not brought back, nor as it was. Called
     // after `over` is set, so it knows whether Agents stays. What a page that stays on screen
     // holds is left alone: taking it away from under the page would stop it being kept the
-    // next time the connection page takes its place, and an open New agent form would be lost.
+    // next time the connection page takes its place, and an open New session form would be lost.
     val forgetAgents: () -> Unit = {
         agentsWanted = false
         if (over != Over.Agents) agentsPage.removeState(AGENTS_PAGE)
@@ -274,7 +275,7 @@ fun RemoteScreen(
     // The agents page belongs to a computer that answers. When phone control is switched off,
     // the computer forgets this phone or nothing of it is left to show, the page closes and the
     // connection page says why. It was not the person who closed it, so it opens again, with
-    // New agent if that was open, once the computer is back.
+    // New session if that was open, once the computer is back.
     LaunchedEffect(blocked) {
         if (blocked) {
             if (over == Over.Agents) {
@@ -286,7 +287,8 @@ fun RemoteScreen(
             over = Over.Agents
         }
     }
-    val hasComposer = snapshot?.let { findComposer(it) != null } == true
+    // The model picker occupies Chat in place of the composer. Reopening Chat would dismiss it.
+    val hasComposer = snapshot?.let { findComposer(it) != null || chatModelChoices(it.elements)?.open == true } == true
 
     // The phone follows the computer into Code. A request to build something, typed in
     // Chat, opens Code on the computer; the Chat tab must then show Code, not pull the
@@ -479,7 +481,7 @@ fun RemoteScreen(
                             }
                             // One place for the agents and one for the bell, whatever the computer's window does:
                             // the window closing or opening while one is in use must not start it afresh and lose
-                            // an open New agent form, a folder being chosen or an answer being picked.
+                            // an open New session form, a folder being chosen or an answer being picked.
                             // The agents page says in words why its buttons wait, so it is not dimmed as well.
                             Box(Modifier.weight(1f).alpha(if (live || windowClosed || over == Over.Agents) 1f else 0.5f)) {
                                 when {
@@ -548,7 +550,16 @@ fun RemoteScreen(
                                                 }
                                             }
                                         }
-                                        Tab.Code -> CodePanel(store = store, snapshot = snapshot, live = live, onScroll = scroll, agent = openAgentLine(agents.board, snapshot.codeSession))
+                                        Tab.Code -> CodePanel(
+                                            store = store, snapshot = snapshot, live = live, onScroll = scroll,
+                                            agent = openAgentLine(agents.board, snapshot.codeSession),
+                                            agentTitle = agents.board?.agents?.firstOrNull { it.id == snapshot.codeSession }?.title,
+                                            onProjectAgents = { folder ->
+                                                store.agents.showProject(folder)
+                                                focus = null
+                                                showAgents()
+                                            },
+                                        )
                                         Tab.Chats -> ChatsView(
                                             snapshot = snapshot,
                                             disabled = busy,
@@ -662,7 +673,7 @@ private fun WindowClosedPage(board: AgentBoard?, onAgents: () -> Unit) {
         SText(WINDOW_CLOSED, Modifier.semantics { heading() }, style = Type.sectionTitle.copy(textAlign = TextAlign.Center))
         SText(WINDOW_CLOSED_HELP, style = Type.body.copy(textAlign = TextAlign.Center), tone = TextTone.Secondary)
         board?.let { SText(agentsSummary(it), style = Type.caption.copy(textAlign = TextAlign.Center), tone = TextTone.Secondary) }
-        SButton("See your agents", onAgents, variant = ButtonVariant.Primary, hint = "Answer, message, stop or start agents")
+        SButton("See your sessions", onAgents, variant = ButtonVariant.Primary, hint = "Answer questions, send messages, stop or start sessions")
     }
 }
 

@@ -47,12 +47,18 @@ suspend fun onlyWindowClosed(refused: Outcome.Failed, client: RemoteClient, agen
 }
 
 class AgentCenter(private val now: () -> Long = System::currentTimeMillis) {
+    val git = ProjectGit()
     private val _state = MutableStateFlow(AgentsState())
     val state: StateFlow<AgentsState> = _state
 
     /** What the person wrote or sent here that the computer has not answered for yet. Outlives the Agents page. */
     private val _drafts = MutableStateFlow(AgentDrafts())
     val drafts: StateFlow<AgentDrafts> = _drafts
+
+    fun checklist(project: String, branch: String, value: String) = _drafts.update {
+        val key = project to branch
+        it.copy(checklists = if (value.isEmpty()) it.checklists - key else it.checklists + (key to value))
+    }
 
     private val inFlight = mutableListOf<AgentRequest>()
 
@@ -77,6 +83,9 @@ class AgentCenter(private val now: () -> Long = System::currentTimeMillis) {
         val read = _state.value
         _drafts.update { settleDrafts(it, read.board, read.inbox, now()) }
     }
+
+    /** Local filter only. An unfinished request keeps its original project. */
+    fun showProject(folder: String?) = _drafts.update { it.copy(project = folder) }
 
     /** New agent was filled in. */
     fun edit(change: (NewAgentForm) -> NewAgentForm) = _drafts.update { it.copy(form = change(it.form)) }
@@ -148,6 +157,7 @@ class AgentCenter(private val now: () -> Long = System::currentTimeMillis) {
         return when (val result = client.agents()) {
             is Outcome.Ok -> {
                 _state.update { it.copy(board = result.value, agentsTooOld = false, problem = null) }
+                git.observe(result.value.git)
                 settle()
                 true
             }
@@ -200,6 +210,7 @@ class AgentCenter(private val now: () -> Long = System::currentTimeMillis) {
     /** Another computer, or none. */
     fun reset() {
         asked = null
+        git.reset()
         _state.value = AgentsState()
         _drafts.value = AgentDrafts()
     }

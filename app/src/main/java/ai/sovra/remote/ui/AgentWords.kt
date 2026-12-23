@@ -34,7 +34,7 @@ fun stateLine(agent: AgentCard, nowMs: Long): String {
 internal fun numbered(agent: AgentCard): String = agent.number?.let { "$it · ${agent.title}" } ?: agent.title
 
 /** The same, said aloud: what a button says it acts on. */
-fun spoken(agent: AgentCard): String = agent.number?.let { "Agent $it, ${agent.title}" } ?: agent.title
+fun spoken(agent: AgentCard): String = agent.number?.let { "Session $it, ${agent.title}" } ?: agent.title
 
 /**
  * Which agent the open conversation belongs to: its number, name and helper. Null when the
@@ -44,7 +44,7 @@ fun spoken(agent: AgentCard): String = agent.number?.let { "Agent $it, ${agent.t
 fun openAgentLine(board: AgentBoard?, session: String?): String? {
     val agent = board?.agents?.firstOrNull { it.id == session } ?: return null
     return listOfNotNull(
-        agent.number?.let { "Agent $it" } ?: "Agent", agent.title, agent.helper.ifBlank { null },
+        agent.number?.let { "Session $it" } ?: "Session", agent.title, agent.helper.ifBlank { null },
         agent.feature?.let { "Goal: ${shortened(it.goal, GOAL_IN_LINE)}" },
     ).joinToString(" · ")
 }
@@ -110,9 +110,9 @@ private fun changingNow(agent: AgentCard, name: (String) -> String): String? {
 /** Why Start cannot be pressed yet, or null when it can. One reason at a time, the first to fix. */
 fun startBlocker(connected: Boolean, projects: Int, placed: Boolean, words: String): String? = when {
     !connected -> "Your computer is not connected right now. Start works again when it is."
-    !placed && projects == 0 -> "No project is open on your computer yet. Tap “Choose a folder…” to pick where the agent should work."
+    !placed && projects == 0 -> "No project is open on your computer yet. Tap “Choose a folder…” to pick where to work."
     !placed -> "Choose a project above first."
-    words.isBlank() -> "Write what the agent should do first."
+    words.isBlank() -> "Write what you want done first."
     else -> null
 }
 
@@ -122,17 +122,17 @@ fun startBlocker(connected: Boolean, projects: Int, placed: Boolean, words: Stri
  */
 fun offersOwnCopy(project: AgentProject?): Boolean = project != null && project.canCopy != false
 
-/** The own-copy switch in New agent, in the words the computer uses for it. */
+/** The own-copy switch in New session, in the words the computer uses for it. */
 const val OWN_COPY = "Give it its own copy of the project"
 
 /**
- * Said in New agent in place of the own-copy switch, for a project the computer cannot copy
+ * Said in New session in place of the own-copy switch, for a project the computer cannot copy
  * yet. Only the person at the computer can agree to save the starting point a copy is made
  * from. With another agent already there, it also says the new one will share the folder.
  */
 fun noCopyNote(project: String, busy: Boolean): String {
-    val note = "${project.ifBlank { "This project" }} can’t give agents their own copy yet. Start an agent in it from your computer, and Sovra will offer to set that up."
-    return if (busy) "$note Another agent is working there now, so this one will work in the same folder." else note
+    val note = "${project.ifBlank { "This project" }} can’t give sessions their own copy yet. Start a session in it from your computer, and Sovra will offer to set that up."
+    return if (busy) "$note Another session is running there now, so this one will work in the same folder." else note
 }
 
 /** The heading over the helpers the computer lists as not ready. */
@@ -161,10 +161,10 @@ fun shortenedStepNote(canOpen: Boolean): String =
 const val OPEN_NEEDS_WINDOW = "Not available. Sovra’s window is closed on your computer"
 
 /** The question before an agent is stopped, naming it when it has a number. */
-fun stopQuestion(agent: AgentCard): String = agent.number?.let { "Stop agent $it?" } ?: "Stop this agent?"
+fun stopQuestion(agent: AgentCard): String = agent.number?.let { "Stop session $it?" } ?: "Stop this session?"
 
 /** While the agents are read for the first time. */
-const val LOOKING_AT_AGENTS = "Looking at your agents…"
+const val LOOKING_AT_AGENTS = "Looking at your sessions…"
 
 /** On a card that finished or could not finish: its news has been read. */
 const val GOT_IT = "Got it"

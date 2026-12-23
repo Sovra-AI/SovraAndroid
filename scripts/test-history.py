@@ -20,11 +20,17 @@ parser = argparse.ArgumentParser()
 parser.add_argument("--research", action="store_true", help="Follow team updates across repeated outages with an unsent draft")
 parser.add_argument("--reviews", action="store_true", help="Check a report and review a draft against a fake desktop")
 parser.add_argument("--meetings", action="store_true", help="Create, reopen and edit notes and verify one board action")
+parser.add_argument("--project-chat", action="store_true", help="Keep a rejected project note and show the reason without resending")
+parser.add_argument("--connector", action="store_true", help="Check helper setup and a skill hint in Chat")
 parser.add_argument("--references", action="store_true", help="Read and copy a cited answer at 320 dp, dark theme at 200%%")
 parser.add_argument("--compact", action="store_true", help="Retap the active Chat tab at 320 dp with --reviews")
 parser.add_argument("--tablet", action="store_true", help="Exercise history beside Chat and resize the real window")
 parser.add_argument("--font-scale", type=float, choices=[1.0, 2.0], default=1.0)
 args = parser.parse_args()
+if args.project_chat and (args.connector or args.compact or args.meetings or args.tablet or args.reviews or args.references or args.research):
+    parser.error("--project-chat runs by itself on a phone")
+if args.connector and (args.tablet or args.reviews or args.references or args.meetings or args.research or args.compact):
+    parser.error("--connector runs by itself on a phone")
 if args.meetings and (args.tablet or args.reviews or args.references or args.research):
     parser.error("--meetings runs by itself on a phone")
 if args.references and (args.tablet or args.reviews or args.research):
@@ -41,6 +47,8 @@ SERIAL = "emulator-5580"
 spec = importlib.util.spec_from_file_location("bridge", ROOT / "tools/development-mcp/sovra_android_development_mcp.py")
 bridge = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(bridge)
+# A previous session may have a launch record for the same emulator port.
+bridge.STATE_DIR = OUT / "bridge"
 process = None
 emulator = None
 port = None
@@ -192,11 +200,36 @@ try:
     subprocess.run([ADB, "-s", SERIAL, "shell", command], input=f"{token} {bridge.DEVICE_PORT}", text=True, capture_output=True, check=True, timeout=15)
     port = int(adb("forward", "tcp:0", f"tcp:{bridge.DEVICE_PORT}"))
     bridge.save_state(device, token, port)
+    if args.connector:
+        fixture = ["-e", "connector-mcp", "true", "-e", "look", "dark" if args.font_scale > 1 else "light",
+                   "-e", "class", "ai.sovra.remote.ui.NeedsYouTest#setupInSkillHelpPreservesTheEmptyDraftUntilTyping"]
+    else:
+        fixture = ["-e", "history-mcp", "true", "-e", "project-chat", str(args.project_chat).lower(),
+                   "-e", "meetings", str(args.meetings).lower(),
+                   "-e", "references", str(args.references).lower(), "-e", "reviews", str(args.reviews).lower(),
+                   "-e", "adaptive-history", str(args.tablet).lower(), "-e", "research", str(args.research).lower(),
+                   "-e", "class", "ai.sovra.remote.ui.HistoryNavigationMcpTest"]
     with (OUT / "test.log").open("w") as log:
-        process = subprocess.Popen([ADB, "-s", SERIAL, "shell", "am", "instrument", "-w", "-e", "history-mcp", "true",
-                                    "-e", "meetings", str(args.meetings).lower(), "-e", "references", str(args.references).lower(), "-e", "reviews", str(args.reviews).lower(), "-e", "adaptive-history", str(args.tablet).lower(), "-e", "research", str(args.research).lower(), "-e", "class", "ai.sovra.remote.ui.HistoryNavigationMcpTest", f"{bridge.PACKAGE}.test/androidx.test.runner.AndroidJUnitRunner"], stdout=log, stderr=subprocess.STDOUT)
-        wait(lambda: marker("ready"), "History fixture did not become ready", 90)
-        if args.meetings:
+        process = subprocess.Popen([ADB, "-s", SERIAL, "shell", "am", "instrument", "-w", *fixture,
+                                    f"{bridge.PACKAGE}.test/androidx.test.runner.AndroidJUnitRunner"],
+                                   stdout=log, stderr=subprocess.STDOUT)
+        wait(lambda: marker("ready"), "Test fixture did not become ready", 90)
+        if args.project_chat:
+            wait(lambda: visible("Message to Sovra"), "Chat did not open")
+            type_into("Message to Sovra", "/note @missing Budget: Keep the quote")
+            wait(lambda: click("Send"), "Could not send the project note")
+            wait(lambda: marker("note-submitted"), "The project note did not reach the computer")
+            type_into("Message to Sovra", " today")
+            signal("note-edited")
+            wait(lambda: visible("Choose a project before saving this note."), "No explanation for the rejected note")
+            snapshot("project-note-refused")
+            signal("finished")
+            process.wait(timeout=90)
+            if process.returncode != 0 or "OK (1 test)" not in (OUT / "test.log").read_text():
+                raise AssertionError(f"Native chat assertions failed; see {OUT / 'test.log'}")
+            print(f"Project note refusal, retained draft and single Enter passed. Evidence: {OUT}")
+            raise SystemExit(0)
+        if args.meetings or args.connector:
             def find_line(label):
                 for _ in range(12):
                     if visible(label):
@@ -214,6 +247,33 @@ try:
                     raise AssertionError(f"Cannot tap {label}: {inspect()[0]}")
                 time.sleep(0.5)
 
+        if args.connector:
+            field = "Message to Sovra"
+            wait(lambda: visible(field), "Chat did not open")
+            type_into(field, "/browse-the-web")
+            tap("Send")
+            wait(lambda: visible("Install Chrome helper"), "The setup card did not open")
+            find_line("Check a public page")
+            tap("Install Chrome helper")
+            wait(lambda: visible("55%"), "Setup progress did not appear")
+            snapshot("installing")
+            signal("progress-seen")
+            wait(lambda: visible("Ready to use"), "Setup did not complete")
+            tap("Use skill")
+            wait(lambda: visible("Find the opening hours"), "The skill hint did not appear")
+            fields = [line for line in inspect()[0].splitlines() if "text_input" in line and field in line]
+            if len(fields) != 1 or "value=" in fields[0]:
+                raise AssertionError("Expected one empty message box with an example hint")
+            snapshot("hint")
+            type_into(field, "Check the cafe")
+            wait(lambda: "Find the opening hours" not in inspect()[0], "The hint stayed after typing")
+            signal("finished")
+            process.wait(timeout=90)
+            if process.returncode != 0 or "OK (1 test)" not in (OUT / "test.log").read_text():
+                raise AssertionError(f"Native setup assertions failed. See {OUT / 'test.log'}")
+            print(f"Android skill setup and hint passed through Development MCP. Evidence in {OUT}")
+            raise SystemExit(0)
+        if args.meetings:
             type_into("Message to Sovra", "@kit")
             tap("@Kitchen")
             wait(lambda: visible("Add todo to call Malik tomorrow at 9am"), "No reminder example for this project")

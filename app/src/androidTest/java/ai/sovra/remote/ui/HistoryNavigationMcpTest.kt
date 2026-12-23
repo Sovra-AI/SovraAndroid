@@ -20,6 +20,7 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
@@ -47,6 +48,9 @@ class HistoryNavigationMcpTest {
         val reviews = InstrumentationRegistry.getArguments().getString("reviews") == "true"
         val references = InstrumentationRegistry.getArguments().getString("references") == "true"
         val meetings = InstrumentationRegistry.getArguments().getString("meetings") == "true"
+        val projectChat = InstrumentationRegistry.getArguments().getString("project-chat") == "true"
+        val noteSubmitted = CompletableDeferred<Unit>()
+        val noteEdited = CompletableDeferred<Unit>()
         val project = MeetingComputer()
         val answer = "July 22 [1]. Check [2].\n\n**Document references**\n\n- [1] `adgm/policy.pdf` · lines 12–15\n- [2] `rules.md` · line 7"
         val adaptive = InstrumentationRegistry.getArguments().getString("adaptive-history") == "true"
@@ -133,7 +137,7 @@ class HistoryNavigationMcpTest {
                 records("launch")
                 desktop.onRead = { query -> project.answer(query) ?: desktop.records?.get(query["kind"]?.jsonPrimitive?.content)?.jsonObject }
             }
-            if (adaptive) records("current")
+            if (adaptive || projectChat) records("current")
             desktop.onDeliver = { input ->
                 if (input.action == "type" && input.text == "/" && desktop.elements.none { it.target == "find" }) {
                     repeat(8) { desktop.element("match$it", "/match-$it. Find a matching item.", "Button") }
@@ -142,6 +146,16 @@ class HistoryNavigationMcpTest {
                 if (reviews && input.target == "new") {
                     records("fresh")
                     desktop.elements.removeAll { it.target == "reply" }
+                }
+                if (projectChat && input.key == "enter") {
+                    desktop.element("warning", "Choose a project before saving this note.", "Alert", 450.0)
+                    // Keep the response in flight until MCP has edited the phone draft.
+                    desktop.replyDelayMs = {
+                        desktop.replyDelayMs = { 0L }
+                        noteSubmitted.complete(Unit)
+                        noteEdited.await()
+                        0L
+                    }
                 }
                 if (research && input.key == "enter") showResearch(0)
                 if (input.target == "expand") showRows()
@@ -160,11 +174,26 @@ class HistoryNavigationMcpTest {
             compose.runOnUiThread {
                 activity.setContent {
                     SovraTheme(if ((meetings || references) && activity.resources.configuration.fontScale > 1f) Appearance.Dark else Appearance.Light) {
-                        RemoteScreen(store, onSettings = {}, onUnpaired = {}, startTab = if (adaptive || reviews || references || meetings) Tab.Chat else Tab.Chats)
+                        RemoteScreen(store, onSettings = {}, onUnpaired = {}, startTab = if (adaptive || reviews || references || meetings || projectChat) Tab.Chat else Tab.Chats)
                     }
                 }
             }
             compose.waitUntil(15_000) { store.state.value.snapshot != null }
+            if (projectChat) {
+                signal("ready")
+                try {
+                    compose.waitUntil(30_000) { noteSubmitted.isCompleted }
+                    signal("note-submitted")
+                    waitFor("note-edited")
+                } finally {
+                    noteEdited.complete(Unit)
+                }
+                waitFor("finished")
+                compose.onNodeWithContentDescription("Message to Sovra").assertTextEquals("/note @missing Budget: Keep the quote today")
+                assertEquals(listOf("/note @missing Budget: Keep the quote"), desktop.delivered.mapNotNull { it.text })
+                assertEquals(1, desktop.delivered.count { it.key == "enter" })
+                return
+            }
             if (meetings) {
                 signal("ready")
                 compose.waitUntil(180_000) { File(folder, "finished").exists() }

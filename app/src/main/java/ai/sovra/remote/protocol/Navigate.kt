@@ -174,6 +174,18 @@ fun planTyping(text: String): List<Intent> {
  */
 fun bareCommand(text: String): String = if (Regex("^\\s*/[A-Za-z0-9-]+$").matches(text)) "$text " else text
 
+private val projectChatCommands = setOf(
+    "/note", "/project-note", "/todo", "/project-task", "/project-todo",
+    "/project-meeting", "/new-meeting", "/project-help", "/project-commands",
+    "/record", "/project-record",
+)
+
+internal fun isProjectChatRequest(text: String): Boolean {
+    val input = text.trimStart()
+    return input.startsWith('@') || (input.startsWith('/') &&
+        input.takeWhile { !it.isWhitespace() }.lowercase() in projectChatCommands)
+}
+
 /**
  * Send a chat message through Sovra's real chat box, the way a person would: open Chat
  * if needed, focus the box, clear it, type, press Enter. `partial` on failure says some
@@ -188,20 +200,20 @@ suspend fun sendChatMessage(client: RemoteClient, text: String, attachmentChat: 
         ?: return fail(ErrorCode.InvalidRequest, "There is no chat box on screen. Open a chat on your computer first.") to false
     // The phone's text is the whole message: clear anything left in the chat box there first.
     for (step in listOf(Intent.Click(composer.ref()), Intent.Key("secondary-a"), Intent.Key("backspace"))) {
-        val result = client.act(step, attachmentChat)
+        val result = client.actInChat(step, attachmentChat)
         if (result is Outcome.Failed) return result to false
     }
     var typedAny = false
     for (step in planTyping(bareCommand(message))) {
-        val result = client.act(step, attachmentChat)
+        val result = client.actInChat(step, attachmentChat)
         if (result is Outcome.Failed) return result to (typedAny || result.code == ErrorCode.OutcomeUnknown)
         typedAny = true
     }
-    val sent = client.act(Intent.Key("enter"), attachmentChat)
+    val sent = client.actInChat(Intent.Key("enter"), attachmentChat)
     if (sent is Outcome.Failed) {
         return fail(sent.code, "Your text is in the chat box on your computer but may not be sent: ${sent.message}") to true
     }
-    if (message.trimStart().startsWith('@')) {
+    if (isProjectChatRequest(message)) {
         // Enter can leave the message in the desktop composer. Let it render the
         // explanation, then read once. A lost reply must never repeat Enter.
         val before = (sent as Outcome.Ok).value.before

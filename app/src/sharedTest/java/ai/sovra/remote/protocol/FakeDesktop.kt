@@ -39,13 +39,14 @@ class FakeDesktop {
     /** Null models a desktop predating records; otherwise replies by query kind. */
     var records: Map<String, JsonElement>? = null
     val elements = mutableListOf<UiElement>()
+    var codeSession: String? = null
     var chatSession: String? = null
     var attachmentNotice: String? = null
     var liveTeam: JsonObject? = null
     var revision = 1
     val delivered = mutableListOf<Input>()
     /** Delay after the desktop has already applied the request. */
-    var replyDelayMs: (String) -> Long = { 0 }
+    var replyDelayMs: suspend (String) -> Long = { 0 }
     /** Execute the next request with this action, then lose its reply. */
     var dropReplyFor: String? = null
     /** Change the window between inspect and the next mutation this many times. */
@@ -238,6 +239,7 @@ class FakeDesktop {
                             put("elements", JsonArray(elements.map(::elementJson)))
                             put("total", elements.size); put("truncated", false); put("appearance", "dark")
                             put("interface_scale_percent", 100); put("revision", "r$revision")
+                            codeSession?.let { put("code_session", it) }
                             chatSession?.let { put("chat_session", it) }
                             attachmentNotice?.let { put("attachment_notice", it) }
                             liveTeam?.let { put("live_team", it) }

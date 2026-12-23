@@ -183,7 +183,7 @@ class FoldersTest {
         fun board(vararg folders: String) = AgentBoard(emptyList(), 0, 0, 0, folders.map { AgentProject(it, it, false) }, emptyList(), false)
         val made = ChosenFolder(Folder("/code", "code", false), "My shop").path
         assertEquals("/code/My shop", made)
-        assertEquals("/a", suggestedProject(board("/a"), made)) // not listed yet
+        assertNull(suggestedProject(board("/a"), made)) // never silently send to a different folder
         assertEquals(made, suggestedProject(board("/a", made), made))
         assertEquals("/a", suggestedProject(board("/a", "/b"), null))
         assertNull(suggestedProject(board(), made))

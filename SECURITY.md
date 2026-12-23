@@ -74,8 +74,18 @@ is something, unless the person allows details in Android's settings. To avoid r
 one, the app keeps the title and text of the current notifications in its private
 preferences and removes them when the computer is forgotten. With **Notifications**
 on in Settings (off by default), the connection stays open after the app is left and
-reads only the notification list. An agent started from the phone asks before it changes
-anything, and the phone offers no way to allow a step permanently.
+reads only the notification list. A session started from the phone asks before it changes
+anything. The **Sessions** list offers one-time answers only. In **Code**, a paired phone
+can use the computer’s approval controls. **Always allow** accepts similar steps in this
+project without asking again. **Allow all edits** lets the helper edit files without
+asking and still asks about commands. Newer computers put these controls under
+**More choices**. Expanding the choices or inspecting the step grants no permission.
+The app checks the current step and its displayed changes again before clicking a
+permission button, including after a stale response.
+
+The paired phone can read coding sessions’ project and worktree paths. Switching between
+listed projects filters cards locally. **Bring into project** asks for confirmation on
+the phone before requesting that the computer apply changes from a session’s copy.
 
 Opening Meetings or typing a leading `@` in Chat requests project names from
 the paired computer. Opening a project requests its meeting summaries. Opening
@@ -86,6 +96,10 @@ choice about adding board cards. A lost acknowledgement prompts a read-only
 check. Reminder notifications follow the Android notification settings above.
 
 The paired phone reads the enabled skill catalogue, including help and example messages. Opening Groups help requests a summary of Sovra group names on that computer. The phone displays it in memory. This lookup does not send the question to a model or open a messaging account.
+
+A person can start setup on the paired computer by tapping a helper’s setup button. The phone rechecks that the named helper belongs to that skill and permits setup in Chat. It requires a fresh window inspection on that same connection. This revision check is local to the phone. The desktop setup request identifies the helper and skill without a view revision. Losing the reply leads to a status check and never an automatic second installation.
+
+Page shortcuts in Chat share the computer’s message box. The phone disables them while files are attached and stops a shortcut if a fresh inspection shows a file before sending.
 
 Chat shares the photo you explicitly capture or select with the paired computer. The phone re-encodes it as a smaller JPEG without the original location metadata. Dictation uses the operating system’s speech recognition service, which may process audio online. The chat draft receives the recognized text.
 

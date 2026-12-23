@@ -11,11 +11,12 @@
 package ai.sovra.remote.ui
 
 import ai.sovra.remote.data.RemoteStore
-import ai.sovra.remote.protocol.CODE_MODELS
+import ai.sovra.remote.protocol.AgentRequest
+import ai.sovra.remote.protocol.Outcome
+import ai.sovra.remote.protocol.agentsIn
+import ai.sovra.remote.protocol.folderOf
 import ai.sovra.remote.protocol.SavedOutput
 import ai.sovra.remote.protocol.CodeAnswer
-import ai.sovra.remote.protocol.ModelChoices
-import ai.sovra.remote.protocol.SETTING_MODEL
 import ai.sovra.remote.protocol.CodeChange
 import ai.sovra.remote.protocol.CodeComposer
 import ai.sovra.remote.protocol.CodeConversation
@@ -24,22 +25,16 @@ import ai.sovra.remote.protocol.CodeEntry
 import ai.sovra.remote.protocol.CodeFiles
 import ai.sovra.remote.protocol.CodeProjects
 import ai.sovra.remote.protocol.CodeScreen
-import ai.sovra.remote.protocol.CodeSetting
 import ai.sovra.remote.protocol.CodeStart
 import ai.sovra.remote.protocol.CodeViewer
 import ai.sovra.remote.protocol.CodeWorking
 import ai.sovra.remote.protocol.InspectResult
 import ai.sovra.remote.protocol.Intent
-import ai.sovra.remote.protocol.PageItem
 import ai.sovra.remote.protocol.PlanItem
-import ai.sovra.remote.protocol.SovraPage
 import ai.sovra.remote.protocol.UiElement
 import ai.sovra.remote.protocol.codeModelChoices
-import ai.sovra.remote.protocol.codePanel
-import ai.sovra.remote.protocol.chooseInCode
-import ai.sovra.remote.protocol.closePickerInCode
+import ai.sovra.remote.protocol.codeMore
 import ai.sovra.remote.protocol.codeScreen
-import ai.sovra.remote.protocol.codeSetting
 import ai.sovra.remote.protocol.fillCodeBox
 import ai.sovra.remote.protocol.openCodeFolder
 import ai.sovra.remote.protocol.openCodePage
@@ -142,10 +137,17 @@ fun CodePanel(
     onScroll: (UiElement, Int) -> Unit,
     /** Test and gallery hook: which part opens first. */
     startPane: CodePane = CodePane.Talk,
-    /** Which agent the open conversation belongs to ("Agent 2 · Fix login · Claude"), when the computer's list holds it. */
+    /** Which session the open conversation belongs to ("Session 2 · Fix login · Claude"), when the computer's list holds it. */
     agent: String? = null,
+    /** The open agent's own name, for More when the computer does not say it there. */
+    agentTitle: String? = null,
+    onProjectAgents: ((String) -> Unit)? = null,
 ) {
     val state by store.state.collectAsState()
+    val agents by store.agents.state.collectAsState()
+    val board = agents.board
+    val currentAgent = board?.agents?.firstOrNull { it.id == snapshot.codeSession }
+    val projectFolder = currentAgent?.let { board.folderOf(it) }
     val code = remember(snapshot) { codeScreen(snapshot) }
     var pane by rememberSaveable { mutableStateOf(startPane) }
     val busy = !live || state.working
@@ -198,7 +200,7 @@ fun CodePanel(
             // Keep the draft and Stop reachable when a landscape keyboard fills most of the pane.
             if (showProjectBar && pane == CodePane.Talk && (code.conversation != null || code.start == null)) {
                 ProjectBar(
-                    project = code.bar.project,
+                    project = currentAgent?.project?.ifBlank { null } ?: code.bar.project,
                     canBrowse = code.bar.files != null,
                     canSet = code.bar.more != null,
                     disabled = busy,
@@ -207,10 +209,10 @@ fun CodePanel(
                     onMore = { pane = CodePane.More },
                 )
             }
-            // With several agents going, the conversation says whose it is, even when the keyboard hides the project.
+            // Show the current session above the conversation, even when the keyboard hides the project.
             if (agent != null && pane == CodePane.Talk && code.conversation != null) {
                 Row(Modifier.semantics(mergeDescendants = true) { heading() }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.snug)) {
-                    SIcon(SovraIcons.Team, null, tint = LocalPalette.current.link, size = 16.dp)
+                    SIcon(SovraIcons.Sessions, null, tint = LocalPalette.current.link, size = 16.dp)
                     SText(agent, Modifier.weight(1f), style = Type.caption, tone = TextTone.Secondary, maxLines = 2)
                 }
             }
@@ -241,7 +243,10 @@ fun CodePanel(
                         Talk(store, code, busy, live, press, snapshot.codeSession, previews, onProjects = { pane = CodePane.Projects })
                     }
                     CodePane.Projects -> Projects(
-                        store, code.projects, code.bar.project, busy, press,
+                        store, code.projects, currentAgent?.project?.ifBlank { null } ?: code.bar.project, busy, press,
+                        currentFolder = projectFolder,
+                        starting = code.start,
+                        onProjectAgents = onProjectAgents,
                         onBack = { pane = CodePane.Talk },
                         onOpen = { title ->
                             pane = CodePane.Talk
@@ -275,9 +280,11 @@ fun CodePanel(
                             if (group != null) shown = true else if (shown) pane = CodePane.Talk
                         }
                         if (group == null) Waiting("Opening this project’s settings…", spinning = true)
-                        else Settings(
-                            store, remember(snapshot) { codePanel(snapshot, group, "Project settings") },
-                            remember(snapshot) { codeModelChoices(snapshot.elements) }, busy, press, onScroll, leaveMore,
+                        else CodeMoreSheet(
+                            store, remember(snapshot) { codeMore(snapshot, group) },
+                            remember(snapshot) { codeModelChoices(snapshot.elements) }, code.composer,
+                            session = snapshot.codeSession, fallbackName = agentTitle ?: code.bar.project,
+                            busy = busy, press = press, onClose = leaveMore,
                         )
                     }
                 }
@@ -336,7 +343,7 @@ private fun ProjectBar(project: String?, canBrowse: Boolean, canSet: Boolean, di
             SIcon(SovraIcons.Chevron, null, tint = p.mutedText, size = 16.dp)
         }
         if (canBrowse) IconAction(SovraIcons.Document, "Files in this project", onFiles, enabled = !disabled)
-        if (canSet) IconAction(SovraIcons.Settings, "Project settings: permissions, model and more", onMore, enabled = !disabled)
+        if (canSet) IconAction(SovraIcons.Settings, "More: name, model, how much it thinks and asks, and saving your work", onMore, enabled = !disabled)
     }
 }
 
@@ -384,7 +391,7 @@ private fun Talk(store: RemoteStore, code: CodeScreen, busy: Boolean, live: Bool
         else Elsewhere(
             // Someone at the computer opened its projects, files or a file over the conversation.
             what = when {
-                code.overview != null -> "Your computer is showing your agents."
+                code.overview != null -> "Your computer is showing your sessions."
                 code.projects != null -> "Your computer is showing your projects."
                 code.viewer != null -> "Your computer is showing a file."
                 code.files != null -> "Your computer is showing this project’s files."
@@ -444,8 +451,9 @@ private fun Talk(store: RemoteStore, code: CodeScreen, busy: Boolean, live: Bool
                 // What waits for you, or what the helper is doing now, is pinned here whatever the
                 // conversation is scrolled to.
                 if (waiting != null) {
-                    Asking(waiting, busy, if (reviewInComposer) 0.dp else limit, press,
-                        reply = { open, words -> store.launch { store.perform { replyInCode(it, open.ref(), words) } } },
+                    Asking(waiting, busy, if (reviewInComposer) 0.dp else limit,
+                        press = { button -> store.launch { store.perform { pressInCode(it, button.ref(), waiting) } } },
+                        reply = { open, words -> store.launch { store.perform { replyInCode(it, open.ref(), words, waiting) } } },
                         collapsed = reviewInComposer)
                 } else {
                     if (!tight) talk.working?.let { Working(it, compact = short) }
@@ -511,7 +519,7 @@ private fun GoalChoiceCard(choice: CodeGoalChoice, enabled: Boolean, press: (UiE
         choice.words?.let { SText(it, maxLines = 6) }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.small), verticalArrangement = Arrangement.spacedBy(Space.small)) {
             SButton("Add to its current goal", { press(choice.add) }, variant = ButtonVariant.Primary, compact = true, enabled = enabled, hint = "It goes on with its goal, now including these words")
-            choice.separate?.let { SButton("Start it as a separate goal", { press(it) }, compact = true, enabled = enabled, hint = "A new agent on this project works on it now; this one keeps its goal") }
+            choice.separate?.let { SButton("Start it as a separate goal", { press(it) }, compact = true, enabled = enabled, hint = "A new session starts on this project. This session keeps its goal.") }
             choice.cancel?.let { SButton("Cancel", { press(it) }, variant = ButtonVariant.Ghost, compact = true, enabled = enabled, hint = "Keeps the words in the box on your computer", says = "Cancel and keep the words in the box") }
         }
     }
@@ -632,7 +640,7 @@ private fun StepRow(step: CodeEntry.Step, busy: Boolean, press: (UiElement) -> U
         if (!step.waiting && (step.note != null || change != null || output != null)) {
             Column(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(Space.small)) {
                 step.note?.let { SText(it, style = Type.caption, tone = if (step.refused) TextTone.Danger else TextTone.Secondary) }
-                change?.let { ChangeView(it) }
+                step.changes.forEach { ChangeView(it) }
                 output?.let { Output(it) }
             }
         }
@@ -778,7 +786,11 @@ private fun Asking(step: CodeEntry.Step, busy: Boolean, limit: Dp, press: (UiEle
                 SText("The helper is waiting for your OK", Modifier.semantics { heading() }, style = Type.label, tone = TextTone.Warning)
                 SText(step.what, style = Mono)
                 step.note?.let { SText(it, style = Type.caption, tone = if (step.refused) TextTone.Danger else TextTone.Secondary) }
-                step.change?.let { ChangeView(it, tall = true) }
+                step.details?.let { toggle ->
+                    SButton(toggle.label, { press(toggle.element) }, variant = ButtonVariant.Ghost, compact = true, enabled = !busy,
+                        says = toggle.element.label)
+                }
+                step.changes.forEach { ChangeView(it, tall = true) }
                 step.output?.takeIf { it.isNotBlank() && step.change == null }?.let { Output(it) }
             }
         }
@@ -804,19 +816,26 @@ private fun Asking(step: CodeEntry.Step, busy: Boolean, limit: Dp, press: (UiEle
                     question.own?.let { own -> SButton("Type your own answer", { writing = own }, variant = ButtonVariant.Ghost, enabled = !busy) }
                     question.skip?.let { skip -> SButton("Skip", { press(skip) }, variant = ButtonVariant.Ghost, enabled = !busy, hint = "Skip this question") }
                 } else {
-                    step.answers.forEach { answer ->
+                    step.answers.filter { it.label == "Allow" || it.label == "Decline" }.forEach { answer ->
+                        val allow = answer.label == "Allow"
                         SButton(
-                            answer.label, { press(answer.element) }, enabled = !busy,
-                            variant = when (answer.label) {
-                                "Allow" -> ButtonVariant.Primary
-                                "Decline" -> ButtonVariant.Ghost
-                                else -> ButtonVariant.Secondary
-                            },
-                            hint = when (answer.label) {
-                                "Always allow" -> "Allow it, and don't ask again for this kind of step in this project"
-                                else -> "${answer.label}: ${step.what}"
-                            },
+                            if (allow) "Allow" else "Don’t allow", { press(answer.element) }, enabled = !busy,
+                            variant = if (allow) ButtonVariant.Primary else ButtonVariant.Ghost,
+                            hint = if (allow) "Allow this step once" else "Refuse this step",
                         )
+                    }
+                    step.moreChoices?.let { toggle ->
+                        SButton(toggle.label.orEmpty(), { press(toggle) }, variant = ButtonVariant.Ghost, compact = true, enabled = !busy)
+                    }
+                    step.answers.filter { it.label == "Always allow" || it.label == "Allow all edits" }.forEach { answer ->
+                        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.compact)) {
+                            SButton(answer.label, { press(answer.element) }, enabled = !busy)
+                            SText(
+                                if (answer.label == "Always allow") "Allow this kind of step in this project without asking again."
+                                else "Let the helper change files without asking. It will still ask about commands.",
+                                style = Type.caption, tone = TextTone.Secondary,
+                            )
+                        }
                     }
                     step.instead?.let { instead ->
                         SButton("Tell it what to do instead", { writing = instead }, variant = ButtonVariant.Ghost, enabled = !busy, hint = "Decline, and say what the helper should do")
@@ -980,99 +999,21 @@ private fun Pill(icon: ImageVector, label: String, hint: String, enabled: Boolea
 }
 
 // ---------------------------------------------------------------------------------------
-// The project's settings
-// ---------------------------------------------------------------------------------------
-
-/** The model's own buttons are shown on the choice card, so the settings list does not repeat them. */
-private fun withoutModelButtons(page: SovraPage, models: ModelChoices?): SovraPage {
-    if (models == null || !models.open) return page
-    val hide = buildSet {
-        models.choices.forEach { add(it.element.target) }
-        models.more?.target?.let { add(it) }
-        models.opener?.target?.let { add(it) }
-    }
-    return page.copy(items = page.items.filter { item -> item !is PageItem.Action || item.element.target !in hide })
-}
-
-/**
- * The project's settings as Sovra shows them. A picker for the language, how much the
- * helper thinks, who does the coding, or which board says what it is set to; tapping it
- * asks for the new choice here, because Sovra does not tell a phone what that picker
- * offers. The Code model's names are buttons, so that one is a list to tap.
- */
-@Composable
-private fun Settings(
-    store: RemoteStore,
-    page: SovraPage,
-    models: ModelChoices?,
-    busy: Boolean,
-    press: (UiElement) -> Unit,
-    onScroll: (UiElement, Int) -> Unit,
-    onBack: () -> Unit,
-) {
-    var picking by remember { mutableStateOf<CodeSetting?>(null) }
-    var choice by rememberSaveable { mutableStateOf("") }
-    val cancel: () -> Unit = {
-        picking = null
-        choice = ""
-        store.launch { store.perform { closePickerInCode(it) } }
-    }
-    val tapped: (UiElement) -> Unit = { element ->
-        val setting = codeSetting(element)
-        if (setting != null && setting.name == SETTING_MODEL && models != null && (models.opener != null || models.open)) {
-            if (!models.open) models.opener?.let(press)
-        } else if (setting != null) {
-            picking = setting
-            choice = ""
-        } else {
-            press(element)
-        }
-    }
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            PageView(
-                store, withoutModelButtons(page, models), busy,
-                press = tapped,
-                opened = "Project settings", onBack = { if (picking != null) cancel(); onBack() }, onScroll = onScroll, backLabel = "Back to the conversation",
-            )
-        }
-        if (models != null && models.open) ModelChoiceCard(store, models, CODE_MODELS, busy)
-        picking?.let { setting ->
-            Card {
-                SText(setting.name, Modifier.semantics { heading() }, style = Type.label)
-                setting.value?.let { SText("Now: $it", style = Type.caption, tone = TextTone.Secondary) }
-                setting.caption?.let { SText(it, style = Type.caption, tone = TextTone.Warning) }
-                SText("Type the choice you want, or the start of it. The list of choices is open on your computer.", style = Type.caption, tone = TextTone.Secondary)
-                val choose: () -> Unit = {
-                    val words = choice
-                    if (words.isNotBlank()) {
-                        picking = null
-                        choice = ""
-                        store.launch { store.perform { chooseInCode(it, setting.element.ref(), words) } }
-                    }
-                }
-                SearchBox(choice, { choice = it }, "For example: ${setting.value ?: "the name"}", onSearch = choose)
-                Row(horizontalArrangement = Arrangement.spacedBy(Space.small)) {
-                    SButton("Cancel", cancel, Modifier.weight(1f), variant = ButtonVariant.Ghost)
-                    SButton("Choose", choose, Modifier.weight(1f), variant = ButtonVariant.Primary, enabled = !busy && choice.isNotBlank())
-                }
-            }
-        }
-    }
-}
-
-// ---------------------------------------------------------------------------------------
 // Starting: a request waiting for its project, or nothing open yet
 // ---------------------------------------------------------------------------------------
 
 @Composable
 private fun Start(store: RemoteStore, start: CodeStart, busy: Boolean, press: (UiElement) -> Unit, onProjects: () -> Unit) {
     var folder by rememberSaveable { mutableStateOf("") }
+    var browsing by rememberSaveable { mutableStateOf(false) }
     // What the box was last filled with from the computer: the folder Sovra suggests goes
     // in until the person types a place of their own, and never over their typing.
     var filled by rememberSaveable { mutableStateOf<String?>(null) }
     // A request from chat starts a new project: Sovra asks where to save it first.
     val saving = start.sends && start.folder != null
+    LaunchedEffect(start.review?.folder) {
+        start.review?.let { folder = it.folder; browsing = false }
+    }
     LaunchedEffect(start.suggested, saving) {
         val offered = start.suggested.takeIf { saving }
         if (offered != null && (folder.isBlank() || folder == filled)) {
@@ -1080,13 +1021,18 @@ private fun Start(store: RemoteStore, start: CodeStart, busy: Boolean, press: (U
             filled = offered
         }
     }
+    // This is the paired folder browser. Opening a native picker on the desktop
+    // would leave the phone unable to see the choices or dismiss the window.
+    if (browsing && start.review == null) return FolderPicker(store, live = !busy, madeLater = true, onClose = { browsing = false }) {
+        folder = it.path
+        filled = null
+        browsing = false
+        null
+    }
     val open: () -> Unit = {
         val path = folder
         if (path.isNotBlank()) store.launch {
-            if (store.perform { openCodeFolder(it, path) }) {
-                folder = ""
-                filled = null
-            }
+            store.perform { openCodeFolder(it, path) }
         }
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Space.compact), verticalArrangement = Arrangement.spacedBy(Space.medium)) {
@@ -1108,15 +1054,28 @@ private fun Start(store: RemoteStore, start: CodeStart, busy: Boolean, press: (U
                 )
             }
         }
+        start.review?.let { review ->
+            fun answer(button: UiElement) {
+                store.launch { store.perform { pressInCode(it, button.ref(), review) } }
+            }
+            Card {
+                SText("This folder doesn’t exist. Create it?", style = Type.label)
+                SText(review.folder)
+                SButton("Create the folder", { answer(review.create) }, Modifier.fillMaxWidth(), variant = ButtonVariant.Primary, enabled = !busy && review.create.disabled != true)
+                SButton("Cancel", { answer(review.cancel) }, Modifier.fillMaxWidth(), enabled = !busy && review.cancel.disabled != true)
+            }
+            return@Column
+        }
         if (saving) {
             // The first thing asked, as on the computer: the folder, one press to start.
             Card {
                 SText("Folder for the new project", style = Type.label)
                 SText(
-                    "Your new project gets a folder of its own on your computer. Keep this one or type another place. Nothing is made until you start.",
+                    "Your new project gets a folder of its own on your computer. Keep this one or choose another place. Nothing is made until you start.",
                     style = Type.caption, tone = TextTone.Secondary,
                 )
                 SearchBox(folder, { folder = it }, "~/Projects/my-app", onSearch = open, icon = SovraIcons.Folder, clearLabel = "Clear the folder")
+                SButton("Choose another folder…", { browsing = true }, Modifier.fillMaxWidth(), enabled = !busy)
                 // The box shows one line; the end of a path is the new folder's name.
                 if (folder.isNotBlank()) SText("It will be saved in ${folder.trim()}", style = Type.caption, tone = TextTone.Secondary)
                 SButton("Start here", open, Modifier.fillMaxWidth(), variant = ButtonVariant.Primary, enabled = !busy && folder.isNotBlank())
@@ -1137,7 +1096,8 @@ private fun Start(store: RemoteStore, start: CodeStart, busy: Boolean, press: (U
         if (start.folder != null) {
             Card(subtle = true) {
                 SText("Or start in a folder", style = Type.label)
-                SText("Type where it is on your computer. A folder that does not exist yet is made for you.", style = Type.caption, tone = TextTone.Secondary)
+                SButton("Choose a folder…", { browsing = true }, Modifier.fillMaxWidth(), enabled = !busy)
+                SText("Browse your computer or type a folder path. Check the location before opening it.", style = Type.caption, tone = TextTone.Secondary)
                 SearchBox(folder, { folder = it }, "~/Projects/my-app", onSearch = open, icon = SovraIcons.Folder, clearLabel = "Clear the folder")
                 SButton("Open this folder", open, Modifier.fillMaxWidth(), enabled = !busy && folder.isNotBlank())
             }
@@ -1157,14 +1117,56 @@ private fun Projects(
     current: String?,
     busy: Boolean,
     press: (UiElement) -> Unit,
+    currentFolder: String?,
+    starting: CodeStart?,
+    onProjectAgents: ((String) -> Unit)?,
     onBack: () -> Unit,
     onOpen: (String) -> Unit,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
+    var browsing by rememberSaveable { mutableStateOf(false) }
+    val state by store.agents.state.collectAsState()
+    val board = state.board
+    val modern = projects?.separateProjects == true && board != null && onProjectAgents != null
+    if (browsing && onProjectAgents != null) return FolderPicker(store, live = !busy, madeLater = false, onClose = { browsing = false }) { chosen ->
+        when (val result = store.ask(AgentRequest.OpenProject(chosen.folder.path, chosen.newFolder))) {
+            is Outcome.Failed -> result.message
+            is Outcome.Ok -> {
+                browsing = false
+                onProjectAgents(chosen.path)
+                null
+            }
+        }
+    }
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
         PaneTitle("Your projects", "Back to the conversation", onBack, subtitle = current?.let { "Open now: $it" })
         if (projects == null) {
             Waiting("Getting your projects from your computer…", spinning = true)
+            return@Column
+        }
+        if (modern) {
+            // Use the board’s exact paths, including empty projects. A Resume button
+            // identifies an agent in the current project, never another repository.
+            val folders = board.projects.filter { it.name.contains(query, true) || it.folder.contains(query, true) }
+            if (board.projects.size > 5 || query.isNotEmpty()) SearchBox(query, { query = it }, "Find a project")
+            LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
+                if (folders.isEmpty()) item {
+                    SText(if (query.isNotEmpty()) "No matching projects" else "No projects yet", tone = TextTone.Secondary)
+                }
+                items(folders, key = { it.folder }) { project ->
+                    val count = board.agentsIn(project.folder).size
+                    ProjectOption(project.name, "${project.folder} · ${sessionCount(count)}", project.folder == currentFolder) {
+                        onProjectAgents(project.folder)
+                    }
+                }
+                if (starting?.request != null && projects.rows.isNotEmpty()) {
+                    item { SText("Continue a session", style = Type.label) }
+                    items(projects.rows.filter { it.title.contains(query, true) }, key = { it.element.target }) { row ->
+                        ListRow(row.title, icon = SovraIcons.Sessions, enabled = !busy) { onOpen(row.title) }
+                    }
+                }
+            }
+            SButton("New project", { if (starting?.request != null) onBack() else browsing = true }, Modifier.fillMaxWidth(), enabled = !busy)
             return@Column
         }
         projects.search?.let { box ->
@@ -1196,7 +1198,7 @@ private fun Projects(
             }
         }
         projects.startNew?.let { fresh ->
-            SButton("Start something new", { onBack(); press(fresh) }, Modifier.fillMaxWidth(), enabled = !busy, hint = "Open another folder")
+            SButton("New project", { onBack(); press(fresh) }, Modifier.fillMaxWidth(), enabled = !busy, hint = "Open another folder")
         }
     }
 }

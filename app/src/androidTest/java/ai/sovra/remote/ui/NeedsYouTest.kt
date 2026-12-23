@@ -6,6 +6,7 @@ import ai.sovra.remote.data.RemoteStore
 import ai.sovra.remote.data.SavedDesktop
 import ai.sovra.remote.data.Storage
 import ai.sovra.remote.notify.PhoneNotifier
+import ai.sovra.remote.protocol.CodeFixtures
 import ai.sovra.remote.protocol.FakeDesktop
 import ai.sovra.remote.protocol.desktopAddress
 import android.content.Context
@@ -28,12 +29,14 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
@@ -78,13 +81,14 @@ class NeedsYouTest {
     private fun agent(id: String, needs: Boolean) = """{"id":"$id","title":"Shop $id","project":"shop","helper":"Claude","state":"${if (needs) "needs_you" else "working"}","label":"${if (needs) "Needs you" else "Working"}","since_ms":1,"doing":"Working on it","asks":[${if (needs) """{"kind":"step","call":"c-$id","summary":"Edit $id.md"}""" else ""}]}"""
     private fun notice(id: String) = """{"key":"agent:$id","kind":"agent","priority":"high","title":"Shop $id needs your OK","body":"Edit $id.md","at_ms":5,"read":false,"count":1,"action":{"label":"Open","detail":{"type":"open_agent","session_id":"$id"}}}"""
 
+    private var readyHelpers = """[{"id":null,"name":"Sovra"}]"""
     private val desktop = FakeDesktop().apply {
         paired = true
         element("w", "Workspace", "Group")
         onRead = { query ->
             when (query["kind"]?.jsonPrimitive?.content) {
                 // Enough others that the one that waits is not simply the only card.
-                "agents" -> json("""{"agents":[${(waiting.map { agent(it, true) } + List(6) { agent("busy$it", false) }).joinToString(",")}],"total":${waiting.size + 6},"needs_you":${waiting.size},"working":6,"projects":[{"folder":"/home/me/code","name":"code","busy":false}],"helpers":[{"id":null,"name":"Sovra"}],"loading":false}""")
+                "agents" -> json("""{"agents":[${(waiting.map { agent(it, true) } + List(6) { agent("busy$it", false) }).joinToString(",")}],"total":${waiting.size + 6},"needs_you":${waiting.size},"working":6,"projects":[{"folder":"/home/me/code","name":"code","busy":false}],"helpers":$readyHelpers,"loading":false}""")
                 "notifications" -> json("""{"notifications":[${(waiting.map { notice(it) } + listOfNotNull(couldNotStart)).joinToString(",")}],"unread":${waiting.size},"total":${waiting.size},"update":null}""")
                 "folders" -> if (query["path"]?.jsonPrimitive?.content == "/home/me/shop") json("""{"path":"/home/me/shop","name":"shop","parent":"/home/me","repository":true,"folders":[],"more":false,"places":[{"path":"/home/me","name":"Home"}]}""")
                 else json("""{"path":"/home/me","name":"me","parent":"/home","repository":false,"folders":[{"path":"/home/me/shop","name":"shop","repository":true}],"more":false,"places":[{"path":"/home/me","name":"Home"}]}""")
@@ -145,6 +149,57 @@ class NeedsYouTest {
     private fun shown(text: String) = compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
     private fun appears(text: String) = compose.waitUntil(15_000) { shown(text) }
 
+    /** The real Chat page, with setup and its progress supplied only by the test computer. */
+    @Test
+    fun setupInSkillHelpPreservesTheEmptyDraftUntilTyping() {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("connector-mcp") == "true")
+        val folder = File(context.filesDir, "history-mcp").apply { mkdirs() }
+        val started = AtomicBoolean()
+        val finished = AtomicBoolean()
+        val calls = CopyOnWriteArrayList<String>()
+        fun connector(phase: String) = """{
+            "id":"chrome","skill":"browse-the-web","title":"Chrome helper","phase":"$phase",
+            "can_install_in_chat":true,"action_label":"Install Chrome helper","percent":55
+        }"""
+        desktop.element("composer", "Message Sovra", "MultilineTextInput", 600.0)
+        val fallback = desktop.onRead
+        desktop.onRead = { query ->
+            when (val kind = query["kind"]?.jsonPrimitive?.content) {
+                "skills" -> json("""{"skills":[{
+                    "name":"browse-the-web","title":"Browse the web","description":"Read a website.",
+                    "argument_hint":"<question>","placeholder":"Find the opening hours",
+                    "highlights":["Check a public page"],"connector":${connector("not_connected")}
+                }]}""")
+                "connector_status", "install_connector" -> {
+                    calls += checkNotNull(kind)
+                    if (kind == "install_connector") started.set(true)
+                    val phase = when {
+                        finished.get() -> "connected"
+                        started.get() -> "installing"
+                        else -> "not_connected"
+                    }
+                    json("""{"connector":${connector(phase)}}""")
+                }
+                else -> fallback?.invoke(query)
+            }
+        }
+        open(Tab.Chat)
+        try {
+            compose.waitUntil(15_000) { store.state.value.skills != null }
+            File(folder, "ready").writeText("")
+            compose.waitUntil(90_000) { File(folder, "progress-seen").exists() }
+            assertTrue(started.get())
+            finished.set(true)
+            compose.waitUntil(90_000) { File(folder, "finished").exists() }
+            compose.onNodeWithContentDescription("Message to Sovra").assertTextEquals("Check the cafe")
+            compose.onNodeWithText("Find the opening hours").assertDoesNotExist()
+            assertEquals(1, calls.count { it == "install_connector" })
+            assertTrue(desktop.delivered.isEmpty())
+        } finally {
+            folder.deleteRecursively()
+        }
+    }
+
     @Test
     fun groupsHelpAndAnExampleLeaveTheComputerUntouchedUntilSend() {
         desktop.element("composer", "Message Sovra", "MultilineTextInput", 600.0)
@@ -172,6 +227,36 @@ class NeedsYouTest {
         compose.onNodeWithContentDescription("Send").performClick()
         compose.waitUntil(15_000) { desktop.delivered.any { it.key == "enter" } }
         assertEquals(listOf("/groups invite"), desktop.delivered.mapNotNull { it.text })
+    }
+
+    @Test
+    fun openingAHelpDestinationCannotSendTheAttachedDraft() {
+        desktop.chatSession = "draft"
+        desktop.element("composer", "Message Sovra", "MultilineTextInput", 600.0)
+        val remove = desktop.element("remove", "Remove file", "Button", 500.0)
+        desktop.replace(remove, remove.copy(composerAction = "remove"))
+        desktop.records = mapOf(
+            "skills" to json("""{"skills":[{"name":"groups","title":"Groups","description":"Share with your family","argument_hint":"","desktop_action":true}]}"""),
+        )
+        open(Tab.Chat)
+        compose.waitUntil(15_000) { store.state.value.skills != null }
+        val field = compose.onNodeWithContentDescription("Message to Sovra")
+        if (InstrumentationRegistry.getArguments().getString("attachments-mcp") == "true") {
+            val folder = File(context.filesDir, "history-mcp").apply { mkdirs() }
+            try {
+                File(folder, "ready").writeText("")
+                compose.waitUntil(60_000) { File(folder, "finished").exists() }
+            } finally {
+                folder.deleteRecursively()
+            }
+        } else {
+            field.performTextInput("/groups")
+            field.performImeAction()
+        }
+        appears("Open Groups")
+        compose.onNodeWithText("Open Groups").assertIsNotEnabled()
+        compose.onNodeWithText("Send or remove the attached files before opening a page.").assertExists()
+        assertTrue(desktop.delivered.isEmpty())
     }
 
     @Test
@@ -298,14 +383,155 @@ class NeedsYouTest {
     }
 
     @Test
+    fun startsAnAgentWithAntigravityById() {
+        readyHelpers = """[{"id":null,"name":"Sovra"},{"id":"antigravity","name":"Antigravity"}]"""
+        open()
+        compose.onNodeWithContentDescription("Sessions").performClick()
+        appears("New session")
+        compose.onNodeWithText("New session").performClick()
+        compose.onNodeWithContentDescription("What should the helper do?").performTextInput("Add a search box")
+        compose.onNodeWithText("Antigravity").performScrollTo().performClick()
+        compose.onNodeWithText("Antigravity").assertIsSelected()
+        compose.onNodeWithText("Start").performScrollTo().performClick()
+        compose.waitUntil(15_000) { asked.isNotEmpty() }
+        assertEquals("""{"act":"start","project":"/home/me/code","text":"Add a search box","helper":"antigravity","own_copy":false}""", asked.single().toString())
+    }
+
+    @Test
+    fun choosesAntigravityInCodeWithoutTyping() {
+        readyHelpers = """[{"id":null,"name":"Sovra"},{"id":"antigravity","name":"Antigravity"}]"""
+        desktop.show(CodeFixtures.observed(CodeFixtures.MORE))
+        val picker = desktop.elements.single { it.label == "Who does the coding: Sovra" }
+        desktop.codeSession = "garden"
+        val expected = json("""{"act":"set_helper","agent":"garden","helper":"antigravity"}""")
+        desktop.onAgent = { request ->
+            asked += request
+            if (request == expected) {
+                desktop.replace(picker, picker.copy(label = "Who does the coding: Antigravity"))
+                desktop.revision += 1
+                null
+            } else "Unexpected request"
+        }
+        open(Tab.Code)
+        if (InstrumentationRegistry.getArguments().getString("helper-mcp") == "true") {
+            val folder = File(context.filesDir, "history-mcp")
+            folder.mkdirs()
+            File(folder, "ready").writeText("")
+            compose.waitUntil(120_000) { File(folder, "finished").exists() }
+        } else {
+            compose.onNodeWithContentDescription("More: name, model, how much it thinks and asks, and saving your work").performClick()
+            appears("Who does the coding")
+            compose.onNodeWithText("Who does the coding").performClick()
+            appears("Antigravity")
+            assertTrue(desktop.delivered.isEmpty())
+            compose.onNodeWithText("Antigravity").performScrollTo().performClick()
+        }
+        compose.waitUntil(15_000) { shown("Antigravity") && !shown("Sovra") }
+        assertEquals(listOf(expected), asked.toList())
+        assertTrue(desktop.delivered.isEmpty())
+    }
+
+    @Test
+    fun codeMoreShowsTheWorkingFolder() {
+        desktop.show(CodeFixtures.observed(CodeFixtures.MORE))
+        open(Tab.Code)
+        val label = "More: name, model, how much it thinks and asks, and saving your work"
+        val button = compose.onNodeWithContentDescription(label)
+        button.assertIsDisplayed()
+        if (InstrumentationRegistry.getArguments().getString("location-mcp") == "true") {
+            val folder = File(context.filesDir, "history-mcp")
+            folder.mkdirs()
+            File(folder, "ready").writeText("")
+            compose.waitUntil(120_000) { File(folder, "finished").exists() }
+        } else {
+            button.performClick()
+        }
+        appears("Project folder\n/Users/sam/Projects/garden-site")
+        compose.onNodeWithText("How it works").assertIsDisplayed()
+        assertTrue(desktop.delivered.isEmpty())
+    }
+
+    @Test
+    fun reviewingChoicesSendsNoApproval() {
+        val clicks = CopyOnWriteArrayList<String>()
+        fun show(name: String) {
+            desktop.show(CodeFixtures.observed(name))
+        }
+        show(CodeFixtures.APPROVAL)
+        desktop.onDeliver = { input ->
+            val label = desktop.elements.firstOrNull { it.target == input.target }?.label
+            if (input.action == "click" && label != null) {
+                clicks += label
+                when (label) {
+                    "More choices" -> show(CodeFixtures.APPROVAL_MORE)
+                    "Fewer choices" -> show(CodeFixtures.APPROVAL)
+                    "Decline" -> show(CodeFixtures.DONE)
+                }
+            }
+        }
+        open(Tab.Code)
+        appears("More choices")
+        assertFalse(shown("Always allow"))
+        val mcp = InstrumentationRegistry.getArguments().getString("approval-mcp") == "true"
+        val folder = File(context.filesDir, "history-mcp")
+        if (mcp) {
+            folder.mkdirs()
+            File(folder, "ready").writeText("")
+            compose.waitUntil(120_000) { File(folder, "finished").exists() }
+        } else {
+            // Actions stay pinned unless the full set needs to scroll.
+            fun choice(label: String) = compose.onNodeWithText(label).apply {
+                if (!isDisplayed()) performScrollTo()
+                assertIsDisplayed()
+            }
+            choice("More choices").performClick()
+            appears("Always allow")
+            choice("Allow all edits")
+            choice("Fewer choices").performClick()
+            appears("More choices")
+            choice("Don’t allow").performClick()
+        }
+        compose.waitUntil(15_000) { !shown("More choices") && !shown("Fewer choices") }
+        assertEquals(listOf("More choices", "Fewer choices", "Decline"), clicks.toList())
+    }
+
+    @Test
+    fun codeShowsTheAgentsOfTheChosenFolder() {
+        desktop.show(CodeFixtures.observed(CodeFixtures.PROJECTS))
+        open(Tab.Code)
+        appears("Choose one of your projects")
+        compose.onNodeWithText("Choose one of your projects").performScrollTo().performClick()
+        appears("code")
+        compose.onNodeWithText("code").performClick()
+        appears("No sessions here yet")
+        assertTrue(asked.isEmpty())
+        assertEquals("/home/me/code", store.agents.drafts.value.project)
+    }
+
+    @Test
+    fun codeStagesTheBrowsedPathBeforeStarting() {
+        desktop.show(CodeFixtures.observed(CodeFixtures.START_REQUEST))
+        open(Tab.Code)
+        appears("Choose another folder…")
+        compose.onNodeWithText("Choose another folder…").performScrollTo().performClick()
+        appears("shop")
+        compose.onNodeWithText("shop").performClick()
+        appears("There are no folders in here.")
+        compose.onNodeWithText("Open this folder").performClick()
+        appears("It will be saved in /home/me/shop")
+        assertTrue(asked.isEmpty())
+        assertTrue(desktop.delivered.isEmpty())
+    }
+
+    @Test
     fun choosingAFolderKeepsWhatWasWritten() {
         waiting += "a"
         open()
         appears("Open")
         compose.onNodeWithText("Open").performClick()
-        appears("New agent")
-        compose.onNodeWithText("New agent").performClick()
-        compose.onNodeWithContentDescription("What the agent should do").performTextInput("Add a search box")
+        appears("New session")
+        compose.onNodeWithText("New session").performClick()
+        compose.onNodeWithContentDescription("What should the helper do?").performTextInput("Add a search box")
         compose.onNodeWithText("Choose a folder…").performScrollTo().performClick()
         appears("shop")
         compose.onNodeWithText("Project").assertIsDisplayed()
@@ -348,7 +574,7 @@ class NeedsYouTest {
     @Test
     fun aSentMessageKeepsItsLineAfterLeavingThePage() {
         open()
-        compose.onNodeWithContentDescription("Agents").performClick()
+        compose.onNodeWithContentDescription("Sessions").performClick()
         appears("Working · 6")
         compose.onAllNodesWithText("Message")[0].performClick()
         compose.onNodeWithContentDescription("Message to Shop busy0").performTextInput("also add tests")
@@ -362,7 +588,7 @@ class NeedsYouTest {
         compose.onNodeWithContentDescription("Back").performClick()
         compose.waitForIdle()
         assertFalse(shown(line))
-        compose.onNodeWithContentDescription("Agents").performClick()
+        compose.onNodeWithContentDescription("Sessions").performClick()
         appears(line)
         assertTrue(shown("and the"))
     }
@@ -371,10 +597,11 @@ class NeedsYouTest {
     fun aStartThatFailsLaterBringsEverythingBack() {
         startFails = true
         open()
-        compose.onNodeWithContentDescription("Agents").performClick()
-        appears("New agent")
-        compose.onNodeWithText("New agent").performClick()
-        compose.onNodeWithContentDescription("What the agent should do").performTextInput("Add a search box")
+        compose.onNodeWithContentDescription("Sessions").performClick()
+        appears("Working · 6")
+        appears("New session")
+        compose.onNodeWithText("New session").performClick()
+        compose.onNodeWithContentDescription("What should the helper do?").performTextInput("Add a search box")
         // Not the first project, and not the switch as it stands by itself.
         compose.onNodeWithText("Choose a folder…").performScrollTo().performClick()
         appears("shop")
@@ -388,16 +615,18 @@ class NeedsYouTest {
         compose.waitUntil(15_000) { asked.isNotEmpty() }
         val sent = """{"act":"start","project":"/home/me/shop","text":"Add a search box","own_copy":true}"""
         assertEquals(sent, asked.single().toString())
-        // Away from Agents while the computer finds it cannot start it.
-        appears("Working · 6")
+        // The new session opened its folder. The six running sessions belong elsewhere.
+        appears("No sessions here yet")
+        assertEquals("/home/me/shop", store.agents.drafts.value.project)
+        assertFalse(shown("Working · 6"))
         compose.onNodeWithContentDescription("Back").performClick()
         compose.waitUntil(15_000) { store.agents.drafts.value.failed.isNotEmpty() }
-        compose.onNodeWithContentDescription("Agents").performClick()
+        compose.onNodeWithContentDescription("Sessions").performClick()
         appears("Try again")
         picture("start-failed")
         assertTrue(shown("Add a search box couldn’t start"))
         compose.onNodeWithText("Try again").performClick()
-        appears("The agent did not start. This folder has nothing saved to copy yet.")
+        appears("The session did not start. This folder has nothing saved to copy yet.")
         assertTrue(shown("Add a search box"))
         compose.onNodeWithText("shop").performScrollTo().assertIsSelected()
         compose.onNodeWithContentDescription("Give it its own copy of the project").performScrollTo().assertIsOn()
@@ -409,16 +638,16 @@ class NeedsYouTest {
     @Test
     fun whatIsWrittenForANewAgentIsKeptAfterLeavingThePage() {
         open()
-        compose.onNodeWithContentDescription("Agents").performClick()
-        appears("New agent")
-        compose.onNodeWithText("New agent").performClick()
-        compose.onNodeWithContentDescription("What the agent should do").performTextInput("Add a search box")
-        compose.onNodeWithContentDescription("Back to agents").performClick()
+        compose.onNodeWithContentDescription("Sessions").performClick()
+        appears("New session")
+        compose.onNodeWithText("New session").performClick()
+        compose.onNodeWithContentDescription("What should the helper do?").performTextInput("Add a search box")
+        compose.onNodeWithContentDescription("Back to sessions").performClick()
         compose.onNodeWithContentDescription("Back").performClick()
         compose.waitForIdle()
-        compose.onNodeWithContentDescription("Agents").performClick()
-        appears("New agent")
-        compose.onNodeWithText("New agent").performClick()
+        compose.onNodeWithContentDescription("Sessions").performClick()
+        appears("New session")
+        compose.onNodeWithText("New session").performClick()
         appears("Add a search box")
     }
 

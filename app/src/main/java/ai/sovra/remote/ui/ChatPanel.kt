@@ -6,7 +6,15 @@
 package ai.sovra.remote.ui
 
 import ai.sovra.remote.data.RemoteStore
+import ai.sovra.remote.protocol.CANCEL_MODEL_CHANGE
 import ai.sovra.remote.protocol.CHAT_MODELS
+import ai.sovra.remote.protocol.ModelChoices
+import ai.sovra.remote.protocol.NO_MATCHING_MODELS
+import ai.sovra.remote.protocol.SHOW_MORE_MODELS
+import ai.sovra.remote.protocol.cancelModelChange
+import ai.sovra.remote.protocol.chooseModel
+import ai.sovra.remote.protocol.pressInCode
+import ai.sovra.remote.protocol.searchChatModels
 import ai.sovra.remote.protocol.ActivityCard
 import ai.sovra.remote.protocol.ChatApproval
 import ai.sovra.remote.protocol.approvalCards
@@ -20,10 +28,11 @@ import ai.sovra.remote.protocol.Skill
 import ai.sovra.remote.protocol.UiElement
 import ai.sovra.remote.protocol.chatModelChoices
 import ai.sovra.remote.protocol.conversationArea
+import ai.sovra.remote.protocol.examplePlaceholder
 import ai.sovra.remote.protocol.explainNotice
 import ai.sovra.remote.protocol.findComposer
 import ai.sovra.remote.protocol.findStop
-import ai.sovra.remote.protocol.hintPrompt
+import ai.sovra.remote.protocol.isProjectChatRequest
 import ai.sovra.remote.protocol.matchSkills
 import ai.sovra.remote.protocol.needsText
 import ai.sovra.remote.protocol.readableText
@@ -32,6 +41,7 @@ import ai.sovra.remote.protocol.skillHelpName
 import ai.sovra.remote.protocol.skillNotice
 import ai.sovra.remote.protocol.slashQuery
 import ai.sovra.remote.protocol.transcript
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -162,7 +172,7 @@ fun ChatPanel(
 
     fun chooseSkill(name: String, consumeQuery: Boolean = false) {
         if (consumeQuery) draft = ""
-        if (draft.isBlank()) skillName = name
+        skillName = null
         showHelp(name)
     }
 
@@ -170,6 +180,12 @@ fun ChatPanel(
         val next = chosen ?: return@LaunchedEffect
         chooseSkill(next.name)
         onChosenUsed()
+    }
+
+    val models = remember(snapshot) { chatModelChoices(snapshot.elements) }
+    if (models?.open == true) {
+        ChatModelPicker(store, models, !live || state.working)
+        return
     }
 
     // The sent bubble stays until the computer shows a newer view.
@@ -214,7 +230,11 @@ fun ChatPanel(
         }
     }
     val message = if (current != null) "/${current.name}${if (draft.isNotBlank()) " ${draft.trim()}" else ""}" else draft
-    val helpRequest = remember(message, skills) { skillHelpName(message, skills.orEmpty()) }
+    // Only treat bare input in the composer as a help lookup; an armed chip with no extra text
+    // lets the user press Send to actually run the command (e.g. "Open Groups").
+    val helpRequest = remember(draft, current, skills) {
+        if (current != null) null else skillHelpName(draft, skills.orEmpty())
+    }
     // "/web-search" typed out in full counts as choosing it; "/" or an unknown name does not send.
     val typedSkill = query?.let { q -> skills?.firstOrNull { it.name == q.lowercase() || q.lowercase() in it.aliases } }
     val ready = when {
@@ -225,7 +245,42 @@ fun ChatPanel(
         query != null -> typedSkill != null || (skills == null && query.isNotEmpty())
         else -> draft.isNotBlank() || (hasFiles && sendControl != null)
     }
-    val canSend = live && !state.working && pending == null && !attaching && snapshot.attachmentNotice == null && ready
+    val available = live && !state.working && pending == null && !attaching && snapshot.attachmentNotice == null
+    val canSend = available && ready
+    // Page shortcuts use the desktop chat box. Only Send may include the pending files.
+    val canRunCommand = available && !hasFiles
+
+    fun runCommand(command: String) {
+        if (!canRunCommand) return
+        val text = command.trim()
+        if (text.isEmpty()) return
+        val previousHelp = helpName
+        val previousSkill = skillName
+        pending = Pending(text, null)
+        follow.resume()
+        asked = text.startsWith("/")
+        if (asked) onSkillSent()
+        if (previousSkill == previousHelp) skillName = null
+        helpName = null
+        store.launch {
+            if (store.send(text, attachmentChat = null)) {
+                pending = Pending(text, System.currentTimeMillis())
+                if (text.startsWith("/")) {
+                    store.refresh()
+                    val after = store.state.value.snapshot
+                    if (after != null && findComposer(after) == null) {
+                        pending = null
+                        val opened = text.removePrefix("/").substringBefore(' ').lowercase()
+                        onOpenedPage(state.skills?.firstOrNull { it.name == opened }?.title ?: opened.replaceFirstChar { it.uppercase() })
+                    }
+                }
+            } else {
+                pending = null
+                skillName = previousSkill
+                helpName = previousHelp
+            }
+        }
+    }
 
     fun send() {
         if (!canSend) return
@@ -255,14 +310,15 @@ fun ChatPanel(
         asked = text.startsWith("/")
         if (asked) onSkillSent()
         // A project switch can change the active chat before the acknowledgement.
-        // Keep the original chat's draft until the computer accepts the message.
-        val project = text.startsWith('@')
-        if (!project) draft = ""
+        // Keep the complete command editable, including any selected skill, so
+        // the originating chat can also recover it after a tab change.
+        val project = isProjectChatRequest(text)
+        draft = if (project) outgoing else ""
         skillName = null
         helpName = null
         store.launch {
             if (store.send(outgoing, attachmentChat, projectDraftKey = draftKey.takeIf { project })) {
-                if (project && draft == sentDraft) draft = ""
+                if (project && draft == outgoing) draft = ""
                 pending = Pending(text, System.currentTimeMillis())
                 if (text.startsWith("/")) {
                     store.refresh()
@@ -274,10 +330,10 @@ fun ChatPanel(
                     }
                 }
             } else {
-                // Nothing was lost: put the words back so they can be sent again.
                 pending = null
                 request = null
-                if (!project) {
+                // Restore a skill chip only if doing so cannot replace a newer edit.
+                if (!project || (sentSkill != null && draft == outgoing)) {
                     draft = sentDraft
                     skillName = sentSkill
                 }
@@ -297,15 +353,30 @@ fun ChatPanel(
             val showing = helpName
             when {
                 showing != null -> SkillHelpPanel(
-                    store, showing, skills, skillsFailed, draft.isBlank(),
+                    store = store,
+                    name = showing,
+                    skills = skills,
+                    failed = skillsFailed,
+                    live = live,
+                    canRunCommand = canRunCommand,
+                    hasFiles = hasFiles,
+                    canFill = draft.isBlank(),
                     onClose = { helpName = null; if (current == null) skillName = null },
                     onRetry = { store.launch { skillsFailed = !store.refreshSkillMenu(recordsOnly = true) } },
-                    onFill = { example ->
-                        val selected = skillDraft(example, skills.orEmpty())
-                        skillName = selected.skill?.name
-                        draft = selected.text
+                    onUseSkill = { selectedSkill ->
+                        skillName = selectedSkill.name
+                        if (draft.isBlank()) draft = ""
                         helpName = null
-                        if (selected.skill?.desktopAction != true) focus.requestFocus()
+                        runCatching { focus.requestFocus() }
+                    },
+                    onRunCommand = { runCommand(it) },
+                    onSelectCapability = { capabilityDraft ->
+                        val selected = skillDraft(capabilityDraft, skills.orEmpty())
+                        if (selected.text.isNotEmpty() && draft.isNotBlank()) return@SkillHelpPanel
+                        skillName = selected.skill?.name
+                        if (selected.text.isNotEmpty() || draft.isBlank()) draft = selected.text
+                        helpName = null
+                        runCatching { focus.requestFocus() }
                     },
                 )
                 composer == null && cards.isEmpty() -> Column(
@@ -434,7 +505,7 @@ fun ChatPanel(
             }
         }
 
-        chatModelChoices(snapshot.elements)?.let { models -> ModelChoiceCard(store, models, CHAT_MODELS, busy = !live) }
+        if (models != null) ModelChoiceCard(store, models, CHAT_MODELS, busy = !live || state.working)
 
         (snapshot.attachmentNotice ?: inputNotice ?: if (attaching) "Adding photo…" else null)?.let { SText(it, style = Type.caption, tone = TextTone.Warning) }
         pictureModel?.let { item ->
@@ -500,9 +571,9 @@ fun ChatPanel(
                     onOptions = controls.firstOrNull { it.composerAction == "options" }?.let { item -> { press(item) } },
                 )
                 Box(Modifier.weight(1f).heightIn(min = Layout.control).padding(vertical = 10.dp), contentAlignment = Alignment.CenterStart) {
-                    val placeholder = current?.hintPrompt() ?: "Message Sovra"
-                    if (draft.isEmpty()) SText(placeholder, tone = TextTone.Muted, maxLines = 1)
-                    // Inserting a project or a skill example leaves the cursor after the inserted words.
+                    val placeholder = current?.examplePlaceholder() ?: "Message Sovra"
+                    if (draft.isEmpty()) SText(placeholder, tone = TextTone.Muted, maxLines = 2)
+                    // Inserting a project or capability draft leaves the cursor after the inserted words.
                     var typing by remember(draftKey) { mutableStateOf(TextFieldValue(draft, TextRange(draft.length))) }
                     val field = if (typing.text == draft) typing else TextFieldValue(draft, TextRange(draft.length))
                     BasicTextField(
@@ -636,5 +707,81 @@ private fun Bubble(text: String, sending: Boolean = false) {
                 .semantics(mergeDescendants = true) { contentDescription = if (sending) "Sending: $text" else "You: $text" }
                 .padding(horizontal = Space.medium, vertical = 10.dp),
         ) { SText(text) }
+    }
+}
+
+/** Keep the filter and exit within reach while a long list scrolls independently. */
+@Composable
+private fun ChatModelPicker(store: RemoteStore, models: ModelChoices, busy: Boolean) {
+    var query by rememberSaveable { mutableStateOf("") }
+    var applied by rememberSaveable { mutableStateOf("") }
+    val list = rememberLazyListState()
+    val focus = LocalFocusManager.current
+    val remote = models.search != null
+    // Older computers can only filter the names they have sent so far.
+    val choices = if (remote) models.choices else models.choices.filter { it.label.contains(query.trim(), ignoreCase = true) }
+    LaunchedEffect(if (remote) applied else query) { list.scrollToItem(0) }
+
+    fun cancel() {
+        if (!busy) store.launch { store.perform { cancelModelChange(it, CHAT_MODELS) } }
+    }
+
+    fun search() {
+        focus.clearFocus()
+        if (busy || !remote) return
+        val text = query.trim()
+        store.launch {
+            if (store.perform { searchChatModels(it, text) }) applied = text
+        }
+    }
+
+    BackHandler { cancel() }
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            SText(CHAT_MODELS, Modifier.weight(1f).semantics { heading() }, style = Type.label)
+            SButton(CANCEL_MODEL_CHANGE, ::cancel, compact = true, variant = ButtonVariant.Ghost, enabled = !busy)
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.small)) {
+            SearchBox(
+                query,
+                { text ->
+                    query = text
+                    if (text.isEmpty() && applied.isNotEmpty()) search()
+                },
+                if (remote) "Search by model or provider" else "Search loaded models",
+                Modifier.weight(1f),
+                onSearch = ::search,
+                enabled = !remote || !busy,
+            )
+            if (remote) SButton("Search", ::search, compact = true, enabled = !busy, says = "Search chat models")
+        }
+        LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, verticalArrangement = Arrangement.spacedBy(Space.small)) {
+            models.current?.let { current ->
+                item { SText("Current model: $current", style = Type.caption, tone = TextTone.Secondary) }
+            }
+            if (busy) item { SText("Updating models…", tone = TextTone.Secondary) }
+            val message = models.empty ?: when {
+                choices.isNotEmpty() || busy -> null
+                !remote && query.isNotBlank() -> NO_MATCHING_MODELS
+                else -> "Getting the choices from your computer…"
+            }
+            if (message != null) item { SText(message) }
+            items(choices) { choice ->
+                ListRow(
+                    choice.label,
+                    subtitle = if (choice.chosen) "In use" else null,
+                    enabled = !busy && choice.element.disabled != true,
+                    selected = choice.chosen,
+                    chevron = false,
+                    hint = "Choose ${choice.label}",
+                ) { store.launch { store.perform { chooseModel(it, CHAT_MODELS, choice.label) } } }
+            }
+            models.more?.let { more ->
+                item {
+                    SButton(SHOW_MORE_MODELS, { store.launch { store.perform { pressInCode(it, more.ref()) } } },
+                        Modifier.fillMaxWidth(), enabled = !busy)
+                }
+            }
+        }
     }
 }

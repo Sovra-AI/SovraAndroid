@@ -73,25 +73,97 @@ sealed interface WorkspaceOperation {
     }
 }
 
+private fun JsonObject.stringField(key: String): String? =
+    (get(key) as? JsonPrimitive)?.takeIf { it.isString }?.content
+
+private fun JsonObject.boolField(key: String): Boolean? =
+    (get(key) as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull
+
+private fun JsonObject.intField(key: String): Int? =
+    (get(key) as? JsonPrimitive)?.takeUnless { it.isString }?.intOrNull
+
+internal fun parseSkillCapabilities(value: JsonElement?): List<SkillCapability> =
+    (value as? JsonArray).orEmpty().mapNotNull { item ->
+        val row = item as? JsonObject ?: return@mapNotNull null
+        val label = row.stringField("label")?.trim()?.takeIf(String::isNotEmpty) ?: return@mapNotNull null
+        val draft = row.stringField("draft")?.trim()?.takeIf(String::isNotEmpty) ?: return@mapNotNull null
+        val detail = row.stringField("detail")?.trim().orEmpty()
+        SkillCapability(label = label, detail = detail, draft = draft)
+    }
+
+fun parseConnectorSetup(value: JsonElement?): ConnectorSetup? {
+    val row = value as? JsonObject ?: return null
+    val id = row.stringField("id")?.trim()?.takeIf(String::isNotEmpty) ?: return null
+    val skill = row.stringField("skill")?.trim()?.takeIf(String::isNotEmpty) ?: return null
+    val title = row.stringField("title")?.trim()?.takeIf(String::isNotEmpty) ?: return null
+    val phase = ConnectorPhase.fromWire(row.stringField("phase")) ?: return null
+    val ready = row.boolField("ready") ?: (phase == ConnectorPhase.Connected)
+    val canInstallInChat = row.boolField("can_install_in_chat") ?: false
+    val percent = row.intField("percent")?.coerceIn(0, 100)
+    val error = row.stringField("error")?.trim()?.takeIf(String::isNotEmpty)
+    val fallbackTab = row.stringField("fallback_tab")?.trim()?.takeIf(String::isNotEmpty)
+    val steps = (row["steps"] as? JsonArray).orEmpty().mapNotNull { item ->
+        val step = item as? JsonObject ?: return@mapNotNull null
+        val label = step.stringField("label")?.trim()?.takeIf(String::isNotEmpty) ?: return@mapNotNull null
+        val state = ConnectorStepState.fromWire(step.stringField("state")) ?: return@mapNotNull null
+        val detail = step.stringField("detail")?.trim().orEmpty()
+        ConnectorStep(label = label, state = state, detail = detail)
+    }
+    return ConnectorSetup(
+        id = id,
+        skill = skill,
+        title = title,
+        kind = row.stringField("kind")?.trim().orEmpty(),
+        phase = phase,
+        ready = ready,
+        canInstallInChat = canInstallInChat,
+        summary = row.stringField("summary")?.trim().orEmpty(),
+        actionLabel = row.stringField("action_label")?.trim().orEmpty(),
+        fallbackTab = fallbackTab,
+        fallbackLabel = row.stringField("fallback_label")?.trim().orEmpty(),
+        percent = percent,
+        error = error,
+        steps = steps,
+    )
+}
+
+fun connectorStatusQuery(connector: String, skill: String): JsonObject = buildJsonObject {
+    put("kind", "connector_status")
+    put("connector", connector)
+    put("skill", skill)
+}
+
+fun installConnectorQuery(connector: String, skill: String): JsonObject = buildJsonObject {
+    put("kind", "install_connector")
+    put("connector", connector)
+    put("skill", skill)
+}
+
+fun parseConnectorResponse(value: JsonElement): ConnectorSetup? =
+    parseConnectorSetup((value as? JsonObject)?.get("connector"))
+
 fun parseWorkspaceSkills(value: JsonElement): List<Skill>? {
     val items = (value as? JsonObject)?.get("skills") as? JsonArray ?: return null
     val result = mutableListOf<Skill>()
     val seen = mutableSetOf<String>()
     for (item in items) {
         val row = item as? JsonObject ?: return null
-        fun text(key: String) = (row[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
-        val name = text("name")?.takeIf { it.isNotEmpty() } ?: return null
-        val title = text("title") ?: return null
-        val description = text("description") ?: return null
-        val hint = text("argument_hint") ?: return null
+        val name = row.stringField("name")?.takeIf { it.isNotEmpty() } ?: return null
+        val title = row.stringField("title") ?: return null
+        val description = row.stringField("description") ?: return null
+        val hint = row.stringField("argument_hint") ?: return null
         fun strings(key: String) = (row[key] as? JsonArray).orEmpty().mapNotNull {
             (it as? JsonPrimitive)?.takeIf { value -> value.isString }?.content?.trim()?.takeIf(String::isNotEmpty)
         }.distinct()
         if (seen.add(name)) result += Skill(
             name, title.ifBlank { titleOf(name) }, description, hint,
-            workspace = text("workspace")?.takeIf(::validWorkspacePlugin),
-            aliases = strings("aliases"), help = text("help").orEmpty(), examples = strings("examples"),
-            desktopAction = (row["desktop_action"] as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull == true,
+            workspace = row.stringField("workspace")?.takeIf(::validWorkspacePlugin),
+            aliases = strings("aliases"), help = row.stringField("help").orEmpty(), examples = strings("examples"),
+            desktopAction = row.boolField("desktop_action") == true,
+            highlights = strings("highlights"),
+            placeholder = row.stringField("placeholder")?.trim()?.takeIf(String::isNotEmpty),
+            capabilities = parseSkillCapabilities(row["capabilities"]),
+            connector = parseConnectorSetup(row["connector"])?.takeIf { it.skill == name },
         )
     }
     return result
