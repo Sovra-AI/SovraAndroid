@@ -34,6 +34,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
@@ -145,6 +146,57 @@ class NeedsYouTest {
     private fun shown(text: String) = compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
     private fun appears(text: String) = compose.waitUntil(15_000) { shown(text) }
 
+    /** The real Chat page, with setup and its progress supplied only by the test computer. */
+    @Test
+    fun setupInSkillHelpPreservesTheEmptyDraftUntilTyping() {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("connector-mcp") == "true")
+        val folder = File(context.filesDir, "history-mcp").apply { mkdirs() }
+        val started = AtomicBoolean()
+        val finished = AtomicBoolean()
+        val calls = CopyOnWriteArrayList<String>()
+        fun connector(phase: String) = """{
+            "id":"chrome","skill":"browse-the-web","title":"Chrome helper","phase":"$phase",
+            "can_install_in_chat":true,"action_label":"Install Chrome helper","percent":55
+        }"""
+        desktop.element("composer", "Message Sovra", "MultilineTextInput", 600.0)
+        val fallback = desktop.onRead
+        desktop.onRead = { query ->
+            when (val kind = query["kind"]?.jsonPrimitive?.content) {
+                "skills" -> json("""{"skills":[{
+                    "name":"browse-the-web","title":"Browse the web","description":"Read a website.",
+                    "argument_hint":"<question>","placeholder":"Find the opening hours",
+                    "highlights":["Check a public page"],"connector":${connector("not_connected")}
+                }]}""")
+                "connector_status", "install_connector" -> {
+                    calls += checkNotNull(kind)
+                    if (kind == "install_connector") started.set(true)
+                    val phase = when {
+                        finished.get() -> "connected"
+                        started.get() -> "installing"
+                        else -> "not_connected"
+                    }
+                    json("""{"connector":${connector(phase)}}""")
+                }
+                else -> fallback?.invoke(query)
+            }
+        }
+        open(Tab.Chat)
+        try {
+            compose.waitUntil(15_000) { store.state.value.skills != null }
+            File(folder, "ready").writeText("")
+            compose.waitUntil(90_000) { File(folder, "progress-seen").exists() }
+            assertTrue(started.get())
+            finished.set(true)
+            compose.waitUntil(90_000) { File(folder, "finished").exists() }
+            compose.onNodeWithContentDescription("Message to Sovra").assertTextEquals("Check the cafe")
+            compose.onNodeWithText("Find the opening hours").assertDoesNotExist()
+            assertEquals(1, calls.count { it == "install_connector" })
+            assertTrue(desktop.delivered.isEmpty())
+        } finally {
+            folder.deleteRecursively()
+        }
+    }
+
     @Test
     fun groupsHelpAndAnExampleLeaveTheComputerUntouchedUntilSend() {
         desktop.element("composer", "Message Sovra", "MultilineTextInput", 600.0)
@@ -172,6 +224,36 @@ class NeedsYouTest {
         compose.onNodeWithContentDescription("Send").performClick()
         compose.waitUntil(15_000) { desktop.delivered.any { it.key == "enter" } }
         assertEquals(listOf("/groups invite"), desktop.delivered.mapNotNull { it.text })
+    }
+
+    @Test
+    fun openingAHelpDestinationCannotSendTheAttachedDraft() {
+        desktop.chatSession = "draft"
+        desktop.element("composer", "Message Sovra", "MultilineTextInput", 600.0)
+        val remove = desktop.element("remove", "Remove file", "Button", 500.0)
+        desktop.replace(remove, remove.copy(composerAction = "remove"))
+        desktop.records = mapOf(
+            "skills" to json("""{"skills":[{"name":"groups","title":"Groups","description":"Share with your family","argument_hint":"","desktop_action":true}]}"""),
+        )
+        open(Tab.Chat)
+        compose.waitUntil(15_000) { store.state.value.skills != null }
+        val field = compose.onNodeWithContentDescription("Message to Sovra")
+        if (InstrumentationRegistry.getArguments().getString("attachments-mcp") == "true") {
+            val folder = File(context.filesDir, "history-mcp").apply { mkdirs() }
+            try {
+                File(folder, "ready").writeText("")
+                compose.waitUntil(60_000) { File(folder, "finished").exists() }
+            } finally {
+                folder.deleteRecursively()
+            }
+        } else {
+            field.performTextInput("/groups")
+            field.performImeAction()
+        }
+        appears("Open Groups")
+        compose.onNodeWithText("Open Groups").assertIsNotEnabled()
+        compose.onNodeWithText("Send or remove the attached files before opening a page.").assertExists()
+        assertTrue(desktop.delivered.isEmpty())
     }
 
     @Test

@@ -87,6 +87,10 @@ check. Reminder notifications follow the Android notification settings above.
 
 The paired phone reads the enabled skill catalogue, including help and example messages. Opening Groups help requests a summary of Sovra group names on that computer. The phone displays it in memory. This lookup does not send the question to a model or open a messaging account.
 
+A person can start setup on the paired computer by tapping a helper’s setup button. The phone rechecks that the named helper belongs to that skill and permits setup in Chat. It requires a fresh window inspection on that same connection. This revision check is local to the phone. The desktop setup request identifies the helper and skill without a view revision. Losing the reply leads to a status check and never an automatic second installation.
+
+Page shortcuts in Chat share the computer’s message box. The phone disables them while files are attached and stops a shortcut if a fresh inspection shows a file before sending.
+
 Chat shares the photo you explicitly capture or select with the paired computer. The phone re-encodes it as a smaller JPEG without the original location metadata. Dictation uses the operating system’s speech recognition service, which may process audio online. The chat draft receives the recognized text.
 
 A paired phone can request files up to 20 MB from folders connected in Sovra without further desktop approval. The computer keeps the copy in chat and Artifacts even after the folder is disconnected. Tap the file to download it and open a compatible app.

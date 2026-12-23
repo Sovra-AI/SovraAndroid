@@ -216,6 +216,15 @@ class RemoteClient(
         if (setup.ready || setup.phase == ConnectorPhase.Connected ||
             setup.phase == ConnectorPhase.Installing || !setup.canInstallInChat
         ) return@withLock fresh
+        // Status is a record read and can succeed after the window closes. The
+        // install record has no revision field. Require a current view from the
+        // same connection here and never carry this tap across a reconnect.
+        val checkedSession = session
+        val view = inspectLocked()
+        if (view is Outcome.Failed) return@withLock view
+        if (checkedSession == null || session !== checkedSession || (view as Outcome.Ok).value.revision.isBlank()) {
+            return@withLock fail(ErrorCode.StaleSession, "The connection changed. Check setup again.")
+        }
         connectorLocked(connector, skill, install = true)
     }
 
@@ -487,14 +496,25 @@ class RemoteClient(
      * Inspect, re-find the control, then send the input against that fresh revision.
      * Never replays input whose outcome is unknown.
      */
-    suspend fun act(intent: Intent, attachmentChat: String? = null): Outcome<Delivered> = lock.withLock {
+    suspend fun act(intent: Intent): Outcome<Delivered> = actChecked(intent) { true }
+
+    /** A page shortcut must never submit files that appeared since the phone last looked. */
+    internal suspend fun actInChat(intent: Intent, attachmentChat: String?): Outcome<Delivered> =
+        actChecked(intent) { view ->
+            val hasFiles = view.elements.any { it.composerAction == "remove" }
+            view.attachmentNotice == null && when (attachmentChat) {
+                null -> !hasFiles
+                else -> hasFiles && view.chatSession == attachmentChat
+            }
+        }
+
+    private suspend fun actChecked(intent: Intent, attachmentsMatch: (InspectResult) -> Boolean): Outcome<Delivered> = lock.withLock {
         repeat(MAX_STALE_RETRIES) {
             val snapshot = when (val inspected = inspectLocked()) {
                 is Outcome.Failed -> return@withLock inspected
                 is Outcome.Ok -> inspected.value
             }
-            if (attachmentChat != null && (snapshot.chatSession != attachmentChat || snapshot.attachmentNotice != null ||
-                    snapshot.elements.none { it.composerAction == "remove" })) {
+            if (!attachmentsMatch(snapshot)) {
                 return@withLock fail(ErrorCode.InvalidRequest, "The attachments changed. Check the draft before sending.")
             }
             val request = when (val built = requestFor(intent, snapshot)) {

@@ -50,7 +50,7 @@ same Wi-Fi or over mobile data, end-to-end encrypted.
 - A lost save reply offers **Check save**. If someone changed the notes, compare
   their version with your draft before choosing which to keep. Save your draft
   before closing the app or switching computers.
-- In Chat, type **group** and press **Send** or Enter. You can also ask “Can you see the group I created?” The guide lists your Sovra groups on the paired computer and explains how to invite someone, share notes or ask the group. Tap an example, review the message, then tap **Send** to open the page. To ask about a WhatsApp or Telegram group, name the app.
+- In Chat, type **group** and press **Send** or Enter. You can also ask “Can you see the group I created?” The guide lists your Sovra groups on the paired computer. Tap **Open Groups** to go there directly. Older computers may offer editable examples such as **Invite someone**. Review the message and tap **Send** when ready. To ask about a WhatsApp or Telegram group, name the app.
 - Type `/` in Chat to browse all enabled skills on your connected computer. Type `/find` to look for **Find and open a file**. The skill must be installed and enabled on that computer.
 
 - **Find and open a file** with `/find-and-open ticket.pdf`. Connect the folder on your computer first. Tap the filename in Artifacts to open it in an installed app or save a copy.
@@ -101,7 +101,9 @@ same Wi-Fi or over mobile data, end-to-end encrypted.
 - **Chats:** browse and search the computer's saved chat list even when its sidebar
   is closed. On wide screens, history sits beside the conversation; it yields as
   the window narrows or text grows. Older computers use the sidebar-based list.
-- **Skills** shows what each skill does. Pick a chat skill to see help and example messages, or tap **Help and examples** beside a workspace. You can also type the skill name in Chat or use `/help groups` or `/groups help`. Tap **Help** beside a selected skill to reopen its guide. Typing a name for help leaves Send off until you choose an example or start a new message. Opening help preserves an unfinished message. Clear that message before filling an example. Update Sovra on the computer if group names or examples are missing.
+- In **Skills**, pick a chat skill or tap **Help and examples** beside a workspace. In Chat, type just the skill name or a command such as `/groups`, then tap **Send** to see its guide. Tap **Help** beside a selected skill to reopen the guide. Opening it preserves an unfinished draft.
+- Tap **Use skill** to select a skill. A grey example in the empty message box disappears when you type. The example is never sent. Skills that only open a page take you there directly. Send or remove attached files before opening a page. Clear any unfinished text before choosing an example that fills the message box.
+- Some skills need a helper on the paired computer. Keep Sovra open there and tap **Install** or **Connect** in the guide. Follow the progress or finish setup on the computer if prompted. If updates stop, tap **Check status** to see what happened.
 - **More:** every other part of Sovra (Projects, Schedules, Models, Settings…) and the pages a
   `/` command opens, such as `/help`, rebuilt as phone screens: text, buttons as rows,
   switches as switches, and a typing bar for text boxes. No pictures of the computer.

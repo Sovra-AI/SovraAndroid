@@ -121,7 +121,9 @@ acknowledge. The test drops the link, checks the last answer stays visible and w
 the completed reply after automatic reconnection. It checks the click arrived only once
 and also checks the visible error when opening fails. The emulator is stopped after the check. Screenshots,
 inspections and test logs are saved under `build/history-mcp/`. `HISTORY_ANDROID_AVD` can select
-an installed AVD; the runner refuses to use a device already occupying its emulator port.
+an installed AVD. The runner refuses to use a device already occupying its emulator port.
+If a newly created Android 36 AVD stays offline during the read-only boot, start that dedicated
+test AVD normally once, wait for the home screen and shut it down before retrying.
 
 Add `--research` to send a question to the fake computer and follow a simulated team
 through two more outages. Check the initial “Sovra is thinking…” message, each progress
@@ -129,6 +131,12 @@ update, and the end of a long answer. The test types an unsent follow-up, checks
 after each reconnect and verifies that only the original request reached the computer.
 The standard run checks the file skill picker in place of this extra journey.
 Use `--reviews` to verify a saved report and reopen a draft. The fake computer checks that **Review again** and **Send** each arrive once. Then open **Chats**, tap **Chat**, and check that the empty composer appears after one New chat action. Use `--reviews --compact` to tap the already selected **Chat** bubble at 320 dp wide.
+
+Run `scripts/test-history.py --connector` to open the guide for `/browse-the-web`
+in Chat. The fake computer reports 55% progress and then **Ready to use**. The
+check selects **Use skill**, verifies that the example leaves the message box
+empty, and types an unsent draft. The native assertions check that setup was
+requested once and no chat input reached the computer. Add `--font-scale 2.0` for large text in the dark theme.
 
 Run `scripts/test-history.py --meetings` on a 320 dp phone with the in-memory
 computer. The check types `@kit`, chooses a suggested project, then opens

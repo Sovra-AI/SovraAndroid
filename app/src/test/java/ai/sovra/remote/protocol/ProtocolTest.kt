@@ -60,6 +60,25 @@ class ProtocolTest {
     }
 
     @Test
+    fun pageShortcutNeverSendsAnUnexpectedFileEvenIfItArrivesAfterTyping() = runTest {
+        for (late in listOf(false, true)) {
+            val desktop = FakeDesktop()
+            desktop.chatSession = "home"
+            desktop.element("composer", "Message Sovra", "MultilineTextInput", 500.0)
+            fun attach() {
+                val button = desktop.element("remove", "Remove file", "Button")
+                desktop.replace(button, button.copy(composerAction = "remove"))
+            }
+            if (late) desktop.onDeliver = { if (it.text != null) attach() } else attach()
+            val (result, partial) = sendChatMessage(desktop.client(), "/groups")
+            assertEquals(ErrorCode.InvalidRequest, (result as? Outcome.Failed)?.code)
+            assertEquals(late, partial)
+            assertFalse(desktop.delivered.any { it.key == "enter" })
+            if (!late) assertTrue(desktop.delivered.isEmpty())
+        }
+    }
+
+    @Test
     fun lateAttachmentRefusalAlsoKeepsTheDraft() = runTest {
         val desktop = FakeDesktop()
         desktop.element("composer", "Message Sovra", "MultilineTextInput", 500.0)
@@ -174,6 +193,22 @@ class ProtocolTest {
     }
 
     @Test
+    fun connectorSetupRequiresAnInspectionInTheSessionThatCheckedStatus() = runTest {
+        val available = Json.parseToJsonElement(
+            fixture("connector-status-response.json").replace("installing", "not_connected")
+        ).jsonObject
+        for (closed in listOf(true, false)) {
+            val desktop = FakeDesktop()
+            desktop.onRead = { available }
+            desktop.windowClosed = closed
+            if (!closed) desktop.dropReplyFor = "inspect"
+            val result = desktop.client().installConnector("chrome", "browse-the-web")
+            assertTrue(result is Outcome.Failed)
+            assertFalse("data:install_connector" in desktop.requests)
+        }
+    }
+
+    @Test
     fun lostSetupReplyRecoversByStatusOnly() = runTest {
         val base = fixture("connector-status-response.json")
         val desktop = FakeDesktop()
@@ -265,7 +300,8 @@ class ProtocolTest {
         installationAllowed = true
         assertEquals(expected, (client.installConnector("chrome", "browse-the-web") as Outcome.Ok).value)
         assertTrue(desktop.delivered.isEmpty())
-        assertEquals(listOf("data:connector_status", "data:install_connector"), desktop.requests.takeLast(2))
+        assertEquals(listOf("data:connector_status", "control:inspect", "data:install_connector"),
+            desktop.requests.takeLast(3))
 
         // install_connector is a mutation: a dropped reply returns OutcomeUnknown and is never replayed.
         desktop.requests.clear()

@@ -26,7 +26,6 @@ import ai.sovra.remote.protocol.findComposer
 import ai.sovra.remote.protocol.findStop
 import ai.sovra.remote.protocol.matchSkills
 import ai.sovra.remote.protocol.needsText
-import ai.sovra.remote.protocol.opensCapabilityDirectly
 import ai.sovra.remote.protocol.readableText
 import ai.sovra.remote.protocol.skillDraft
 import ai.sovra.remote.protocol.skillHelpName
@@ -230,8 +229,10 @@ fun ChatPanel(
         query != null -> typedSkill != null || (skills == null && query.isNotEmpty())
         else -> draft.isNotBlank() || (hasFiles && sendControl != null)
     }
-    val canRunCommand = live && !state.working && pending == null && !attaching && snapshot.attachmentNotice == null
-    val canSend = canRunCommand && ready
+    val available = live && !state.working && pending == null && !attaching && snapshot.attachmentNotice == null
+    val canSend = available && ready
+    // Page shortcuts use the desktop chat box. Only Send may include the pending files.
+    val canRunCommand = available && !hasFiles
 
     fun runCommand(command: String) {
         if (!canRunCommand) return
@@ -341,6 +342,7 @@ fun ChatPanel(
                     failed = skillsFailed,
                     live = live,
                     canRunCommand = canRunCommand,
+                    hasFiles = hasFiles,
                     canFill = draft.isBlank(),
                     onClose = { helpName = null; if (current == null) skillName = null },
                     onRetry = { store.launch { skillsFailed = !store.refreshSkillMenu(recordsOnly = true) } },
@@ -352,17 +354,12 @@ fun ChatPanel(
                     },
                     onRunCommand = { runCommand(it) },
                     onSelectCapability = { capabilityDraft ->
-                        val catalog = skills.orEmpty()
-                        if (opensCapabilityDirectly(capabilityDraft, catalog)) {
-                            runCommand(capabilityDraft)
-                        } else {
-                            val selected = skillDraft(capabilityDraft, catalog)
-                            if (selected.text.isNotEmpty() && draft.isNotBlank()) return@SkillHelpPanel
-                            skillName = selected.skill?.name
-                            if (selected.text.isNotEmpty() || draft.isBlank()) draft = selected.text
-                            helpName = null
-                            runCatching { focus.requestFocus() }
-                        }
+                        val selected = skillDraft(capabilityDraft, skills.orEmpty())
+                        if (selected.text.isNotEmpty() && draft.isNotBlank()) return@SkillHelpPanel
+                        skillName = selected.skill?.name
+                        if (selected.text.isNotEmpty() || draft.isBlank()) draft = selected.text
+                        helpName = null
+                        runCatching { focus.requestFocus() }
                     },
                 )
                 composer == null && cards.isEmpty() -> Column(

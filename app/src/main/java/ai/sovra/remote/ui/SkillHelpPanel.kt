@@ -59,6 +59,7 @@ internal fun SkillHelpPanel(
     failed: Boolean,
     live: Boolean,
     canRunCommand: Boolean,
+    hasFiles: Boolean,
     canFill: Boolean,
     onClose: () -> Unit,
     onRetry: () -> Unit,
@@ -81,6 +82,13 @@ internal fun SkillHelpPanel(
                 SButton("Try again", onRetry)
             }
             return@Column
+        }
+        val catalog = skills.orEmpty()
+        val capabilities = skill.visibleCapabilities(catalog)
+        // Older computers supplied editable examples. Only an explicit capability opens a page.
+        fun opensPage(row: SkillCapability) = capabilities.isNotEmpty() && opensCapabilityDirectly(row.draft, catalog)
+        if (hasFiles && (groups || skill.opensDesktopDirectly() || capabilities.any(::opensPage))) {
+            SText("Send or remove the attached files before opening a page.", tone = TextTone.Secondary)
         }
         if (groups) {
             var summary by remember(skill) { mutableStateOf<String?>(null) }
@@ -134,8 +142,6 @@ internal fun SkillHelpPanel(
                 hint = "Use ${skill.title}",
             )
         }
-        val catalog = skills.orEmpty()
-        val capabilities = skill.visibleCapabilities(catalog)
         val legacyGroupRows = if (capabilities.isEmpty()) {
             skill.legacyGroupExamples(catalog).map { example ->
                 SkillCapability(label = exampleLabel(example, catalog), detail = "", draft = example)
@@ -146,13 +152,13 @@ internal fun SkillHelpPanel(
         val subPages = capabilities.ifEmpty { legacyGroupRows }
         if (subPages.isNotEmpty()) {
             val blockedByDraft = !canFill && subPages.any {
-                !opensCapabilityDirectly(it.draft, catalog) && skillDraft(it.draft, catalog).text.isNotEmpty()
+                !opensPage(it) && skillDraft(it.draft, catalog).text.isNotEmpty()
             }
             if (blockedByDraft) {
                 SText("Your draft is still here. Clear it below to switch commands.", tone = TextTone.Secondary, style = Type.caption)
             }
             subPages.forEach { capability ->
-                val direct = opensCapabilityDirectly(capability.draft, catalog)
+                val direct = opensPage(capability)
                 val fillsText = !direct && skillDraft(capability.draft, catalog).text.isNotEmpty()
                 val rowEnabled = when {
                     direct -> canRunCommand
@@ -164,7 +170,7 @@ internal fun SkillHelpPanel(
                     enabled = rowEnabled,
                     actionHint = if (direct) "Open ${capability.label}" else "Use ${capability.label}",
                     whyNot = if (!rowEnabled && fillsText && !canFill) "Clear your draft first" else null,
-                    onClick = { onSelectCapability(capability.draft) },
+                    onClick = { if (direct) onRunCommand(capability.draft) else onSelectCapability(capability.draft) },
                 )
             }
         }

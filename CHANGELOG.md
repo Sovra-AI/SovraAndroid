@@ -10,7 +10,8 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ### Fixed
 
-- Chat checks the selected helper before starting setup and offers **Check status** if updates stop. Lost replies trigger a status check without repeating installation.
+- Chat checks the selected helper and the open computer window on the same connection before setup. If updates stop, **Check status** checks progress. A lost reply never repeats installation.
+- Groups examples from older computers stay editable until you tap **Send**. Chat blocks page shortcuts while files are attached so opening a page cannot send those files.
 
 ### Added
 
