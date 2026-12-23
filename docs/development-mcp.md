@@ -148,3 +148,9 @@ draft before opening a conversation. Repeat with `--font-scale 2.0` for larger t
 These display changes affect only the runner's disposable emulator data image. A passing
 run requires both Development MCP observations and the native test assertions; screenshots
 alone are not a pass.
+
+Run `python3 scripts/test-history.py --project-chat` with the same setup to
+test a declined project note. The driver sends `/note @missing Budget: Keep the quote`
+from Chat, then adds “today” to the draft while the computer is responding.
+It checks that the explanation appears and the edit survives. The native test
+also verifies that the computer received only the original note and one Enter.

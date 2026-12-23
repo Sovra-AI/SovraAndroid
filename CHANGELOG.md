@@ -11,6 +11,7 @@ Add entries under **Unreleased** as part of the change that introduces them.
 ### Fixed
 
 - In Chat, tap **Change** to search by model or provider and scroll the list. Models outside the computer’s visible window can be selected, and your unfinished message stays in place. Search and Clear pause together while the computer updates the list.
+- Chat keeps your draft and shows the computer’s explanation when it declines a project shortcut such as `/note @Kitchen Budget: Allow 500`. The phone keeps edits you make while waiting and checks the result without sending the request again.
 
 ### Added
 

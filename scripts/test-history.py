@@ -20,11 +20,14 @@ parser = argparse.ArgumentParser()
 parser.add_argument("--research", action="store_true", help="Follow team updates across repeated outages with an unsent draft")
 parser.add_argument("--reviews", action="store_true", help="Check a report and review a draft against a fake desktop")
 parser.add_argument("--meetings", action="store_true", help="Create, reopen and edit notes and verify one board action")
+parser.add_argument("--project-chat", action="store_true", help="Keep a rejected project note and show the reason without resending")
 parser.add_argument("--references", action="store_true", help="Read and copy a cited answer at 320 dp, dark theme at 200%%")
 parser.add_argument("--compact", action="store_true", help="Retap the active Chat tab at 320 dp with --reviews")
 parser.add_argument("--tablet", action="store_true", help="Exercise history beside Chat and resize the real window")
 parser.add_argument("--font-scale", type=float, choices=[1.0, 2.0], default=1.0)
 args = parser.parse_args()
+if args.project_chat and (args.meetings or args.tablet or args.reviews or args.references or args.research):
+    parser.error("--project-chat runs by itself on a phone")
 if args.meetings and (args.tablet or args.reviews or args.references or args.research):
     parser.error("--meetings runs by itself on a phone")
 if args.references and (args.tablet or args.reviews or args.research):
@@ -194,8 +197,24 @@ try:
     bridge.save_state(device, token, port)
     with (OUT / "test.log").open("w") as log:
         process = subprocess.Popen([ADB, "-s", SERIAL, "shell", "am", "instrument", "-w", "-e", "history-mcp", "true",
+                                    "-e", "project-chat", str(args.project_chat).lower(),
                                     "-e", "meetings", str(args.meetings).lower(), "-e", "references", str(args.references).lower(), "-e", "reviews", str(args.reviews).lower(), "-e", "adaptive-history", str(args.tablet).lower(), "-e", "research", str(args.research).lower(), "-e", "class", "ai.sovra.remote.ui.HistoryNavigationMcpTest", f"{bridge.PACKAGE}.test/androidx.test.runner.AndroidJUnitRunner"], stdout=log, stderr=subprocess.STDOUT)
         wait(lambda: marker("ready"), "History fixture did not become ready", 90)
+        if args.project_chat:
+            wait(lambda: visible("Message to Sovra"), "Chat did not open")
+            type_into("Message to Sovra", "/note @missing Budget: Keep the quote")
+            wait(lambda: click("Send"), "Could not send the project note")
+            wait(lambda: marker("note-submitted"), "The project note did not reach the computer")
+            type_into("Message to Sovra", " today")
+            signal("note-edited")
+            wait(lambda: visible("Choose a project before saving this note."), "No explanation for the rejected note")
+            snapshot("project-note-refused")
+            signal("finished")
+            process.wait(timeout=90)
+            if process.returncode != 0 or "OK (1 test)" not in (OUT / "test.log").read_text():
+                raise AssertionError(f"Native chat assertions failed; see {OUT / 'test.log'}")
+            print(f"Project note refusal, retained draft and single Enter passed. Evidence: {OUT}")
+            raise SystemExit(0)
         if args.meetings:
             def find_line(label):
                 for _ in range(12):
