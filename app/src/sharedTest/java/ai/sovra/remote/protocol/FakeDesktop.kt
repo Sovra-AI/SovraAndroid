@@ -45,7 +45,7 @@ class FakeDesktop {
     var revision = 1
     val delivered = mutableListOf<Input>()
     /** Delay after the desktop has already applied the request. */
-    var replyDelayMs: (String) -> Long = { 0 }
+    var replyDelayMs: suspend (String) -> Long = { 0 }
     /** Execute the next request with this action, then lose its reply. */
     var dropReplyFor: String? = null
     /** Change the window between inspect and the next mutation this many times. */

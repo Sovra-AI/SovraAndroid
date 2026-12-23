@@ -24,6 +24,7 @@ import ai.sovra.remote.protocol.explainNotice
 import ai.sovra.remote.protocol.findComposer
 import ai.sovra.remote.protocol.findStop
 import ai.sovra.remote.protocol.hintPrompt
+import ai.sovra.remote.protocol.isProjectChatRequest
 import ai.sovra.remote.protocol.matchSkills
 import ai.sovra.remote.protocol.needsText
 import ai.sovra.remote.protocol.readableText
@@ -255,14 +256,15 @@ fun ChatPanel(
         asked = text.startsWith("/")
         if (asked) onSkillSent()
         // A project switch can change the active chat before the acknowledgement.
-        // Keep the original chat's draft until the computer accepts the message.
-        val project = text.startsWith('@')
-        if (!project) draft = ""
+        // Keep the complete command editable, including any selected skill, so
+        // the originating chat can also recover it after a tab change.
+        val project = isProjectChatRequest(text)
+        draft = if (project) outgoing else ""
         skillName = null
         helpName = null
         store.launch {
             if (store.send(outgoing, attachmentChat, projectDraftKey = draftKey.takeIf { project })) {
-                if (project && draft == sentDraft) draft = ""
+                if (project && draft == outgoing) draft = ""
                 pending = Pending(text, System.currentTimeMillis())
                 if (text.startsWith("/")) {
                     store.refresh()
@@ -274,10 +276,10 @@ fun ChatPanel(
                     }
                 }
             } else {
-                // Nothing was lost: put the words back so they can be sent again.
                 pending = null
                 request = null
-                if (!project) {
+                // Restore a skill chip only if doing so cannot replace a newer edit.
+                if (!project || (sentSkill != null && draft == outgoing)) {
                     draft = sentDraft
                     skillName = sentSkill
                 }

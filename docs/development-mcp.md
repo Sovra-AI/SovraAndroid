@@ -151,5 +151,6 @@ alone are not a pass.
 
 Run `python3 scripts/test-history.py --project-chat` with the same setup to
 test a declined project note. The driver sends `/note @missing Budget: Keep the quote`
-from Chat and checks that the phone shows the computer’s explanation. The native
-test checks that the draft remains editable and Enter reached the computer once.
+from Chat, then adds “today” to the draft while the computer is responding.
+It checks that the explanation appears and the edit survives. The native test
+also verifies that the computer received only the original note and one Enter.

@@ -8,9 +8,19 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ## [Unreleased]
 
-- Chat keeps your draft and shows the computer’s explanation when it declines a project shortcut such as `/note @Kitchen Budget: Allow 500`. The phone checks the result without sending the request again.
+### Fixed
 
-- Tap the computer name to add another computer or switch between saved computers. Changes to the name in Sovra’s desktop Settings appear on the next connection. A late reply from a previous computer cannot change your selection.
+- Chat keeps your draft and shows the computer’s explanation when it declines a project shortcut such as `/note @Kitchen Budget: Allow 500`. The phone keeps edits you make while waiting and checks the result without sending the request again.
+
+## [0.22.0] - 2026-12-22
+
+### Added
+
+- Tap the computer name to add another computer or switch between saved
+  computers. A late reply from the previous computer cannot change your
+  selection.
+- If your computer sends its name when you reconnect, the app updates its
+  saved name automatically. Otherwise, the app keeps the saved name.
 
 ## [0.21.0] - 2026-12-22
 
