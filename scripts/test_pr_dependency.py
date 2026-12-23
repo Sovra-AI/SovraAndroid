@@ -1,4 +1,4 @@
-"""Verify the handoff between write-pr and the phone PR worker."""
+"""Verify the handoff between create-pr and the phone PR worker."""
 from pathlib import Path
 import unittest
 
