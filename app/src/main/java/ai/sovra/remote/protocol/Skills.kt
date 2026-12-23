@@ -7,6 +7,91 @@ package ai.sovra.remote.protocol
 
 import kotlinx.coroutines.delay
 
+data class SkillCapability(
+    val label: String,
+    val detail: String = "",
+    val draft: String,
+)
+
+enum class ConnectorPhase(val wire: String) {
+    NotConnected("not_connected"),
+    Installing("installing"),
+    NeedsSetup("needs_setup"),
+    Connected("connected"),
+    Failed("failed");
+
+    companion object {
+        fun fromWire(value: String?): ConnectorPhase? = entries.firstOrNull { it.wire == value }
+    }
+}
+
+enum class ConnectorStepState(val wire: String) {
+    Pending("pending"),
+    InProgress("in_progress"),
+    Completed("completed"),
+    Failed("failed");
+
+    companion object {
+        fun fromWire(value: String?): ConnectorStepState? = entries.firstOrNull { it.wire == value }
+    }
+}
+
+data class ConnectorStep(
+    val label: String,
+    val state: ConnectorStepState,
+    val detail: String = "",
+)
+
+data class ConnectorSetup(
+    val id: String,
+    val skill: String,
+    val title: String,
+    val kind: String = "",
+    val phase: ConnectorPhase,
+    val ready: Boolean,
+    val canInstallInChat: Boolean,
+    val summary: String = "",
+    val actionLabel: String = "",
+    val fallbackTab: String? = null,
+    val fallbackLabel: String = "",
+    val percent: Int? = null,
+    val error: String? = null,
+    val steps: List<ConnectorStep> = emptyList(),
+)
+
+/** A lost reply may mean setup already started. Only repeat the read on this computer. */
+internal suspend fun RemoteClient.startConnectorSetup(connector: String, skill: String): Outcome<ConnectorSetup> {
+    val result = installConnector(connector, skill)
+    return if (result is Outcome.Failed && result.code == ErrorCode.OutcomeUnknown) {
+        connectorStatus(connector, skill)
+    } else result
+}
+
+/** Return a reason to offer a manual status check when automatic checks stop. */
+internal suspend fun watchConnector(
+    read: suspend () -> Outcome<ConnectorSetup>,
+    update: (ConnectorSetup) -> Unit,
+): String? {
+    var failures = 0
+    repeat(90) { attempt ->
+        if (attempt > 0) delay(1_000)
+        when (val result = read()) {
+            is Outcome.Ok -> {
+                failures = 0
+                update(result.value)
+                if (result.value.ready || result.value.phase != ConnectorPhase.Installing) return null
+            }
+            is Outcome.Failed -> {
+                failures++
+                if (result.code == ErrorCode.NotPaired || result.code == ErrorCode.Disabled ||
+                    result.code == ErrorCode.InvalidRequest || failures >= 5
+                ) return result.message
+            }
+        }
+    }
+    return "Setup is taking longer than usual. Check its progress again."
+}
+
 data class Skill(
     /** Command name without the slash: "web-search". */
     val name: String,
@@ -21,6 +106,10 @@ data class Skill(
     /** Complete editable drafts. Some open a different, related skill. */
     val examples: List<String> = emptyList(),
     val desktopAction: Boolean = false,
+    val highlights: List<String> = emptyList(),
+    val placeholder: String? = null,
+    val capabilities: List<SkillCapability> = emptyList(),
+    val connector: ConnectorSetup? = null,
 )
 
 private val ENTRY = Regex("^/([a-z0-9][a-z0-9-]*)\\.\\s?([\\s\\S]*)$")
@@ -62,6 +151,20 @@ fun Skill.hintPrompt(): String {
     val question = Regex("^(what|which|who|how|where|when)\\b", RegexOption.IGNORE_CASE).containsMatchIn(hint)
     val text = if (question) hint else "your $hint"
     return text.replaceFirstChar { it.uppercase() } + "…"
+}
+
+/** A greyed-out example for the empty chat box while this skill is armed. */
+fun Skill.examplePlaceholder(): String {
+    placeholder?.trim()?.takeIf(String::isNotEmpty)?.let { return it }
+    val prefix = "/$name "
+    val first = examples.firstOrNull()?.trim()
+    if (first != null && first.startsWith(prefix)) {
+        val sample = first.removePrefix(prefix).trim()
+        if (sample.isNotEmpty()) {
+            return if (sample.startsWith("e.g. ", ignoreCase = true)) sample else "e.g. $sample"
+        }
+    }
+    return hintPrompt()
 }
 
 /** The same ranking as the desktop menu: exact, prefix, word, contains, description. */

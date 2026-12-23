@@ -203,8 +203,49 @@ class RemoteClient(
         return summary.takeIf { it.isString }?.content?.takeIf(String::isNotBlank)
     }
 
+    /** Current setup status for one skill's helper or connector. Safe to retry on reconnect. */
+    suspend fun connectorStatus(connector: String, skill: String): Outcome<ConnectorSetup> = lock.withLock {
+        connectorLocked(connector, skill, install = false)
+    }
+
+    /** Read and act under the same lock. A reopened card may still show an old Install button. */
+    suspend fun installConnector(connector: String, skill: String): Outcome<ConnectorSetup> = lock.withLock {
+        val fresh = connectorLocked(connector, skill, install = false)
+        if (fresh is Outcome.Failed) return@withLock fresh
+        val setup = (fresh as Outcome.Ok).value
+        if (setup.ready || setup.phase == ConnectorPhase.Connected ||
+            setup.phase == ConnectorPhase.Installing || !setup.canInstallInChat
+        ) return@withLock fresh
+        // Status is a record read and can succeed after the window closes. The
+        // install record has no revision field. Require a current view from the
+        // same connection here and never carry this tap across a reconnect.
+        val checkedSession = session
+        val view = inspectLocked()
+        if (view is Outcome.Failed) return@withLock view
+        if (checkedSession == null || session !== checkedSession || (view as Outcome.Ok).value.revision.isBlank()) {
+            return@withLock fail(ErrorCode.StaleSession, "The connection changed. Check setup again.")
+        }
+        connectorLocked(connector, skill, install = true)
+    }
+
+    private suspend fun connectorLocked(connector: String, skill: String, install: Boolean): Outcome<ConnectorSetup> {
+        if (!idIsSendable(connector) || !idIsSendable(skill)) {
+            return fail(ErrorCode.InvalidRequest, "This connector setup is not available.")
+        }
+        val query = if (install) installConnectorQuery(connector, skill) else connectorStatusQuery(connector, skill)
+        val result = sendLocked(read = !install) { RemoteOperation.Data(it.generation, it.nonce, it.next, query) }
+        return when (result) {
+            is Outcome.Failed -> result
+            is Outcome.Ok -> parseConnectorResponse(result.value)
+                ?.takeIf { it.id == connector && it.skill == skill }
+                ?.let(::ok)
+                ?: fail(ErrorCode.InvalidRequest, "Your computer sent an unexpected setup status. Check again.")
+        }
+    }
+
     private suspend fun readRecord(query: JsonObject): Outcome<JsonElement> = lock.withLock {
-        sendLocked(query.textField("kind") != "approval") { RemoteOperation.Data(it.generation, it.nonce, it.next, query) }
+        val kind = query.textField("kind")
+        sendLocked(kind != "approval" && kind != "install_connector") { RemoteOperation.Data(it.generation, it.nonce, it.next, query) }
     }
 
     internal suspend fun meetingProjects(): Outcome<List<MeetingProject>> =
@@ -455,7 +496,24 @@ class RemoteClient(
      * Inspect, re-find the control, then send the input against that fresh revision.
      * Never replays input whose outcome is unknown.
      */
-    suspend fun act(intent: Intent, attachmentChat: String? = null, modelSearch: ElementRef? = null): Outcome<Delivered> = lock.withLock {
+    suspend fun act(intent: Intent, modelSearch: ElementRef? = null): Outcome<Delivered> =
+        actChecked(intent, modelSearch) { true }
+
+    /** A page shortcut must never submit files that appeared since the phone last looked. */
+    internal suspend fun actInChat(intent: Intent, attachmentChat: String?): Outcome<Delivered> =
+        actChecked(intent) { view ->
+            val hasFiles = view.elements.any { it.composerAction == "remove" }
+            view.attachmentNotice == null && when (attachmentChat) {
+                null -> !hasFiles
+                else -> hasFiles && view.chatSession == attachmentChat
+            }
+        }
+
+    private suspend fun actChecked(
+        intent: Intent,
+        modelSearch: ElementRef? = null,
+        attachmentsMatch: (InspectResult) -> Boolean,
+    ): Outcome<Delivered> = lock.withLock {
         repeat(MAX_STALE_RETRIES) {
             val snapshot = when (val inspected = inspectLocked()) {
                 is Outcome.Failed -> return@withLock inspected
@@ -465,8 +523,7 @@ class RemoteClient(
             if (modelSearch != null && chatModelChoices(snapshot.elements)?.search?.ref() != modelSearch) {
                 return@withLock fail(ErrorCode.StaleObservation, "Reopen the chat model list to search again.")
             }
-            if (attachmentChat != null && (snapshot.chatSession != attachmentChat || snapshot.attachmentNotice != null ||
-                    snapshot.elements.none { it.composerAction == "remove" })) {
+            if (!attachmentsMatch(snapshot)) {
                 return@withLock fail(ErrorCode.InvalidRequest, "The attachments changed. Check the draft before sending.")
             }
             val request = when (val built = requestFor(intent, snapshot)) {

@@ -12,12 +12,18 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 - In Chat, tap **Change** to search by model or provider and scroll the list. Models outside the computer’s visible window can be selected, and your unfinished message stays in place. Search and Clear pause together while the computer updates the list.
 - Chat keeps your draft and shows the computer’s explanation when it declines a project shortcut such as `/note @Kitchen Budget: Allow 500`. The phone keeps edits you make while waiting and checks the result without sending the request again.
+- Chat checks the selected helper and the open computer window on the same connection before setup. If updates stop, **Check status** checks progress. A lost reply never repeats installation.
+- Groups examples from older computers stay editable until you tap **Send**. Chat blocks page shortcuts while files are attached so opening a page cannot send those files.
 
 ### Added
 
 - **Sessions** lists coding conversations. **New session** starts one with your chosen helper.
   The same names appear in project counts, Git, notifications and TalkBack. The phone can
   still open a conversation on computers that use the older names.
+
+- Typing a bare `/<skill>` (with or without a trailing space) in Chat now opens that skill's local help right inside Chat instead of running it or leaving Chat. Commands with arguments and file paths still send normally.
+- Skill help explains what the skill does with optional highlight bullets, renders an in-chat helper/connector setup card with live progress, step checklist, error reporting, Install/Connect/Try again action, and desktop fallback guidance, and offers one **Use skill** action that arms the skill chip with a greyed-out example placeholder in the empty message box (or opens a no-input desktop page directly) without putting example text into your draft. Multi-page skills such as Sovra Groups list their sub-pages (falling back to group actions on older computers).
+- Expanded group question matching for phrasings such as `"I just asked if it can see a group I creat"` and `"I asked if you can see a group I created?"` while keeping chat-app messages separate.
 
 ## [0.23.0] - 2026-12-22
 
