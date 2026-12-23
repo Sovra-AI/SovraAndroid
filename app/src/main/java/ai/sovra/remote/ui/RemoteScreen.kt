@@ -30,6 +30,7 @@ import ai.sovra.remote.protocol.AgentBoard
 import ai.sovra.remote.protocol.Intent
 import ai.sovra.remote.protocol.Skill
 import ai.sovra.remote.protocol.UiElement
+import ai.sovra.remote.protocol.chatModelChoices
 import ai.sovra.remote.protocol.findComposer
 import ai.sovra.remote.protocol.moreChats
 import ai.sovra.remote.protocol.openChatPage
@@ -286,7 +287,8 @@ fun RemoteScreen(
             over = Over.Agents
         }
     }
-    val hasComposer = snapshot?.let { findComposer(it) != null } == true
+    // The model picker occupies Chat in place of the composer. Reopening Chat would dismiss it.
+    val hasComposer = snapshot?.let { findComposer(it) != null || chatModelChoices(it.elements)?.open == true } == true
 
     // The phone follows the computer into Code. A request to build something, typed in
     // Chat, opens Code on the computer; the Chat tab must then show Code, not pull the

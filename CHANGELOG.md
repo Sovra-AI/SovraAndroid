@@ -8,6 +8,12 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ## [Unreleased]
 
+### Fixed
+
+- In Chat, tap **Change** to search by model or provider and scroll the list. Models outside the computer’s visible window can be selected, and your unfinished message stays in place. Search and Clear pause together while the computer updates the list.
+
+### Added
+
 - **Sessions** lists coding conversations. **New session** starts one with your chosen helper.
   The same names appear in project counts, Git, notifications and TalkBack. The phone can
   still open a conversation on computers that use the older names.

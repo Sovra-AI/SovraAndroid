@@ -72,6 +72,9 @@ suspend fun pressInCode(client: RemoteClient, element: ElementRef, review: CodeR
         val target = resolveElement(element, view) ?: return gone()
         if (target.disabled == true) return fail(ErrorCode.InvalidRequest, "That is not available on your computer right now.")
         val frame = codeScreen(view)?.let { frameOf(view, it, target) }
+            ?: chatModelChoices(view.elements)?.takeIf { models ->
+                models.more == target || models.choices.any { it.element == target }
+            }?.viewport
         val lines = frame?.let { linesToReveal(it, target) } ?: 0
         if (lines == 0) {
             if (!target.visible) return fail(ErrorCode.InvalidRequest, "That is hidden on your computer right now.")
@@ -134,13 +137,20 @@ suspend fun showCodeFiles(client: RemoteClient): Outcome<InspectResult> {
 }
 
 /** Replace the text of a box on the computer (empty clears it). */
-private suspend fun fill(client: RemoteClient, box: UiElement, text: String): Outcome<Unit> {
+private suspend fun fill(client: RemoteClient, box: UiElement, text: String, modelSearch: ElementRef? = null): Outcome<Unit> {
     // "secondary" is Cmd on macOS and Ctrl elsewhere (GPUI keystroke syntax).
     for (step in listOf(Intent.Click(box.ref()), Intent.Key("secondary-a"), Intent.Key("backspace"))) {
-        client.act(step).orStop { return it }
+        client.act(step, modelSearch = modelSearch).orStop { return it }
     }
-    for (step in planTyping(text.replace("\u0000", ""))) client.act(step).orStop { return it }
+    for (step in planTyping(text.replace("\u0000", ""))) client.act(step, modelSearch = modelSearch).orStop { return it }
     return ok(Unit)
+}
+
+/** Replace the chat model filter without pressing Enter or selecting a result. */
+suspend fun searchChatModels(client: RemoteClient, query: String): Outcome<Unit> {
+    val view = client.inspect().orStop { return it }
+    val search = chatModelChoices(view.elements)?.search ?: return gone()
+    return fill(client, search, query.replace('\n', ' ').replace('\r', ' ').trim(), modelSearch = search.ref())
 }
 
 /**

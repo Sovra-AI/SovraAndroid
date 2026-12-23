@@ -228,6 +228,7 @@ fun SearchBox(
     /** What the box is for, when it is not a search (a folder's path). */
     icon: androidx.compose.ui.graphics.vector.ImageVector = SovraIcons.Search,
     clearLabel: String = "Clear search",
+    enabled: Boolean = true,
 ) {
     val p = LocalPalette.current
     val shape = RoundedCornerShape(Radius.button)
@@ -247,6 +248,7 @@ fun SearchBox(
             BasicTextField(
                 value, onChange,
                 Modifier.fillMaxWidth().semantics { contentDescription = placeholder },
+                enabled = enabled,
                 singleLine = true,
                 textStyle = Type.body.copy(color = p.text),
                 cursorBrush = SolidColor(p.ring),
@@ -256,7 +258,7 @@ fun SearchBox(
         }
         if (value.isNotEmpty()) {
             Box(
-                Modifier.size(44.dp).semantics { contentDescription = clearLabel }.clickable(onClickLabel = clearLabel, role = Role.Button) { onChange("") },
+                Modifier.size(44.dp).semantics { contentDescription = clearLabel }.clickable(enabled = enabled, onClickLabel = clearLabel, role = Role.Button) { onChange("") },
                 contentAlignment = Alignment.Center,
             ) { SIcon(SovraIcons.Close, null, tint = p.secondaryText, size = 18.dp) }
         } else {

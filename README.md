@@ -57,6 +57,11 @@ same Wi-Fi or over mobile data, end-to-end encrypted.
 
 - **Chat:** tap the bubble to start a fresh conversation. Read the conversation as bubbles with Sovra's formatting, write a message that
   is typed through Sovra's real chat box, pick `/` skills, and tap **Stop**. Tap **+** to take a photo, choose from your photo library, or open the computer’s files, helpers and thinking controls. Tap the microphone to dictate into your draft, then review it and tap **Send**.
+  Tap **Change** beside the current model to scroll through your choices. Type a model
+  or provider name and tap **Search** to search all connected models.
+  Clear the search to see the full list again. Tap a model to switch or **Cancel change**
+  to keep the current one. Your unfinished message stays in Chat. With older desktop
+  versions, search filters the names already loaded. Tap **Show more models** to load more.
 - **Code:** follow Sovra's coding helper as it works in a project on your computer: what
   you asked, what it wrote, and each step with the change or output behind it. Allow or
   decline a step, answer its questions, send the next request, **Stop** it, **Undo
