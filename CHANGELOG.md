@@ -12,6 +12,31 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 - In Chat, tap **Change** to search by model or provider and scroll the list. Models outside the computer’s visible window can be selected, and your unfinished message stays in place. Search and Clear pause together while the computer updates the list.
 
+## [0.22.0] - 2026-12-22
+
+### Added
+
+- Tap the computer name to add another computer or switch between saved
+  computers. A late reply from the previous computer cannot change your
+  selection.
+- If your computer sends its name when you reconnect, the app updates its
+  saved name automatically. Otherwise, the app keeps the saved name.
+
+## [0.21.0] - 2026-12-22
+
+### Added
+
+- Take and edit meeting notes in **More → Meetings**, review the suggested
+  actions and save them to the project board. Check linked cards and reminders,
+  or type `@` in Chat to pick a project for a to-do.
+
+- In project Chat replies, match each number to the document and lines under **Document references**. **Copy answer and references** keeps them together, even when the computer shows only part of a long reply.
+
+### Fixed
+
+- When the computer refuses an `@` message, Chat now keeps the draft and
+  explains what to change. A lost confirmation asks you to check before retrying.
+
 ## [0.20.0] - 2026-12-21
 
 ### Added

@@ -77,6 +77,14 @@ on in Settings (off by default), the connection stays open after the app is left
 reads only the notification list. An agent started from the phone asks before it changes
 anything, and the phone offers no way to allow a step permanently.
 
+Opening Meetings or typing a leading `@` in Chat requests project names from
+the paired computer. Opening a project requests its meeting summaries. Opening
+a meeting requests its notes and linked card information. Meeting drafts stay
+in memory on this phone and clear when you change or forget the computer.
+Saving sends the chosen project's ID, meeting ID, revision, title, notes and
+choice about adding board cards. A lost acknowledgement prompts a read-only
+check. Reminder notifications follow the Android notification settings above.
+
 The paired phone reads the enabled skill catalogue, including help and example messages. Opening Groups help requests a summary of Sovra group names on that computer. The phone displays it in memory. This lookup does not send the question to a model or open a messaging account.
 
 Chat shares the photo you explicitly capture or select with the paired computer. The phone re-encodes it as a smaller JPEG without the original location metadata. Dictation uses the operating system’s speech recognition service, which may process audio online. The chat draft receives the recognized text.

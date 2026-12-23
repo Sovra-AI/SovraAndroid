@@ -73,15 +73,38 @@ fun parseApprovals(value: JsonElement): List<ChatApproval>? {
     }
 }
 
-/** The accessibility snapshot can show only part of a long answer. */
-data class ChatUpdate(val approvals: List<ChatApproval> = emptyList(), val report: Message? = null) {
+/** The desktop marks a cut reading label with … and includes its position in this chat. */
+internal fun chatUpdateQuery(chat: String, view: InspectResult?): DataQuery.Messages {
+    val clipped = view?.takeIf { it.chatSession == chat }?.elements.orEmpty().mapNotNull {
+        if (it.visible && it.role == "Article" && !it.messageId.isNullOrEmpty() && it.label?.endsWith('…') == true) {
+            it.chatMessageIndex
+        } else null
+    }
+    val before = clipped.maxOrNull()?.plus(1) ?: return DataQuery.Messages(chat, limit = 1)
+    return DataQuery.Messages(chat, before, (before - clipped.min()).coerceAtMost(MAX_DATA_PAGE))
+}
+
+/** Only expand a matching visible assistant reply. Never insert citations from an off-screen turn. */
+data class ChatUpdate(
+    val approvals: List<ChatApproval> = emptyList(),
+    val report: Message? = null,
+    val documentAnswers: Map<String, String> = emptyMap(),
+) {
     fun complete(seen: Transcript): Transcript {
-        val full = report ?: return seen
-        val messages = seen.messages.map { if (it.id == full.id) it.copy(text = full.text) else it }
-        if (messages.any { it.id == full.id }) return seen.copy(messages = messages)
-        return if (seen.working == null && messages.none { it.fromYou }) {
-            seen.copy(messages = messages + full)
-        } else seen
+        if (report == null && documentAnswers.isEmpty()) return seen
+        val messages = seen.messages.map { message ->
+            val body = documentAnswers[message.id]
+            when {
+                message.fromYou -> message
+                message.id == report?.id -> message.copy(text = report.text)
+                body != null && body.startsWith(message.text.removeSuffix("…")) -> message.copy(text = body)
+                else -> message
+            }
+        }
+        if (report != null && seen.working == null && messages.none { it.fromYou || it.id == report.id }) {
+            return seen.copy(messages = messages + report)
+        }
+        return seen.copy(messages = messages)
     }
 }
 
@@ -89,10 +112,20 @@ fun parseChatUpdate(chat: String, value: JsonElement): ChatUpdate? {
     val page = value as? JsonObject ?: return null
     if (page.textField("chat") != chat) return null
     val approvals = parseApprovals(page) ?: return null
-    val last = (page["messages"] as? JsonArray)?.lastOrNull() as? JsonObject
+    val rows = page["messages"] as? JsonArray
+    val last = rows?.lastOrNull() as? JsonObject
     val id = last?.textField("id")
     val body = last?.textField("text")
     val report = if (id != null && id.startsWith("research-") && id.endsWith("-closing") &&
         last.textField("from") == "sovra" && !body.isNullOrBlank()) Message(id, false, body) else null
-    return ChatUpdate(approvals, report)
+    val answers = buildMap {
+        for (value in rows.orEmpty()) {
+            val row = value as? JsonObject ?: continue
+            if (row.textField("from") != "sovra") continue
+            val key = row.textField("id")?.takeIf { it.isNotBlank() } ?: continue
+            val text = row.textField("text") ?: continue
+            if (documentAnswer(text) != null) put(key, text)
+        }
+    }
+    return ChatUpdate(approvals, report, answers)
 }

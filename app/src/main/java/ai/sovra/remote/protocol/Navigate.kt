@@ -201,6 +201,18 @@ suspend fun sendChatMessage(client: RemoteClient, text: String, attachmentChat: 
     if (sent is Outcome.Failed) {
         return fail(sent.code, "Your text is in the chat box on your computer but may not be sent: ${sent.message}") to true
     }
+    if (message.trimStart().startsWith('@')) {
+        // Enter can leave the message in the desktop composer. Let it render the
+        // explanation, then read once. A lost reply must never repeat Enter.
+        val before = (sent as Outcome.Ok).value.before
+        kotlinx.coroutines.delay(200)
+        val after = client.inspect().orReturn {
+            return fail(ErrorCode.OutcomeUnknown, "I couldn’t confirm the message. Check your computer before sending again.") to true
+        }
+        val notice = after.attachmentNotice?.takeUnless { it == before.attachmentNotice }
+            ?: if (findComposer(after) != null) skillNotice(after, before) else null
+        if (notice != null) return fail(ErrorCode.InvalidRequest, explainNotice(notice)) to true
+    }
     return ok(Unit) to false
 }
 

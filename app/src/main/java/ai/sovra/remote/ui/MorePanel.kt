@@ -45,6 +45,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -77,6 +78,7 @@ private fun pageIcon(label: String) = when (label.trim().lowercase()) {
     "settings" -> SovraIcons.Settings
     "chat" -> SovraIcons.Chat
     "team", "groups" -> SovraIcons.Team
+    "projects" -> SovraIcons.Folder
     "schedules" -> SovraIcons.Calendar
     "models" -> SovraIcons.Chip
     "artifacts" -> SovraIcons.Document
@@ -99,6 +101,11 @@ fun MorePanel(
     /** Code has a screen of its own on the phone. */
     onCode: () -> Unit = {},
 ) {
+    val notebook by store.meetings.state.collectAsState()
+    if (notebook.open) {
+        Meetings(store.meetings, notebook, connected = !disabled)
+        return
+    }
     // Chat and Code have screens of their own: with either open on the computer, More lists
     // what else there is instead of rebuilding that page.
     val chat = remember(snapshot) { findComposer(snapshot) != null }
@@ -121,7 +128,7 @@ fun MorePanel(
     }
     PullToUpdate(onUpdate = { store.pullScreen() }, modifier = Modifier.fillMaxSize()) {
         if (chat || code) {
-            Directory(snapshot, disabled, onOpen = { page ->
+            Directory(snapshot, disabled, store.meetings::open, onOpen = { page ->
                 val label = page.label?.trim().orEmpty()
                 if (label.lowercase() == "chat") onChat() else if (label.lowercase() == "code") onCode() else {
                     onOpened(label)
@@ -140,7 +147,7 @@ fun MorePanel(
 
 /** Every part of Sovra, as a list. */
 @Composable
-private fun Directory(snapshot: InspectResult, disabled: Boolean, onOpen: (UiElement) -> Unit) {
+private fun Directory(snapshot: InspectResult, disabled: Boolean, meetings: () -> Unit, onOpen: (UiElement) -> Unit) {
     val shortcuts = remember(snapshot) { pages(snapshot).filter { it.label?.trim()?.lowercase() != "chat" } }
     LazyColumn(verticalArrangement = Arrangement.spacedBy(Space.small), modifier = Modifier.fillMaxSize()) {
         item {
@@ -149,10 +156,13 @@ private fun Directory(snapshot: InspectResult, disabled: Boolean, onOpen: (UiEle
                 SText("Open any part of Sovra. It shows up here, made for your phone.", tone = TextTone.Secondary)
             }
         }
+        item {
+            ListRow("Meetings", "Project notes and board actions", enabled = !disabled, icon = SovraIcons.Calendar, onClick = meetings)
+        }
         if (shortcuts.isEmpty()) {
             item {
                 Card(subtle = true) {
-                    SText("Nothing to open right now. Make sure Sovra’s main window is open on your computer.", tone = TextTone.Secondary)
+                    SText("Open Sovra’s main window on your computer to see more pages here.", tone = TextTone.Secondary)
                 }
             }
         }
@@ -212,6 +222,9 @@ internal fun PageView(
         if (chooser != null) {
             ChooserView(store, chooser, disabled, press, onCancel = closeChoices, modifier = Modifier.weight(1f))
         } else LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
+            if ((page.title ?: opened) == "Projects") item {
+                ListRow("Project meetings", "Take notes on this phone", enabled = !disabled, icon = SovraIcons.Calendar, onClick = store.meetings::open)
+            }
             if (page.items.isEmpty()) {
                 item { SText("Nothing to show on this page yet.", Modifier.padding(Space.small), tone = TextTone.Secondary) }
             }

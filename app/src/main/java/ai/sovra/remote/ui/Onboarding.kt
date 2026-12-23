@@ -45,8 +45,10 @@ private val TOUR = listOf(
         "Ask Sovra for anything from your phone. Your computer does the work, and the answer shows up here.",
     ),
     TourPage(
-        SovraIcons.Scan, "Pair once, in seconds",
-        "On your computer, open Sovra, go to Skills and choose “Use Sovra from your phone”. Scan the code it shows. After that the app connects by itself.",
+        SovraIcons.Scan, "Connect your computers",
+        "In Sovra’s Settings on your computer, give it a name and choose “Save name”. " +
+            "Choose “Use Sovra from your phone” to get a code to scan. " +
+            "On your phone, tap the computer name to add another computer or switch between them.",
     ),
     TourPage(
         SovraIcons.Skills, "Just ask",

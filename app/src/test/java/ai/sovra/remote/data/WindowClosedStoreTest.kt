@@ -35,6 +35,7 @@ private fun fixture(name: String) = Json.parseToJsonElement(checkNotNull(WindowC
 /** The phone's settings file, kept in memory. */
 private class MemoryPreferences : SharedPreferences {
     private val values = mutableMapOf<String, Any?>()
+    var failWrite = false
 
     override fun getAll(): MutableMap<String, *> = values.toMutableMap()
     override fun getString(key: String, fallback: String?) = values[key] as? String ?: fallback
@@ -61,7 +62,7 @@ private class MemoryPreferences : SharedPreferences {
         override fun clear() = apply { changes += { values.clear() } }
         override fun commit(): Boolean {
             apply()
-            return true
+            return !failWrite
         }
         override fun apply() {
             changes.forEach { it() }
@@ -107,11 +108,14 @@ class WindowClosedStoreTest {
         }
     }
 
-    private fun store(desktop: FakeDesktop): RemoteStore {
-        val prefs = MemoryPreferences()
+    private fun memoryStorage(prefs: MemoryPreferences = MemoryPreferences()): Storage {
         val storage = Storage(object : ContextWrapper(null) {
             override fun getSharedPreferences(name: String?, mode: Int): SharedPreferences = prefs
         })
+        return storage
+    }
+
+    private fun store(desktop: FakeDesktop, storage: Storage = memoryStorage()): RemoteStore {
         check(storage.saveDesktop(SavedDesktop(desktopAddress, "Work", 1)))
         return RemoteStore(storage, { desktop.transport() }, CoroutineScope(lifetime + Dispatchers.Main.immediate))
     }
@@ -144,6 +148,191 @@ class WindowClosedStoreTest {
             store.keepLive(false)
             store.stopLive()
         }
+    }
+
+    @Test
+    fun projectNoticeKeepsTheOriginalDraftAndOnlyClearsOnAnAcceptedCorrection() = onMain {
+        val desktop = desktop()
+        val store = store(desktop)
+        val alert = "I couldn’t find that project. Type @ and choose a project."
+        val original = "@missing add todo to order tiles"
+        val corrected = "@Kitchen add todo to order tiles"
+        val key = "chat:home"
+        desktop.chatSession = "home"
+        desktop.element("composer", "Message Sovra", "MultilineTextInput", 500.0)
+        try {
+            open(desktop, store)
+            store.drafts[key] = original
+            desktop.onDeliver = {
+                if (it.text != null) desktop.elements.removeAll { e -> e.role == "Alert" }
+                if (it.key == "enter") desktop.element("notice", alert, "Alert")
+            }
+            // Two deliberate attempts. The same warning must still clear on correction.
+            repeat(2) {
+                assertEquals(false, store.send(original, projectDraftKey = key))
+                assertEquals(Notice(Tone.Warning, alert), store.state.value.notice)
+                assertEquals(original, store.drafts[key])
+            }
+
+            store.drafts[key] = corrected
+            desktop.onDeliver = {
+                if (it.text != null) desktop.elements.removeAll { e -> e.role == "Alert" }
+                if (it.key == "enter") desktop.chatSession = "kitchen"
+            }
+            assertEquals(true, store.send(corrected, projectDraftKey = key))
+            assertNull(store.state.value.notice)
+            assertNull(store.drafts[key])
+
+            store.drafts["chat:kitchen"] = corrected
+            desktop.onDeliver = { if (it.key == "enter") store.drafts["chat:kitchen"] = "Newer draft" }
+            assertEquals(true, store.send(corrected, projectDraftKey = "chat:kitchen"))
+            assertEquals("Newer draft", store.drafts["chat:kitchen"])
+            assertEquals(4, desktop.delivered.count { it.key == "enter" })
+        } finally {
+            store.keepLive(false)
+            store.stopLive()
+        }
+    }
+
+    @Test
+    fun failedSwitchKeepsTheActiveComputerAndNotificationSelection() {
+        val prefs = MemoryPreferences()
+        val storage = memoryStorage(prefs)
+        val active = SavedDesktop(desktopAddress, "Work", 1)
+        val other = SavedDesktop(desktopAddress.copy(device = "ab".repeat(32)), "Home", 2)
+        check(storage.saveDesktop(other))
+        check(storage.saveDesktop(active))
+        val selection = storage.notificationSelection()
+        prefs.failWrite = true
+        check(!storage.saveDesktop(other))
+        assertEquals(active, storage.loadDesktop())
+        assertEquals(selection, storage.notificationSelection())
+        prefs.failWrite = false
+        check(storage.saveDesktop(other))
+        assertNull(storage.refreshDesktop(active, active.copy(name = "Office")))
+        assertEquals(other, storage.loadDesktop())
+    }
+
+    @Test
+    fun renameOnReconnectPreservesOtherComputersAndNotificationSelection() = onMain {
+        val storage = memoryStorage()
+        val other = SavedDesktop(desktopAddress.copy(device = "ab".repeat(32)), "Home", 2)
+        check(storage.saveDesktop(other))
+        val desktop = desktop().apply { computerName = "Home" }
+        val store = store(desktop, storage)
+        val selection = storage.notificationSelection()
+        try {
+            open(desktop, store)
+            assertEquals("Home (2)", store.state.value.desktop?.name)
+            assertEquals(storage.loadDesktop(), store.state.value.desktop)
+            assertEquals(other, storage.savedComputers().last())
+            assertEquals(selection, storage.notificationSelection())
+            store.stopLive()
+            desktop.computerName = null
+            open(desktop, store)
+            assertEquals("Home (2)", storage.loadDesktop()?.name)
+            store.stopLive()
+            desktop.address = other.address
+            desktop.computerName = "Wrong computer"
+            open(desktop, store)
+            assertEquals("Home (2)", storage.loadDesktop()?.name)
+            store.stopLive()
+            desktop.address = null
+            desktop.computerName = ""
+            open(desktop, store)
+            assertEquals("My computer", storage.loadDesktop()?.name)
+            assertEquals(selection, storage.notificationSelection())
+        } finally {
+            store.stopLive()
+        }
+    }
+
+    @Test
+    fun cancellingPairingLeavesThePreviousSelectionReadyToReconnect() = onMain {
+        val storage = memoryStorage()
+        val desktop = desktop()
+        val store = store(desktop, storage)
+        val saved = storage.loadDesktop()
+        val selection = storage.notificationSelection()
+        val link = checkNotNull(javaClass.getResource("/fixtures/pairing-link.txt")).readText()
+        val connecting = CompletableDeferred<Unit>()
+        desktop.replyDelayMs = { op ->
+            if (op == "hello") { connecting.complete(Unit); 5_000L } else 0L
+        }
+        val pairing = store.launch { store.pair(link, "Phone") }
+        withTimeout(5_000) { connecting.await() }
+        pairing.cancelAndJoin()
+        assertEquals(saved, storage.loadDesktop())
+        assertEquals(selection, storage.notificationSelection())
+        desktop.replyDelayMs = { 0L }
+        try {
+            open(desktop, store)
+            assertEquals(Phase.Connected, store.state.value.phase)
+        } finally {
+            store.stopLive()
+        }
+    }
+
+    @Test
+    fun snapshotSkipsAgentTextAlreadyBeingSent() = onMain {
+        val desktop = desktop()
+        val store = store(desktop)
+        try {
+            open(desktop, store)
+            store.agents.message("a1", "  already sent ")
+            store.agents.message("a2", "unsent")
+            var writing: AgentDrafts? = null
+            desktop.onAgent = {
+                writing = store.agents.unsent()
+                null
+            }
+            store.agent(AgentRequest.Send("a1", "already sent"))
+            assertEquals(AgentDrafts(messages = mapOf("a2" to "unsent")), writing)
+        } finally {
+            store.stopLive()
+        }
+    }
+
+    @Test
+    fun switchingDropsTheOldSessionEvenWhenItsReadFinishesLate() = onMain {
+        val storage = memoryStorage()
+        val other = SavedDesktop(desktopAddress.copy(device = "ab".repeat(32)), "Personal", 2)
+        check(storage.saveDesktop(other))
+        val desktop = desktop().apply { computerName = "Office" }
+        val store = store(desktop, storage)
+        var next: RemoteStore? = null
+        store.replaceSession = { next = it }
+        store.drafts["chat"] = "private"
+        store.agents.started(PendingStart(NewAgentForm(text = "sent"), emptyList(), null, System.currentTimeMillis()))
+        store.agents.edit { it.copy(text = "new task", project = "old project", refused = "old response") }
+        store.agents.message("agent", "unsent")
+        val reading = CompletableDeferred<Unit>()
+        desktop.replyDelayMs = { op ->
+            if (op == "hello") { reading.complete(Unit); 100L } else 0L
+        }
+        store.startLive()
+        withTimeout(5_000) { reading.await() }
+        check(store.selectComputer(other.address.device))
+        check(!store.selectComputer(desktopAddress.device))
+        delay(200)
+        assertEquals(other, storage.loadDesktop())
+        assertEquals("Work", storage.savedComputers().last().name)
+        val current = checkNotNull(next)
+        assertEquals(other, current.state.value.desktop)
+        assertNull(current.state.value.snapshot)
+        assertNull(current.drafts["chat"])
+        assertEquals(AgentDrafts(), current.agents.drafts.value)
+        current.agents.message("agent", "different computer")
+        store.agents.message("agent", "late callback")
+        check(current.selectComputer(desktopAddress.device))
+        val back = checkNotNull(next)
+        assertEquals("private", back.drafts["chat"])
+        assertEquals(
+            AgentDrafts(form = NewAgentForm(text = "new task"), messages = mapOf("agent" to "unsent")),
+            back.agents.drafts.value,
+        )
+        check(back.selectComputer(other.address.device))
+        assertEquals("different computer", checkNotNull(next).agents.drafts.value.messages["agent"])
     }
 
     @Test

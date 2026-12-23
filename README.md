@@ -33,6 +33,23 @@ same Wi-Fi or over mobile data, end-to-end encrypted.
 
 ## What you can do
 
+- Open **More → Meetings**, choose a project and tap **New meeting**. Type a title
+  and notes. Tap **Add action**, or write “Alex will send the quote” on a line of
+  its own. Review the suggested cards, then tap **Save and add cards**. Turn off
+  the board switch to save just the notes. Previously skipped actions stay off
+  when you reopen the meeting. Open a saved meeting to edit it or
+  check the status of its cards.
+- For a reminder, write “Todo: Call Malik tomorrow at 9am” in the notes. Times
+  follow your computer. Turn on notifications on your phone to receive alerts.
+  From Chat you can also type `@`, choose a project and finish the message with
+  “Add todo to call Malik tomorrow at 9am”. For a one-word project, try
+  `@Kitchen add todo to call Malik tomorrow at 9am`. Tap **Send** when ready.
+  If the computer can’t open the project or needs you to remove an attachment,
+  the phone shows the reason and keeps your draft in the original chat. If
+  delivery is uncertain, check the computer before sending again.
+- A lost save reply offers **Check save**. If someone changed the notes, compare
+  their version with your draft before choosing which to keep. Save your draft
+  before closing the app or switching computers.
 - In Chat, type **group** and press **Send** or Enter. You can also ask “Can you see the group I created?” The guide lists your Sovra groups on the paired computer and explains how to invite someone, share notes or ask the group. Tap an example, review the message, then tap **Send** to open the page. To ask about a WhatsApp or Telegram group, name the app.
 - Type `/` in Chat to browse all enabled skills on your connected computer. Type `/find` to look for **Find and open a file**. The skill must be installed and enabled on that computer.
 
@@ -90,11 +107,20 @@ same Wi-Fi or over mobile data, end-to-end encrypted.
   is closed. On wide screens, history sits beside the conversation; it yields as
   the window narrows or text grows. Older computers use the sidebar-based list.
 - **Skills** shows what each skill does. Pick a chat skill to see help and example messages, or tap **Help and examples** beside a workspace. You can also type the skill name in Chat or use `/help groups` or `/groups help`. Tap **Help** beside a selected skill to reopen its guide. Typing a name for help leaves Send off until you choose an example or start a new message. Opening help preserves an unfinished message. Clear that message before filling an example. Update Sovra on the computer if group names or examples are missing.
-- **More:** every other part of Sovra (Team, Schedules, Models, Settings…) and the pages a
+- **More:** every other part of Sovra (Projects, Schedules, Models, Settings…) and the pages a
   `/` command opens, such as `/help`, rebuilt as phone screens: text, buttons as rows,
   switches as switches, and a typing bar for text boxes. No pictures of the computer.
 
 Chat shows team progress, helper names, and research or work steps as they update on a compatible computer.
+
+To check a project document, first link the folder and open the project's conversation on
+the computer. In the same conversation on your phone, ask “What is the deadline in the linked documents?”
+When the computer supplies references, match a number such as `[1]` to the filename and
+lines under **Document references**. The names identify the source without opening the file
+or granting the phone access to a folder. If you see a note asking you to check the passages,
+the reply didn’t specify which passages support each claim. **Copy answer and references** copies the complete
+reply to the phone’s clipboard, including the references. If the reply ends in an ellipsis
+and the references are missing, pull down to refresh or check the conversation on your computer.
 
 Pull down on Chat, Code, Chats, Skills, More, or the connection page to ask the computer
 for a new view. Settings, the tour, pairing, and an open workspace do not, because a pull
@@ -115,10 +141,11 @@ matches the native iPhone and iPad app (SovraiOSNative, not yet public) screen f
 
 No Play Store build or APK release is published yet; [build from source](#build-from-source).
 
-1. On your computer, in Sovra: **Skills → Use Sovra from your phone** (or `/remote-control`).
-2. In the app: **Scan the code**, or open the `sovra://remote-control` link on the phone.
+1. In Sovra on your computer, open **Settings**, enter a **Computer name** like **Work** or **Personal** and choose **Save name**.
+2. Choose **Use Sovra from your phone**. If you don’t see a code, choose **Start phone control** or **Pair another phone**.
+3. On your phone, tap **Scan the code** or open the `sovra://remote-control` link.
    The code works once and expires after five minutes.
-3. Next time, just open the app: it connects by itself. Phone access stays on across
+4. Next time, open the app and it connects by itself. Phone access stays on across
    restarts of Sovra until the last phone disconnects.
 
 When a reply starts, Chat shows “Sovra is thinking…” until the computer
@@ -128,17 +155,17 @@ A reply that finishes on the computer can appear when the connection returns.
 If the phone lost confirmation of a message or tap, check the chat or agent
 before trying again. Sovra won’t send that input twice on its own.
 
-Give each computer a short **Name on your phone**, like **Work** or **Personal**.
-If a code is already showing, choose **Update pairing code** and scan the new one.
-Leave the name blank for an older phone app.
+You can change the name any time in **Settings** on the computer.
+Your phone picks up the new name the next time it connects.
 
-On your phone, open **Settings → Add a computer** to scan another code.
-Tap the computer name at the top of the screen or open Settings.
-Choose **Switch to Work** or **Switch to Personal** whenever you like.
-Only the selected computer opens. If it is offline, you can still switch back.
-Each computer keeps its own chats and work. Unsent text stays separate while
-the app is running. Computers with the same name get a number, like **Work (2)**.
-To change the name on a paired phone, scan a fresh code with the new name.
+On your phone, tap the computer name at the top and choose **Add a computer**.
+Scan the code on the other computer. Tap the name again and choose **Switch to Work**
+or **Switch to Personal**. These choices are also in **Settings**. Even if the
+selected computer is offline, you can switch back.
+
+Only the selected computer opens. Each computer keeps its own chats and work.
+Unsent Chat, Code and agent text stays separate while the app is running. Computers
+with the same name get a number, like **Work (2)**.
 
 Choose **Settings → Disconnect** on your phone (it asks first and says what it does) or
 **Disconnect** beside its name on the computer. To reconnect, scan a fresh code. If the computer cannot confirm

@@ -78,14 +78,13 @@ import java.util.concurrent.Executors
 import kotlinx.coroutines.launch
 
 private val STEPS = listOf(
-    "Open Sovra on your computer.",
-    "Click Skills, then “Use Sovra from your phone”. A square code appears.",
+    "Open Sovra on the computer you want to add. In Settings, give it a name like Home or Work and choose “Save name”.",
+    "Choose “Use Sovra from your phone”. If you don’t see a code, choose “Start phone control” or “Pair another phone”.",
     "Tap “Scan the code” below and point your camera at it.",
 )
 
 class PairingNames(phone: String) {
     var phoneName by mutableStateOf(phone)
-    var desktopName by mutableStateOf("My computer")
 }
 
 @Composable
@@ -117,6 +116,7 @@ fun PairScreen(store: RemoteStore, names: PairingNames, onScan: () -> Unit, onPa
     var error by remember { mutableStateOf<String?>(null) }
     var naming by remember { mutableStateOf(false) }
 
+    val computers = remember(store, state.desktop) { store.computers }
     val pasteLink: () -> Unit = {
         error = null
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -126,10 +126,10 @@ fun PairScreen(store: RemoteStore, names: PairingNames, onScan: () -> Unit, onPa
         } else {
             busy = true
             scope.launch {
-                val result = store.pair(link, names.phoneName, names.desktopName)
-                busy = false
-                // Do not leave a bearer invitation lying in the clipboard.
+                // Clear the invitation before pairing so cancellation cannot leave it behind.
                 if (Build.VERSION.SDK_INT >= 28) clipboard.clearPrimaryClip() else clipboard.setPrimaryClip(ClipData.newPlainText("", ""))
+                val result = store.pair(link, names.phoneName)
+                busy = false
                 if (result is Outcome.Failed) error = result.message else onPaired()
             }
         }
@@ -142,17 +142,20 @@ fun PairScreen(store: RemoteStore, names: PairingNames, onScan: () -> Unit, onPa
         ) {
             Column(Modifier.fillMaxWidth().padding(top = Space.extra), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.medium)) {
                 Logo(72.dp)
-                SText("Use Sovra from your phone", style = Type.pageTitle.copy(textAlign = TextAlign.Center))
                 SText(
+                    when {
+                        state.desktop != null -> "Add a computer"
+                        computers.isNotEmpty() -> "Choose a computer"
+                        else -> "Use Sovra from your phone"
+                    },
+                    style = Type.pageTitle.copy(textAlign = TextAlign.Center),
+                )
+                if (computers.isEmpty()) SText(
                     "Chat with Sovra, and watch and guide the coding agents on your computer, from wherever you are.",
                     style = Type.body.copy(textAlign = TextAlign.Center), tone = TextTone.Secondary,
                 )
-                SText(
-                    "Name the computer before scanning. You can add more computers and switch in Settings.",
-                    style = Type.body.copy(textAlign = TextAlign.Center), tone = TextTone.Secondary,
-                )
             }
-            remember(store, state.desktop) { store.computers }.forEach { saved ->
+            computers.filter { state.desktop == null || it.address.device == state.desktop?.address?.device }.forEach { saved ->
                 val label = if (saved.address.device == state.desktop?.address?.device) "Back to" else "Open"
                 SButton("$label ${saved.name}", {
                     if (store.selectComputer(saved.address.device)) onPaired()
@@ -161,6 +164,7 @@ fun PairScreen(store: RemoteStore, names: PairingNames, onScan: () -> Unit, onPa
             if (state.phase == Phase.Revoked) NoticeBanner(ai.sovra.remote.data.Tone.Warning, state.detail ?: "Your computer no longer recognises this phone. Pair again.")
             state.notice?.let { NoticeBanner(it.tone, it.text) { store.setNotice(null) } }
             Card {
+                if (computers.isNotEmpty()) SText("Connect a new computer", style = Type.sectionTitle)
                 STEPS.forEachIndexed { index, step ->
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Box(Modifier.size(24.dp).clip(CircleShape).background(LocalPalette.current.selection), contentAlignment = Alignment.Center) {
@@ -178,9 +182,8 @@ fun PairScreen(store: RemoteStore, names: PairingNames, onScan: () -> Unit, onPa
             }
             if (naming) {
                 NameField("This phone's name", names.phoneName, { names.phoneName = it }, "Shown on your computer so you can recognise and forget it.")
-                NameField("Computer name if the code has none", names.desktopName, { names.desktopName = it })
             } else {
-                SButton("Change names (optional)", { naming = true }, Modifier.fillMaxWidth(), variant = ButtonVariant.Ghost, compact = true)
+                SButton("Change this phone’s name (optional)", { naming = true }, Modifier.fillMaxWidth(), variant = ButtonVariant.Ghost, compact = true)
             }
             SButton("How does this work?", onTour, Modifier.fillMaxWidth(), variant = ButtonVariant.Ghost, compact = true)
             SText(
@@ -216,8 +219,9 @@ fun PairingLink(store: RemoteStore, names: PairingNames, link: String, replacing
         }
         return
     }
+    BackHandler { onDone(false) }
     LaunchedEffect(link) {
-        when (val result = store.pair(link, names.phoneName, names.desktopName)) {
+        when (val result = store.pair(link, names.phoneName)) {
             is Outcome.Ok -> onDone(true)
             is Outcome.Failed -> failure = result.message
         }
@@ -237,6 +241,7 @@ fun PairingLink(store: RemoteStore, names: PairingNames, link: String, replacing
         } else {
             CircularProgressIndicator(color = LocalPalette.current.ring)
             SText(pairingStatusText(true).orEmpty(), Modifier.semantics { liveRegion = LiveRegionMode.Polite }, tone = TextTone.Secondary)
+            SButton("Cancel", { onDone(false) }, Modifier.fillMaxWidth(), variant = ButtonVariant.Ghost)
         }
     }
 }
