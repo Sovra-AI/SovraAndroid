@@ -76,7 +76,7 @@ Do not force-push `main`.
 ## Pull request checks
 
 Test only the Android debug APK through Development MCP on one owned emulator.
-Run the changed workflow at small (360 dp), medium (700 dp) and large (900 dp)
+Run the changed workflow at small (320 dp), medium (600 dp) and large (840 dp)
 widths. Restore the original size even on failure. No physical phone, iOS run,
 desktop test suite, Gradle test suite or additional device sweep is part of PR
 verification. Build once and install once.

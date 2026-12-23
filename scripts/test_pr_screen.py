@@ -41,7 +41,7 @@ esac
                               capture_output=True, timeout=10)
 
     def test_sizes_and_restore(self):
-        for size, pixels in [("small", "720x1600"), ("medium", "1400x2000"), ("large", "1800x2400")]:
+        for size, pixels in [("small", "640x1600"), ("medium", "1200x2000"), ("large", "1680x2400")]:
             self.assertEqual(self.call(size).returncode, 0)
             self.assertEqual(self.override.read_text().strip(), pixels)
         self.assertEqual(self.call("restore").returncode, 0)

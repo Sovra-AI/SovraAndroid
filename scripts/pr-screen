@@ -7,7 +7,7 @@ import re
 import subprocess
 import sys
 
-sizes = {"small": (360, 800), "medium": (700, 1000), "large": (900, 1200)}
+sizes = {"small": (320, 800), "medium": (600, 1000), "large": (840, 1200)}
 serial = os.environ.get("SOVRA_ANDROID_DEVICE", "")
 if not re.fullmatch(r"emulator-[0-9]+", serial):
     sys.exit("Set SOVRA_ANDROID_DEVICE to an owned emulator serial.")

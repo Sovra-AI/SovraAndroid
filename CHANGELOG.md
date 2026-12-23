@@ -9,6 +9,7 @@ Add entries under **Unreleased** as part of the change that introduces them.
 ## [Unreleased]
 
 - Android PRs reuse one debug build for small, medium and large emulator checks through MCP.
+- The three checks use 320, 600 and 840 dp widths to match the Android PR watcher.
 
 ## [0.22.0] - 2026-12-22
 
