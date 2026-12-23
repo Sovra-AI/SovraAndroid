@@ -38,7 +38,7 @@ Read before writing code:
 
 ## Best practices
 
-- **Definition of done:** `./gradlew :app:testDebugUnitTest` passes locally.
+- **PR verification** follows the platform checks below.
 - **Decide in `protocol/`, move bytes in Rust, render in `ui/`.** Protocol logic
   is pure Kotlin that takes a `PhoneTransport`, so JUnit can test it.
 - **The desktop contract is canonical.** A wire change starts in SovraHarness;
@@ -73,9 +73,12 @@ before `main` moves.
 
 Do not force-push `main`.
 
-## Tests run locally
+## Pull request checks
 
-There is no GitHub pipeline. Before merging, run `./gradlew :app:testDebugUnitTest` and
-build the debug app, then open that build paired with a local Sovra and try the change. A
-UI change also needs `./gradlew :app:connectedDebugAndroidTest` on a device or emulator.
-Say in the pull request what you ran and on which device.
+Test only the Android debug APK through Development MCP on one owned emulator.
+Run the changed workflow at small (360 dp), medium (700 dp) and large (900 dp)
+widths. Restore the original size even on failure. No physical phone, iOS run,
+desktop test suite, Gradle test suite or additional device sweep is part of PR
+verification. Build once and install once.
+
+Follow [Development MCP](docs/development-mcp.md) and report each result.

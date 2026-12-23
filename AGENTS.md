@@ -5,11 +5,27 @@ builds (see [Development](docs/development.md)). The desktop contract is canonic
 [SovraHarness `docs/remote-control.md`](https://github.com/Sovra-AI/SovraHarness/blob/main/docs/remote-control.md). Keep behaviour identical to the
 SovraiOS app: a change to its `src/remote/` belongs here too, and the other way round.
 
+## Pull request verification
+
+Test only the Android debug APK through Development MCP on one owned emulator.
+Run the changed workflow at small (360 dp), medium (700 dp) and large (900 dp)
+widths. Restore the original size even on failure. No physical phone, iOS run,
+desktop test suite, Gradle test suite or additional device sweep is part of PR
+verification. Build once and install once.
+
+Follow [Development MCP](docs/development-mcp.md). For each size inspect,
+act on current controls and inspect the actual result with a bounded wait. Record
+the revision and outcome. Use an existing paired test harness only when the
+feature needs it. Once these checks pass, proceed to review and merge when
+authorized. Respect approvals and branch protections. Do not repeat the tests
+unless the candidate changes. Other tests below are for development outside PR processing.
+
 ## Commands
 
 ```bash
+scripts/pr-ci                         # trusted PRs, build transport and APK for MCP
 scripts/build-rust.sh                 # Rust transport + Kotlin bindings (needs NDK, cargo-ndk)
-./gradlew :app:testDebugUnitTest      # must pass before done
+./gradlew :app:testDebugUnitTest      # optional development unit tests
 ./gradlew :app:installDebug
 ```
 

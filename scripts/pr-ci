@@ -1,0 +1,47 @@
+#!/usr/bin/env python3
+"""Build a trusted PR for live MCP checks, keeping final app products in this checkout."""
+import fcntl
+import os
+from pathlib import Path
+import subprocess
+import sys
+import time
+
+
+def run(label, *command, **kwargs):
+    started = time.monotonic()
+    try:
+        subprocess.run(command, check=True, **kwargs)
+    except subprocess.CalledProcessError as error:
+        sys.exit(error.returncode)
+    finally:
+        print(f"{label} took {time.monotonic() - started:.1f}s", flush=True)
+
+
+os.chdir(Path(__file__).resolve().parents[1])
+abi = os.environ.get("ABIS", "arm64-v8a")
+if len(sys.argv) != 1 or abi not in ("arm64-v8a", "x86_64"):
+    sys.exit("usage: ABIS=arm64-v8a or ABIS=x86_64 with scripts/pr-ci")
+os.environ["ABIS"] = abi
+mac = sys.platform == "darwin"
+sdk = Path.home() / ("Library/Android/sdk" if mac else "Android/Sdk")
+os.environ.setdefault("ANDROID_HOME", os.environ.get("ANDROID_SDK_ROOT") or str(sdk))
+java = str(Path(os.environ["JAVA_HOME"]) / "bin/java") if os.environ.get("JAVA_HOME") else "java"
+run("JDK preflight", java, "-version")
+
+cache_home = Path.home() / "Library/Caches" if mac else Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
+cache = Path(os.environ.get("CARGO_TARGET_DIR") or cache_home / "Sovra/PR/android")
+if not cache.is_absolute():
+    sys.exit("CARGO_TARGET_DIR must be absolute")
+cache.mkdir(mode=0o700, parents=True, exist_ok=True)
+# Keep other worktrees from replacing a library between Cargo and binding generation.
+with (cache / ".pr-ci.lock").open("a") as lock:
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        sys.exit("PR cache busy. Wait or set a private CARGO_TARGET_DIR.")
+    run("Transport and bindings", "scripts/build-rust.sh",
+        env=dict(os.environ, CARGO_TARGET_DIR=str(cache)), pass_fds=(lock.fileno(),))
+
+run("Android APK", "./gradlew", "--build-cache", "--max-workers=2", ":app:assembleDebug")
+print("APK for MCP verification: app/build/outputs/apk/debug/app-debug.apk")

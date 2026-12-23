@@ -1,0 +1,61 @@
+#!/usr/bin/env python3
+"""Set one owned emulator's PR display size. Use restore after the final MCP check."""
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+sizes = {"small": (360, 800), "medium": (700, 1000), "large": (900, 1200)}
+serial = os.environ.get("SOVRA_ANDROID_DEVICE", "")
+if not re.fullmatch(r"emulator-[0-9]+", serial):
+    sys.exit("Set SOVRA_ANDROID_DEVICE to an owned emulator serial.")
+if len(sys.argv) != 2 or sys.argv[1] not in (*sizes, "restore"):
+    sys.exit("usage: scripts/pr-screen small|medium|large|restore")
+mode = sys.argv[1]
+sdk = os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT")
+default_sdk = Path.home() / ("Library/Android/sdk" if sys.platform == "darwin" else "Android/Sdk")
+sdk_path = Path(sdk or default_sdk) / "platform-tools/adb"
+adb = str(sdk_path) if sdk_path.is_file() else "adb"
+
+
+def shell(*args):
+    return subprocess.check_output([adb, "-s", serial, "shell", *args],
+                                   timeout=15, text=True).strip()
+
+
+def setting(name):
+    values = re.findall(rf"(Physical|Override) {name}: (\d+(?:x\d+)?)", shell("wm", name))
+    if not values:
+        sys.exit(f"Cannot read emulator {name}.")
+    return values[-1][1], dict(values).get("Override", "reset")
+
+
+if shell("getprop", "ro.kernel.qemu") != "1":
+    sys.exit("Refusing to change a physical device.")
+boot = shell("cat", "/proc/sys/kernel/random/boot_id")
+state = Path(__file__).resolve().parents[1] / "build" / f"screen-{serial}.json"
+state.parent.mkdir(exist_ok=True)
+current, original = setting("size")
+density = int(setting("density")[0])
+if state.exists():
+    record = json.loads(state.read_text())
+    if record["boot"] != boot or current not in (record["expected"], record["previous"]):
+        sys.exit("Emulator restarted or changed outside this run. Inspect before restoring.")
+    original = record["original"]
+elif mode == "restore":
+    sys.exit("No saved size for this emulator.")
+
+if mode == "restore":
+    target = original
+else:
+    target = "x".join(str(round(dp * density / 160)) for dp in sizes[mode])
+    state.write_text(json.dumps(dict(boot=boot, original=original, previous=current, expected=target)))
+shell("wm", "size", target)
+actual, override = setting("size")
+if (mode == "restore" and override != original) or (mode != "restore" and actual != target):
+    sys.exit("Display size did not apply. Inspect emulator settings before continuing.")
+if mode == "restore":
+    state.unlink()
+print(f"{mode} display {actual} at {density} dpi. Verify the app bounds through MCP.")

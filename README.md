@@ -221,7 +221,8 @@ for the protocol.
 | Command | Purpose |
 | --- | --- |
 | `scripts/build-rust.sh` | Build the shared Rust transport and generate the Kotlin bindings |
-| `./gradlew :app:testDebugUnitTest` | Protocol tests against the desktop fixtures; must pass before every commit |
+| `scripts/pr-ci` | Build once for [small, medium and large MCP checks](docs/development-mcp.md#pr-checks) on one emulator |
+| `./gradlew :app:testDebugUnitTest` | Optional protocol tests against desktop fixtures |
 | `./gradlew :app:connectedDebugAndroidTest` | UI tests on a device or emulator (the first-run tour) |
 | `./gradlew :app:installDebug` | Debug build and install on a device or emulator |
 
