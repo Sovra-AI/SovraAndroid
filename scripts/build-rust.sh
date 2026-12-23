@@ -35,12 +35,15 @@ for abi in "${abis[@]}"; do
   (cd "$crate" && cargo ndk -t "$abi" -P 24 build --release --locked)
   # Only the transport: it links iroh statically (cargo-ndk's -o would also copy dependency dylibs).
   mkdir -p "$jni/$abi"
-  cp "$target_dir/$(triple "$abi")/release/libsovra_remote_ffi.so" "$jni/$abi/"
+  library="$target_dir/$(triple "$abi")/release/libsovra_remote_ffi.so"
+  if ! cmp -s "$library" "$jni/$abi/libsovra_remote_ffi.so"; then
+    cp "$library" "$jni/$abi/"
+  fi
 done
 
 # Kotlin bindings from the library's own metadata. Library mode reads cargo metadata from
 # the crate's directory; this repo's uniffi.toml adds the Kotlin-only renames.
 lib="$jni/${abis[0]}/libsovra_remote_ffi.so"
-(cd "$crate" && cargo run --quiet --release --manifest-path "$root/tools/uniffi-bindgen/Cargo.toml" -- \
+(cd "$crate" && cargo run --locked --quiet --release --manifest-path "$root/tools/uniffi-bindgen/Cargo.toml" -- \
   generate --library "$lib" --language kotlin --no-format --config "$root/uniffi.toml" --out-dir "$root/app/src/main/java")
 echo "Built ${abis[*]} and Kotlin bindings from $crate."

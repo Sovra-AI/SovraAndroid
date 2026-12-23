@@ -13,8 +13,8 @@ changes, say which device or emulator you used. Mark inapplicable items N/A. -->
 
 ## Checklist
 
-- [ ] `./gradlew :app:testDebugUnitTest` passed locally
-- [ ] For changes to the Computer tab's picture, `./gradlew :app:connectedDebugAndroidTest` passed on a device or emulator
+- [ ] Android MCP on the same emulator at small, medium and large widths
+- [ ] Expected and observed outcomes recorded for all three sizes and original size restored
 - [ ] `CHANGELOG.md` updated under **Unreleased**
 - [ ] `README.md` updated if a user-visible feature, tab, or command changed
 - [ ] Protocol changes match the desktop contract and are mirrored in SovraiOS

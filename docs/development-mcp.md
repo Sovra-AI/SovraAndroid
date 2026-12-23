@@ -1,5 +1,25 @@
 # Test the running app through MCP
 
+## PR checks
+
+Test only the Android debug APK through Development MCP on one owned emulator.
+Run the changed workflow at small (320 dp), medium (600 dp) and large (840 dp)
+widths. Restore the original size even on failure. No physical phone, iOS run,
+desktop test suite, Gradle test suite or additional device sweep is part of PR
+verification. Build once and install once.
+
+Set `SOVRA_ANDROID_DEVICE` to the serial of a disposable emulator you own and
+ANDROID_HOME to the Android SDK directory. [Build the debug APK](development.md#checks)
+with `scripts/pr-ci` and install it once.
+Use portrait at the default display scale. Run `scripts/pr-screen small`,
+then launch via MCP. Run `scripts/pr-screen medium` and `scripts/pr-screen large`
+in order without reinstalling. At each size wait for layout, inspect the bounds,
+exercise the changed workflow and verify the outcome through MCP. Run
+`scripts/pr-screen restore` in cleanup even after a failed check. If a resize
+fails, inspect the saved size in build and the emulator before changing it.
+
+## Development setup
+
 How a coding assistant (Claude Code, Codex and others) inspects and operates Sovra on an
 Android phone or emulator, the way the desktop's
 [Development mode](https://github.com/Sovra-AI/SovraHarness/blob/main/docs/development-mcp.md)

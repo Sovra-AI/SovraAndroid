@@ -51,7 +51,7 @@ policy.
   byte-for-byte against fixtures copied from the desktop.
 - Generated Kotlin bindings (`app/src/main/java/uniffi/`) and built native
   libraries (`app/src/main/jniLibs/`) are not committed.
-- The shared transport build and the unit tests run locally before every merge;
+- PR verification uses the pinned transport and the debug app through Development MCP.
   Dependabot proposes Gradle updates.
 
 ## Data and execution boundaries

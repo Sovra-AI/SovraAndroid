@@ -32,6 +32,22 @@ Debug builds use the application id `ai.sovra.remote.native`; release builds use
 
 ## Checks
 
+For trusted pull requests run `scripts/pr-ci` in a Bash and Python 3 environment
+on macOS or Linux. On the shared Mac queue it through the heavy runner.
+Point RUST_CRATE at the crate in a clean checkout pinned by `transport-revision.txt`.
+Set ANDROID_HOME and JAVA_HOME for the Android SDK and Gradle JDK.
+The script defaults to arm64-v8a.
+Set `ABIS=x86_64` for an Intel emulator. The wrapper reserves the Cargo cache at
+while generating bindings. It uses `Sovra/PR/android` under `~/Library/Caches`
+on macOS or the XDG cache directory on Linux. A busy cache fails early.
+Set an absolute CARGO_TARGET_DIR for a private cache.
+
+Gradle assembles one cached debug APK. Install it once with
+`adb -s "$SOVRA_ANDROID_DEVICE" install -r app/build/outputs/apk/debug/app-debug.apk`.
+Complete [the three MCP checks](development-mcp.md#pr-checks) on this emulator.
+
+### Optional checks outside PR processing
+
 ```sh
 ./gradlew :app:testDebugUnitTest              # protocol and screen-reader tests (JVM)
 ./gradlew :app:connectedDebugAndroidTest      # UI test on a device or emulator
@@ -52,8 +68,7 @@ adb pull /sdcard/Android/data/ai.sovra.remote.native/files/gallery/
 reach, phone control off, busy, update needed, not recognised, and the banner over content):
 pass `-e gallery connection -e class ai.sovra.remote.ui.ConnectionGalleryTest`.
 
-Run the unit tests before every commit, and the UI tests when you change the first-run
-tour. The connected test installs and then uninstalls the debug app, so pair it again
+Use these tests for focused development. The connected test installs and then uninstalls the debug app, so pair it again
 afterwards. These checks run locally;
 there is no GitHub pipeline.
 

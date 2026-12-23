@@ -8,6 +8,11 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ## [Unreleased]
 
+### Changed
+
+- Android PRs reuse one debug build for small, medium and large emulator checks through MCP.
+- The three checks use 320, 600 and 840 dp widths to match the Android PR watcher.
+
 ### Fixed
 
 - In Chat, tap **Change** to search by model or provider and scroll the list. Models outside the computer’s visible window can be selected, and your unfinished message stays in place. Search and Clear pause together while the computer updates the list.
