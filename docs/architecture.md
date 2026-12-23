@@ -398,28 +398,42 @@ including each element's label, role, state and bounds.
 - Tapping **Chat** starts a fresh conversation through the computer’s New chat button. Restoring a tab or selecting a history row keeps its conversation. **Chat** reads the conversation's labelled messages and sends through Sovra's own chat box.
   Typing `/` offers the enabled skills from the paired computer.
 - **Chats** and **Skills** list Sovra's sidebar chats and its `/` skills.
-- **More** offers native Meetings and lists Sovra's sidebar pages. Whatever page is open there, or one a `/` command
-  opened (such as `/help`), is read by `openPage` (`protocol/Desktop.kt`) into phone items in reading order:
-  headings and text, buttons as rows, switches, tabs and choices, and text boxes that get a
-  typing bar.
-  - Unlabelled boxes that hold a control and something else to read are cards (a teammate,
-    a service). A card is read as one group, its text, then buttons, then switches, with a
-    divider between cards.
+- **More** opens a directory of every non-Chat desktop page (`nav_tabs` from `Inspect`,
+  including badges and active state, falling back to `pages` for older desktops) plus native
+  **Meetings**. On compact screens it shows the directory and opens each selected page (or
+  **Meetings**); on regular widths (`>= 560 dp`, such as tablets and unfolded foldables) it
+  uses a two-column split with the directory rail beside the open page. Open sub-pages surface
+  a trailing **Options** control beside the sub-page back action, and `typingBar` persists
+  drafts per computer in `ComputerDrafts.moreFields` while collapsing gracefully in short
+  landscape with the keyboard open.
+  - Whatever page is open there, or one a `/` command opened (such as `/help`), is read by
+    `openPage` (`protocol/Desktop.kt`) into phone items in reading order: headings, alerts,
+    text, buttons as rows, switches, sliders, tabs and choices, and text boxes that get a
+    typing bar.
+  - Two-pane layouts (such as **Models**) are de-interleaved left-before-right without
+    breaking equal-width card grids (such as **Team**).
+  - Unlabelled boxes (`null`, `Group`, `ListItem`, `Article`) that hold a control and
+    something else to read are cards (a teammate, a service, a schedule). A card is read as
+    one group, its text, then buttons, then switches, with a divider between cards and button
+    deduplication scoped per card.
   - Text inside a control is that control's label and is not repeated. A button offered
     twice on the page or in one card shows once. A page's first heading or text that repeats
     its name is dropped; a page that does not name itself takes the name of what was opened.
   - A picker (`ComboBox`) is named `<what it sets>: <what it is set to>` and shows as a row
-    with its current choice. Tapping it opens it on the computer; while it is `expanded`,
-    `openChooser` (`protocol/Desktop.kt`) lists its choices (each a `ListBoxOption`) for the phone to tap,
-    and Back or Cancel presses Escape. A picker that does not name its choices asks for the
-    words, typed into its `Search...` box. A button that reports `checked` is a choice.
-  - A page that names its scroller (`ScrollView`, such as My AIs) is read whole: what is under
-    the window's edge is listed too, and `pressOnPage` (`protocol/Navigate.kt`) scrolls it into the window
-    before pressing it.
+    with its current choice (disabled pickers keep their current value). Tapping it opens it
+    on the computer; while it is `expanded`, `openChooser` (`protocol/Desktop.kt`) lists its
+    choices (each a `ListBoxOption`) for the phone to tap, and Back or Cancel presses Escape.
+    A picker that does not name its choices asks for the words, typed into its `Search...` box.
+    A button that reports `checked` is a choice.
+  - Every `ScrollView` on the page is read whole: what is under the window's edge is listed
+    too, and `pressOnPage` / `fillField` (`protocol/Navigate.kt`) scroll outer and nested
+    scrollers before acting. `openSidebarPage` exits full-window overlays and scrolls
+    `Sidebar navigation` bidirectionally.
   - A press on the page that takes the computer to Chat or Code (My AIs' **Chat**) takes the
     phone to that tab within ten seconds; the phone's own Back does not.
   - My AIs is tested against real observations copied from the harness into `app/src/sharedTest/resources/fixtures/my-ais/`
-    (SovraHarness `docs/remote-control.md`, "My AIs on a phone").
+    (SovraHarness `docs/remote-control.md`, "My AIs on a phone"). All `More` pages are tested
+    against real observations in `app/src/sharedTest/resources/fixtures/more/` (`MorePagesTest.kt`).
 
 ### Code
 

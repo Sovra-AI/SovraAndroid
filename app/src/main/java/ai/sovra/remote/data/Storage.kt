@@ -133,6 +133,7 @@ data class Preferences(
 class Storage(context: Context) {
     // Unsent writing lives only for this app run and belongs to one paired device.
     internal val drafts = mutableMapOf<String, MutableMap<String, String>>()
+    internal val moreFields = mutableMapOf<String, MutableMap<String, String>>()
     internal val agentWriting = mutableMapOf<String, AgentDrafts>()
     private val prefs = context.getSharedPreferences("sovra", Context.MODE_PRIVATE)
 
@@ -211,6 +212,7 @@ class Storage(context: Context) {
         val removed = write(current.removeSelected())
         if (removed) current.active?.let {
             drafts.remove(it)
+            moreFields.remove(it)
             agentWriting.remove(it)
         }
         return removed

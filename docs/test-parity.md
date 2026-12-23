@@ -171,3 +171,14 @@ edits, older desktops, conflicting changes and recovery after a lost reply.
 and stays readable when its desktop action has no native equivalent.
 Run the [meeting journey](development-mcp.md#reproduce-history-navigation-without-personal-data)
 with `--meetings` to exercise the native controls.
+
+## More directory and desktop pages
+
+`MorePagesTest` mirrors iOS's `MorePagesTest.swift`: optional `nav_tabs` / `active_tab` /
+`active_tab_title` / `active_workspace_plugin` decoding, composer/conversation suppression on
+non-Chat tabs, directory entries with badges and scrolled/collapsed sidebars, bidirectional
+`openSidebarPage` scrolling and overlay exit, `fillField` replace/clear, multi-scroller
+`pressOnPage`, card-scoped buttons, `Alert` and `Slider` items, sub-page back detection,
+two-pane de-interleaving without breaking card grids, and real desktop `more-*.json` fixture
+assertions. `ScreenGalleryTest` adds `7c-more-directory`, `7d-more-page-picker`,
+`7e-more-page-typing`, and `7f-more-directory-large`.

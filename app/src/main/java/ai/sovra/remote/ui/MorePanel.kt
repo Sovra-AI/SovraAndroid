@@ -1,46 +1,59 @@
 /*
- * The More tab: every other part of Sovra (Team, Schedules, Models, Settings…), rebuilt
- * as phone screens. Text reads as text, buttons are rows, switches are switches and text
- * boxes get a typing bar. Every tap is a real, revision-guarded action on the computer.
+ * The More tab: every other part of Sovra (Meetings, Projects, Code, Skills, Plugins,
+ * Team, Artifacts, Schedules, Groups, Models, Training, My AIs, Knowledge, Connections,
+ * Settings…), rebuilt as phone screens. Text reads as text, alerts are warning banners,
+ * buttons are rows, switches are switches, sliders step with −/+ keys, and text boxes get
+ * an upgraded typing bar. Every tap is a real, revision-guarded action on the computer.
  * Pages a `/` command opens (like /help) land here too.
  */
 package ai.sovra.remote.ui
 
 import ai.sovra.remote.data.RemoteStore
+import ai.sovra.remote.data.Tone
 import ai.sovra.remote.protocol.Chooser
+import ai.sovra.remote.protocol.DirectoryEntry
 import ai.sovra.remote.protocol.InspectResult
 import ai.sovra.remote.protocol.Intent
+import ai.sovra.remote.protocol.Outcome
 import ai.sovra.remote.protocol.PageItem
 import ai.sovra.remote.protocol.SovraPage
 import ai.sovra.remote.protocol.UiElement
 import ai.sovra.remote.protocol.closeChooser
 import ai.sovra.remote.protocol.describe
+import ai.sovra.remote.protocol.directoryEntries
+import ai.sovra.remote.protocol.fillField
 import ai.sovra.remote.protocol.findComposer
-import ai.sovra.remote.protocol.openChatPage
 import ai.sovra.remote.protocol.openPage
+import ai.sovra.remote.protocol.openSidebarPage
+import ai.sovra.remote.protocol.pageBackButton
 import ai.sovra.remote.protocol.pressOnPage
-import ai.sovra.remote.protocol.showsCode
-import ai.sovra.remote.protocol.pages
 import ai.sovra.remote.protocol.ref
+import ai.sovra.remote.protocol.showsCode
 import ai.sovra.remote.protocol.tidyLabel
 import ai.sovra.remote.protocol.typeChoice
 import ai.sovra.remote.protocol.typeInto
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.runtime.Composable
@@ -58,12 +71,22 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /** How long after a press on a page the phone follows the computer to Chat or Code. */
@@ -73,15 +96,19 @@ private const val FOLLOW_MILLIS = 10_000L
 private const val LONG_LIST = 8
 
 /** An icon for the pages people know by name; everything else gets the grid. */
-private fun pageIcon(label: String) = when (label.trim().lowercase()) {
+private fun pageIcon(idOrLabel: String) = when (idOrLabel.trim().lowercase()) {
+    "meetings" -> SovraIcons.Calendar
     "skills" -> SovraIcons.Skills
     "settings" -> SovraIcons.Settings
     "chat" -> SovraIcons.Chat
-    "team", "groups" -> SovraIcons.Team
+    "code" -> SovraIcons.Code
+    "team" -> SovraIcons.Team
+    "groups" -> SovraIcons.Heart
     "projects" -> SovraIcons.Folder
+    "plugins" -> SovraIcons.Plugins
     "schedules" -> SovraIcons.Calendar
     "models" -> SovraIcons.Chip
-    "artifacts" -> SovraIcons.Document
+    "artifacts", "records" -> SovraIcons.Document
     "training" -> SovraIcons.Book
     "my ai's", "my ais" -> SovraIcons.Person
     "knowledge" -> SovraIcons.Stack
@@ -100,15 +127,24 @@ fun MorePanel(
     onOpened: (String) -> Unit = {},
     /** Code has a screen of its own on the phone. */
     onCode: () -> Unit = {},
+    onOpenWorkspace: (String) -> Unit = {},
+    browsingDirectory: Boolean = true,
+    onBrowsingDirectoryChange: (Boolean) -> Unit = {},
+    activeFieldTarget: String? = null,
+    onActiveFieldChange: (String?) -> Unit = {},
+    twoPane: Boolean = false,
+    directoryWidth: Dp = 260.dp,
+    tightKeyboard: Boolean = false,
 ) {
+    val p = LocalPalette.current
     val notebook by store.meetings.state.collectAsState()
-    if (notebook.open) {
-        Meetings(store.meetings, notebook, connected = !disabled)
-        return
+    val read = remember(snapshot) { openPage(snapshot) }
+    val backButton = remember(read) { pageBackButton(read) }
+    // Chat and Code have screens of their own: guard against activeTab != "Chat" so a
+    // non-Chat page never pulls the phone back to Chat.
+    val chat = remember(snapshot) {
+        (snapshot.activeTab == null || snapshot.activeTab == "Chat") && findComposer(snapshot) != null
     }
-    // Chat and Code have screens of their own: with either open on the computer, More lists
-    // what else there is instead of rebuilding that page.
-    val chat = remember(snapshot) { findComposer(snapshot) != null }
     val code = remember(snapshot) { showsCode(snapshot) }
     // When a control on the open page was last pressed. A press that takes the computer to
     // Chat or Code (My AIs' own Chat button) takes the phone there too, as it does on the
@@ -120,55 +156,259 @@ fun MorePanel(
         pressedAt = null
         screen()
     }
-    LaunchedEffect(chat) { if (chat) follow(onChat) }
+    LaunchedEffect(chat, snapshot.activeTab) {
+        if (chat && (snapshot.activeTab == null || snapshot.activeTab == "Chat")) follow(onChat)
+    }
     LaunchedEffect(code) { if (code) follow(onCode) }
+
     val press: (UiElement) -> Unit = {
         pressedAt = System.currentTimeMillis()
         store.launch { store.perform { client -> pressOnPage(client, it.ref()) } }
     }
-    PullToUpdate(onUpdate = { store.pullScreen() }, modifier = Modifier.fillMaxSize()) {
-        if (chat || code) {
-            Directory(snapshot, disabled, store.meetings::open, onOpen = { page ->
-                val label = page.label?.trim().orEmpty()
-                if (label.lowercase() == "chat") onChat() else if (label.lowercase() == "code") onCode() else {
-                    onOpened(label)
-                    store.launch { store.act(Intent.Click(page.ref())) }
+    val stepSlider: (UiElement, String) -> Unit = { element, key ->
+        pressedAt = System.currentTimeMillis()
+        store.launch {
+            store.perform { client ->
+                when (val focused = pressOnPage(client, element.ref())) {
+                    is Outcome.Ok -> client.act(Intent.Key(key))
+                    is Outcome.Failed -> focused
                 }
-            })
+            }
+        }
+    }
+    val openEntry: (DirectoryEntry) -> Unit = { entry ->
+        val idLower = entry.id.trim().lowercase()
+        when (idLower) {
+            "chat" -> {
+                store.meetings.reset()
+                onActiveFieldChange(null)
+                onChat()
+            }
+            "code" -> {
+                store.meetings.reset()
+                onActiveFieldChange(null)
+                onCode()
+            }
+            else -> {
+                store.meetings.reset()
+                onActiveFieldChange(null)
+                store.launch {
+                    if (store.perform { client -> openSidebarPage(client, id = entry.id, label = entry.label) }) {
+                        onOpened(entry.label)
+                        onBrowsingDirectoryChange(false)
+                    }
+                }
+            }
+        }
+    }
+    val openMeetings: () -> Unit = {
+        onActiveFieldChange(null)
+        store.meetings.open()
+    }
+    val backToDirectory: () -> Unit = {
+        pressedAt = null
+        onActiveFieldChange(null)
+        store.meetings.reset()
+        onBrowsingDirectoryChange(true)
+    }
+
+    // Back priority: close active field -> close chooser -> desktop sub-page back -> Directory.
+    val handleBack = !notebook.open && (
+        activeFieldTarget != null ||
+            (!chat && !code && (read.chooser != null || backButton != null || (!twoPane && !browsingDirectory)))
+        )
+    BackHandler(enabled = handleBack) {
+        when {
+            activeFieldTarget != null -> onActiveFieldChange(null)
+            !chat && !code && read.chooser != null && !disabled ->
+                store.launch { store.perform { closeChooser(it) } }
+            !chat && !code && backButton != null && !disabled ->
+                press(backButton)
+            else -> backToDirectory()
+        }
+    }
+
+    val isProjects = remember(snapshot, read, title) {
+        snapshot.activeTab.equals("Projects", ignoreCase = true) ||
+            (read.title ?: title)?.trim().equals("Projects", ignoreCase = true)
+    }
+    val activeTabLower = (snapshot.activeTab ?: read.title ?: title)?.trim()?.lowercase()
+    val workspacePlugin = snapshot.activeWorkspacePlugin?.takeIf {
+        activeTabLower == "plugins" || activeTabLower == "skills"
+    }
+
+    val detailPane: @Composable () -> Unit = {
+        if (notebook.open) {
+            Meetings(store.meetings, notebook, connected = !disabled)
+        } else if (chat || code) {
+            Box(Modifier.fillMaxSize().padding(Space.medium), contentAlignment = Alignment.Center) {
+                Card(subtle = true) {
+                    SText("Choose an option", Modifier.semantics { heading() }, style = Type.sectionTitle)
+                    SText(
+                        "Pick any part of Sovra from the list to view and control it here.",
+                        tone = TextTone.Secondary,
+                    )
+                }
+            }
         } else {
-            val read = remember(snapshot) { openPage(snapshot) }
-            PageView(store, read, disabled, press, title, onBack = {
-                pressedAt = null
-                store.launch { store.perform { openChatPage(it) } }
-            }, onScroll)
+            PageView(
+                store = store,
+                read = read,
+                disabled = disabled,
+                press = press,
+                opened = title,
+                onBack = {
+                    if (backButton != null) press(backButton) else backToDirectory()
+                },
+                onScroll = onScroll,
+                backLabel = when {
+                    read.chooser != null -> "Close choices"
+                    backButton != null -> backButton.describe()
+                    else -> "Back to everything in Sovra"
+                },
+                onShowOptions = if (twoPane) null else backToDirectory,
+                onStepSlider = stepSlider,
+                isProjects = isProjects,
+                onOpenMeetings = openMeetings,
+                workspacePlugin = workspacePlugin,
+                onOpenWorkspace = onOpenWorkspace,
+                activeFieldTarget = activeFieldTarget,
+                onActiveFieldChange = onActiveFieldChange,
+                tightKeyboard = tightKeyboard,
+            )
+        }
+    }
+
+    if (twoPane) {
+        Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(Space.medium)) {
+            PullToUpdate(onUpdate = { store.pullScreen() }, modifier = Modifier.width(directoryWidth).fillMaxHeight()) {
+                Directory(
+                    snapshot = snapshot,
+                    disabled = disabled,
+                    meetingsSelected = notebook.open,
+                    meetings = openMeetings,
+                    onOpen = openEntry,
+                    tightKeyboard = tightKeyboard,
+                )
+            }
+            Box(Modifier.width(1.dp).fillMaxHeight().background(p.border))
+            Box(Modifier.weight(1f).fillMaxHeight()) {
+                PullToUpdate(onUpdate = { store.pullScreen() }, modifier = Modifier.fillMaxSize()) {
+                    detailPane()
+                }
+            }
+        }
+    } else {
+        if (notebook.open) {
+            Meetings(store.meetings, notebook, connected = !disabled)
+            return
+        }
+        PullToUpdate(onUpdate = { store.pullScreen() }, modifier = Modifier.fillMaxSize()) {
+            if (browsingDirectory || chat || code) {
+                Directory(
+                    snapshot = snapshot,
+                    disabled = disabled,
+                    meetingsSelected = false,
+                    meetings = openMeetings,
+                    onOpen = openEntry,
+                    tightKeyboard = tightKeyboard,
+                )
+            } else {
+                detailPane()
+            }
         }
     }
 }
 
-/** Every part of Sovra, as a list. */
+/** Every part of Sovra, as a list with friendly subtitles and live badges. */
 @Composable
-private fun Directory(snapshot: InspectResult, disabled: Boolean, meetings: () -> Unit, onOpen: (UiElement) -> Unit) {
-    val shortcuts = remember(snapshot) { pages(snapshot).filter { it.label?.trim()?.lowercase() != "chat" } }
+private fun Directory(
+    snapshot: InspectResult,
+    disabled: Boolean,
+    meetingsSelected: Boolean,
+    meetings: () -> Unit,
+    onOpen: (DirectoryEntry) -> Unit,
+    tightKeyboard: Boolean = false,
+) {
+    val entries = remember(snapshot) { directoryEntries(snapshot) }
     LazyColumn(verticalArrangement = Arrangement.spacedBy(Space.small), modifier = Modifier.fillMaxSize()) {
         item {
-            Column(Modifier.padding(horizontal = Space.compact, vertical = Space.small), verticalArrangement = Arrangement.spacedBy(Space.compact)) {
-                SText("Everything in Sovra", Modifier.semantics { heading() }, style = Type.pageTitle)
-                SText("Open any part of Sovra. It shows up here, made for your phone.", tone = TextTone.Secondary)
+            Column(
+                Modifier.padding(horizontal = Space.compact, vertical = if (tightKeyboard) Space.compact else Space.small),
+                verticalArrangement = Arrangement.spacedBy(Space.compact),
+            ) {
+                SText("Everything in Sovra", Modifier.semantics { heading() }, style = if (tightKeyboard) Type.sectionTitle else Type.pageTitle)
+                if (!tightKeyboard) {
+                    SText("Open any part of Sovra. It shows up here, made for your phone.", tone = TextTone.Secondary)
+                }
             }
         }
         item {
-            ListRow("Meetings", "Project notes and board actions", enabled = !disabled, icon = SovraIcons.Calendar, onClick = meetings)
+            ListRow(
+                title = "Meetings",
+                subtitle = if (tightKeyboard) null else "Take project notes and turn actions into board cards.",
+                enabled = !disabled,
+                icon = SovraIcons.Calendar,
+                selected = meetingsSelected,
+                titleMaxLines = Int.MAX_VALUE,
+                subtitleMaxLines = Int.MAX_VALUE,
+                onClick = meetings,
+            )
         }
-        if (shortcuts.isEmpty()) {
+        if (entries.isEmpty()) {
             item {
                 Card(subtle = true) {
                     SText("Open Sovra’s main window on your computer to see more pages here.", tone = TextTone.Secondary)
                 }
             }
         }
-        items(shortcuts, key = { it.target }) { page ->
-            val label = page.label?.trim().orEmpty()
-            ListRow(label, enabled = !disabled, hint = "Open $label", icon = pageIcon(label)) { onOpen(page) }
+        items(entries.filter { it.id.trim().lowercase() != "meetings" }, key = { it.id }) { entry ->
+            ListRow(
+                title = entry.label,
+                subtitle = if (tightKeyboard) null else entry.subtitle,
+                enabled = !disabled,
+                hint = "Open ${entry.label}",
+                icon = pageIcon(entry.id.ifBlank { entry.label }),
+                selected = entry.active && !meetingsSelected,
+                badge = entry.badge,
+                titleMaxLines = Int.MAX_VALUE,
+                subtitleMaxLines = Int.MAX_VALUE,
+            ) { onOpen(entry) }
+        }
+    }
+}
+
+/**
+ * Lays out buttons side-by-side when every full label fits cleanly on one line, and
+ * stacks them full-width when narrow or at large font sizes so words never wrap vertically.
+ */
+@Composable
+private fun AdaptiveButtons(
+    specs: List<Triple<String, ButtonVariant, Pair<Boolean, () -> Unit>>>,
+    modifier: Modifier = Modifier,
+) {
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        val gap = Space.small
+        val horizontalPad = 24.dp // compact SButton horizontal padding (12dp * 2)
+        val count = specs.size.coerceAtLeast(1)
+        val cellPx = with(density) { ((maxWidth - gap * (count - 1)) / count - horizontalPad).toPx() }
+        val fitsRow = cellPx > 0f && specs.all { (label, _, _) ->
+            measurer.measure(AnnotatedString(label), Type.label).size.width <= cellPx
+        }
+        if (fitsRow) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                specs.forEach { (label, variant, state) ->
+                    SButton(label, state.second, Modifier.weight(1f), variant = variant, compact = true, enabled = state.first)
+                }
+            }
+        } else {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(gap)) {
+                specs.forEach { (label, variant, state) ->
+                    SButton(label, state.second, Modifier.fillMaxWidth(), variant = variant, compact = true, enabled = state.first)
+                }
+            }
         }
     }
 }
@@ -187,8 +427,30 @@ internal fun PageView(
     onBack: () -> Unit,
     onScroll: (UiElement, Int) -> Unit,
     backLabel: String = "Back to everything in Sovra",
+    onShowOptions: (() -> Unit)? = null,
+    onStepSlider: (UiElement, String) -> Unit = { element, key ->
+        store.launch {
+            store.perform { client ->
+                when (val focused = pressOnPage(client, element.ref())) {
+                    is Outcome.Ok -> client.act(Intent.Key(key))
+                    is Outcome.Failed -> focused
+                }
+            }
+        }
+    },
+    isProjects: Boolean = false,
+    onOpenMeetings: (() -> Unit)? = null,
+    workspacePlugin: String? = null,
+    onOpenWorkspace: (String) -> Unit = {},
+    activeFieldTarget: String? = null,
+    onActiveFieldChange: ((String?) -> Unit)? = null,
+    tightKeyboard: Boolean = false,
 ) {
     val p = LocalPalette.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
     // A page that does not name itself often starts by repeating the name it was opened by.
     val page = remember(read, opened) {
         val first = read.items.firstOrNull()
@@ -199,31 +461,91 @@ internal fun PageView(
             read
         }
     }
-    var field by remember { mutableStateOf<UiElement?>(null) }
-    var text by remember { mutableStateOf("") }
+    var localFieldTarget by remember { mutableStateOf<String?>(null) }
+    val selectedFieldTarget = if (onActiveFieldChange != null) activeFieldTarget else localFieldTarget
+    val setSelectedFieldTarget: (String?) -> Unit = { next ->
+        if (onActiveFieldChange != null) onActiveFieldChange(next) else localFieldTarget = next
+    }
+    val field = remember(selectedFieldTarget, read) {
+        selectedFieldTarget?.let { target ->
+            read.items.filterIsInstance<PageItem.Field>().firstOrNull { it.element.target == target }?.element
+        }
+    }
     val typing = remember { FocusRequester() }
     // The typing bar takes the keyboard as soon as a box is chosen.
-    LaunchedEffect(field) { if (field != null) runCatching { typing.requestFocus() } }
+    LaunchedEffect(field?.target) { if (field != null) runCatching { typing.requestFocus() } }
     // Another page (or the same page without that box) leaves nothing to type into.
-    LaunchedEffect(read) {
-        val target = field
-        if (target != null && read.items.none { it.key == target.target }) field = null
+    LaunchedEffect(read, selectedFieldTarget) {
+        if (selectedFieldTarget != null && read.items.none { it.key == selectedFieldTarget }) {
+            setSelectedFieldTarget(null)
+        }
     }
 
     val closeChoices: () -> Unit = { store.launch { store.perform { closeChooser(it) } } }
+    val headingText = page.title ?: opened ?: "Sovra"
+    val showProjectsMeetings = (isProjects || (page.title ?: opened)?.trim().equals("Projects", ignoreCase = true)) && onOpenMeetings != null
+    val optionsAction = onShowOptions
 
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.compact)) {
-            // Back first closes an open list of choices, as Escape does on the computer.
-            IconAction(SovraIcons.Back, backLabel, { if (page.chooser != null) closeChoices() else onBack() }, enabled = !disabled)
-            SText(page.title ?: opened ?: "Sovra", Modifier.weight(1f).semantics { heading() }, style = Type.sectionTitle, maxLines = 1)
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(if (tightKeyboard) Space.compact else Space.small)) {
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val optionsLabel = "Options"
+            val optionsWidth = with(density) { measurer.measure(AnnotatedString(optionsLabel), Type.label).size.width.toDp() + 24.dp }
+            val stackOptions = optionsAction != null && maxWidth < Layout.control + optionsWidth + 140.dp
+            val backAction: () -> Unit = { if (page.chooser != null) closeChoices() else onBack() }
+            if (optionsAction != null && stackOptions) {
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.compact)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.compact)) {
+                        IconAction(SovraIcons.Back, backLabel, backAction, enabled = !disabled)
+                        SText(headingText, Modifier.weight(1f).semantics { heading() }, style = Type.sectionTitle)
+                    }
+                    SButton(optionsLabel, optionsAction, Modifier.align(Alignment.End), compact = true, variant = ButtonVariant.Ghost, enabled = !disabled)
+                }
+            } else {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.compact)) {
+                    // Back first closes an open list of choices, as Escape does on the computer.
+                    IconAction(SovraIcons.Back, backLabel, backAction, enabled = !disabled)
+                    SText(headingText, Modifier.weight(1f).semantics { heading() }, style = Type.sectionTitle)
+                    if (optionsAction != null) {
+                        SButton(optionsLabel, optionsAction, compact = true, variant = ButtonVariant.Ghost, enabled = !disabled)
+                    }
+                }
+            }
         }
         val chooser = page.chooser
         if (chooser != null) {
             ChooserView(store, chooser, disabled, press, onCancel = closeChoices, modifier = Modifier.weight(1f))
         } else LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
-            if ((page.title ?: opened) == "Projects") item {
-                ListRow("Project meetings", "Take notes on this phone", enabled = !disabled, icon = SovraIcons.Calendar, onClick = store.meetings::open)
+            if (workspacePlugin != null && !tightKeyboard) {
+                item(key = "workspace-banner") {
+                    Card(Modifier.fillMaxWidth()) {
+                        SText(
+                            "A plugin workspace is open on your computer.",
+                            style = Type.caption,
+                            tone = TextTone.Secondary,
+                        )
+                        SButton(
+                            "Open workspace here",
+                            { onOpenWorkspace(workspacePlugin) },
+                            Modifier.fillMaxWidth(),
+                            variant = ButtonVariant.Primary,
+                            compact = true,
+                            enabled = !disabled,
+                        )
+                    }
+                }
+            }
+            if (showProjectsMeetings && onOpenMeetings != null) {
+                item(key = "project-meetings") {
+                    ListRow(
+                        title = "Project meetings",
+                        subtitle = if (tightKeyboard) null else "Take notes on this phone",
+                        enabled = !disabled,
+                        icon = SovraIcons.Calendar,
+                        titleMaxLines = Int.MAX_VALUE,
+                        subtitleMaxLines = Int.MAX_VALUE,
+                        onClick = onOpenMeetings,
+                    )
+                }
             }
             if (page.items.isEmpty()) {
                 item { SText("Nothing to show on this page yet.", Modifier.padding(Space.small), tone = TextTone.Secondary) }
@@ -234,6 +556,13 @@ internal fun PageView(
                         item.text, Modifier.padding(top = Space.small, start = Space.compact).semantics { heading() }, style = Type.sectionTitle,
                     )
                     is PageItem.Text -> SText(item.text, Modifier.padding(horizontal = Space.compact), tone = TextTone.Secondary)
+                    is PageItem.Alert -> NoticeBanner(Tone.Warning, item.text)
+                    is PageItem.Slider -> SliderRow(
+                        element = item.element,
+                        disabled = disabled,
+                        onDecrease = { onStepSlider(item.element, "left") },
+                        onIncrease = { onStepSlider(item.element, "right") },
+                    )
                     is PageItem.Action -> ControlRow(item.element.describe(), item.element, disabled, onClick = { press(item.element) }) {
                         SIcon(SovraIcons.Chevron, null, tint = p.mutedText, size = 18.dp)
                     }
@@ -256,12 +585,14 @@ internal fun PageView(
                         item.element.describe(), item.element, disabled, subtitle = "Tap to type",
                         onClick = {
                             press(item.element)
-                            text = ""
-                            field = item.element
+                            setSelectedFieldTarget(item.element.target)
                         },
                     ) { SIcon(SovraIcons.Keyboard, null, tint = p.link, size = 20.dp) }
                     is PageItem.Picker -> ControlRow(
-                        item.name, item.element, disabled, subtitle = item.value ?: "Tap to choose",
+                        item.name,
+                        item.element,
+                        disabled,
+                        subtitle = if (item.element.disabled == true) item.value else (item.value ?: "Tap to choose"),
                         modifier = Modifier.semantics { stateDescription = item.value.orEmpty() },
                         onClick = { press(item.element) },
                     ) { SIcon(SovraIcons.Chevron, null, Modifier.rotate(90f), tint = p.link, size = 18.dp) }
@@ -270,45 +601,155 @@ internal fun PageView(
             }
             page.scroll?.let { region ->
                 item {
-                    Row(horizontalArrangement = Arrangement.spacedBy(Space.small)) {
-                        SButton("Back up", { onScroll(region, 5) }, Modifier.weight(1f), compact = true, variant = ButtonVariant.Ghost, enabled = !disabled)
-                        SButton("Show more", { onScroll(region, -5) }, Modifier.weight(1f), compact = true, enabled = !disabled)
-                    }
+                    AdaptiveButtons(
+                        listOf(
+                            Triple("Back up", ButtonVariant.Ghost, !disabled to { onScroll(region, 5) }),
+                            Triple("Show more", ButtonVariant.Secondary, !disabled to { onScroll(region, -5) }),
+                        ),
+                    )
                 }
             }
         }
 
         field?.takeIf { page.chooser == null }?.let { target ->
+            val isPassword = target.role == "PasswordInput"
+            val isMultiline = target.role == "MultilineTextInput"
+            var text by remember(target.target) {
+                mutableStateOf(if (isPassword) "" else store.moreFields[target.target].orEmpty())
+            }
+            val updateText: (String) -> Unit = { next ->
+                text = next
+                if (!isPassword) {
+                    if (next.isEmpty()) store.moreFields.remove(target.target) else store.moreFields[target.target] = next
+                }
+            }
+            val doType: () -> Unit = {
+                val words = text
+                if (words.isNotEmpty()) {
+                    store.launch {
+                        if (store.perform { fillField(it, target.ref(), words) }) updateText("")
+                    }
+                }
+            }
+            val doClear: () -> Unit = {
+                store.launch {
+                    if (store.perform { fillField(it, target.ref(), "") }) updateText("")
+                }
+            }
+            val doSubmit: () -> Unit = {
+                val words = text
+                store.launch {
+                    val ok = store.perform { client ->
+                        if (words.isNotBlank()) {
+                            when (val filled = fillField(client, target.ref(), words)) {
+                                is Outcome.Ok -> client.act(Intent.Key("enter"))
+                                is Outcome.Failed -> filled
+                            }
+                        } else {
+                            client.act(Intent.Key("enter"))
+                        }
+                    }
+                    if (ok && words.isNotBlank()) updateText("")
+                }
+            }
+            val hideKeyboard: () -> Unit = {
+                keyboardController?.hide()
+                focusManager.clearFocus()
+            }
             val shape = RoundedCornerShape(Radius.panel)
             Column(
-                Modifier.fillMaxWidth().clip(shape).background(p.surface).border(1.dp, p.border, shape).padding(Space.small),
-                verticalArrangement = Arrangement.spacedBy(Space.small),
+                Modifier
+                    .fillMaxWidth()
+                    .clip(shape)
+                    .background(p.surface)
+                    .border(1.dp, p.border, shape)
+                    .padding(if (tightKeyboard) Space.compact else Space.small),
+                verticalArrangement = Arrangement.spacedBy(if (tightKeyboard) Space.compact else Space.small),
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    SText("Typing into “${target.describe()}”", Modifier.weight(1f).padding(start = Space.compact), style = Type.caption, tone = TextTone.Secondary, maxLines = 1)
-                    IconAction(SovraIcons.Close, "Stop typing", { field = null }, size = Layout.compactControl)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.compact)) {
+                    SText(
+                        "Typing into “${target.describe()}”",
+                        Modifier.weight(1f).padding(start = Space.compact),
+                        style = Type.caption,
+                        tone = TextTone.Secondary,
+                    )
+                    IconAction(SovraIcons.Keyboard, "Hide keyboard", hideKeyboard, size = Layout.control)
+                    IconAction(SovraIcons.Close, "Stop typing", { setSelectedFieldTarget(null) }, size = Layout.control)
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(Space.small), verticalAlignment = Alignment.CenterVertically) {
-                    val box = RoundedCornerShape(Radius.button)
-                    Box(
-                        Modifier.weight(1f).heightIn(min = Layout.control).clip(box).background(p.canvas).border(1.dp, p.controlBorder, box).padding(horizontal = 12.dp),
-                        contentAlignment = Alignment.CenterStart,
-                    ) {
-                        if (text.isEmpty()) SText("Write here", tone = TextTone.Muted, maxLines = 1)
-                        BasicTextField(
-                            text, { text = it },
-                            Modifier.fillMaxWidth().focusRequester(typing).semantics { contentDescription = "Text for ${target.describe()} on your computer" },
-                            singleLine = true, textStyle = Type.body.copy(color = p.text), cursorBrush = SolidColor(p.ring),
-                        )
-                    }
-                    SButton("Type", {
-                        val words = text
-                        store.launch { if (store.perform { typeInto(it, target, words) }) text = "" }
-                    }, variant = ButtonVariant.Primary, enabled = !disabled && text.isNotEmpty())
+                val box = RoundedCornerShape(Radius.button)
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = Layout.control)
+                        .clip(box)
+                        .background(p.canvas)
+                        .border(1.dp, p.controlBorder, box)
+                        .padding(horizontal = 12.dp, vertical = if (isMultiline) Space.small else 0.dp),
+                    contentAlignment = if (isMultiline) Alignment.TopStart else Alignment.CenterStart,
+                ) {
+                    if (text.isEmpty()) SText("Write here", tone = TextTone.Muted)
+                    BasicTextField(
+                        value = text,
+                        onValueChange = updateText,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .focusRequester(typing)
+                            .semantics { contentDescription = "Text for ${target.describe()} on your computer" },
+                        singleLine = !isMultiline,
+                        maxLines = if (isMultiline) 5 else 1,
+                        visualTransformation = if (isPassword) PasswordVisualTransformation() else VisualTransformation.None,
+                        keyboardOptions = KeyboardOptions(
+                            autoCorrectEnabled = !isPassword,
+                            keyboardType = if (isPassword) KeyboardType.Password else KeyboardType.Text,
+                            imeAction = if (isMultiline) ImeAction.Default else ImeAction.Done,
+                        ),
+                        keyboardActions = KeyboardActions(onDone = { if (!disabled) doSubmit() }),
+                        textStyle = Type.body.copy(color = p.text),
+                        cursorBrush = SolidColor(p.ring),
+                    )
                 }
-                SButton("Press Enter", { store.launch { store.act(Intent.Key("enter")) } }, Modifier.fillMaxWidth(), compact = true, variant = ButtonVariant.Ghost, enabled = !disabled)
+                AdaptiveButtons(
+                    listOf(
+                        Triple("Type", ButtonVariant.Secondary, (!disabled && text.isNotEmpty()) to doType),
+                        Triple("Clear", ButtonVariant.Ghost, (!disabled) to doClear),
+                        Triple(if (text.isNotBlank()) "Submit" else "Enter", ButtonVariant.Primary, (!disabled) to doSubmit),
+                    ),
+                )
             }
         }
+    }
+}
+
+/** A slider control adjusted via 44 dp decrement/increment buttons (click + arrow keys). */
+@Composable
+private fun SliderRow(
+    element: UiElement,
+    disabled: Boolean,
+    onDecrease: () -> Unit,
+    onIncrease: () -> Unit,
+) {
+    val p = LocalPalette.current
+    val shape = RoundedCornerShape(Radius.card)
+    val off = element.disabled == true
+    val title = tidyLabel(element.describe())
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = Layout.control + 8.dp)
+            .clip(shape)
+            .background(p.surface)
+            .border(1.dp, p.border, shape)
+            .alpha(if (off) 0.5f else 1f)
+            .padding(start = Space.medium, end = Space.small, top = Space.small, bottom = Space.small),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Space.compact),
+    ) {
+        Column(Modifier.weight(1f)) {
+            SText(title, style = Type.label)
+            if (off) SText("Not available right now", style = Type.caption, tone = TextTone.Muted)
+        }
+        IconAction(SovraIcons.Minus, "Decrease $title", onDecrease, enabled = !disabled && !off, background = p.hover, tint = p.text, size = Layout.control)
+        IconAction(SovraIcons.Add, "Increase $title", onIncrease, enabled = !disabled && !off, background = p.hover, tint = p.text, size = Layout.control)
     }
 }
 
@@ -327,7 +768,7 @@ private fun ControlRow(
     val p = LocalPalette.current
     val shape = RoundedCornerShape(Radius.card)
     val off = element.disabled == true
-    val title = tidyLabel(title)
+    val label = tidyLabel(title)
     Row(
         modifier
             .fillMaxWidth()
@@ -336,14 +777,18 @@ private fun ControlRow(
             .background(if (selected) p.selection else p.surface)
             .border(1.dp, if (selected) p.ring else p.border, shape)
             .alpha(if (off) 0.5f else 1f)
-            .clickable(enabled = !disabled && !off, role = Role.Button, onClickLabel = title, onClick = onClick)
+            .clickable(enabled = !disabled && !off, role = Role.Button, onClickLabel = label, onClick = onClick)
             .padding(horizontal = Space.medium, vertical = Space.small),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Column(Modifier.weight(1f)) {
-            SText(title, style = Type.label, maxLines = 3)
-            val note = if (off) "Not available right now" else subtitle
+            SText(label, style = Type.label)
+            val note = when {
+                off && !subtitle.isNullOrBlank() -> "$subtitle · Not available right now"
+                off -> "Not available right now"
+                else -> subtitle
+            }
             note?.let { SText(it, style = Type.caption, tone = TextTone.Muted) }
         }
         trailing()
@@ -400,11 +845,15 @@ private fun ChooserView(
                 ) { if (option.chosen) SIcon(SovraIcons.Check, null, tint = p.link, size = 20.dp) }
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(Space.small)) {
-            SButton("Cancel", onCancel, Modifier.weight(1f), variant = ButtonVariant.Ghost, enabled = !disabled)
-            if (chooser.options.isEmpty()) {
-                SButton("Choose", submit, Modifier.weight(1f), variant = ButtonVariant.Primary, enabled = !disabled && words.isNotBlank())
-            }
+        if (chooser.options.isEmpty()) {
+            AdaptiveButtons(
+                listOf(
+                    Triple("Cancel", ButtonVariant.Ghost, !disabled to onCancel),
+                    Triple("Choose", ButtonVariant.Primary, (!disabled && words.isNotBlank()) to submit),
+                ),
+            )
+        } else {
+            SButton("Cancel", onCancel, Modifier.fillMaxWidth(), variant = ButtonVariant.Ghost, enabled = !disabled)
         }
     }
 }
