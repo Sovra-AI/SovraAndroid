@@ -8,6 +8,8 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ## [Unreleased]
 
+- PR agents remove disposable files and preserve reusable build caches.
+
 - Install PR skills for Antigravity, OpenCode, Codex, Claude Code and Grok.
 
 - The create-pr skill records and verifies the harness dependency before handoff.
