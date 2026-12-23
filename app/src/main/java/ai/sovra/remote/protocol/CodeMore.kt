@@ -24,15 +24,19 @@ const val CHANGE_BRANCH = "Change branch…"
 /** The Code model's default, as the computer now says it (an older one says `Use the chat model`). */
 const val SAME_AS_CHAT = "Same as chat"
 const val CHECK_AGAIN = "Check again: refresh what is saved and the branch"
-const val ARCHIVE_AGENT = "Archive this agent"
-const val MORE_ARCHIVE = "Put this agent away"
-const val ARCHIVE_KEEPS = "It leaves the list of agents. Its conversation and its work are kept, and it stays under Archived."
+const val ARCHIVE_SESSION = "Archive this session"
+private const val LEGACY_ARCHIVE = "Archive this agent"
+const val MORE_ARCHIVE = "Put this session away"
+const val ARCHIVE_KEEPS = "It leaves the list of sessions. Its conversation and its work are kept, and it stays under Archived."
 const val STYLE_MEANING = "A ready-made way of working the helper offers, such as Build (makes changes) or Plan (only plans)."
 /** Under Advanced while it is closed, so nothing seems missing. */
 const val ADVANCED_HINT = "Helper style, language, instructions, show thinking, copy draft and branches."
 
 /** What the sheet says itself, so the computer's copy of it is not shown twice. */
-private val SAID_BY_SHEET = setOf(STYLE_MEANING, ADVANCED_HINT, ARCHIVE_KEEPS, MORE_ARCHIVE)
+private val SAID_BY_SHEET = setOf(
+    STYLE_MEANING, ADVANCED_HINT, ARCHIVE_KEEPS, MORE_ARCHIVE,
+    "Put this agent away", "It leaves the list of agents. Its conversation and its work are kept, and it stays under Archived.",
+)
 
 /** The computer's older names for the same rows: the phone shows the shared words. */
 private val SETTING_WORDS = mapOf(
@@ -220,7 +224,7 @@ fun codeMore(snapshot: InspectResult, frame: UiElement, mode: String? = codeScre
                     element.role == "Button" && element.checked != null && advancedButton(label) -> add(MoreGroup.Advanced, MoreItem.Toggle(element, element.checked))
                     label == "Rename" -> rename = element
                     label == "Save name" || (label == "Cancel" && renaming.isNotEmpty()) -> renaming += MoreItem.Button(element, label)
-                    label == "Archive" || label == ARCHIVE_AGENT -> archive = element
+                    label == "Archive" || label == ARCHIVE_SESSION || label == LEGACY_ARCHIVE -> archive = element
                     // Choosing in the Model row opens the same list.
                     label == CHANGE_CODE_MODEL -> Unit
                     label == MORE_ADVANCED -> advancedToggle = element

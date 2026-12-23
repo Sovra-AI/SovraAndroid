@@ -81,7 +81,7 @@ class ProjectGit {
         val problem = when (result) {
             is Outcome.Ok -> null
             is Outcome.Failed -> result.message
-            null -> "Check the agent’s conversation to see if the checklist arrived."
+            null -> "Check the session to see if the checklist arrived."
         }
         current.compareAndSet(checking, checking.copy(waiting = false, problem = problem))
     }

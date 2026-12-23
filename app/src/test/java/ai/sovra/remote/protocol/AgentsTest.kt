@@ -24,6 +24,7 @@ import ai.sovra.remote.ui.ago
 import ai.sovra.remote.ui.chosenHelper
 import ai.sovra.remote.ui.offersOwnCopy
 import ai.sovra.remote.ui.agentsSummary
+import ai.sovra.remote.ui.sessionCount
 import ai.sovra.remote.ui.openAgentLine
 import ai.sovra.remote.ui.changingNowLine
 import ai.sovra.remote.ui.changingNowSpoken
@@ -385,15 +386,15 @@ class AgentsTest {
         assertFalse(offersOwnCopy(null))
         // The note names the project, and says what a busy one means for the new agent.
         assertEquals(
-            "shop can’t give agents their own copy yet. Start an agent in it from your computer, and Sovra will offer to set that up.",
+            "shop can’t give sessions their own copy yet. Start a session in it from your computer, and Sovra will offer to set that up.",
             noCopyNote("shop", busy = false),
         )
         assertEquals(
-            "shop can’t give agents their own copy yet. Start an agent in it from your computer, and Sovra will offer to set that up." +
-                " Another agent is working there now, so this one will work in the same folder.",
+            "shop can’t give sessions their own copy yet. Start a session in it from your computer, and Sovra will offer to set that up." +
+                " Another session is running there now, so this one will work in the same folder.",
             noCopyNote("shop", busy = true),
         )
-        assertTrue(noCopyNote(" ", busy = false).startsWith("This project can’t give agents their own copy yet."))
+        assertTrue(noCopyNote(" ", busy = false).startsWith("This project can’t give sessions their own copy yet."))
         // The switch says what the computer's own switch says.
         assertEquals("Give it its own copy of the project", OWN_COPY)
     }
@@ -415,13 +416,13 @@ class AgentsTest {
         assertEquals("This is shortened. The whole step can be read in Sovra on your computer once its window is open.", shortenedStepNote(canOpen = false))
         // Open stays on the card while the window is closed, and says why it waits.
         assertEquals("Not available. Sovra’s window is closed on your computer", OPEN_NEEDS_WINDOW)
-        assertEquals("Looking at your agents…", LOOKING_AT_AGENTS)
+        assertEquals("Looking at your sessions…", LOOKING_AT_AGENTS)
         assertEquals("Got it", GOT_IT)
         assertEquals("Not ready yet", NOT_READY_YET)
-        // Stop names the agent by its number; one from a computer that sends none is "this agent".
+        // Stop names the agent by its number; one from a computer that sends none is "this session".
         val numbered = board.agents.first().copy(number = 3)
-        assertEquals("Stop agent 3?", stopQuestion(numbered))
-        assertEquals("Stop this agent?", stopQuestion(numbered.copy(number = null)))
+        assertEquals("Stop session 3?", stopQuestion(numbered))
+        assertEquals("Stop this session?", stopQuestion(numbered.copy(number = null)))
     }
 
     @Test
@@ -604,9 +605,12 @@ class AgentsTest {
             ),
             groupAgents(board.agents).map { (group, agents) -> group to agents.map { it.id } },
         )
+        assertEquals("0 sessions", sessionCount(0))
+        assertEquals("1 session", sessionCount(1))
+        assertEquals("2 sessions", sessionCount(2))
         assertEquals("2 need you · 1 working", agentsSummary(board))
         assertEquals("1 needs you", agentsSummary(board.copy(needsYou = 1, working = 0)))
-        assertEquals("No agents yet", agentsSummary(board.copy(needsYou = 0, working = 0, total = 0)))
+        assertEquals("No sessions yet", agentsSummary(board.copy(needsYou = 0, working = 0, total = 0)))
     }
 
     private fun read(card: String) =
@@ -745,18 +749,18 @@ class AgentsTest {
 
     @Test
     fun namesTheAgentWhoseConversationIsOpen() {
-        assertEquals("Agent 3 · Search box · Sovra · Goal: Let people find things in the shop", openAgentLine(board, "search"))
-        assertEquals("Agent 1 · Fix the login page · Claude", openAgentLine(board, "login"))
+        assertEquals("Session 3 · Search box · Sovra · Goal: Let people find things in the shop", openAgentLine(board, "search"))
+        assertEquals("Session 1 · Fix the login page · Claude", openAgentLine(board, "login"))
         val long = board.copy(agents = board.agents.map { it.copy(feature = it.feature?.copy(goal = "Let people find anything in the whole shop by typing a few words")) })
-        assertEquals("Agent 3 · Search box · Sovra · Goal: Let people find anything in the whole…", openAgentLine(long, "search"))
+        assertEquals("Session 3 · Search box · Sovra · Goal: Let people find anything in the whole…", openAgentLine(long, "search"))
         assertEquals("abc", shortened(" abc ", 5))
         assertEquals("abcde…", shortened("abcdefgh", 5))
         val unnumbered = board.copy(agents = board.agents.map { it.copy(number = null, helper = "", feature = null) })
-        assertEquals("Agent · Search box", openAgentLine(unnumbered, "search"))
+        assertEquals("Session · Search box", openAgentLine(unnumbered, "search"))
         assertNull(openAgentLine(board, "someone else"))
         assertNull(openAgentLine(board, null))
         assertNull(openAgentLine(null, "search"))
-        assertEquals("Agent 3, Search box", spoken(card("search")))
+        assertEquals("Session 3, Search box", spoken(card("search")))
     }
 
     /**
@@ -786,11 +790,11 @@ class AgentsTest {
         assertNull(startBlocker(connected = true, projects = 1, placed = true, words = "Add a search box"))
         assertEquals("Your computer is not connected right now. Start works again when it is.", startBlocker(false, 1, true, "Add"))
         assertEquals(
-            "No project is open on your computer yet. Tap “Choose a folder…” to pick where the agent should work.",
+            "No project is open on your computer yet. Tap “Choose a folder…” to pick where to work.",
             startBlocker(true, 0, false, "Add"),
         )
         assertEquals("Choose a project above first.", startBlocker(true, 2, false, "Add"))
-        assertEquals("Write what the agent should do first.", startBlocker(true, 1, true, "  "))
+        assertEquals("Write what you want done first.", startBlocker(true, 1, true, "  "))
     }
 
     @Test
@@ -816,6 +820,7 @@ class AgentsTest {
         assertTrue(namesTask("Fix the login page", "# Fix the `login` page\nmore"))
         // Long tasks are cut at a word and end with "…".
         assertTrue(namesTask("Add a search box to the shop page that finds things…", "Add a search box to the shop page that finds things, by name and by price"))
+        assertTrue(namesTask("New session", "###"))
         assertTrue(namesTask("New agent", "###"))
         assertFalse(namesTask("Fix login", "Add search"))
         assertFalse(namesTask("…", "Add search"))

@@ -24,7 +24,7 @@ flowchart LR
 | Shared Rust crate | Iroh endpoint with the phone key; dial a pinned desktop key; one JSON message per bidirectional stream; size limits and transport deadlines | Make protocol decisions, retry, or persist anything |
 | `protocol/` | Wire types, strict ticket parsing, Hello/session/sequence, revision-guarded mutations, and the readers for Sovra's screens | Touch Android, storage, or the network directly (takes a `PhoneTransport`) |
 | `notify/` | Which of the computer's notifications to show, update or remove (`Plan.kt`, pure), Android's notification shade, and the opt-in service that stays connected | Read the connection itself, or put details on a locked screen |
-| `data/` | Lifecycle (on screen, or kept by the service), the agents and bell reads (`AgentCenter`), 1–30 s backoff, error → recovery mapping, persistence, the native transport | Parse desktop messages to decide behavior (codes only) |
+| `data/` | Lifecycle (on screen, or kept by the service), the session list and bell reads (`AgentCenter`), 1–30 s backoff, error → recovery mapping, persistence, the native transport | Parse desktop messages to decide behavior (codes only) |
 | `ui/` | Compose rendering and input | Hold protocol state |
 
 The transport is one Rust crate for both apps: SovraiOS's `modules/sovra-remote/rust`.
@@ -89,7 +89,7 @@ single-computer records and writes all pairings plus the active key together.
 Settings and the computer menu select by desktop public key. A switch creates a new store and
 view, stops polling the old computer and prevents late requests from obtaining
 the new client. Chat and Code text drafts stay in memory by device and session.
-Switching keeps unsent agent messages and new task text in memory for that
+Switching keeps unsent session messages and new task text in memory for that
 computer. Project choices, pending requests and confirmations stay behind.
 Disconnect removes only the selected record and leaves the choice of another
 computer to the person.
@@ -154,7 +154,7 @@ pairing screen offers to scan a fresh code.
 
 ### Sovra's window is closed on the computer
 
-Sovra goes on running after its window is closed, and so do its agents. A look at the window is
+Sovra goes on running after its window is closed, and so do its sessions. A look at the window is
 then refused with `disabled`, the code that also means phone access was switched off. The phone
 tells the two apart in `onlyWindowClosed` (`data/AgentCenter.kt`, pure):
 
@@ -162,17 +162,17 @@ tells the two apart in `onlyWindowClosed` (`data/AgentCenter.kt`, pure):
 - An older computer does not. A `disabled` without the detail may be about that one request only
   (it passed its deadline, or phone control was switched off and on), so `RemoteStore.refresh` first
   asks for the screen once more on a new session; a screen that answers is the normal connected
-  path. Refused again, its agents are read once: they answer only while access is on. If
+  path. Refused again, its sessions are read once: they answer only while access is on. If
   they answer, the window is closed, and later refused looks keep the session too
   (`RemoteClient.sawWindowClosed`), so the phone does not connect afresh for every look. If they do
   not, the **Phone control is off** page shows as before.
   While the window is already known to be closed the second look is skipped.
 
-The phase is then `WindowClosed`, not `Disabled`. Agents, the bell, Allow, Don't allow, answers,
-messages, Stop and New agent work as when connected. Chat, Code, Chats, Skills and More show one
-line in place of the page: "Sovra’s window is closed on your computer. Your agents are still
-running.", what still works, the agents' counts and a **See your agents** button. **Open** stays
-on the agent cards but is unavailable, because it shows the agent in that window; a screen reader
+The phase is then `WindowClosed`, not `Disabled`. Sessions, the bell, Allow, Don't allow, answers,
+messages, Stop and New session work as when connected. Chat, Code, Chats, Skills and More show one
+line in place of the page: "Sovra’s window is closed on your computer. Your sessions are still
+running.", what still works, the session counts and a **See your sessions** button. **Open** stays
+on the session cards but is unavailable, because it shows the session in that window; a screen reader
 is told "Not available. Sovra’s window is closed on your computer" (`OPEN_NEEDS_WINDOW`). The
 status dot is the neutral colour, not the warning one. The phone keeps looking, every
 `closedLookMs` (the refresh interval, and 5 s at least), so the pages come back by themselves
@@ -183,17 +183,17 @@ while only the notifications are read in the background. A notification read tha
 (the network drops for a moment) shows as unreachable, and the read that works afterwards goes
 back to `WindowClosed`, never to `Connected`: the store remembers that the last answered look
 found the window closed (`windowWasClosed`) until a look works, or access is switched off, the
-phone is forgotten or an update is needed. Agents and the bell are drawn from one
-place in `RemoteScreen` whatever the window does. So a New agent form, a folder being chosen or an
+phone is forgotten or an update is needed. Sessions and the bell are drawn from one
+place in `RemoteScreen` whatever the window does. So a New session form, a folder being chosen or an
 answer being picked stays open when the person comes back, and when the window opens or closes.
 `WindowClosedStoreTest` drives `RemoteStore` against the in-memory desktop for each of these.
 
-The agents page never covers the connection page. `RemoteState.connectionHasThePage`
+The Sessions page never covers the connection page. `RemoteState.connectionHasThePage`
 (`data/ConnectionStatus.kt`, pure) is the one rule for "nothing to show, or a problem only the
-person can fix". While it holds, `RemoteScreen` closes `Over.Agents`, leaves the **Agents** button
-and the bell off the top bar (`offersAgents`, `offersBell`) and remembers that Agents was open or
-asked for by a tapped notification (`agentsWanted`). When the computer is back, Agents opens
-again as it was, New agent included (a `SaveableStateHolder` keeps the page's own state
+person can fix". While it holds, `RemoteScreen` closes `Over.Agents`, leaves the **Sessions** button
+and the bell off the top bar (`offersAgents`, `offersBell`) and remembers that Sessions was open or
+asked for by a tapped notification (`agentsWanted`). When the computer is back, Sessions opens
+again as it was, New session included (a `SaveableStateHolder` keeps the page's own state
 meanwhile). That memory is plain view state, not saved with the screen, and any later choice
 (the bell, a tab, Back, another notification) ends it. While only reconnecting, with the last
 view still shown, the page stays and `agentsAwayNote` says why its buttons wait, after the same
@@ -204,13 +204,13 @@ reading the notification list after the app is left, also in `WindowClosed` (`ke
 
 **Code → More → Who does the coding** shows the ready helpers advertised by the
 paired computer. The phone omits ambiguous names, checks availability again and
-verifies that the same agent and helper row are still open. The single `set_helper`
-request names the agent and helper by id (`antigravity` for Google, `sovra` for
+verifies that the same session and helper row are still open. The single `set_helper`
+request names the session and helper by id (`antigravity` for Google, `sovra` for
 the built-in helper). It never sends text or Enter to the computer. On older
 computers that lack this operation, choose the helper on the desktop. The desktop runs
 [Google’s Antigravity CLI](https://antigravity.google/docs/cli/acp/) with `agy acp`.
 
-In New agent, `helpers_to_set_up` is only shown, under "Not ready yet": a row that cannot be
+In New session, `helpers_to_set_up` is only shown, under "Not ready yet": a row that cannot be
 read, has no id or names a helper that is ready is left out by itself (`parseAgents`). A row
 without a state or with no label is kept and shown with the app's own words ("Needs sign-in",
 "Not on this computer", "Not ready yet"). The helper picked is kept by its id, never its name
@@ -218,11 +218,11 @@ without a state or with no label is kept and shown with the app's own words ("Ne
 next read (`settleDrafts`), not only left out of the start. With one ready helper and others not
 ready, a "Helper <name>" line says who does the work.
 
-An agent's `feature` (`{id, goal}`) and `changing_now` are optional (Sovra 0.49.0 and later).
+A session's `feature` (`{id, goal}`) and `changing_now` are optional (Sovra 0.49.0 and later).
 `parseAgents` drops either one alone when it cannot be read, never the card. `changing_now` is a
 count from the computer; a list of paths is read too, so names show once a computer sends them.
 `agentSections` (pure) lays out the page: one part per goal (`feature.id`) in the computer's order,
-those with state `needs_you` first inside it, then the other agents in the usual groups. With no
+those with state `needs_you` first inside it, then the other sessions in the usual groups. With no
 goal the parts are exactly `groupAgents`. A card on the grouped page does not repeat its goal.
 Where no heading shows it, the words come from `ui/AgentWords.kt`: "On the goal: …" on the
 needs-you card and the bell (`goalOf`), " · Goal: …" in `openAgentLine`, shortened by
@@ -245,32 +245,37 @@ The Code approval card mirrors the computer’s visible choices. **Show details*
 **Fewer choices** reveal or hide the additional permissions and the option to suggest a
 different step. Each control uses the button from the inspection. Opening it sends no
 answer. A computer without those toggles may already show all choices. The separate
-**Agents** list still offers one-time approval or refusal only.
+**Sessions** list still offers one-time approval or refusal only.
 
-### Switching projects on Agents
+### Switching projects on Sessions
+
+A session is a coding conversation with a helper. Each card represents one session.
+The wire still calls the list `agents` and each action `agent`. Code recognizes both
+current and older desktop labels for the overview, new session, goal choice, search
+and archive controls. The phone uses **Sessions** in either case.
 
 **All projects** opens the list of projects returned by the computer. Choosing a folder filters
-the current page of agents locally, before grouping by goal. The optional `project_folder`
-matches `projects[].folder` exactly, including when the agent works in its own `worktree`.
-Code also uses this list when its Projects panel separates projects from agent conversations.
+the current page of sessions locally, before grouping by goal. The optional `project_folder`
+matches `projects[].folder` exactly, including when the session works in its own `worktree`.
+Code also uses this list when its Projects panel separates projects from coding sessions.
 **New project** opens the folder browser or returns to the Start page when a request is waiting.
 Older computers only send a name. When two projects share it, their unassigned cards remain
-under **All projects**. **See all** shows waiting agents elsewhere, and opening a notification
+under **All projects**. **See all** shows waiting sessions elsewhere, and opening a notification
 reveals the target. A fresh form suggests the active project. A draft keeps its own project.
 If a newly opened folder has yet to appear on the list, choose a project explicitly or wait
 for it to arrive. The app never falls back to a different folder in that case.
 
-Tap an agent’s folder row for its project and worktree paths when the computer provides them.
+Tap a session’s folder row for its project and worktree paths when the computer provides them.
 **Code → More** also reads the computer’s location note above its settings and keeps the
 branch, goal, worktree and nested folder together. The location scrolls with the sheet so
 long paths leave room for **Rename** and **Close**. An older computer can send a plain path.
 **Bring into project** opens a confirmation with the destination and the branch when known.
-**Cancel** sends nothing. **Bring in changes** sends one `bring_in` request for that agent.
+**Cancel** sends nothing. **Bring in changes** sends one `bring_in` request for that session.
 
 ### Reviewing Git changes from a phone
 
-**Agents → Git** needs a single open project and a desktop that advertises
-`git_available`. It reads progress from the existing agent poll, including when the
+**Sessions → Git** needs a single open project and a desktop that advertises
+`git_available`. It reads progress from the existing `agents` poll, including when the
 computer’s window is closed. The desktop shares a single latest `git` snapshot.
 `data/ProjectGit.kt` matches both the exact project folder and a fresh request ID
 before displaying a result. Only a ready review can authorize a change. A confirmation
@@ -282,7 +287,7 @@ computer before trying again. No write is replayed.
 Checklists stay in memory per project and source branch and are cleared when leaving
 the computer. A nonempty checklist requires acknowledgement in the confirmation
 dialog. The optional request to an idle helper on that exact project and branch
-uses a normal agent message and asks only for a check and report. Sending it retires
+uses a normal `agent` message and asks only for a check and report. Sending it retires
 the preview, so the user must review again before merging. Git never runs checklist
 text as commands.
 
@@ -299,11 +304,11 @@ computer's message and **Try again**. An older computer and a refused folder bot
 `invalid_request`; before any folder was shown it is taken for an older computer.
 
 A new project is a name inside the folder shown, checked on the phone by the computer's rules
-(`folderNameProblem`). **New project** → **New project here** makes it on confirmation (`open_project`); for a new agent the
-computer makes it when the agent starts. **Give it its own copy of the project** is offered only for a repository.
+(`folderNameProblem`). **New project** → **New project here** makes it on confirmation (`open_project`); for a new session the
+computer makes it when the session starts. **Give it its own copy of the project** is offered only for a repository.
 For a listed project the computer may say `can_copy`: when it is false the switch is replaced by
-a line that names the project, says it cannot give agents their own copy yet and that starting
-one from the computer offers to set that up, and adds that the agent will work in the same
+a line that names the project, says it cannot give sessions their own copy yet and that starting
+one from the computer offers to set that up, and adds that the session will work in the same
 folder when another one is busy there (`noCopyNote`). A computer that does not say is offered
 the switch as before. A project row without a name or `busy` is still read.
 
@@ -311,27 +316,27 @@ Helpers the computer lists in `helpers_to_set_up` show under the ones that can b
 with the computer's label and "Set this up on your computer first." They are never a choice, and
 a helper kept with the form that is no longer ready is not sent (`chosenHelper`).
 
-A failed agent request (`RemoteStore.agent`) shows its notice at once when the failure is about
+A failed `agent` request (`RemoteStore.agent`) shows its notice at once when the failure is about
 the request ("That was already answered."). When it reads like a connection phase (busy, phone
 control off, unreachable), the computer is looked at first: the notice shows if the phone is
 still connected or the window is closed afterwards, so a "busy" refusal is never silent, and
 not when the connection page now says what is wrong. Either way the computer is read again,
 by the look that is already running if there is one (`lookOnce`), never a second beside it.
 
-### What is kept on the Agents page
+### What is kept on the Sessions page
 
 `data/AgentDrafts.kt` (pure) holds what the person wrote or sent that the computer has not
-answered for: the New agent form with every choice, starts the computer accepted, starts it
+answered for: the New session form with every choice, starts the computer accepted, starts it
 then could not finish, half-written messages and the "Sent" line of a card. `AgentCenter`
-owns it beside the board, so it outlives the Agents page, and clears it for another
+owns it beside the board, so it outlives the Sessions page, and clears it for another
 computer. It is in memory only: closing the app drops it.
 
-`settleDrafts` runs after every read. A new agent answers the oldest waiting start whose task
+`settleDrafts` runs after every read. A new session answers the oldest waiting start whose task
 it is named after (`namesTask` follows the desktop's `title_for`); the `agent-start` notice
 goes to the start whose task it names. A failed start stays until **Try again** or
-**Dismiss**. A "Sent" line for a working or waiting agent stays until the agent stops or its
+**Dismiss**. A "Sent" line for a working or waiting session stays until the session stops or its
 `steps` count starts again, which is its next turn; `last_words` changes between steps and
-says nothing about that. For any other agent it stays until `last_words` changes.
+says nothing about that. For any other session it stays until `last_words` changes.
 
 ### Notifications and staying connected
 
@@ -346,7 +351,7 @@ notification per key, new news once (what was shown is saved, so a restart does 
 it), nothing for an item already on screen, and removal once the item is read or gone.
 
 `waitingForYou` (the same file) picks what `NeedsYouCard` shows above the tabs: unread,
-important, not put aside, and not an agent that has moved on since. Putting one aside is kept
+important, not put aside, and not a session that has moved on since. Putting one aside is kept
 in the same saved record as what was shown, and newer news about it counts again. This
 needs no permission.
 
@@ -434,7 +439,7 @@ the harness into `app/src/sharedTest/resources/fixtures/code/`.
 - A narrow Sovra window shows one of the projects, the files, the open file and the
   conversation at a time. The phone brings forward the part it is showing
   (`showCodeConversation`, `showCodeFiles`, `showCodeProjects`). They also come back from the
-  computer's **All agents** and **New agent** pages, and leave a projects list that only
+  computer's **All sessions** and **New session** pages, and leave a projects list that only
   stands beside the conversation open.
 - The project's settings scroll above the conversation, and Sovra reports each as tall as
   its content, so on paper they overlap and positions cannot say which is which.

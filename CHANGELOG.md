@@ -8,6 +8,10 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ## [Unreleased]
 
+- **Sessions** lists coding conversations. **New session** starts one with your chosen helper.
+  The same names appear in project counts, Git, notifications and TalkBack. The phone can
+  still open a conversation on computers that use the older names.
+
 ## [0.23.0] - 2026-12-22
 
 - Android tests now check that starting an agent in a new folder shows only that folder’s agents and that a failed start restores the original request for retry.

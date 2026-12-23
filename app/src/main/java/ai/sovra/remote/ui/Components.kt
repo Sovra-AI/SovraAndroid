@@ -140,7 +140,7 @@ fun SButton(
     compact: Boolean = false,
     enabled: Boolean = true,
     hint: String? = null,
-    /** Read aloud instead of the label, for a button that must say what it acts on ("Allow, Agent 2, Fix login"). */
+    /** Read aloud instead of the label, for a button that must say what it acts on ("Allow, Session 2, Fix login"). */
     says: String? = null,
     /** Why it cannot be used, read aloud with it while it is unavailable: a grey button alone gives no reason. */
     whyNot: String? = null,

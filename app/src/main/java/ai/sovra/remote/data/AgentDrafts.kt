@@ -138,7 +138,8 @@ fun sentKept(note: SentNote, agent: AgentCard): SentNote? = when {
 /** The computer's one notification for an agent that could not start; each failure replaces the last. */
 private const val START_FAILED = "agent-start"
 private const val COULD_NOT_START = " couldn’t start"
-private const val UNNAMED = "New agent"
+// Older desktops can still return their original default title.
+private val UNNAMED = setOf("New session", "New agent")
 
 /** Tells one failed start from the next. Null when the computer's list holds none. */
 fun startMark(inbox: DesktopInbox?): String? =
@@ -154,7 +155,7 @@ fun namesTask(title: String, text: String): Boolean {
         .map { it.trim().trimStart('#', '*', '-', '>', ' ') }
         .firstOrNull { it.isNotEmpty() }
         ?.replace("*", "")?.replace("`", "")?.trim()
-        ?.ifEmpty { null } ?: UNNAMED
+        ?.ifEmpty { null } ?: return title.trim() in UNNAMED
     val named = title.trim().removeSuffix("…").trimEnd()
     return named.isNotEmpty() && line.startsWith(named)
 }

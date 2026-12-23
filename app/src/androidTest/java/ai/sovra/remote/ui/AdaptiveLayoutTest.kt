@@ -201,7 +201,7 @@ class AdaptiveLayoutTest {
                 compose.onNodeWithText("Advanced").performScrollTo().performClick()
                 compose.waitUntil(15_000) { compose.onAllNodesWithText("Helper style").fetchSemanticsNodes().isNotEmpty() }
                 compose.onNodeWithText("Helper style").performScrollTo().assertIsDisplayed()
-                compose.onNodeWithText("Archive this agent").performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(Layout.control)
+                compose.onNodeWithText("Archive this session").performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(Layout.control)
             } finally {
                 compose.runOnUiThread { store.stopLive() }
                 base.getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear().commit()

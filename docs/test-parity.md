@@ -96,20 +96,20 @@ reused permission button after a stale response. `NeedsYouTest` opens and closes
 **More choices** and checks that only the final refusal answers the request.
 
 `AgentsTest` checks that Antigravity is available only when the desktop lists it as
-ready. It also checks that a changed agent or an older desktop prevents the switch
-without typing anything. `NeedsYouTest` starts an agent by helper id and switches helpers
-in **Code → More** using a single `set_helper` request for the open agent.
+ready. It also checks that a changed session or an older desktop prevents the switch
+without typing anything. `NeedsYouTest` starts a session by helper id and switches helpers
+in **Code → More** using a single `set_helper` request for the open session.
 
-Coding agents and notifications: `AgentsTest` (fixtures, request limits, refusals, a lost
+Coding sessions and notifications: `AgentsTest` (fixtures, request limits, refusals, a lost
 reply is never replayed, an older computer, one unreadable helper row, a kept helper that is no
 longer ready, a helper chosen by id, a project row without a name, the words both phones say,
-agents grouped by a shared goal, "On the goal", "Changing now" and an unreadable `feature` or
-`changing_now` left out alone, messages waiting for an agent and `send_waiting`, a stuck agent's
+sessions grouped by a shared goal, "On the goal", "Changing now" and an unreadable `feature` or
+`changing_now` left out alone, messages waiting for a session and `send_waiting`, a stuck session's
 reason before its last words, Markdown heard without its marks and an unclosed fence, the
 bring-in, fit and save requests byte for byte, which bring-in buttons show and when, a save only
 of the files the computer showed, `/goal` added to a goal and the computer's `note`), `CodeTest`
 (a refused step and a mode's meaning said once, the goal and the buttons its state allows,
-the question when an agent with a goal is given another, a setting that waits for the step shown
+the question when a session with a goal is given another, a setting that waits for the step shown
 with a caption, and Stop and switch kept in the More sheet), `CodeMoreTest` (the More sheet's
 groups from the computer's real new panel with Advanced closed and open (`code-more`,
 `code-more-advanced`), from the older panel kept as `code-more-older`, and from the newer one
@@ -119,21 +119,21 @@ How much it asks read from More's words, from the button under the message box o
 neither says it, Git in plain words with the branch and refresh under Advanced, a caption kept
 under its row and said once, another helper's own choices kept with Who does the coding, and the
 name box while renaming),
-`WindowClosedStoreTest` (a refused Send now saying the computer's words and reading the agents again, Sovra's window closed, one refusal with a working screen
-never read as a closed window, access switched off closing the way to the agents, a failed read
+`WindowClosedStoreTest` (a refused Send now saying the computer's words and reading the sessions again, Sovra's window closed, one refusal with a working screen
+never read as a closed window, access switched off closing the way to the sessions, a failed read
 in the background keeping the closed window, a connection kept open not saying "reconnecting"),
-`ConnectionStatusTest` (the Agents page quiet for the first moment of a reconnect, when the bell
+`ConnectionStatusTest` (the Sessions page quiet for the first moment of a reconnect, when the bell
 is offered, how often a closed window is looked at), `NotificationsTest` (fixtures, and when a
 notification is shown, updated, removed or kept quiet) and `KeepConnectedTest` (what the
 ongoing notification says and when it ends). The notification shade, the permission question
 and the service itself need a device. They were checked by hand on
 an Android 15 emulator paired with Sovra on a computer (2026-12-16): a step that needs an OK
-arrived with the app closed, its notification opened the agent, **Allow** went through and
-the notification went away; a finished agent arrived with the app open on another page.
+arrived with the app closed, its notification opened the session, **Allow** went through and
+the notification went away; a finished session arrived with the app open on another page.
 
 `NeedsYouTest` runs on a device against the in-memory desktop: opening with one, several or
 nothing waiting, landing on the step, gone once answered, put aside after opening again, the one
-switch, and choosing a folder for a new agent. Android's own question is tested after
+switch, and choosing a folder for a new session. Android's own question is tested after
 `adb shell pm revoke ai.sovra.remote.native android.permission.POST_NOTIFICATIONS`, with
 `-e permission ask -e class ai.sovra.remote.ui.NeedsYouTest#oneButtonAsksAndroidAndKeepsThePhoneConnected`.
 

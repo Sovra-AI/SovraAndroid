@@ -66,7 +66,7 @@ internal fun ProjectGitPage(store: RemoteStore, board: AgentBoard, project: Stri
     BackHandler(onBack = back)
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconAction(SovraIcons.Back, if (preview && enabled) "Back to branches" else "Back to agents", back)
+            IconAction(SovraIcons.Back, if (preview && enabled) "Back to branches" else "Back to sessions", back)
             Column(Modifier.weight(1f)) {
                 SText(if (preview) "Review merge" else "Git", Modifier.semantics { heading() }, style = Type.sectionTitle)
                 SText(project, style = Type.caption, tone = TextTone.Secondary)
@@ -88,10 +88,10 @@ internal fun ProjectGitPage(store: RemoteStore, board: AgentBoard, project: Stri
                     item {
                         Card(Modifier.fillMaxWidth()) {
                             SText(if (state.waiting) "Sending checklist…" else "Checklist sent", style = Type.label)
-                            SText("Read the agent’s reply in Agents. Review the branch again when the checks are complete.")
+                            SText("Read the reply in Sessions. Review the branch again when the checks are complete.")
                             helper?.let { SText("${numbered(it)} · ${it.label}", tone = TextTone.Secondary) }
                             SButton("Review again", { read(operation.source) }, enabled = enabled && helper?.canCheckGit() != false)
-                            SButton("Back to agents", close, variant = ButtonVariant.Ghost)
+                            SButton("Back to sessions", close, variant = ButtonVariant.Ghost)
                         }
                     }
                 } else if (report == null || report.phase != GitPhase.Ready) {
@@ -177,7 +177,7 @@ private fun MergeReview(store: RemoteStore, board: AgentBoard, report: GitReport
         val overLimit = utf8Length(checklist) > GIT_CHECKLIST_BYTES
         if (overLimit) SText("Shorten the checklist to 2,000 bytes. Your draft is still here.", tone = TextTone.Warning)
         else if (checklist.isNotBlank()) {
-            SText("Check these items yourself or ask an idle agent on this branch. Git won’t run them.", style = Type.caption, tone = TextTone.Secondary)
+            SText("Check these items yourself or ask a helper in an idle session on this branch. Git won’t run them.", style = Type.caption, tone = TextTone.Secondary)
             helpers.filter(AgentCard::canCheckGit).forEach { agent ->
                 SButton("Ask ${numbered(agent)} to check", {
                     agent.prepareGit(checklist)?.let { message -> store.launch { store.agents.git.check(report, message, store::ask) } }
@@ -185,7 +185,7 @@ private fun MergeReview(store: RemoteStore, board: AgentBoard, report: GitReport
             }
         }
         if (!enabled || busy) {
-            SText(if (busy) "Wait for the agent to finish before merging." else "Refresh the review before merging.", tone = TextTone.Warning)
+            SText(if (busy) "Wait for the session to finish before merging." else "Refresh the review before merging.", tone = TextTone.Warning)
             if (!busy) SButton("Refresh review", refresh)
         }
         WriteButton(store, report, enabled && !busy && !overLimit, checklist)

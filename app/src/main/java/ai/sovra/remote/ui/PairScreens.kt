@@ -151,7 +151,7 @@ fun PairScreen(store: RemoteStore, names: PairingNames, onScan: () -> Unit, onPa
                     style = Type.pageTitle.copy(textAlign = TextAlign.Center),
                 )
                 if (computers.isEmpty()) SText(
-                    "Chat with Sovra, and watch and guide the coding agents on your computer, from wherever you are.",
+                    "Chat with Sovra and manage the coding sessions on your computer from wherever you are.",
                     style = Type.body.copy(textAlign = TextAlign.Center), tone = TextTone.Secondary,
                 )
             }

@@ -87,14 +87,14 @@ suspend fun pressInCode(client: RemoteClient, element: ElementRef, review: CodeR
 /**
  * Bring the conversation (or the Start page) back when the projects, the files or an open
  * file have taken its place, as they do in a narrow Sovra window, or when the computer shows
- * every agent or New agent there. A projects list that only stands beside it is left alone.
+ * every agent or New session there. A projects list that only stands beside it is left alone.
  */
 suspend fun showCodeConversation(client: RemoteClient): Outcome<InspectResult> {
     var view = openCodePage(client).orStop { return it }
     repeat(4) {
         val screen = codeScreen(view) ?: return fail(ErrorCode.InvalidRequest, "Code is not showing on your computer.")
         if (screen.conversation != null || screen.start != null) return ok(view)
-        // From New agent the button shows every agent first, and from there it goes back. A
+        // From New session the button shows every agent first, and from there it goes back. A
         // narrow window has no such button: there the way is to choose a project.
         val way = if (screen.overview != null) screen.bar.agents ?: return ok(view)
         else screen.projects?.close ?: screen.projects?.let { screen.bar.projects } ?: screen.viewer?.back ?: screen.files?.close ?: screen.files?.let { screen.bar.files }
@@ -283,7 +283,7 @@ suspend fun chooseCodeHelper(client: RemoteClient, picker: ElementRef, helper: A
     val result = client.agent(AgentRequest.SetHelper(session, helper.id ?: "sovra"))
     if (result is Outcome.Failed) {
         if (result.code == ErrorCode.InvalidRequest) {
-            return fail(result.code, "Check this agent and helper on your computer. If needed, update Sovra there to switch helpers.")
+            return fail(result.code, "Check this session and helper on your computer. If needed, update Sovra there to switch helpers.")
         }
         return result
     }

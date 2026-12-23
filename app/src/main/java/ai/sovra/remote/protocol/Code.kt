@@ -15,17 +15,16 @@ const val CODE_FOLDER_LABEL = "Folder path, for example ~/Projects/my-app"
 /** The same box while the Start page asks where a new project should be saved. */
 const val CODE_SAVE_FOLDER_LABEL = "Folder for the new project"
 const val CODE_START = "Start a project"
-const val CODE_PROJECT_SEARCH_LABEL = "Find an agent or project"
-/** An older computer's name for the same box. */
-private const val OLDER_PROJECT_SEARCH_LABEL = "Find a Code session"
+const val CODE_PROJECT_SEARCH_LABEL = "Find a session or project"
+private val PROJECT_SEARCH_LABELS = setOf(CODE_PROJECT_SEARCH_LABEL, "Find an agent or project", "Find a Code session")
 const val CODE_FILE_SEARCH_LABEL = "Find a file by name"
 private const val PLAN = "Plan"
 private const val CREATE_PROMPT = "This folder doesn't exist. Create it? "
 private const val PROJECTS = "Projects"
 private const val FILES = "Files"
 private const val VIEWER = "File viewer"
-private const val ALL_AGENTS = "All agents"
-private const val NEW_AGENT = "New agent"
+// Code mirrors desktop accessibility labels. Older computers still call sessions "agents".
+private val SESSION_PAGES = listOf("All sessions", "New session", "All agents", "New agent")
 private const val MODES = "How much the helper may do"
 private const val MORE = "More for this project"
 private const val CONNECT = "Where this project runs"
@@ -439,8 +438,9 @@ private fun codeGoal(group: UiElement, inside: List<UiElement>): CodeGoal? {
     return null
 }
 
-/** Asked when words are given to an agent that already has a goal. */
-const val GOAL_CHOICE = "This agent already has a goal. Add these words to it, or start them as a separate goal?"
+/** Asked when a session already has a goal. */
+const val GOAL_CHOICE = "This session already has a goal. Add these words to it, or start them as a separate goal?"
+private const val LEGACY_GOAL_CHOICE = "This agent already has a goal. Add these words to it, or start them as a separate goal?"
 
 /** @property words the new words, as Sovra shows them. */
 data class CodeGoalChoice(val words: String?, val add: UiElement, val separate: UiElement?, val cancel: UiElement?)
@@ -448,7 +448,7 @@ data class CodeGoalChoice(val words: String?, val add: UiElement, val separate: 
 private fun codeGoalChoice(group: UiElement, inside: List<UiElement>): CodeGoalChoice? {
     val members = inside.filter { it !== group && it.visible && contains(group, it) }
     val add = button(members, "Add these words to its current goal") ?: return null
-    val words = members.firstOrNull { it.role != "Button" && !it.label.isNullOrBlank() && it.named() != GOAL_CHOICE }?.named()
+    val words = members.firstOrNull { it.role != "Button" && !it.label.isNullOrBlank() && it.named() != group.named() }?.named()
     return CodeGoalChoice(words, add, button(members, "Start these words as a separate goal"), button(members, "Cancel and keep the words in the box"))
 }
 
@@ -609,7 +609,10 @@ private fun bar(inside: List<UiElement>): CodeBar {
     return CodeBar(
         project = project,
         projects = buttons.firstOrNull { it.label == PROJECTS },
-        agents = buttons.firstOrNull { it.label == "Agents" || it.label!!.startsWith("Agents: ") },
+        agents = buttons.firstOrNull {
+            val label = it.named()
+            label == "Sessions" || label.startsWith("Sessions: ") || label == "Agents" || label.startsWith("Agents: ")
+        },
         newProject = buttons.firstOrNull { it.label == "New project" },
         files = buttons.firstOrNull { it.label == FILES },
         more = buttons.firstOrNull { it.label!!.startsWith("More: ") },
@@ -671,7 +674,7 @@ private fun projects(list: UiElement, all: List<UiElement>): CodeProjects {
         separateProjects = members.any { it.role == "Heading" && it.label == "Projects" } ||
             buttons.any { it.label!!.startsWith("Show project ") || (it.label.startsWith("Project ") && it.label.contains(", showing")) },
         rows = rows,
-        search = members.firstOrNull { it.visible && (it.label == CODE_PROJECT_SEARCH_LABEL || it.label == OLDER_PROJECT_SEARCH_LABEL) },
+        search = members.firstOrNull { it.visible && it.label in PROJECT_SEARCH_LABELS },
         recent = choice("Recent"),
         archived = choice("Archived"),
         close = buttons.firstOrNull { it.visible && it.label == "Close" },
@@ -741,7 +744,7 @@ fun codeScreen(snapshot: InspectResult): CodeScreen? {
     val list = part(inside, "List", PROJECTS)
     val filesFrame = part(inside, "Group", FILES)
     val viewerFrame = part(inside, "Group", VIEWER)
-    val overview = part(inside, "Group", ALL_AGENTS) ?: part(inside, "Group", NEW_AGENT)
+    val overview = SESSION_PAGES.firstNotNullOfOrNull { part(inside, "Group", it) }
     val frames = listOfNotNull(area, list, filesFrame, viewerFrame, overview)
     val top = frames.minOfOrNull { it.bounds.y } ?: (root.bounds.y + root.bounds.height)
     // What Sovra says above the panes: what it is busy with, or what went wrong.
@@ -768,7 +771,8 @@ fun codeScreen(snapshot: InspectResult): CodeScreen? {
         connect = part(inside, "Group", CONNECT),
         goal = part(inside, "Group", GOAL),
         goalCard = part(inside, "Group", GOAL)?.let { codeGoal(it, inside) },
-        goalChoice = part(inside, "Group", GOAL_CHOICE)?.let { codeGoalChoice(it, inside) },
+        goalChoice = (part(inside, "Group", GOAL_CHOICE) ?: part(inside, "Group", LEGACY_GOAL_CHOICE))
+            ?.let { codeGoalChoice(it, inside) },
         partial = snapshot.truncated,
     )
 }
