@@ -73,6 +73,16 @@ before `main` moves.
 
 Do not force-push `main`.
 
+## Desktop dependency
+
+Fill in **Desktop dependency** in the PR template. Choose **None** for UI-only
+work and run only the emulator. Choose **Existing main** for a live journey
+using an authorized, verified running desktop on `main`. Choose **Linked change**
+only when the integration needs specific desktop code. Supply the desktop PR
+or commit URL and full commit SHA. Only that exact linked revision may need
+a build. Do not queue desktop work for UI changes, stop shared sessions or
+run desktop tests.
+
 ## Pull request checks
 
 Test only the Android debug APK through Development MCP on one owned emulator.
