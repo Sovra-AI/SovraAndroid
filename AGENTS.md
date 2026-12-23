@@ -15,10 +15,22 @@ verification. Build once and install once.
 
 Follow [Development MCP](docs/development-mcp.md). For each size inspect,
 act on current controls and inspect the actual result with a bounded wait. Record
-the revision and outcome. Use an existing paired test harness only when the
-feature needs it. Once these checks pass, proceed to review and merge when
+the revision and outcome. Once these checks pass, proceed to review and merge when
 authorized. Respect approvals and branch protections. Do not repeat the tests
 unless the candidate changes. Other tests below are for development outside PR processing.
+
+## Desktop dependency
+
+Record one choice under **Desktop dependency** in the PR before scheduling work.
+
+- **None** — Android UI only. Use just the emulator and never queue desktop work.
+- **Existing main** — if the journey needs a live connection, reuse an authorized
+  running harness verified against desktop `main`. Report a missing session.
+- **Linked change** — include a desktop PR or commit link and the full desktop
+  commit SHA. Verify the link and revision. Build only that exact revision in
+  isolation when the integration requires it and no matching build is available.
+
+Never stop shared sessions or run the desktop test suite for an Android PR.
 
 ## Commands
 

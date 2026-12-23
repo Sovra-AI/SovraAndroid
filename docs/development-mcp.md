@@ -18,6 +18,23 @@ exercise the changed workflow and verify the outcome through MCP. Run
 `scripts/pr-screen restore` in cleanup even after a failed check. If a resize
 fails, inspect the saved size in build and the emulator before changing it.
 
+## Desktop dependency
+
+Set **Desktop dependency** in the PR before starting the emulator checks.
+
+- **None** covers UI-only work. Run the Android emulator alone and never queue
+  desktop work.
+- **Existing main** covers paired journeys that need a live connection. Reuse
+  an authorized running harness verified against desktop `main`. If none is
+  available, report the missing session.
+- **Linked change** requires the desktop PR or commit link and full desktop
+  commit SHA. Check that the revision belongs to the linked change. For this
+  integration reuse a verified matching build or build that exact SHA in an
+  isolated checkout. Record which revision served the journey.
+
+Do not stop a shared session or run the desktop test suite. Keep pairing links
+and credentials out of PR notes.
+
 ## Development setup
 
 How a coding assistant (Claude Code, Codex and others) inspects and operates Sovra on an

@@ -6,6 +6,13 @@
 
 <!-- The problem this solves. -->
 
+## Desktop dependency
+
+<!-- Keep one line. For a linked change, replace both placeholders. -->
+- None — Android UI only. No desktop job.
+- Existing main — reuse an authorized, verified running desktop for a live connection.
+- Linked change — `desktop PR or commit URL` at `full desktop commit SHA`.
+
 ## Validation
 
 <!-- Commands run and results; include failures or unavailable checks. For UI
