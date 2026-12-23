@@ -8,6 +8,8 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ## [Unreleased]
 
+- The PR watcher syncs main and hands one PR at a time to the active coding agent.
+
 ### Changed
 
 - Android PRs reuse one debug build for small, medium and large emulator checks through MCP.

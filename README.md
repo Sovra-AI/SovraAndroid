@@ -340,3 +340,12 @@ The native build pins its shared transport in `transport-revision.txt`. Builds v
 revision before generating bindings.
 
 In Chat, use `/deep-research` followed by a question to read the report. Review WhatsApp and Telegram drafts with **Send** or **Cancel**. Open **Expired drafts** and choose **Review again** for a fresh review. Terminal requests show their own permission choices.
+
+## PR watcher
+
+Use [start-adriod-pr-watcher](.agents/skills/start-adriod-pr-watcher/SKILL.md) in an active coding
+session. It syncs main, pauses for one ready PR and runs this repository's
+PR workflow through the agent. It resumes after verifying the merge on GitHub
+and local main. Keep the session open. On failure inspect the paused PR.
+For clients without repository skill discovery, run
+`python3 scripts/install_pr_watchers.py` from this repository once per computer.

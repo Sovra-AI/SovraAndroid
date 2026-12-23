@@ -5,6 +5,13 @@ builds (see [Development](docs/development.md)). The desktop contract is canonic
 [SovraHarness `docs/remote-control.md`](https://github.com/Sovra-AI/SovraHarness/blob/main/docs/remote-control.md). Keep behaviour identical to the
 SovraiOS app: a change to its `src/remote/` belongs here too, and the other way round.
 
+## PR watcher
+
+Use [start-adriod-pr-watcher](.agents/skills/start-adriod-pr-watcher/SKILL.md) in an active coding
+session. It syncs main, pauses for one ready PR and runs this repository's
+PR workflow through the agent. It resumes after verifying the merge on GitHub
+and local main. Keep the session open. On failure inspect the paused PR.
+
 ## Pull request verification
 
 Test only the Android debug APK through Development MCP on one owned emulator.
