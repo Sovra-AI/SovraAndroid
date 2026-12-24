@@ -182,3 +182,11 @@ non-Chat tabs, directory entries with badges and scrolled/collapsed sidebars, bi
 two-pane de-interleaving without breaking card grids, and real desktop `more-*.json` fixture
 assertions. `ScreenGalleryTest` adds `7c-more-directory`, `7d-more-page-picker`,
 `7e-more-page-typing`, and `7f-more-directory-large`.
+
+`ChatAiTest` reads **Your chat AI** at the top of **Models** from the desktop's
+`my-ais*.json` observations: **More** lists Models and no page of its own for the chat AI,
+the page's name and headings, **Go to chat**, **Change the selected AI** and the AIs it
+lists, each picker with its value and choices, the sorting switch, Laya, the question
+tester, and scrolling to a control above or below the window before pressing it.
+`my-ais-older.json` keeps an older computer's **My AIs** page to show the phone still
+lists, reads and presses it.

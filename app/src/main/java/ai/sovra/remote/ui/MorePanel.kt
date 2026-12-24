@@ -1,6 +1,6 @@
 /*
  * The More tab: every other part of Sovra (Meetings, Projects, Code, Skills, Plugins,
- * Team, Artifacts, Schedules, Groups, Models, Training, My AIs, Knowledge, Connections,
+ * Team, Artifacts, Schedules, Groups, Models, Training, Knowledge, Connections,
  * Settings…), rebuilt as phone screens. Text reads as text, alerts are warning banners,
  * buttons are rows, switches are switches, sliders step with −/+ keys, and text boxes get
  * an upgraded typing bar. Every tap is a real, revision-guarded action on the computer.
@@ -111,6 +111,7 @@ private fun pageIcon(idOrLabel: String) = when (idOrLabel.trim().lowercase()) {
     "models" -> SovraIcons.Chip
     "artifacts", "records" -> SovraIcons.Document
     "training" -> SovraIcons.Book
+    // Only an older computer lists this page; its content is now the top of Models.
     "my ai's", "my ais" -> SovraIcons.Person
     "knowledge" -> SovraIcons.Stack
     "connections" -> SovraIcons.Link
@@ -148,7 +149,7 @@ fun MorePanel(
     }
     val code = remember(snapshot) { showsCode(snapshot) }
     // When a control on the open page was last pressed. A press that takes the computer to
-    // Chat or Code (My AIs' own Chat button) takes the phone there too, as it does on the
+    // Chat or Code (Models' own Go to chat button) takes the phone there too, as it does on the
     // computer; the phone's own Back does not.
     var pressedAt by remember { mutableStateOf<Long?>(null) }
     fun follow(screen: () -> Unit) {
