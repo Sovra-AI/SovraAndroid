@@ -17,6 +17,8 @@ Use [start-adriod-pr-watcher](.agents/skills/start-adriod-pr-watcher/SKILL.md) i
 session. It syncs main, pauses for one ready PR and runs this repository's
 PR workflow through the agent. It resumes after verifying the merge on GitHub
 and local main. Keep the session open. On failure inspect the paused PR.
+Target 30 minutes from pickup. Record queue, build, MCP, review and merge times.
+Report any blocker at the deadline and preserve all required checks.
 
 ## PR resource cleanup
 
@@ -51,6 +53,11 @@ unless the candidate changes. Other tests below are for development outside PR p
 ## Desktop dependency
 
 Record one choice under **Desktop dependency** in the PR before scheduling work.
+From trusted main pipe `gh pr view NUMBER --json body --jq .body` into
+`python3 scripts/pr_dependency.py --verify -` before booking a slot and before
+merging. Verify the result against the diff. Reassess changes and stop on errors.
+Check the pinned transport with `python3 scripts/pr_transport.py` in the
+reviewed candidate. Build mobile before launching a new long-running companion.
 
 - **None** — Android UI only. Use just the emulator and never queue desktop work.
 - **Existing main** — if the journey needs a live connection, reuse an authorized

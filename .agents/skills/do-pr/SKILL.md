@@ -10,6 +10,12 @@ only. For a multi-repository request process each PR independently under its
 own repository's rules. Locate the checkout from the working directory and
 verified Git remote, without assuming a user name or a fixed checkout path.
 
+Target 30 minutes from pickup through verified landing. Include time already
+spent on a paused claim. Record queue, build, MCP, review and merge times.
+Review the diff and check for blockers while waiting for a build. At the
+deadline report the specific blocker and remaining checks. Never approve
+by timeout or start a second worker on this PR.
+
 ## Desktop dependency
 
 Read the PR’s **Desktop dependency** field and check it against the diff.
@@ -27,11 +33,16 @@ or unverified dependency. Never stop shared sessions or run desktop tests.
    open. Use a separate worktree for any edits or candidate build.
 2. Read the GitHub body for the selected number before any build. Pipe
    `gh pr view NUMBER --json body --jq .body` to
-   `python3 scripts/pr_dependency.py -` from trusted main. Compare the result
-   with the diff and Desktop dependency in AGENTS.md. Verify linked URLs,
-   head SHA and required behavior. Use only that harness revision for linked
-   work. Recheck before merge. If missing, ambiguous, stale or inconsistent,
-   pause and report the gap. Never guess or silently fall back to main.
+   `python3 scripts/pr_dependency.py --verify -` from trusted main. Check the
+   result against the diff and Desktop dependency in AGENTS.md. Record the
+   returned value. Repeat before merge and reassess if it changed. Missing,
+   ambiguous, stale or inconsistent dependencies block approval.
+   Run `python3 scripts/pr_transport.py` in the reviewed candidate before
+   booking a slot. Finish mobile builds before starting a long-running
+   companion so it cannot occupy the only free build slot. For linked work
+   reuse an authorized session at the exact verified SHA across both phones,
+   with one agent interacting at a time. Never queue an independent desktop
+   build, run its tests or wait for a companion for UI-only work.
    Follow Pull request verification in AGENTS.md and the PR checks in
    docs/development-mcp.md. Build once with scripts/pr-ci. Verify actual
    outcomes and restore any temporary changes even on failure.

@@ -8,6 +8,8 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ## [Unreleased]
 
+- PR checks verify the exact desktop dependency, find the pinned transport and reuse Gradle configuration. The watcher shows the time left for each PR.
+
 - PR agents remove disposable files and preserve reusable build caches.
 
 - Install PR skills for Antigravity, OpenCode, Codex, Claude Code and Grok.

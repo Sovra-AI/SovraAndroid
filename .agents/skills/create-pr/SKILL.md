@@ -47,8 +47,9 @@ head changes and reverify affected workflows before marking ready.
 
 1. Follow the repo's pre-PR checks, changelog and commit rules. Record actual
    results, tested revisions and gaps. Keep unrelated edits and human notes.
-2. For phone PRs run `python3 scripts/pr_dependency.py BODY_FILE` on the final
-   Markdown. Push the reviewed branch and use gh pr create --body-file or
+2. For phone PRs run `python3 scripts/pr_dependency.py --verify BODY_FILE`
+   from trusted main on the final Markdown. Record its exact output.
+   Push the reviewed branch and use gh pr create --body-file or
    gh pr edit NUMBER --body-file with the completed body. Target main.
    For harness use cargo xtask pr --draft for new PRs, then replace generated
    placeholders with gh pr edit and apply the numbered title. Preserve draft
@@ -56,8 +57,9 @@ head changes and reverify affected workflows before marking ready.
 3. Read back with gh pr view NUMBER --json url,body,headRefOid,baseRefName,isDraft.
    Verify base, head, dependency and validation against the intended values.
    For phones pipe gh pr view NUMBER --json body --jq .body to
-   `python3 scripts/pr_dependency.py -`. Check the parsed value matches the
-   prepared one. Correct mismatches before handoff. Mark a new temporary
+   `python3 scripts/pr_dependency.py --verify -` from trusted main. Check
+   the verified dependency and revision still match the prepared values.
+   Correct mismatches before handoff. Mark a new temporary
    draft ready only when requested as a ready PR and all checks pass.
 4. Give the user the verified GitHub link and number, what changed, dependency
    and revision, verification results, blockers and cleanup. Distinguish open

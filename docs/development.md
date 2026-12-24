@@ -32,17 +32,25 @@ Debug builds use the application id `ai.sovra.remote.native`; release builds use
 
 ## Checks
 
+Before queueing a PR build, run `python3 scripts/pr_transport.py` in the
+reviewed candidate. It reports a clean transport crate matching the exact
+commit in `transport-revision.txt`. An explicit RUST_CRATE must match. With
+no override it checks a sibling `sovra-remote-transport-pin-<first seven SHA digits>`
+then the regular sibling checkouts. It never switches or edits a checkout.
+The build repeats this quick check. Follow [Desktop dependency](../AGENTS.md#desktop-dependency)
+for the separate question of whether a running desktop is needed.
+
 For trusted pull requests run `scripts/pr-ci` in a Bash and Python 3 environment
 on macOS or Linux. On the shared Mac queue it through the heavy runner.
-Point RUST_CRATE at the crate in a clean checkout pinned by `transport-revision.txt`.
 Set ANDROID_HOME and JAVA_HOME for the Android SDK and Gradle JDK.
 The script defaults to arm64-v8a.
-Set `ABIS=x86_64` for an Intel emulator. The wrapper reserves the Cargo cache at
+Set `ABIS=x86_64` for an Intel emulator. The wrapper reserves the Cargo cache
 while generating bindings. It uses `Sovra/PR/android` under `~/Library/Caches`
 on macOS or the XDG cache directory on Linux. A busy cache fails early.
 Set an absolute CARGO_TARGET_DIR for a private cache.
 
-Gradle assembles one cached debug APK. Install it once with
+Gradle uses its build and configuration caches for the debug APK. The wrapper
+omits release signing variables from the debug build. Install it once with
 `adb -s "$SOVRA_ANDROID_DEVICE" install -r app/build/outputs/apk/debug/app-debug.apk`.
 Complete [the three MCP checks](development-mcp.md#pr-checks) on this emulator.
 

@@ -355,6 +355,9 @@ Use [start-adriod-pr-watcher](.agents/skills/start-adriod-pr-watcher/SKILL.md) i
 session. It syncs main, pauses for one ready PR and runs this repository's
 PR workflow through the agent. It resumes after verifying the merge on GitHub
 and local main. Keep the session open. On failure inspect the paused PR.
-Run `python3 scripts/install_pr_watchers.py` once per repository on each
-computer (Windows can use `py -3`). Open a new Codex, Claude Code,
-Antigravity, OpenCode or Grok session to pick up the skills.
+Run `python3 scripts/install_pr_watchers.py` here for this platform, or run it
+once in [SovraHarness](https://github.com/Sovra-AI/SovraHarness/tree/main/.agents/skills)
+for all three watchers, create-pr, do-pr and sovra-release. On Windows use
+`py -3 scripts/install_pr_watchers.py`. Reopen Codex, Claude Code, Antigravity,
+OpenCode or Grok. Installation starts no watchers. Use the matching checkout
+to run each one. Status shows the remaining time against a 30-minute target.

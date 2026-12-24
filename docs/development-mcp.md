@@ -2,6 +2,11 @@
 
 ## PR checks
 
+Check [Desktop dependency](../AGENTS.md#desktop-dependency) before scheduling.
+Confirm the published choice and exact revision with `scripts/pr_dependency.py --verify -`.
+Share an authorized matching companion between phone checks in turn. Build
+the mobile app first so a long-running desktop session cannot block that build.
+
 Test only the Android debug APK through Development MCP on one owned emulator.
 Run the changed workflow at small (320 dp), medium (600 dp) and large (840 dp)
 widths. Restore the original size even on failure. No physical phone, iOS run,
