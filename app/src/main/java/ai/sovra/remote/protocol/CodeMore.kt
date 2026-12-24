@@ -196,6 +196,12 @@ fun codeMore(snapshot: InspectResult, frame: UiElement, mode: String? = codeScre
         if (item is PageItem.Action && outside(item.element)) continue
         when (item) {
             is PageItem.Break -> Unit
+            // A warning on the Code page reads like any other note under its section.
+            is PageItem.Alert -> if (item.text !in captions && item.text !in SAID_BY_SHEET && item.text !in SECTION_TITLES) {
+                add(sectionOf(item.key) ?: MoreGroup.How, MoreItem.Note(item.key, savedWords(item.text)))
+            }
+            // The Code page has no sliders; one from a newer computer still presses through.
+            is PageItem.Slider -> add(sectionOf(item.key) ?: MoreGroup.Advanced, MoreItem.Button(item.element, item.element.named()))
             is PageItem.Heading -> if (item.text !in SECTION_TITLES && item.text !in SAID_BY_SHEET) {
                 add(sectionOf(item.key) ?: MoreGroup.Advanced, MoreItem.Note(item.key, item.text))
             }

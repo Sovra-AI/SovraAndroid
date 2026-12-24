@@ -277,6 +277,9 @@ fun ListRow(
     icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
     chevron: Boolean = true,
     selected: Boolean = false,
+    badge: String? = null,
+    titleMaxLines: Int = 2,
+    subtitleMaxLines: Int = 2,
     onClick: () -> Unit,
 ) {
     val p = LocalPalette.current
@@ -287,7 +290,7 @@ fun ListRow(
             .heightIn(min = Layout.control + 12.dp)
             .clip(shape)
             .background(if (selected) p.selection else p.surface)
-            .border(1.dp, p.border, shape)
+            .border(1.dp, if (selected) p.ring else p.border, shape)
             .semantics { this.selected = selected }
             .alpha(if (enabled) 1f else 0.6f)
             .clickable(enabled = enabled, role = Role.Button, onClickLabel = hint, onClick = onClick)
@@ -301,8 +304,18 @@ fun ListRow(
             }
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            SText(title, style = Type.label, maxLines = 2)
-            if (!subtitle.isNullOrBlank()) SText(subtitle, style = Type.caption, tone = TextTone.Secondary, maxLines = 2)
+            SText(title, style = Type.label, maxLines = titleMaxLines)
+            if (!subtitle.isNullOrBlank()) SText(subtitle, style = Type.caption, tone = TextTone.Secondary, maxLines = subtitleMaxLines)
+        }
+        if (!badge.isNullOrBlank()) {
+            Box(
+                Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(p.selection)
+                    .padding(horizontal = Space.small, vertical = 2.dp),
+            ) {
+                SText(badge, style = Type.caption.copy(fontWeight = FontWeight.SemiBold), tone = TextTone.Link, maxLines = 1)
+            }
         }
         if (chevron) SIcon(SovraIcons.Chevron, null, tint = p.mutedText, size = 18.dp)
     }

@@ -43,6 +43,10 @@ class FakeDesktop {
     var chatSession: String? = null
     var attachmentNotice: String? = null
     var liveTeam: JsonObject? = null
+    var activeTab: String? = null
+    var activeTabTitle: String? = null
+    var navTabs: List<NavTabEntry>? = null
+    var activeWorkspacePlugin: String? = null
     var revision = 1
     val delivered = mutableListOf<Input>()
     /** Delay after the desktop has already applied the request. */
@@ -95,9 +99,17 @@ class FakeDesktop {
     fun show(view: InspectResult) {
         elements.clear()
         elements += view.elements
+        activeTab = view.activeTab
+        activeTabTitle = view.activeTabTitle
+        navTabs = view.navTabs
+        activeWorkspacePlugin = view.activeWorkspacePlugin
     }
 
-    fun snapshot() = InspectResult(elements.toList(), elements.size, false, "dark", 100, "r$revision")
+    fun snapshot() = InspectResult(
+        elements.toList(), elements.size, false, "dark", 100, "r$revision",
+        activeTab = activeTab, activeTabTitle = activeTabTitle,
+        navTabs = navTabs, activeWorkspacePlugin = activeWorkspacePlugin,
+    )
 
     fun transport(): PhoneTransport = object : PhoneTransport {
         override fun deviceId() = "ab".repeat(32)
@@ -243,6 +255,19 @@ class FakeDesktop {
                             chatSession?.let { put("chat_session", it) }
                             attachmentNotice?.let { put("attachment_notice", it) }
                             liveTeam?.let { put("live_team", it) }
+                            activeTab?.let { put("active_tab", it) }
+                            activeTabTitle?.let { put("active_tab_title", it) }
+                            navTabs?.let { tabs ->
+                                put("nav_tabs", JsonArray(tabs.map { tab ->
+                                    buildJsonObject {
+                                        put("id", tab.id)
+                                        put("label", tab.label)
+                                        put("active", tab.active)
+                                        tab.badge?.let { put("badge", it) }
+                                    }
+                                }))
+                            }
+                            activeWorkspacePlugin?.let { put("active_workspace_plugin", it) }
                             if (namesViews) put("view", "v$revision")
                         })
                     }

@@ -203,6 +203,9 @@ fun RemoteScreen(
     val chatState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     var picturePickerShown by rememberSaveable { mutableStateOf(false) }
     var pageTitle by rememberSaveable { mutableStateOf<String?>(null) }
+    // Lifted above the `if (!pages)` branch so reconnects and resizes never wipe More navigation.
+    var moreBrowsingDirectory by rememberSaveable { mutableStateOf(true) }
+    var moreActiveField by rememberSaveable { mutableStateOf<String?>(null) }
     var chosen by remember { mutableStateOf<Skill?>(null) }
     var workspaceSkill by remember { mutableStateOf<Skill?>(null) }
     workspaceSkill?.let { PluginWorkspaceView(it, store) { workspaceSkill = null } }
@@ -354,7 +357,15 @@ fun RemoteScreen(
         over = null
         focus = null
         forgetAgents()
-        if (destination == Tab.Chat && live) newChat() else tab = destination
+        when {
+            destination == Tab.Chat && live -> newChat()
+            destination == Tab.More && tab == Tab.More -> {
+                store.meetings.reset()
+                moreBrowsingDirectory = true
+                moreActiveField = null
+            }
+            else -> tab = destination
+        }
     }
     val close: () -> Unit = { over = null; focus = null; forgetAgents() }
     val shownTab = tab
@@ -379,6 +390,13 @@ fun RemoteScreen(
         val showHistory = tab == Tab.Chat && snapshot != null && !blocked &&
             maxWidth >= Layout.navigationRail + Space.hair + Space.medium * 3 + historyWidth + conversationMinimum &&
             maxHeight >= Layout.control * 5
+        val directoryWidth = (260.dp * fontScale.coerceIn(1f, 1.15f)).coerceAtMost(296.dp)
+        val moreSplit = tab == Tab.More && snapshot != null && !blocked && maxWidth >= 560.dp
+        val readableMax = when {
+            showHistory -> Layout.readable + historyWidth + Space.medium
+            moreSplit -> Layout.readable + directoryWidth + Space.medium
+            else -> Layout.readable
+        }
         LaunchedEffect(showHistory || tab == Tab.Chats, live) {
             if (!live || !(showHistory || tab == Tab.Chats)) return@LaunchedEffect
             while (true) {
@@ -394,7 +412,7 @@ fun RemoteScreen(
                     .fillMaxHeight()
                     .imePadding(),
             ) {
-                Readable(Modifier.weight(1f), maxWidth = if (showHistory) Layout.readable + historyWidth + Space.medium else Layout.readable) {
+                Readable(Modifier.weight(1f), maxWidth = readableMax) {
                     Column(
                         Modifier.fillMaxSize().padding(horizontal = Space.medium, vertical = if (tightKeyboard) Space.compact else Space.small),
                         verticalArrangement = Arrangement.spacedBy(if (tightKeyboard) Space.compact else 12.dp),
@@ -541,6 +559,8 @@ fun RemoteScreen(
                                                             onOpenedPage = { title ->
                                                                 // A `/` command (like /help) opened one of Sovra's pages: show it.
                                                                 pageTitle = title
+                                                                moreBrowsingDirectory = false
+                                                                moreActiveField = null
                                                                 skillSentAt = 0
                                                                 tab = Tab.More
                                                             },
@@ -590,6 +610,22 @@ fun RemoteScreen(
                                             title = pageTitle,
                                             onOpened = { pageTitle = it },
                                             onCode = { tab = Tab.Code },
+                                            onOpenWorkspace = { pluginId ->
+                                                workspaceSkill = state.skills?.firstOrNull { it.workspace == pluginId } ?: Skill(
+                                                    name = pluginId.substringAfterLast('.'),
+                                                    title = pluginId.substringAfterLast('.').replace('-', ' ').replaceFirstChar { it.uppercase() },
+                                                    description = "",
+                                                    hint = "",
+                                                    workspace = pluginId,
+                                                )
+                                            },
+                                            browsingDirectory = moreBrowsingDirectory,
+                                            onBrowsingDirectoryChange = { moreBrowsingDirectory = it },
+                                            activeFieldTarget = moreActiveField,
+                                            onActiveFieldChange = { moreActiveField = it },
+                                            twoPane = moreSplit,
+                                            directoryWidth = directoryWidth,
+                                            tightKeyboard = tightKeyboard,
                                         )
                                     }
                                 }

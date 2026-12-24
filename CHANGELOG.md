@@ -23,6 +23,8 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ### Fixed
 
+- **More** keeps the list beside the open page from 560 dp, including when the navigation tabs move to the side at 600 dp. Each new page opens at the top and only the current destination stays highlighted.
+- Fixed clicking visible header/tab buttons sitting above a `ScrollView` (such as **Artifacts → Records**) without scrolling the body container below them.
 - In Chat, tap **Change** to search by model or provider and scroll the list. Models outside the computer’s visible window can be selected, and your unfinished message stays in place. Search and Clear pause together while the computer updates the list.
 - Chat keeps your draft and shows the computer’s explanation when it declines a project shortcut such as `/note @Kitchen Budget: Allow 500`. The phone keeps edits you make while waiting and checks the result without sending the request again.
 - Chat checks the selected helper and the open computer window on the same connection before setup. If updates stop, **Check status** checks progress. A lost reply never repeats installation.
@@ -30,6 +32,8 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ### Added
 
+- **Every option under More works like on your computer.** Tap the bottom-right **More** button to open **Meetings**, **Projects**, **Code**, **Skills**, **Plugins**, **Team**, **Artifacts** (both **Saved work** and **Records**), **Schedules**, **Groups**, **Models**, **Training**, **My AIs**, **Knowledge**, **Connections**, and **Settings** with live badges and active-page highlighting.
+- **Adaptive layouts across compact phones, foldables, and tablets.** Wide displays (`>= 560 dp`) show a two-column split with the directory rail beside the open page and preserve unsent field drafts across resizes and rotations. Controls read alerts, sliders, card-scoped actions, nested scroll views, and multi-line/password typing bars without truncation.
 - **Sessions** lists coding conversations. **New session** starts one with your chosen helper.
   The same names appear in project counts, Git, notifications and TalkBack. The phone can
   still open a conversation on computers that use the older names.
