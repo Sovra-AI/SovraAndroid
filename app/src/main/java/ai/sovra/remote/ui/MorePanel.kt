@@ -60,6 +60,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -250,7 +251,9 @@ fun MorePanel(
                     )
                 }
             }
-        } else {
+        } else key(snapshot.activeTab ?: title ?: read.title) {
+            // In split view the detail stays mounted. Keep its scroll position across
+            // refreshes of this page, but never carry it into another destination.
             PageView(
                 store = store,
                 read = read,

@@ -34,6 +34,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onAllNodesWithText
@@ -44,6 +46,7 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.text.TextLayoutResult
@@ -272,6 +275,37 @@ class AdaptiveLayoutTest {
         assertTrue("The actual label must be laid out", layouts.isNotEmpty())
         assertFalse("The action must not be ellipsized", layouts.single().hasVisualOverflow)
         assertTrue("A long label must wrap within its pane", layouts.single().lineCount > 1)
+    }
+
+    @Test fun moreKeepsTheScrollPositionOnRefreshButStartsANewPageAtTheTop() {
+        val base = InstrumentationRegistry.getInstrumentation().targetContext
+        val name = "adaptive-more-${UUID.randomUUID()}"
+        val context = object : ContextWrapper(base) {
+            override fun getSharedPreferences(ignored: String, mode: Int) = super.getSharedPreferences(name, mode)
+        }
+        val desktop = FakeDesktop().apply {
+            repeat(30) { element("row-$it", "Row $it", "Button", y = 100.0 + it * 40.0) }
+        }
+        val store = runBlocking(Dispatchers.Main) { RemoteStore(Storage(context)) { desktop.transport() } }
+        var snapshot by mutableStateOf(desktop.snapshot().copy(activeTab = "Training", activeTabTitle = "Training"))
+        try {
+            compose.setContent {
+                SovraTheme(Appearance.Light) {
+                    Box(Modifier.requiredWidth(600.dp).requiredHeight(320.dp)) {
+                        MorePanel(store, snapshot, disabled = false, onChat = {}, onScroll = { _, _ -> }, twoPane = true)
+                    }
+                }
+            }
+            compose.onNode(hasScrollToIndexAction() and hasAnyDescendant(hasText("Row 0"))).performScrollToIndex(12)
+            compose.runOnIdle { snapshot = snapshot.copy(revision = "refresh") }
+            compose.onNodeWithText("Row 12").assertExists()
+            compose.onNodeWithText("Row 0").assertDoesNotExist()
+            compose.runOnIdle { snapshot = snapshot.copy(activeTab = "My AIs", activeTabTitle = "My AIs") }
+            compose.onNodeWithText("Row 0").assertExists()
+        } finally {
+            compose.runOnUiThread { store.stopLive() }
+            base.getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear().commit()
+        }
     }
 
     @Test fun moreUsesTheAvailableWidthForBothTheDirectoryAndNavigation() {

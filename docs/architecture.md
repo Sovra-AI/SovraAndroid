@@ -404,7 +404,8 @@ including each element's label, role, state and bounds.
   **Meetings**). From 560 dp of usable window width, the directory stays beside the open page.
   After navigation and padding, More reserves 320 dp for the page and fits the directory
   into the remaining space. A narrow directory keeps names and badges, with badges below
-  the names. Single-pane pages offer **Options** to return to the directory. Sub-pages
+  the names. Changing destinations resets the detail scroll position while a refresh
+  of the same page keeps it. Single-pane pages offer **Options** to return to the directory. Sub-pages
   keep their back action in both layouts. The typing bar persists
   drafts per computer in `ComputerDrafts.moreFields` while collapsing gracefully in short
   landscape with the keyboard open.
