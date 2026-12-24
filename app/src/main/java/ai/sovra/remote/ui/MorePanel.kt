@@ -292,7 +292,7 @@ fun MorePanel(
             val listWidth = (maxWidth - 320.dp - gap * 2 - divider).coerceIn(0.dp, directoryWidth)
             Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(gap)) {
                 PullToUpdate(onUpdate = { store.pullScreen() }, modifier = Modifier.width(listWidth).fillMaxHeight()) {
-                    Directory(
+                    MoreDirectory(
                         snapshot = snapshot,
                         disabled = disabled,
                         meetingsSelected = notebook.open,
@@ -315,7 +315,7 @@ fun MorePanel(
         }
         PullToUpdate(onUpdate = { store.pullScreen() }, modifier = Modifier.fillMaxSize()) {
             if (browsingDirectory || chat || code) {
-                Directory(
+                MoreDirectory(
                     snapshot = snapshot,
                     disabled = disabled,
                     meetingsSelected = false,
@@ -332,7 +332,7 @@ fun MorePanel(
 
 /** Every part of Sovra, as a list with friendly subtitles and live badges. */
 @Composable
-private fun Directory(
+internal fun MoreDirectory(
     snapshot: InspectResult,
     disabled: Boolean,
     meetingsSelected: Boolean,
@@ -341,7 +341,10 @@ private fun Directory(
     tightKeyboard: Boolean = false,
     compact: Boolean = false,
 ) {
-    val entries = remember(snapshot) { directoryEntries(snapshot) }
+    val entries = remember(snapshot) {
+        val notebook = DirectoryEntry("meetings", "Meetings", "Take project notes and turn actions into board cards.")
+        listOf(notebook) + directoryEntries(snapshot).filterNot { it.id.trim().equals(notebook.id, ignoreCase = true) }
+    }
     val showDescriptions = !tightKeyboard && !compact
     LazyColumn(verticalArrangement = Arrangement.spacedBy(Space.small), modifier = Modifier.fillMaxSize()) {
         item {
@@ -355,43 +358,37 @@ private fun Directory(
                 }
             }
         }
-        item {
-            ListRow(
-                title = "Meetings",
-                subtitle = if (showDescriptions) "Take project notes and turn actions into board cards." else null,
-                enabled = !disabled,
-                icon = if (compact) null else SovraIcons.Calendar,
-                chevron = !compact,
-                selected = meetingsSelected,
-                titleMaxLines = Int.MAX_VALUE,
-                subtitleMaxLines = Int.MAX_VALUE,
-                onClick = meetings,
-            )
+        items(entries, key = { it.id }) { entry ->
+            val isMeetings = entry.id == "meetings"
+            val selected = if (isMeetings) meetingsSelected else entry.active && !meetingsSelected
+            // Keep the list anchored by destination, but replace the two rows whose
+            // selection changed so a cached highlight cannot survive a page switch.
+            key(selected) {
+                ListRow(
+                    title = entry.label,
+                    subtitle = when {
+                        compact -> entry.badge
+                        showDescriptions -> entry.subtitle
+                        else -> null
+                    },
+                    enabled = !disabled,
+                    hint = "Open ${entry.label}",
+                    icon = if (compact) null else pageIcon(entry.id.ifBlank { entry.label }),
+                    chevron = !compact,
+                    selected = selected,
+                    badge = if (compact) null else entry.badge,
+                    titleMaxLines = Int.MAX_VALUE,
+                    subtitleMaxLines = Int.MAX_VALUE,
+                    onClick = { if (isMeetings) meetings() else onOpen(entry) },
+                )
+            }
         }
-        if (entries.isEmpty()) {
+        if (entries.size == 1) {
             item {
                 Card(subtle = true) {
                     SText("Open Sovra’s main window on your computer to see more pages here.", tone = TextTone.Secondary)
                 }
             }
-        }
-        items(entries.filter { it.id.trim().lowercase() != "meetings" }, key = { it.id }) { entry ->
-            ListRow(
-                title = entry.label,
-                subtitle = when {
-                    compact -> entry.badge
-                    showDescriptions -> entry.subtitle
-                    else -> null
-                },
-                enabled = !disabled,
-                hint = "Open ${entry.label}",
-                icon = if (compact) null else pageIcon(entry.id.ifBlank { entry.label }),
-                chevron = !compact,
-                selected = entry.active && !meetingsSelected,
-                badge = if (compact) null else entry.badge,
-                titleMaxLines = Int.MAX_VALUE,
-                subtitleMaxLines = Int.MAX_VALUE,
-            ) { onOpen(entry) }
         }
     }
 }

@@ -21,7 +21,7 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ### Fixed
 
-- **More** keeps the list beside the open page from 560 dp, including when the navigation tabs move to the side at 600 dp. Each new page opens at the top.
+- **More** keeps the list beside the open page from 560 dp, including when the navigation tabs move to the side at 600 dp. Each new page opens at the top and only the current destination stays highlighted.
 - Fixed clicking visible header/tab buttons sitting above a `ScrollView` (such as **Artifacts → Records**) without scrolling the body container below them.
 - In Chat, tap **Change** to search by model or provider and scroll the list. Models outside the computer’s visible window can be selected, and your unfinished message stays in place. Search and Clear pause together while the computer updates the list.
 - Chat keeps your draft and shows the computer’s explanation when it declines a project shortcut such as `/note @Kitchen Budget: Allow 500`. The phone keeps edits you make while waiting and checks the result without sending the request again.

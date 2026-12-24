@@ -407,7 +407,7 @@ including each element's label, role, state and bounds.
   the names. Changing destinations resets the detail scroll position while a refresh
   of the same page keeps it. Single-pane pages offer **Options** to return to the directory. Sub-pages
   keep their back action in both layouts. The typing bar persists
-  drafts per computer in `ComputerDrafts.moreFields` while collapsing gracefully in short
+  drafts per computer in `Storage.moreFields` while collapsing gracefully in short
   landscape with the keyboard open.
   - Whatever page is open there, or one a `/` command opened (such as `/help`), is read by
     `openPage` (`protocol/Desktop.kt`) into phone items in reading order: headings, alerts,

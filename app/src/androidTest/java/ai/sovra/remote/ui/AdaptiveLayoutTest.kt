@@ -9,6 +9,7 @@ import ai.sovra.remote.data.RemoteStore
 import ai.sovra.remote.data.SavedDesktop
 import ai.sovra.remote.data.Storage
 import ai.sovra.remote.protocol.FakeDesktop
+import ai.sovra.remote.protocol.NavTabEntry
 import ai.sovra.remote.protocol.CodeFixtures
 import ai.sovra.remote.protocol.desktopAddress
 import kotlinx.serialization.json.Json
@@ -28,12 +29,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
@@ -275,6 +278,33 @@ class AdaptiveLayoutTest {
         assertTrue("The actual label must be laid out", layouts.isNotEmpty())
         assertFalse("The action must not be ellipsized", layouts.single().hasVisualOverflow)
         assertTrue("A long label must wrap within its pane", layouts.single().lineCount > 1)
+    }
+
+    @Test fun onlyTheCurrentMoreDestinationStaysHighlighted() {
+        val pages = listOf("Training", "My AIs", "Knowledge", "Settings")
+        val snapshot = FakeDesktop().snapshot().copy(navTabs = pages.map { NavTabEntry(it, it) })
+        var current by mutableStateOf(pages.first())
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(1f)) {
+                SovraTheme(Appearance.Light) {
+                    MoreDirectory(
+                        snapshot.copy(activeTab = current), disabled = false, meetingsSelected = false,
+                        meetings = {}, onOpen = { current = it.id }, tightKeyboard = true,
+                    )
+                }
+            }
+        }
+        // Sample the inset before the icon. Semantics alone can pass with an old highlight still painted.
+        fun background(label: String) = compose.onNodeWithText(label).captureToImage().toPixelMap().let {
+            it[8, it.height / 2]
+        }
+        val active = background("Training")
+        val inactive = background("My AIs")
+        assertTrue(active != inactive)
+        for (next in pages.drop(1)) {
+            compose.onNodeWithText(next).performClick()
+            for (page in pages) assertEquals(page, if (page == next) active else inactive, background(page))
+        }
     }
 
     @Test fun moreKeepsTheScrollPositionOnRefreshButStartsANewPageAtTheTop() {
