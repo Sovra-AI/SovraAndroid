@@ -274,13 +274,17 @@ class AdaptiveLayoutTest {
         assertTrue("A long label must wrap within its pane", layouts.single().lineCount > 1)
     }
 
-    @Test fun narrowPaneOnWideDisplayKeepsTabsAlongTheBottom() {
+    @Test fun moreUsesTheAvailableWidthForBothTheDirectoryAndNavigation() {
         val base = InstrumentationRegistry.getInstrumentation().targetContext
         val name = "adaptive-${UUID.randomUUID()}"
         val context = object : ContextWrapper(base) {
             override fun getSharedPreferences(ignored: String, mode: Int) = super.getSharedPreferences(name, mode)
         }
-        val desktop = FakeDesktop().apply { paired = true }
+        val desktop = FakeDesktop().apply {
+            paired = true
+            element("composer", "Message Sovra", "MultilineTextInput")
+        }
+        var paneWidth by mutableStateOf(320)
         val storage = Storage(context)
         assertTrue(storage.saveDesktop(SavedDesktop(desktopAddress, "Layout test", 1)))
         val store = runBlocking(Dispatchers.Main) { RemoteStore(storage) { desktop.transport() } }
@@ -289,7 +293,7 @@ class AdaptiveLayoutTest {
                 val configuration = Configuration(LocalConfiguration.current).apply { screenWidthDp = 1200 }
                 CompositionLocalProvider(LocalConfiguration provides configuration) {
                     SovraTheme(Appearance.Light) {
-                        Box(Modifier.width(320.dp).fillMaxHeight()) {
+                        Box(Modifier.requiredWidth(paneWidth.dp).fillMaxHeight()) {
                             RemoteScreen(store, onSettings = {}, onUnpaired = {}, startTab = Tab.More)
                         }
                     }
@@ -305,6 +309,13 @@ class AdaptiveLayoutTest {
             compose.onNodeWithText("Chats", useUnmergedTree = true)
                 .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(labels) }
             assertTextFits(labels.single(), "Chats must remain distinguishable from Chat")
+            // Moving the tabs to the side at 600 dp must not hide the second pane again.
+            for (width in listOf(559, 560, 600, 840, 320)) {
+                compose.runOnUiThread { paneWidth = width }
+                compose.onNodeWithText("Everything in Sovra").assertExists()
+                val detail = compose.onNodeWithText("Choose an option")
+                if (width >= 560) detail.assertExists() else detail.assertDoesNotExist()
+            }
             compose.onNode(tab and hasText("Chats")).performClick()
             labels.clear()
             compose.onNodeWithText("Chats", useUnmergedTree = true)

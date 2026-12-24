@@ -401,9 +401,11 @@ including each element's label, role, state and bounds.
 - **More** opens a directory of every non-Chat desktop page (`nav_tabs` from `Inspect`,
   including badges and active state, falling back to `pages` for older desktops) plus native
   **Meetings**. On compact screens it shows the directory and opens each selected page (or
-  **Meetings**); on regular widths (`>= 560 dp`, such as tablets and unfolded foldables) it
-  uses a two-column split with the directory rail beside the open page. Open sub-pages surface
-  a trailing **Options** control beside the sub-page back action, and `typingBar` persists
+  **Meetings**). From 560 dp of usable window width, the directory stays beside the open page.
+  After navigation and padding, More reserves 320 dp for the page and fits the directory
+  into the remaining space. A narrow directory keeps names and badges, with badges below
+  the names. Single-pane pages offer **Options** to return to the directory. Sub-pages
+  keep their back action in both layouts. The typing bar persists
   drafts per computer in `ComputerDrafts.moreFields` while collapsing gracefully in short
   landscape with the keyboard open.
   - Whatever page is open there, or one a `/` command opened (such as `/help`), is read by

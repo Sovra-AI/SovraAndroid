@@ -264,6 +264,7 @@ fun MorePanel(
                 backLabel = when {
                     read.chooser != null -> "Close choices"
                     backButton != null -> backButton.describe()
+                    twoPane -> null
                     else -> "Back to everything in Sovra"
                 },
                 onShowOptions = if (twoPane) null else backToDirectory,
@@ -280,20 +281,26 @@ fun MorePanel(
     }
 
     if (twoPane) {
-        Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(Space.medium)) {
-            PullToUpdate(onUpdate = { store.pullScreen() }, modifier = Modifier.width(directoryWidth).fillMaxHeight()) {
-                Directory(
-                    snapshot = snapshot,
-                    disabled = disabled,
-                    meetingsSelected = notebook.open,
-                    meetings = openMeetings,
-                    onOpen = openEntry,
-                    tightKeyboard = tightKeyboard,
-                )
-            }
-            Box(Modifier.width(1.dp).fillMaxHeight().background(p.border))
-            Box(Modifier.weight(1f).fillMaxHeight()) {
-                PullToUpdate(onUpdate = { store.pullScreen() }, modifier = Modifier.fillMaxSize()) {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            // The navigation rail takes space at 600 dp. Size the list from the remaining
+            // width so the open page still has room for a phone's worth of controls.
+            val gap = Space.small
+            val divider = 1.dp
+            val listWidth = (maxWidth - 320.dp - gap * 2 - divider).coerceIn(0.dp, directoryWidth)
+            Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                PullToUpdate(onUpdate = { store.pullScreen() }, modifier = Modifier.width(listWidth).fillMaxHeight()) {
+                    Directory(
+                        snapshot = snapshot,
+                        disabled = disabled,
+                        meetingsSelected = notebook.open,
+                        meetings = openMeetings,
+                        onOpen = openEntry,
+                        tightKeyboard = tightKeyboard,
+                        compact = listWidth < directoryWidth,
+                    )
+                }
+                Box(Modifier.width(divider).fillMaxHeight().background(p.border))
+                PullToUpdate(onUpdate = { store.pullScreen() }, modifier = Modifier.weight(1f).fillMaxHeight()) {
                     detailPane()
                 }
             }
@@ -329,16 +336,18 @@ private fun Directory(
     meetings: () -> Unit,
     onOpen: (DirectoryEntry) -> Unit,
     tightKeyboard: Boolean = false,
+    compact: Boolean = false,
 ) {
     val entries = remember(snapshot) { directoryEntries(snapshot) }
+    val showDescriptions = !tightKeyboard && !compact
     LazyColumn(verticalArrangement = Arrangement.spacedBy(Space.small), modifier = Modifier.fillMaxSize()) {
         item {
             Column(
                 Modifier.padding(horizontal = Space.compact, vertical = if (tightKeyboard) Space.compact else Space.small),
                 verticalArrangement = Arrangement.spacedBy(Space.compact),
             ) {
-                SText("Everything in Sovra", Modifier.semantics { heading() }, style = if (tightKeyboard) Type.sectionTitle else Type.pageTitle)
-                if (!tightKeyboard) {
+                SText("Everything in Sovra", Modifier.semantics { heading() }, style = if (showDescriptions) Type.pageTitle else Type.sectionTitle)
+                if (showDescriptions) {
                     SText("Open any part of Sovra. It shows up here, made for your phone.", tone = TextTone.Secondary)
                 }
             }
@@ -346,9 +355,10 @@ private fun Directory(
         item {
             ListRow(
                 title = "Meetings",
-                subtitle = if (tightKeyboard) null else "Take project notes and turn actions into board cards.",
+                subtitle = if (showDescriptions) "Take project notes and turn actions into board cards." else null,
                 enabled = !disabled,
-                icon = SovraIcons.Calendar,
+                icon = if (compact) null else SovraIcons.Calendar,
+                chevron = !compact,
                 selected = meetingsSelected,
                 titleMaxLines = Int.MAX_VALUE,
                 subtitleMaxLines = Int.MAX_VALUE,
@@ -365,12 +375,17 @@ private fun Directory(
         items(entries.filter { it.id.trim().lowercase() != "meetings" }, key = { it.id }) { entry ->
             ListRow(
                 title = entry.label,
-                subtitle = if (tightKeyboard) null else entry.subtitle,
+                subtitle = when {
+                    compact -> entry.badge
+                    showDescriptions -> entry.subtitle
+                    else -> null
+                },
                 enabled = !disabled,
                 hint = "Open ${entry.label}",
-                icon = pageIcon(entry.id.ifBlank { entry.label }),
+                icon = if (compact) null else pageIcon(entry.id.ifBlank { entry.label }),
+                chevron = !compact,
                 selected = entry.active && !meetingsSelected,
-                badge = entry.badge,
+                badge = if (compact) null else entry.badge,
                 titleMaxLines = Int.MAX_VALUE,
                 subtitleMaxLines = Int.MAX_VALUE,
             ) { onOpen(entry) }
@@ -426,7 +441,7 @@ internal fun PageView(
     opened: String?,
     onBack: () -> Unit,
     onScroll: (UiElement, Int) -> Unit,
-    backLabel: String = "Back to everything in Sovra",
+    backLabel: String? = "Back to everything in Sovra",
     onShowOptions: (() -> Unit)? = null,
     onStepSlider: (UiElement, String) -> Unit = { element, key ->
         store.launch {
@@ -495,7 +510,7 @@ internal fun PageView(
             if (optionsAction != null && stackOptions) {
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.compact)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.compact)) {
-                        IconAction(SovraIcons.Back, backLabel, backAction, enabled = !disabled)
+                        if (backLabel != null) IconAction(SovraIcons.Back, backLabel, backAction, enabled = !disabled)
                         SText(headingText, Modifier.weight(1f).semantics { heading() }, style = Type.sectionTitle)
                     }
                     SButton(optionsLabel, optionsAction, Modifier.align(Alignment.End), compact = true, variant = ButtonVariant.Ghost, enabled = !disabled)
@@ -503,7 +518,7 @@ internal fun PageView(
             } else {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.compact)) {
                     // Back first closes an open list of choices, as Escape does on the computer.
-                    IconAction(SovraIcons.Back, backLabel, backAction, enabled = !disabled)
+                    if (backLabel != null) IconAction(SovraIcons.Back, backLabel, backAction, enabled = !disabled)
                     SText(headingText, Modifier.weight(1f).semantics { heading() }, style = Type.sectionTitle)
                     if (optionsAction != null) {
                         SButton(optionsLabel, optionsAction, compact = true, variant = ButtonVariant.Ghost, enabled = !disabled)

@@ -391,8 +391,7 @@ fun RemoteScreen(
             maxWidth >= Layout.navigationRail + Space.hair + Space.medium * 3 + historyWidth + conversationMinimum &&
             maxHeight >= Layout.control * 5
         val directoryWidth = (260.dp * fontScale.coerceIn(1f, 1.15f)).coerceAtMost(296.dp)
-        val moreSplit = tab == Tab.More && snapshot != null && !blocked &&
-            maxWidth >= Layout.navigationRail + Space.hair + Space.medium * 2 + directoryWidth + 320.dp
+        val moreSplit = tab == Tab.More && snapshot != null && !blocked && maxWidth >= 560.dp
         val readableMax = when {
             showHistory -> Layout.readable + historyWidth + Space.medium
             moreSplit -> Layout.readable + directoryWidth + Space.medium

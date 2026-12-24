@@ -149,6 +149,8 @@ same Wi-Fi or over mobile data, end-to-end encrypted.
 - **More:** every other part of Sovra (Projects, Schedules, Models, Settings…) and the pages a
   `/` command opens, such as `/help`, rebuilt as phone screens: text, buttons as rows,
   switches as switches, and a typing bar for text boxes. No pictures of the computer.
+  From 560 dp wide, the list stays beside the open page. On smaller screens, tap
+  **Options** to return to the list.
 
 Chat shows team progress, helper names, and research or work steps as they update on a compatible computer.
 
