@@ -11,6 +11,16 @@ against origin/main, record the full head SHA and check for an existing PR.
 Prepare only when asked to draft text. Publish when authorized to open or
 update a PR. Leave it open for the PR worker.
 
+## Check integration before expensive work
+
+For a desktop change, run `python3 scripts/pr_merge_check.py BASE HEAD`
+from trusted main before owner testing. Use the full fetched main and
+committed topic SHAs. Exit 0 means the proposed merge matches the head.
+On exit 2 inspect the integration delta, resolve conflicts and test the
+combined candidate as required by AGENTS.md. On exit 3 check whether the
+change already landed. Other errors block the fast path. Recheck if either
+revision moves before publication. Record tested revisions in Validation.
+
 ## Resolve the desktop dependency before testing
 
 Trace the changed user journey through the app and harness. Check commands,

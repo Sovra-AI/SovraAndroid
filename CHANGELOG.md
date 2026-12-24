@@ -8,6 +8,8 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ## [Unreleased]
 
+- The shared create-pr instructions catch desktop merge conflicts before the owner starts expensive checks.
+
 - PR checks verify the exact desktop dependency, find the pinned transport and reuse Gradle configuration. The watcher shows the time left for each PR.
 
 - PR agents remove disposable files and preserve reusable build caches.
