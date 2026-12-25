@@ -38,8 +38,8 @@ import java.util.Date
 
 /** What Disconnect does, said before it happens. */
 fun disconnectWarning(computer: String): String =
-    "This phone forgets $computer, and $computer forgets this phone. You will no longer see its chats, agents or notifications here. " +
-        "Nothing on the computer is deleted, and agents working there carry on. To use it again, scan a new code from Sovra on that computer."
+    "This phone forgets $computer, and $computer forgets this phone. You will no longer see its chats, sessions or notifications here. " +
+        "Nothing on the computer is deleted, and work in progress continues. To use it again, scan a new code from Sovra on that computer."
 
 private fun short(hex: String) = "${hex.take(8)}…${hex.takeLast(8)}"
 

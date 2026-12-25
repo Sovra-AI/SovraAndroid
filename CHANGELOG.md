@@ -8,6 +8,20 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ## [Unreleased]
 
+- Android PRs check the pinned transport, JDK, NDK and emulator architecture before queueing, then package only that architecture. The PR runner also supports Git for Windows.
+
+- The shared create-pr instructions catch desktop merge conflicts before the owner starts expensive checks.
+
+- PR checks verify the exact desktop dependency, find the pinned transport and reuse Gradle configuration. The watcher shows the time left for each PR.
+
+- PR agents remove disposable files and preserve reusable build caches.
+
+- Install PR skills for Antigravity, OpenCode, Codex, Claude Code and Grok.
+
+- The create-pr skill records and verifies the harness dependency before handoff.
+
+- The PR watcher syncs main and hands one PR at a time to the active coding agent.
+
 ### Changed
 
 - Use a single shared warm connection endpoint across saved computers so switching
@@ -21,6 +35,8 @@ Add entries under **Unreleased** as part of the change that introduces them.
 - Adapt refresh intervals to link type and activity (faster burst polling while sending
   or generating, calmer idle polling over relays) and skip redundant message history
   reads when the screen has not changed.
+- Android PRs reuse one debug build for small, medium and large emulator checks through MCP.
+- The three checks use 320, 600 and 840 dp widths to match the Android PR watcher.
 
 ### Fixed
 
@@ -29,6 +45,51 @@ Add entries under **Unreleased** as part of the change that introduces them.
   or VPN transitions.
 - Refresh the warm endpoint before rebinding on repeated `Unreachable` errors or when
   the home relay is disconnected.
+- **More** keeps the list beside the open page from 560 dp, including when the navigation tabs move to the side at 600 dp. Each new page opens at the top and only the current destination stays highlighted.
+- Fixed clicking visible header/tab buttons sitting above a `ScrollView` (such as **Artifacts → Records**) without scrolling the body container below them.
+- In Chat, tap **Change** to search by model or provider and scroll the list. Models outside the computer’s visible window can be selected, and your unfinished message stays in place. Search and Clear pause together while the computer updates the list.
+- Chat keeps your draft and shows the computer’s explanation when it declines a project shortcut such as `/note @Kitchen Budget: Allow 500`. The phone keeps edits you make while waiting and checks the result without sending the request again.
+- Chat checks the selected helper and the open computer window on the same connection before setup. If updates stop, **Check status** checks progress. A lost reply never repeats installation.
+- Groups examples from older computers stay editable until you tap **Send**. Chat blocks page shortcuts while files are attached so opening a page cannot send those files.
+
+### Added
+
+- **Every option under More works like on your computer.** Tap the bottom-right **More** button to open **Meetings**, **Projects**, **Code**, **Skills**, **Plugins**, **Team**, **Artifacts** (both **Saved work** and **Records**), **Schedules**, **Groups**, **Models**, **Training**, **My AIs**, **Knowledge**, **Connections**, and **Settings** with live badges and active-page highlighting.
+- **Adaptive layouts across compact phones, foldables, and tablets.** Wide displays (`>= 560 dp`) show a two-column split with the directory rail beside the open page and preserve unsent field drafts across resizes and rotations. Controls read alerts, sliders, card-scoped actions, nested scroll views, and multi-line/password typing bars without truncation.
+- **Sessions** lists coding conversations. **New session** starts one with your chosen helper.
+  The same names appear in project counts, Git, notifications and TalkBack. The phone can
+  still open a conversation on computers that use the older names.
+
+- Typing a bare `/<skill>` (with or without a trailing space) in Chat now opens that skill's local help right inside Chat instead of running it or leaving Chat. Commands with arguments and file paths still send normally.
+- Skill help explains what the skill does with optional highlight bullets, renders an in-chat helper/connector setup card with live progress, step checklist, error reporting, Install/Connect/Try again action, and desktop fallback guidance, and offers one **Use skill** action that arms the skill chip with a greyed-out example placeholder in the empty message box (or opens a no-input desktop page directly) without putting example text into your draft. Multi-page skills such as Sovra Groups list their sub-pages (falling back to group actions on older computers).
+- Expanded group question matching for phrasings such as `"I just asked if it can see a group I creat"` and `"I asked if you can see a group I created?"` while keeping chat-app messages separate.
+
+## [0.23.0] - 2026-12-22
+
+- Android tests now check that starting an agent in a new folder shows only that folder’s agents and that a failed start restores the original request for retry.
+
+- **Agents → Git** shows the selected project’s branches and worktrees on a supported
+  computer. Review the files, add an optional checklist and confirm a local merge,
+  or pull updates separately. You can follow progress without keeping the window open.
+
+- Android compatibility tests now cover the desktop Code page with its new Git tab.
+
+- Switching a coding helper now targets the chosen agent directly. If another conversation
+  opens on the computer, the phone won’t type a helper name into it.
+
+- **Choose Antigravity** for a new agent or an existing Code conversation once it’s ready on
+  your computer. **Who does the coding** now lists ready helpers so you can tap a name.
+
+- **Code → More** shows where this agent works, including its branch, goal and
+  worktree when available. You can scroll to read long paths at larger text sizes.
+
+- **Review a coding step before deciding.** Open its exact details, then allow it once
+  or decline. **More choices** shows wider permissions with explanations when available.
+
+- **Switch projects on Agents.** Tap **All projects** to choose a folder and see only its agents. **New project** opens the computer’s folders. Code also lets you browse folders and check where a request will start. A new agent starts with the selected project, while a saved draft keeps its own choice.
+- See the branch, changed file count and whether an agent works in the project or its own copy. Tap the folder row for the full paths. **Bring into project** now asks you to confirm before changing the project.
+
+- **Code's More sheet is laid out like the computer's new More panel.** At the top: the agent's name, which you tap to rename (TalkBack also offers a **Rename** action), its folder in grey, and a close button at the end. **How it works** lists **Who does the coding**, **Model**, **How much it thinks** and **How much it asks** as rows of the same size with no empty gaps; each shows what it is set to and opens the same choice as on the computer. How much it asks offers the same choices as the button under the message box, each with its meaning. A change that waits for the helper's next step is said in one grey line right under its row. The lone "Change the Code model" button is gone: tapping **Model** opens the list of models (the computer offers it while phone control is on), and its default reads **Same as chat**. **Saving your work** says what changed since the last save (or that it is still checking), with **Save a checkpoint…** and **Try an idea on a new branch…**, and **Checkpoint saved (…)** after a save. **Advanced** starts closed and opens with one tap, following the computer when it says Advanced is open: helper style, language for new code, instructions, show thinking, copy draft, terminal, review changes, then the branch name right above **Change branch…**, new worktree and **Check again**. **Archive this agent** sits apart at the bottom and says that its work and conversation are kept. Each row still presses the computer's own control, and a computer with the older panel is sorted into the same groups in the same words (its **Branch…** becomes **Change branch…** under Advanced, **Refresh git status** becomes **Check again**, **Committed …** becomes **Checkpoint saved (…)**). The search box in the list of agents and projects is found under the computer's new name, **Find an agent or project**, as well as the older one.
 
 ## [0.22.0] - 2026-12-22
 

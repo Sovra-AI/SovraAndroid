@@ -113,7 +113,7 @@ class AdaptiveKeyboardTest {
                 val lineHeight = layouts.single().getLineBottom(0) - layouts.single().getLineTop(0)
                 assertTrue("$stage: the draft must show a complete line", field.height + 1 >= lineHeight)
                 if (stage == "review-request") {
-                    for (label in listOf("Allow", "Decline", "Tell it what to do instead")) {
+                    for (label in listOf("Allow", "Don’t allow", "More choices")) {
                         val choice = compose.onNodeWithText(label).fetchSemanticsNode().boundsInWindow
                         assertTrue("$label must be fully reachable after scrolling", choice.top >= 0 && choice.bottom <= stop.top && choice.height >= minimum - 1)
                     }

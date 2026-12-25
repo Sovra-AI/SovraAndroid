@@ -66,16 +66,20 @@ internal fun linesToReveal(frame: UiElement, element: UiElement): Int {
  * so one that has scrolled partly out of its frame is brought wholly into it first:
  * otherwise the press could land on whatever is drawn over the rest of it.
  */
-suspend fun pressInCode(client: RemoteClient, element: ElementRef): Outcome<Unit> {
+suspend fun pressInCode(client: RemoteClient, element: ElementRef, review: CodeReview? = null): Outcome<Unit> {
     repeat(MAX_STEPS) {
         val view = client.inspect().orStop { return it }
         val target = resolveElement(element, view) ?: return gone()
         if (target.disabled == true) return fail(ErrorCode.InvalidRequest, "That is not available on your computer right now.")
         val frame = codeScreen(view)?.let { frameOf(view, it, target) }
+            ?: chatModelChoices(view.elements)?.takeIf { models ->
+                models.more == target || models.choices.any { it.element == target }
+            }?.viewport
         val lines = frame?.let { linesToReveal(it, target) } ?: 0
         if (lines == 0) {
             if (!target.visible) return fail(ErrorCode.InvalidRequest, "That is hidden on your computer right now.")
-            client.act(Intent.Click(target.ref())).orStop { return it }
+            if (review != null && target.label != element.label) return gone()
+            client.act(Intent.Click(target.ref(), review)).orStop { return it }
             return ok(Unit)
         }
         client.act(Intent.Scroll(frame!!.ref(), lines)).orStop { return it }
@@ -86,14 +90,14 @@ suspend fun pressInCode(client: RemoteClient, element: ElementRef): Outcome<Unit
 /**
  * Bring the conversation (or the Start page) back when the projects, the files or an open
  * file have taken its place, as they do in a narrow Sovra window, or when the computer shows
- * every agent or New agent there. A projects list that only stands beside it is left alone.
+ * every agent or New session there. A projects list that only stands beside it is left alone.
  */
 suspend fun showCodeConversation(client: RemoteClient): Outcome<InspectResult> {
     var view = openCodePage(client).orStop { return it }
     repeat(4) {
         val screen = codeScreen(view) ?: return fail(ErrorCode.InvalidRequest, "Code is not showing on your computer.")
         if (screen.conversation != null || screen.start != null) return ok(view)
-        // From New agent the button shows every agent first, and from there it goes back. A
+        // From New session the button shows every agent first, and from there it goes back. A
         // narrow window has no such button: there the way is to choose a project.
         val way = if (screen.overview != null) screen.bar.agents ?: return ok(view)
         else screen.projects?.close ?: screen.projects?.let { screen.bar.projects } ?: screen.viewer?.back ?: screen.files?.close ?: screen.files?.let { screen.bar.files }
@@ -133,13 +137,20 @@ suspend fun showCodeFiles(client: RemoteClient): Outcome<InspectResult> {
 }
 
 /** Replace the text of a box on the computer (empty clears it). */
-private suspend fun fill(client: RemoteClient, box: UiElement, text: String): Outcome<Unit> {
+private suspend fun fill(client: RemoteClient, box: UiElement, text: String, modelSearch: ElementRef? = null): Outcome<Unit> {
     // "secondary" is Cmd on macOS and Ctrl elsewhere (GPUI keystroke syntax).
     for (step in listOf(Intent.Click(box.ref()), Intent.Key("secondary-a"), Intent.Key("backspace"))) {
-        client.act(step).orStop { return it }
+        client.act(step, modelSearch = modelSearch).orStop { return it }
     }
-    for (step in planTyping(text.replace("\u0000", ""))) client.act(step).orStop { return it }
+    for (step in planTyping(text.replace("\u0000", ""))) client.act(step, modelSearch = modelSearch).orStop { return it }
     return ok(Unit)
+}
+
+/** Replace the chat model filter without pressing Enter or selecting a result. */
+suspend fun searchChatModels(client: RemoteClient, query: String): Outcome<Unit> {
+    val view = client.inspect().orStop { return it }
+    val search = chatModelChoices(view.elements)?.search ?: return gone()
+    return fill(client, search, query.replace('\n', ' ').replace('\r', ' ').trim(), modelSearch = search.ref())
 }
 
 /**
@@ -147,10 +158,10 @@ private suspend fun fill(client: RemoteClient, box: UiElement, text: String): Ou
  * what to do instead), which opens a box under the card on the computer, type `text` into
  * it and send it with the box's own Send (Enter when Sovra shows none).
  */
-suspend fun replyInCode(client: RemoteClient, open: ElementRef, text: String): Outcome<Unit> {
+suspend fun replyInCode(client: RemoteClient, open: ElementRef, text: String, review: CodeEntry.Step? = null): Outcome<Unit> {
     val words = text.replace("\u0000", "").trim()
     if (words.isEmpty()) return fail(ErrorCode.InvalidRequest, "Write your answer first.")
-    pressInCode(client, open).orStop { return it }
+    pressInCode(client, open, review).orStop { return it }
     var reply: CodeReply? = null
     repeat(5) {
         reply = codeScreen(client.inspect().orStop { return it })?.conversation?.waiting?.reply
@@ -198,7 +209,7 @@ suspend fun openCodeProject(client: RemoteClient, title: String): Outcome<Unit> 
 }
 
 /**
- * Open the folder at `path` as a project (Sovra makes a folder that does not exist yet).
+ * Open the folder at `path` as a project. A missing folder can prompt for confirmation.
  * A request waiting on the Start page goes to it. When the folder box already holds
  * `path` (the folder Sovra suggested), Sovra's own "Start here" is pressed; otherwise
  * the folder is typed over what the box holds. Never Sovra's "Choose a folder…": it
@@ -281,24 +292,53 @@ private suspend fun sendCodeRequestLegacy(client: RemoteClient, message: String)
     return ok(Unit) to false
 }
 
+/** Only offer names people can tell apart, even though the request uses the helper’s id. */
+fun AgentBoard.codeHelpers(): List<AgentHelper> = helpers.filter { helper ->
+    helper.name.isNotBlank() && helper.name.none(Char::isISOControl) &&
+        helpers.count { it.name.trim().equals(helper.name.trim(), ignoreCase = true) } == 1
+}
+
+/** A helper can sign out, or the computer can switch agents while the choice is open. */
+suspend fun chooseCodeHelper(client: RemoteClient, picker: ElementRef, helper: AgentHelper, session: String?): Outcome<Unit> {
+    if (session.isNullOrBlank()) return fail(ErrorCode.InvalidRequest, "Choose the helper on your computer, or update Sovra there.")
+    val board = client.agents().orStop { return it }
+    if (board.loading || helper !in board.codeHelpers()) {
+        return fail(ErrorCode.InvalidRequest, "That helper is no longer available. Check the list again.")
+    }
+    val view = client.inspect().orStop { return it }
+    val row = view.elements.singleOrNull { it.ref() == picker } ?: return gone()
+    if (view.codeSession != session || !showsCode(view) || !row.visible || row.disabled == true || codeSetting(row)?.name != ROW_WHO) return gone()
+    // Input focus on the computer can move after the last inspection. Never type the name or press Enter.
+    val result = client.agent(AgentRequest.SetHelper(session, helper.id ?: "sovra"))
+    if (result is Outcome.Failed) {
+        if (result.code == ErrorCode.InvalidRequest) {
+            return fail(result.code, "Check this session and helper on your computer. If needed, update Sovra there to switch helpers.")
+        }
+        return result
+    }
+    return ok(Unit)
+}
+
 /** The search box Sovra shows inside a picker that is open. */
 const val PICKER_SEARCH_LABEL = "Search..."
 
 /**
  * Choose from a picker that does not list its choices (language, how much the helper
- * thinks, who does the coding, or which board). Sovra reports that picker's search box
+ * thinks, or which board). Sovra reports that picker's search box
  * but not its choices, so the choice is typed there and Enter takes the match.
  * The chat model and the Code project's model are named buttons: [chooseModel].
  */
-suspend fun chooseInCode(client: RemoteClient, picker: ElementRef, choice: String): Outcome<Unit> {
+suspend fun chooseInCode(client: RemoteClient, picker: ElementRef, choice: String, session: String? = null): Outcome<Unit> {
     val text = choice.replace("\u0000", "").trim()
     if (text.isEmpty()) return fail(ErrorCode.InvalidRequest, "Write the choice first.")
     var view = client.inspect().orStop { return it }
     val target = resolveElement(picker, view) ?: return gone()
+    if (target.label != picker.label || target.disabled == true || (session != null && session != view.codeSession)) return gone()
     if (target.expanded != true) {
         pressInCode(client, target.ref()).orStop { return it }
         view = client.inspect().orStop { return it }
     }
+    if (session != null && session != view.codeSession) return gone()
     val search = view.elements.firstOrNull { it.visible && it.label == PICKER_SEARCH_LABEL }
         ?: return fail(ErrorCode.InvalidRequest, "The list of choices did not open on your computer.")
     client.act(Intent.Click(search.ref())).orStop { return it }
@@ -363,4 +403,19 @@ suspend fun stopCode(client: RemoteClient): Outcome<Unit> {
     val stop = codeScreen(view)?.composer?.stop ?: return fail(ErrorCode.InvalidRequest, "The helper is not working on your computer right now.")
     client.act(Intent.Click(stop.ref())).orStop { return it }
     return ok(Unit)
+}
+
+/**
+ * Put [text] in a box of Code's More (the agent's name, a save message) in place of what
+ * it holds, then press [then] (Save name, Commit…) when given. Nothing is pressed when the
+ * typing fails, so a half-typed name is never saved.
+ */
+suspend fun fillInCode(client: RemoteClient, field: ElementRef, text: String, then: ElementRef? = null): Outcome<Unit> {
+    val words = text.replace("\u0000", "").trim()
+    if (words.isEmpty()) return fail(ErrorCode.InvalidRequest, "Write something first.")
+    val view = client.inspect().orStop { return it }
+    val box = resolveElement(field, view) ?: return gone()
+    for (step in listOf(Intent.Click(box.ref()), Intent.Key("secondary-a"), Intent.Key("backspace"))) client.act(step).orStop { return it }
+    for (step in planTyping(words)) client.act(step).orStop { return it }
+    return if (then != null) pressInCode(client, then) else ok(Unit)
 }

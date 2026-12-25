@@ -55,8 +55,8 @@ private val TOUR = listOf(
         "Type a message and send it. Tap the sparkle to use a skill, like searching the web or making a table. Your chats and the rest of Sovra are in the tabs below.",
     ),
     TourPage(
-        SovraIcons.Team, "Watch your coding agents",
-        "Coding agents build things on your computer. Tap Agents at the top of any page to see what each one is doing, answer its questions, allow its steps, send it a message or start a new one.",
+        SovraIcons.Sessions, "Watch your coding sessions",
+        "Tap Sessions at the top of any page to see what’s happening on your computer. You can answer questions, approve steps, send a message or start a new session.",
     ),
     TourPage(
         SovraIcons.Lock, "Private by design",

@@ -113,7 +113,7 @@ CHATS
 Browse every chat in Sovra's sidebar, search them, open older ones, or start a new one.
 
 SKILLS
-Find a skill, read its guide and choose an example to edit. Ask about your Sovra groups right in Chat.
+Find a skill, see an example and follow setup right in Chat. Ask about your Sovra groups or open a group page.
 
 MORE
 Every other part of Sovra, like Team, Schedules and Models, and pages such as /help, made

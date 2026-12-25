@@ -1,0 +1,122 @@
+#!/usr/bin/env python3
+"""Build a trusted PR for live MCP checks, keeping final app products in this checkout."""
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import time
+from zipfile import BadZipFile, ZipFile
+
+from pr_android import sdk_path, selected_abi
+from pr_transport import pinned_crate
+
+
+def run(label, *command, **kwargs):
+    started = time.monotonic()
+    try:
+        subprocess.run(command, check=True, **kwargs)
+    except subprocess.CalledProcessError as error:
+        sys.exit(error.returncode)
+    finally:
+        print(f"{label} took {time.monotonic() - started:.1f}s", flush=True)
+
+
+def cache_dir():
+    if sys.platform == "darwin":
+        base = Path.home() / "Library/Caches"
+    elif sys.platform == "win32":
+        base = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData/Local")
+    else:
+        base = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
+    cache = Path(os.environ.get("CARGO_TARGET_DIR") or base / "Sovra/PR/android")
+    if not cache.is_absolute():
+        raise ValueError("CARGO_TARGET_DIR must be absolute")
+    return cache
+
+
+def shell_prefix():
+    if sys.platform != "win32":
+        return []
+    # Use the same Bash transport builder and Gradle wrapper on Git for Windows.
+    git = shutil.which("git.exe")
+    bash = os.environ.get("GIT_BASH") or (git and Path(git).parents[1] / "bin/bash.exe")
+    if not bash or not Path(bash).is_file():
+        raise ValueError("Set GIT_BASH to the path of Git for Windows' bin/bash.exe.")
+    return [str(bash)]
+
+
+def reserve(lock):
+    try:
+        if sys.platform == "win32":
+            import msvcrt
+            lock.seek(0)
+            msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError as error:
+        raise ValueError(f"Cannot reserve PR cache: {error}. Wait or set a private CARGO_TARGET_DIR.")
+
+
+def check_jdk():
+    compiler = "javac.exe" if sys.platform == "win32" else "javac"
+    if os.environ.get("JAVA_HOME"):
+        compiler = str(Path(os.environ["JAVA_HOME"]) / "bin" / compiler)
+    result = subprocess.check_output([compiler, "-version"], stderr=subprocess.STDOUT,
+                                     timeout=15, text=True)
+    version = re.search(r"(?m)^javac (\d+)", result)
+    if not version or int(version[1]) < 17:
+        raise ValueError("Set JAVA_HOME to a JDK version 17 or newer.")
+
+
+def verify_apk(apk, abi):
+    with ZipFile(apk) as archive:
+        libraries = [p for p in archive.namelist() if p.startswith("lib/") and p.endswith(".so")]
+    if ({p.split("/")[1] for p in libraries} != {abi} or
+            libraries.count(f"lib/{abi}/libsovra_remote_ffi.so") != 1):
+        raise ValueError(f"Expected one {abi} transport and no other APK architecture.")
+
+
+def main(args):
+    if args not in ([], ["--preflight"]):
+        sys.exit("usage: scripts/pr-ci [--preflight]")
+    root = Path(__file__).resolve().parents[1]
+    os.chdir(root)
+    # Never capture release signing inputs in a debug configuration cache.
+    for variable in ("SOVRA_UPLOAD_KEYSTORE", "SOVRA_UPLOAD_PASSWORD", "SOVRA_UPLOAD_ALIAS"):
+        os.environ.pop(variable, None)
+    crate = pinned_crate(root, os.environ.get("RUST_CRATE"))
+    cache = cache_dir()
+    shell = shell_prefix()
+    sdk = sdk_path().resolve()
+    ndk = os.environ.get("ANDROID_NDK_HOME")
+    ndks = [Path(ndk) / "source.properties"] if ndk else (sdk / "ndk").glob("*/source.properties")
+    if not any(path.is_file() for path in ndks):
+        raise ValueError("Install the Android NDK or set ANDROID_NDK_HOME.")
+    check_jdk()
+    abi = selected_abi(os.environ.get("SOVRA_ANDROID_DEVICE"), os.environ.get("ABIS"))
+    print(f"PR target {abi}, transport {crate}", flush=True)
+    if args:
+        return
+    os.environ.update(ANDROID_HOME=sdk.as_posix(), RUST_CRATE=Path(crate).as_posix(), ABIS=abi)
+    cache.mkdir(mode=0o700, parents=True, exist_ok=True)
+    # Keep other worktrees from replacing a library between Cargo and binding generation.
+    with (cache / ".pr-ci.lock").open("a+b") as lock:
+        reserve(lock)
+        run("Transport and bindings", *shell, "scripts/build-rust.sh",
+            env=dict(os.environ, CARGO_TARGET_DIR=cache.as_posix()),
+            pass_fds=() if sys.platform == "win32" else (lock.fileno(),))
+    run("Android APK", *shell, "./gradlew", "--build-cache", "--configuration-cache",
+        "--max-workers=2", f"-PsovraPrAbi={abi}", ":app:assembleDebug")
+    apk = Path("app/build/outputs/apk/debug/app-debug.apk")
+    verify_apk(apk, abi)
+    print(f"APK for MCP verification: {apk}")
+
+
+if __name__ == "__main__":
+    try:
+        main(sys.argv[1:])
+    except (ValueError, OSError, BadZipFile, subprocess.SubprocessError) as error:
+        sys.exit(str(error))

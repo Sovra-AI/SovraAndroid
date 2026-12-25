@@ -32,6 +32,42 @@ Debug builds use the application id `ai.sovra.remote.native`; release builds use
 
 ## Checks
 
+Before queueing a PR build, run `python3 scripts/pr-ci --preflight` in the
+reviewed candidate. It checks the JDK, NDK and target architecture without
+building the app. It also locates a clean transport crate matching the exact
+commit in `transport-revision.txt`. An explicit RUST_CRATE must match. With
+no override it checks a sibling `sovra-remote-transport-pin-<first seven SHA digits>`
+then the regular sibling checkouts. It never switches or edits a checkout.
+The build repeats this quick check. Follow [Desktop dependency](../AGENTS.md#desktop-dependency)
+for the separate question of whether a running desktop is needed.
+
+Set ANDROID_HOME and JAVA_HOME for the Android SDK and Gradle JDK.
+For a running emulator, set SOVRA_ANDROID_DEVICE to its serial. A physical
+device or mismatched ABIS value stops the build. To build before booting
+the emulator, leave SOVRA_ANDROID_DEVICE unset. The default is the native
+architecture of the build host. Set `ABIS=x86_64` or `ABIS=arm64-v8a` when
+the planned image has a different architecture. Keep these choices through
+the build. The PR APK contains only the selected architecture. Regular debug
+and release builds still support both.
+
+For trusted PRs run `scripts/pr-ci` with Bash and Python 3.9+ on macOS or
+Linux. On the shared Mac queue it through the heavy runner. On Windows
+install Git for Windows and use `py -3 scripts/pr-ci --preflight` then
+`py -3 scripts/pr-ci`. Set GIT_BASH to Git's `bin/bash.exe` if installed in a
+custom location. The same Bash transport script and Gradle wrapper run on
+all platforms. The wrapper reserves the Cargo cache
+while generating bindings. It uses `Sovra/PR/android` under `~/Library/Caches`
+on macOS, the XDG cache directory on Linux or LOCALAPPDATA on Windows.
+A busy cache fails early.
+Set an absolute CARGO_TARGET_DIR for a private cache.
+
+Gradle uses its build and configuration caches for the debug APK. The wrapper
+omits release signing variables from the debug build. Install it once with
+`adb -s "$SOVRA_ANDROID_DEVICE" install -r app/build/outputs/apk/debug/app-debug.apk`.
+Complete [the three MCP checks](development-mcp.md#pr-checks) on this emulator.
+
+### Optional checks outside PR processing
+
 ```sh
 ./gradlew :app:testDebugUnitTest              # protocol and screen-reader tests (JVM)
 ./gradlew :app:connectedDebugAndroidTest      # UI test on a device or emulator
@@ -52,8 +88,7 @@ adb pull /sdcard/Android/data/ai.sovra.remote.native/files/gallery/
 reach, phone control off, busy, update needed, not recognised, and the banner over content):
 pass `-e gallery connection -e class ai.sovra.remote.ui.ConnectionGalleryTest`.
 
-Run the unit tests before every commit, and the UI tests when you change the first-run
-tour. The connected test installs and then uninstalls the debug app, so pair it again
+Use these tests for focused development. The connected test installs and then uninstalls the debug app, so pair it again
 afterwards. These checks run locally;
 there is no GitHub pipeline.
 

@@ -286,6 +286,14 @@ data class UiElement(
     val speaker: ChatSpeaker? = null,
 )
 
+/** One sidebar navigation entry reported by newer desktops. */
+data class NavTabEntry(
+    val id: String,
+    val label: String,
+    val active: Boolean = false,
+    val badge: String? = null,
+)
+
 data class InspectResult(
     val elements: List<UiElement>,
     val total: Int,
@@ -304,6 +312,11 @@ data class InspectResult(
     val photoInput: Boolean = false,
     val attachmentNotice: String? = null,
     val liveTeam: Message? = null,
+    /** Optional navigation metadata sent by newer desktops; older desktops omit these. */
+    val activeTab: String? = null,
+    val activeTabTitle: String? = null,
+    val navTabs: List<NavTabEntry>? = null,
+    val activeWorkspacePlugin: String? = null,
 )
 
 private fun bounds(value: JsonElement?): Bounds? {
@@ -341,6 +354,13 @@ fun parseInspect(value: JsonElement): InspectResult? {
         val cards = chatActivityCards(team["activity_cards"]).takeIf { it.isNotEmpty() } ?: return@let null
         Message(id, fromYou = false, text = "", activityCards = cards)
     }
+    val navTabs = (view["nav_tabs"] as? JsonArray)?.mapNotNull { item ->
+        val obj = item as? JsonObject ?: return@mapNotNull null
+        val id = obj.string("id")?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+        val label = obj.string("label")?.trim()?.takeIf { it.isNotEmpty() } ?: id
+        val badge = obj.string("badge")?.trim()?.takeIf { it.isNotEmpty() }
+        NavTabEntry(id = id, label = label, active = obj.bool("active") == true, badge = badge)
+    }
     return InspectResult(
         elements = elements,
         total = view.int("total") ?: elements.size,
@@ -352,6 +372,10 @@ fun parseInspect(value: JsonElement): InspectResult? {
         liveTeam = liveTeam,
         photoInput = view.bool("photo_input") == true, attachmentNotice = view.string("attachment_notice"),
         codeSession = view.string("code_session"), chatSession = view.string("chat_session"),
+        activeTab = view.string("active_tab")?.trim()?.takeIf { it.isNotEmpty() },
+        activeTabTitle = view.string("active_tab_title")?.trim()?.takeIf { it.isNotEmpty() },
+        navTabs = navTabs,
+        activeWorkspacePlugin = view.string("active_workspace_plugin")?.trim()?.takeIf { it.isNotEmpty() },
     )
 }
 

@@ -15,14 +15,16 @@ const val CODE_FOLDER_LABEL = "Folder path, for example ~/Projects/my-app"
 /** The same box while the Start page asks where a new project should be saved. */
 const val CODE_SAVE_FOLDER_LABEL = "Folder for the new project"
 const val CODE_START = "Start a project"
-const val CODE_PROJECT_SEARCH_LABEL = "Find a Code session"
+const val CODE_PROJECT_SEARCH_LABEL = "Find a session or project"
+private val PROJECT_SEARCH_LABELS = setOf(CODE_PROJECT_SEARCH_LABEL, "Find an agent or project", "Find a Code session")
 const val CODE_FILE_SEARCH_LABEL = "Find a file by name"
 private const val PLAN = "Plan"
+private const val CREATE_PROMPT = "This folder doesn't exist. Create it? "
 private const val PROJECTS = "Projects"
 private const val FILES = "Files"
 private const val VIEWER = "File viewer"
-private const val ALL_AGENTS = "All agents"
-private const val NEW_AGENT = "New agent"
+// Code mirrors desktop accessibility labels. Older computers still call sessions "agents".
+private val SESSION_PAGES = listOf("All sessions", "New session", "All agents", "New agent")
 private const val MODES = "How much the helper may do"
 private const val MORE = "More for this project"
 private const val CONNECT = "Where this project runs"
@@ -46,6 +48,9 @@ private const val MODE_BUTTON_SUFFIX = ". Choose how much the helper asks before
 /** Names from SovraHarness `docs/remote-control.md`: the chat model and the Code model's list. */
 const val NO_CHAT_MODEL = "No chat model yet"
 const val CHAT_MODELS = "Chat models"
+private const val SEARCH_CHAT_MODELS = "Search chat models"
+private const val CHAT_MODEL_VIEWPORT = "Chat model choices"
+const val NO_MATCHING_MODELS = "No matching models. Try another name."
 const val CHANGE_CHAT_SUFFIX = ". Change the chat model"
 const val CANCEL_MODEL_CHANGE = "Cancel change"
 const val NO_OTHER_MODELS = "No other models are listed yet."
@@ -176,7 +181,7 @@ sealed interface CodeEntry {
         /** Why it asks, was refused or failed. */
         val note: String?,
         val output: String?,
-        val change: CodeChange?,
+        val changes: List<CodeChange>,
         /** Allow, Always allow, Allow all edits, Decline: only while it waits for you. */
         val answers: List<CodeAnswer>,
         val question: CodeQuestion?,
@@ -184,8 +189,26 @@ sealed interface CodeEntry {
         val instead: UiElement? = null,
         /** The box open under this step's card, if any. */
         val reply: CodeReply? = null,
-    ) : CodeEntry {
+        /** Disclosure controls never approve a step. Older computers show all options at once. */
+        val details: CodeAnswer? = null,
+        val moreChoices: UiElement? = null,
+    ) : CodeEntry, CodeReview {
+        // Several steps can reuse "Allow all edits". Recheck the card, including its
+        // file changes, on the fresh inspection used for every click and stale retry.
+        override fun matches(snapshot: InspectResult, button: UiElement, label: String?): Boolean {
+            val current = codeScreen(snapshot)?.conversation?.waiting ?: return false
+            if (button.label != label || current.id != id || current.element.label != element.label ||
+                current.note != note || current.changes != changes || current.output != output
+            ) return false
+            val question = current.question
+            return current.answers.any { it.element == button } || current.details?.element == button ||
+                current.moreChoices == button || current.instead == button ||
+                question?.options?.any { it.element == button } == true || question?.skip == button ||
+                question?.own == button || question?.sendAnswers == button
+        }
+
         override val id get() = element.target
+        val change get() = changes.firstOrNull()
         val waiting get() = state == ASKING || answers.isNotEmpty() || question != null
         val running get() = state.startsWith("Running")
         val failed get() = state == "Didn't work" || state == "Blocked" || state == "Declined"
@@ -297,7 +320,21 @@ data class CodeStart(
     val suggested: String?,
     /** `Start here`: starts in the folder the box holds. */
     val startHere: CodeAnswer?,
+    val review: CodeFolderReview? = null,
 )
+
+sealed interface CodeReview {
+    fun matches(snapshot: InspectResult, button: UiElement, label: String?): Boolean
+}
+
+data class CodeFolderReview(val folder: String, val request: String?, val create: UiElement, val cancel: UiElement) : CodeReview {
+    /** An identical button can belong to an entirely different folder after a refresh. */
+    override fun matches(snapshot: InspectResult, button: UiElement, label: String?): Boolean {
+        val current = codeScreen(snapshot)?.start?.review ?: return false
+        return current.folder == folder && current.request == request && button.label == label &&
+            (button == current.create || button == current.cancel)
+    }
+}
 
 data class CodeProject(val title: String, val element: UiElement, val working: Boolean, val archived: Boolean, val open: Boolean, val remove: UiElement?)
 
@@ -309,6 +346,8 @@ data class CodeProjects(
     val archived: CodeChoice?,
     val close: UiElement?,
     val startNew: UiElement?,
+    /** The new rail shows projects above agents. Older computers only had Resume rows. */
+    val separateProjects: Boolean,
 )
 
 data class CodeFile(val name: String, val element: UiElement, val folder: Boolean, val depth: Int, val open: Boolean)
@@ -402,8 +441,9 @@ private fun codeGoal(group: UiElement, inside: List<UiElement>): CodeGoal? {
     return null
 }
 
-/** Asked when words are given to an agent that already has a goal. */
-const val GOAL_CHOICE = "This agent already has a goal. Add these words to it, or start them as a separate goal?"
+/** Asked when a session already has a goal. */
+const val GOAL_CHOICE = "This session already has a goal. Add these words to it, or start them as a separate goal?"
+private const val LEGACY_GOAL_CHOICE = "This agent already has a goal. Add these words to it, or start them as a separate goal?"
 
 /** @property words the new words, as Sovra shows them. */
 data class CodeGoalChoice(val words: String?, val add: UiElement, val separate: UiElement?, val cancel: UiElement?)
@@ -411,7 +451,7 @@ data class CodeGoalChoice(val words: String?, val add: UiElement, val separate: 
 private fun codeGoalChoice(group: UiElement, inside: List<UiElement>): CodeGoalChoice? {
     val members = inside.filter { it !== group && it.visible && contains(group, it) }
     val add = button(members, "Add these words to its current goal") ?: return null
-    val words = members.firstOrNull { it.role != "Button" && !it.label.isNullOrBlank() && it.named() != GOAL_CHOICE }?.named()
+    val words = members.firstOrNull { it.role != "Button" && !it.label.isNullOrBlank() && it.named() != group.named() }?.named()
     return CodeGoalChoice(words, add, button(members, "Start these words as a separate goal"), button(members, "Cancel and keep the words in the box"))
 }
 
@@ -489,14 +529,19 @@ private fun conversation(area: UiElement, all: List<UiElement>): CodeConversatio
             "ListItem" -> {
                 close()
                 val (what, state) = splitState(name)
-                val next = CodeEntry.Step(element, what, state, element.expanded, null, null, null, null, emptyList(), null)
+                val next = CodeEntry.Step(element, what, state, element.expanded, null, null, null, emptyList(), emptyList(), null)
                 entries += next
                 step = next
             }
             "Terminal" -> if (ofStep) update { it.copy(output = element.label?.trimEnd()) }
-            "Figure" -> if (ofStep) update { it.copy(change = parseChange(element.label.orEmpty())) }
+            "Figure" -> if (ofStep) parseChange(element.label.orEmpty())?.let { change ->
+                update { it.copy(changes = it.changes + change) }
+            }
             "Legend" -> if (ofStep) asked = name
-            "Note" -> if (ofStep && !name.startsWith("Visual preview · step ")) update { it.copy(note = name) } else { close(); entries += CodeEntry.Note(element.target, name, false) }
+            "Note" -> if (ofStep && !name.startsWith("Visual preview · step ")) {
+                // An expanded step can have a reason, the exact request and extra warnings.
+                update { it.copy(note = listOfNotNull(it.note, name).joinToString("\n")) }
+            } else { close(); entries += CodeEntry.Note(element.target, name, false) }
             "Alert" -> { close(); entries += CodeEntry.Note(element.target, name, true) }
             "TextInput", "MultilineTextInput" -> if (ofStep) update { it.copy(reply = CodeReply(element, null, null)) }
             "Button" -> if (name != REWIND && ofStep && element.disabled != true) {
@@ -509,6 +554,9 @@ private fun conversation(area: UiElement, all: List<UiElement>): CodeConversatio
                     name == INSTEAD -> update { it.copy(instead = element) }
                     name.startsWith(ALWAYS) -> update { it.copy(answers = it.answers + CodeAnswer("Always allow", element)) }
                     asked != null -> options += CodeAnswer(name, element)
+                    name == "More choices" || name == "Fewer choices" -> update { it.copy(moreChoices = element) }
+                    name == "Show the exact step it asks to take" -> update { it.copy(details = CodeAnswer("Show details", element)) }
+                    name == "Hide the exact step" -> update { it.copy(details = CodeAnswer("Hide details", element)) }
                     name.startsWith("Allow: ") -> update { it.copy(answers = it.answers + CodeAnswer("Allow", element)) }
                     name == "Allow all edits" || name == "Decline" -> update { it.copy(answers = it.answers + CodeAnswer(name, element)) }
                 }
@@ -564,7 +612,10 @@ private fun bar(inside: List<UiElement>): CodeBar {
     return CodeBar(
         project = project,
         projects = buttons.firstOrNull { it.label == PROJECTS },
-        agents = buttons.firstOrNull { it.label == "Agents" || it.label!!.startsWith("Agents: ") },
+        agents = buttons.firstOrNull {
+            val label = it.named()
+            label == "Sessions" || label.startsWith("Sessions: ") || label == "Agents" || label.startsWith("Agents: ")
+        },
         newProject = buttons.firstOrNull { it.label == "New project" },
         files = buttons.firstOrNull { it.label == FILES },
         more = buttons.firstOrNull { it.label!!.startsWith("More: ") },
@@ -587,7 +638,16 @@ private fun start(inside: List<UiElement>): CodeStart? {
     // What a box holds is not reported, so Sovra says the folder beside it.
     val place = members.firstOrNull { it.role == "Note" && it.label?.startsWith(SAVE_PLACE_PREFIX) == true }
     val here = members.firstOrNull { it.role == "Button" && it.label == START_HERE && it.disabled != true }
+    val review = members.singleOrNull { it.role == "Alert" && it.label?.startsWith(CREATE_PROMPT) == true }?.let { alert ->
+        val path = alert.label!!.removePrefix(CREATE_PROMPT)
+        // The full path is also read aloud separately. Never approve a clipped prompt.
+        if (path.isBlank() || members.none { it.role == "Note" && it.label == path }) return@let null
+        val create = members.singleOrNull { it.role == "Button" && it.label == "Create the folder" } ?: return@let null
+        val cancel = members.singleOrNull { it.role == "Button" && it.label == "Cancel" } ?: return@let null
+        CodeFolderReview(path, request, create, cancel)
+    }
     return CodeStart(
+        review = review,
         frame = frame,
         hint = hint?.named(),
         request = request,
@@ -614,8 +674,10 @@ private fun projects(list: UiElement, all: List<UiElement>): CodeProjects {
     fun choice(name: String) = buttons.firstOrNull { it.visible && it.label == name }?.let { CodeChoice(name, it, it.checked == true) }
     return CodeProjects(
         list = list,
+        separateProjects = members.any { it.role == "Heading" && it.label == "Projects" } ||
+            buttons.any { it.label!!.startsWith("Show project ") || (it.label.startsWith("Project ") && it.label.contains(", showing")) },
         rows = rows,
-        search = members.firstOrNull { it.visible && it.label == CODE_PROJECT_SEARCH_LABEL },
+        search = members.firstOrNull { it.visible && it.label in PROJECT_SEARCH_LABELS },
         recent = choice("Recent"),
         archived = choice("Archived"),
         close = buttons.firstOrNull { it.visible && it.label == "Close" },
@@ -685,13 +747,15 @@ fun codeScreen(snapshot: InspectResult): CodeScreen? {
     val list = part(inside, "List", PROJECTS)
     val filesFrame = part(inside, "Group", FILES)
     val viewerFrame = part(inside, "Group", VIEWER)
-    val overview = part(inside, "Group", ALL_AGENTS) ?: part(inside, "Group", NEW_AGENT)
+    val overview = SESSION_PAGES.firstNotNullOfOrNull { part(inside, "Group", it) }
     val frames = listOfNotNull(area, list, filesFrame, viewerFrame, overview)
     val top = frames.minOfOrNull { it.bounds.y } ?: (root.bounds.y + root.bounds.height)
     // What Sovra says above the panes: what it is busy with, or what went wrong.
     val above = inside.filter { it.visible && it.bounds.y < top && !it.label.isNullOrBlank() }
     val starting = if (area == null) start(inside) else null
-    val problem = (above + if (starting != null) inside.filter { it.visible } else emptyList()).firstOrNull { it.role == "Alert" }
+    val problem = (above + if (starting != null) inside.filter { it.visible } else emptyList()).firstOrNull {
+        it.role == "Alert" && (starting?.review == null || it.label != CREATE_PROMPT + starting.review.folder)
+    }
     return CodeScreen(
         root = root,
         bar = bar(inside.filter { it.bounds.y < top || frames.isEmpty() }),
@@ -710,7 +774,8 @@ fun codeScreen(snapshot: InspectResult): CodeScreen? {
         connect = part(inside, "Group", CONNECT),
         goal = part(inside, "Group", GOAL),
         goalCard = part(inside, "Group", GOAL)?.let { codeGoal(it, inside) },
-        goalChoice = part(inside, "Group", GOAL_CHOICE)?.let { codeGoalChoice(it, inside) },
+        goalChoice = (part(inside, "Group", GOAL_CHOICE) ?: part(inside, "Group", LEGACY_GOAL_CHOICE))
+            ?.let { codeGoalChoice(it, inside) },
         partial = snapshot.truncated,
     )
 }
@@ -771,6 +836,9 @@ data class ModelChoices(
     /** The next page of names, when the list is longer than one page. */
     val more: UiElement?,
     val open: Boolean,
+    /** Newer computers can search the whole catalogue, including unloaded pages. */
+    val search: UiElement? = null,
+    val viewport: UiElement? = null,
 )
 
 /** The chat composer's model: closed, the chip is `<name>. Change the chat model`. */
@@ -788,15 +856,29 @@ fun codeModelChoices(elements: List<UiElement>): ModelChoices? =
 private fun modelList(elements: List<UiElement>, groupName: String, closed: (UiElement) -> Boolean): ModelChoices? {
     val group = part(elements, "RadioGroup", groupName)
     if (group != null) {
-        val buttons = elements.filter { it.visible && it.role == "Button" && contains(group, it) && !it.label.isNullOrBlank() }
-            .sortedWith(readingOrder)
+        val chat = groupName == CHAT_MODELS
+        val search = if (chat) part(elements, "TextInput", SEARCH_CHAT_MODELS) else null
+        val viewport = if (chat) part(elements, "ScrollView", CHAT_MODEL_VIEWPORT) else null
+        // The group covers all rows. Its scrolled bounds may overlap the search and Cancel
+        // controls, which sit outside the viewport and must never appear as model choices.
+        // Keep even a hidden row whose edge just touches the viewport.
+        val buttons = elements.filter {
+            it.role == "Button" && !it.label.isNullOrBlank() && contains(group, it) &&
+                (if (viewport != null) !it.visible || within(viewport, it) else it.visible)
+        }.sortedWith(readingOrder)
         val more = buttons.firstOrNull { it.label == SHOW_MORE_MODELS }
         val choices = buttons.filter { it.label != SHOW_MORE_MODELS }.map { CodeChoice(it.named(), it, it.checked == true) }
-        val empty = elements.firstOrNull { it.visible && it.role == "Note" && it.label == NO_OTHER_MODELS && contains(group, it) }?.label
-        // Cancel sits outside the group. The nearest one belongs to this list.
-        val opener = elements.filter { it.visible && it.role == "Button" && it.label == CANCEL_MODEL_CHANGE && !contains(group, it) }
-            .minByOrNull { kotlin.math.abs(it.bounds.y - group.bounds.y) }
-        return ModelChoices(choices.firstOrNull { it.chosen }?.label, opener, choices, empty, more, true)
+        val empty = elements.firstOrNull {
+            it.visible && it.role == "Note" && contains(group, it) &&
+                (it.label == NO_OTHER_MODELS || chat && it.label == NO_MATCHING_MODELS)
+        }?.label
+        val frame = viewport ?: group
+        val opener = elements.filter { it.visible && it.role == "Button" && it.label == CANCEL_MODEL_CHANGE && !contains(frame, it) }
+            .minByOrNull { kotlin.math.abs(it.bounds.y - frame.bounds.y) }
+        val current = if (chat) elements.firstOrNull {
+            it.visible && it.role == "Status" && it.label?.startsWith("Current model: ") == true
+        }?.label?.removePrefix("Current model: ") else null
+        return ModelChoices(current ?: choices.firstOrNull { it.chosen }?.label, opener, choices, empty, more, true, search, viewport)
     }
     val opener = elements.firstOrNull { it.visible && it.role == "Button" && closed(it) } ?: return null
     val label = opener.label.orEmpty()
@@ -850,7 +932,7 @@ internal fun settingsElements(snapshot: InspectResult, frame: UiElement): List<U
             add(step.element.target)
             step.answers.forEach { add(it.element.target) }
             step.question?.options?.forEach { add(it.element.target) }
-            listOfNotNull(step.question?.skip, step.question?.own, step.question?.sendAnswers, step.instead, step.reply?.box, step.reply?.send, step.reply?.cancel)
+            listOfNotNull(step.question?.skip, step.question?.own, step.question?.sendAnswers, step.instead, step.moreChoices, step.details?.element, step.reply?.box, step.reply?.send, step.reply?.cancel)
                 .forEach { add(it.target) }
         }
         screen?.conversation?.entries?.filterIsInstance<CodeEntry.Request>()?.forEach { request -> request.rewind?.let { add(it.target) } }

@@ -7,16 +7,16 @@ android {
     namespace = "ai.sovra.remote"
     compileSdk = 37
     compileSdkMinor = 1
+    val supportedAbis = listOf("arm64-v8a", "x86_64")
 
     defaultConfig {
         // Same id as the Expo app, so this replaces it on a phone rather than sitting beside it.
         applicationId = "ai.sovra.remote"
         minSdk = 26
         targetSdk = 36
-        versionCode = 30
-        versionName = "0.22.0"
+        versionCode = 31
+        versionName = "0.23.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
 
     // Play upload key, outside the repo; scripts/android-release.sh sets these from the Keychain.
@@ -34,8 +34,13 @@ android {
         debug {
             // Lives beside the Expo app's dev build on the same phone or emulator.
             applicationIdSuffix = ".native"
+            // A PR can reuse a checkout that still holds libraries for another emulator.
+            val prAbi = providers.gradleProperty("sovraPrAbi").orNull
+            require(prAbi == null || prAbi in supportedAbis) { "Unknown Sovra PR ABI: $prAbi" }
+            ndk { abiFilters += if (prAbi == null) supportedAbis else listOf(prAbi) }
         }
         release {
+            ndk { abiFilters += supportedAbis }
             isMinifyEnabled = false
             // Without the upload key, release builds are debug-signed for local installs only.
             signingConfig = signingConfigs.findByName("upload") ?: signingConfigs.getByName("debug")

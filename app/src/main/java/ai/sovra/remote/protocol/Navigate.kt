@@ -12,9 +12,13 @@ private fun overlaps(a: UiElement, b: UiElement): Boolean {
 }
 
 /** Another control (e.g. the sidebar footer) sits over part of this one, so its centre may not be clickable. */
-private fun covered(view: InspectResult, row: UiElement): Boolean = view.elements.any {
+private fun coveringButton(view: InspectResult, row: UiElement): UiElement? = view.elements.firstOrNull {
     it !== row && it.visible && it.role == "Button" && !contains(row, it) && overlaps(row, it)
 }
+
+private fun covered(view: InspectResult, row: UiElement): Boolean = coveringButton(view, row) != null
+
+private val OVERLAY_EXIT_LABELS = listOf("Back to Knowledge", "Close map", "Back to Plugins")
 
 private const val MAX_CHAT_SCROLLS = 8
 
@@ -127,23 +131,83 @@ suspend fun startFreshChat(client: RemoteClient): Outcome<Delivered> {
     return client.act(Intent.Click(button.ref()))
 }
 
-/** Show Sovra's chat (the conversation and its chat box) if another page is open. */
-suspend fun openChatPage(client: RemoteClient): Outcome<InspectResult> {
+/**
+ * Open any desktop sidebar page by canonical `id` (and optional localized `label`),
+ * exiting a full-window overlay once if needed and scrolling the sidebar bidirectionally
+ * until the entry is visible and uncovered.
+ */
+suspend fun openSidebarPage(client: RemoteClient, id: String, label: String? = null): Outcome<InspectResult> {
+    val wanted = label?.trim()?.takeIf { it.isNotEmpty() } ?: id
+    var exitedOverlay = false
+    fun matches(el: UiElement): Boolean {
+        if (el.role != "Button" || el.disabled == true) return false
+        val text = el.label?.trim().orEmpty()
+        if (text.isEmpty()) return false
+        return text.equals(id, ignoreCase = true) || (!label.isNullOrBlank() && text.equals(label.trim(), ignoreCase = true))
+    }
+    fun findTarget(view: InspectResult): UiElement? {
+        val nav = sidebarPages(view, includeHidden = true)
+        nav.firstOrNull { it.visible && matches(it) }?.let { return it }
+        nav.firstOrNull { matches(it) }?.let { return it }
+        val navScroller = sidebarScroller(view)
+        if (navScroller != null) {
+            view.elements.firstOrNull { it.visible && matches(it) && within(navScroller, it) }?.let { return it }
+            view.elements.firstOrNull { matches(it) && within(navScroller, it) }?.let { return it }
+        }
+        view.elements.firstOrNull { it.visible && matches(it) }?.let { return it }
+        return view.elements.firstOrNull { matches(it) }
+    }
+
     for (attempt in 0..MAX_CHAT_SCROLLS) {
         val view = client.inspect().orReturn { return it }
-        if (findComposer(view) != null) return ok(view)
-        findNavigation(view, "Chat")?.let { nav ->
-            client.act(Intent.Click(nav.ref())).orReturn { return it }
+        if (view.activeTab != null && view.activeTab.equals(id, ignoreCase = true)) return ok(view)
+        val navScroller = sidebarScroller(view)
+        val navAll = sidebarPages(view, includeHidden = true)
+        val target = findTarget(view)
+        if (!exitedOverlay && navAll.isEmpty() && target == null) {
+            val exit = view.elements.firstOrNull { el ->
+                el.visible && el.disabled != true && el.role == "Button" &&
+                    OVERLAY_EXIT_LABELS.any { el.label?.trim().equals(it, ignoreCase = true) } &&
+                    !covered(view, el)
+            }
+            if (exit != null) {
+                client.act(Intent.Click(exit.ref())).orReturn { return it }
+                exitedOverlay = true
+                continue
+            }
+        }
+        val insideNav = target != null && (navScroller == null || linesToReveal(navScroller, target) == 0)
+        if (target != null && target.visible && !covered(view, target) && insideNav) {
+            client.act(Intent.Click(target.ref())).orReturn { return it }
             return client.inspect()
         }
         if (attempt == MAX_CHAT_SCROLLS) break
-        val hidden = view.elements.firstOrNull { !it.visible && it.role == "Button" && it.label == "Chat" } ?: break
-        val anchor = pages(view, alignedWith = hidden).firstOrNull {
-            it.disabled != true && it.bounds.y > hidden.bounds.y && !covered(view, it)
-        } ?: break
-        client.act(Intent.Scroll(anchor.ref(), 8)).orReturn { return it }
+        val anchor = (if (target != null) pages(view, alignedWith = target) else emptyList())
+            .ifEmpty { pages(view) }
+            .firstOrNull { it.disabled != true && !covered(view, it) }
+        val scrollTarget = navScroller?.takeIf { it.visible && it.disabled != true } ?: anchor ?: break
+        val down = when {
+            target != null && navScroller != null -> {
+                val lines = linesToReveal(navScroller, target)
+                when {
+                    lines > 0 -> false
+                    lines < 0 -> true
+                    else -> target.bounds.y >= navScroller.bounds.y + navScroller.bounds.height / 2.0
+                }
+            }
+            target != null && anchor != null -> target.bounds.y > anchor.bounds.y
+            else -> attempt < MAX_CHAT_SCROLLS / 2
+        }
+        client.act(Intent.Scroll(scrollTarget.ref(), if (down) -8 else 8)).orReturn { return it }
     }
-    return fail(ErrorCode.InvalidRequest, "Open Chat in the sidebar on your computer, then try again.")
+    return fail(ErrorCode.InvalidRequest, "Open $wanted in the sidebar on your computer, then try again.")
+}
+
+/** Show Sovra's chat (the conversation and its chat box) if another page is open. */
+suspend fun openChatPage(client: RemoteClient): Outcome<InspectResult> {
+    val view = client.inspect().orReturn { return it }
+    if (findComposer(view) != null) return ok(view)
+    return openSidebarPage(client, id = "Chat")
 }
 
 /** Split text into typeable chunks: newlines become Shift+Enter, chunks fit the 4 KiB limit. */
@@ -173,6 +237,18 @@ fun planTyping(text: String): List<Intent> {
  * A trailing space closes the menu, so Enter runs the skill (or Sovra explains what it needs).
  */
 fun bareCommand(text: String): String = if (Regex("^\\s*/[A-Za-z0-9-]+$").matches(text)) "$text " else text
+
+private val projectChatCommands = setOf(
+    "/note", "/project-note", "/todo", "/project-task", "/project-todo",
+    "/project-meeting", "/new-meeting", "/project-help", "/project-commands",
+    "/record", "/project-record",
+)
+
+internal fun isProjectChatRequest(text: String): Boolean {
+    val input = text.trimStart()
+    return input.startsWith('@') || (input.startsWith('/') &&
+        input.takeWhile { !it.isWhitespace() }.lowercase() in projectChatCommands)
+}
 
 /**
  * Send a chat message through Sovra's real chat box. Uses the atomic 1-round-trip
@@ -212,20 +288,20 @@ private suspend fun sendChatMessageLegacy(
         ?: return fail(ErrorCode.InvalidRequest, "There is no chat box on screen. Open a chat on your computer first.") to false
     // The phone's text is the whole message: clear anything left in the chat box there first.
     for (step in listOf(Intent.Click(composer.ref()), Intent.Key("secondary-a"), Intent.Key("backspace"))) {
-        val result = client.act(step, attachmentChat)
+        val result = client.actInChat(step, attachmentChat)
         if (result is Outcome.Failed) return result to false
     }
     var typedAny = false
     for (step in planTyping(bareCommand(message))) {
-        val result = client.act(step, attachmentChat)
+        val result = client.actInChat(step, attachmentChat)
         if (result is Outcome.Failed) return result to (typedAny || result.code == ErrorCode.OutcomeUnknown)
         typedAny = true
     }
-    val sent = client.act(Intent.Key("enter"), attachmentChat)
+    val sent = client.actInChat(Intent.Key("enter"), attachmentChat)
     if (sent is Outcome.Failed) {
         return fail(sent.code, "Your text is in the chat box on your computer but may not be sent: ${sent.message}") to true
     }
-    if (message.trimStart().startsWith('@')) {
+    if (isProjectChatRequest(message)) {
         // Enter can leave the message in the desktop composer. Let it render the
         // explanation, then read once. A lost reply must never repeat Enter.
         val before = (sent as Outcome.Ok).value.before
@@ -249,6 +325,21 @@ suspend fun typeInto(client: RemoteClient, field: UiElement, text: String): Outc
     return ok(Unit)
 }
 
+/**
+ * Scroll `field` into view against a fresh inspection, click it, clear existing text,
+ * and type `text` (converting newlines to Shift+Enter). Passing `""` clears the field.
+ */
+suspend fun fillField(client: RemoteClient, field: ElementRef, text: String): Outcome<Unit> {
+    val clean = text.replace("\u0000", "")
+    pressOnPage(client, field).orReturn { return it }
+    client.act(Intent.Key("secondary-a")).orReturn { return it }
+    client.act(Intent.Key("backspace")).orReturn { return it }
+    if (clean.isNotEmpty()) {
+        for (step in planTyping(clean)) client.act(step).orReturn { return it }
+    }
+    return ok(Unit)
+}
+
 /** Press Sovra's visible Stop control; falls back to Escape when none is shown. */
 suspend fun stopWork(client: RemoteClient): Outcome<Unit> {
     val view = client.inspect().orReturn { return it }
@@ -261,8 +352,8 @@ private const val MAX_PAGE_STEPS = 12
 
 /**
  * Press a control on an open page. A page read whole lists what is under the window's
- * edge, so that is scrolled wholly into the window first: Sovra presses the middle of what
- * shows of a control, and part of it could be under something else.
+ * edge, so enclosing scroll regions are scrolled outermost to innermost until the control
+ * is wholly visible and uncovered before clicking.
  */
 suspend fun pressOnPage(client: RemoteClient, element: ElementRef): Outcome<Unit> {
     repeat(MAX_PAGE_STEPS) {
@@ -270,14 +361,36 @@ suspend fun pressOnPage(client: RemoteClient, element: ElementRef): Outcome<Unit
         val target = resolveElement(element, view)
             ?: return fail(ErrorCode.StaleObservation, "That is no longer on your computer's screen. Look again.")
         if (target.disabled == true) return fail(ErrorCode.InvalidRequest, "That is not available on your computer right now.")
-        val frame = pageScroller(view)
-        val lines = frame?.let { linesToReveal(it, target) } ?: 0
-        if (frame == null || lines == 0) {
-            if (!target.visible) return fail(ErrorCode.InvalidRequest, "That is hidden on your computer right now.")
-            client.act(Intent.Click(target.ref())).orReturn { return it }
-            return ok(Unit)
+        val scrollers = view.elements
+            .filter { s ->
+                val inX = target.bounds.x >= s.bounds.x - 1.0 &&
+                    target.bounds.x + target.bounds.width <= s.bounds.x + s.bounds.width + 1.0
+                val inY = !target.visible || (
+                    target.bounds.y < s.bounds.y + s.bounds.height &&
+                        target.bounds.y + target.bounds.height > s.bounds.y
+                    )
+                s !== target && s.visible && s.disabled != true && s.role == "ScrollView" &&
+                    s.bounds.width > 0 && s.bounds.height > 0 && inX && inY
+            }
+            .sortedByDescending { it.bounds.width * it.bounds.height }
+        val step = scrollers.firstNotNullOfOrNull { frame ->
+            val lines = linesToReveal(frame, target)
+            if (lines != 0) frame to lines else null
         }
-        client.act(Intent.Scroll(frame.ref(), lines)).orReturn { return it }
+        if (step != null) {
+            client.act(Intent.Scroll(step.first.ref(), step.second)).orReturn { return it }
+            return@repeat
+        }
+        val blocker = coveringButton(view, target)
+        val innermost = scrollers.lastOrNull()
+        if (target.visible && blocker != null && innermost != null) {
+            val down = blocker.bounds.y >= target.bounds.y
+            client.act(Intent.Scroll(innermost.ref(), if (down) -3 else 3)).orReturn { return it }
+            return@repeat
+        }
+        if (!target.visible) return fail(ErrorCode.InvalidRequest, "That is hidden on your computer right now.")
+        client.act(Intent.Click(target.ref())).orReturn { return it }
+        return ok(Unit)
     }
     return fail(ErrorCode.InvalidRequest, "Could not bring that into view on your computer.")
 }

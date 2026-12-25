@@ -16,8 +16,24 @@ private fun compact(text: String) = Json.parseToJsonElement(text).toString()
 
 class ProtocolTest {
     @Test
-    fun sendsBothProjectTodoFormsOnceThroughTheRegularChatBox() = runTest {
+    fun recognizesOnlyProjectPrefixesAndWholeShortcuts() {
+        for (text in listOf(" @test", " /NOTE @test", "/project-note", "/todo\tCall", "/project-task",
+            "/project-todo", "/project-meeting", "/new-meeting", "/project-help", "/project-commands",
+            "/record screen", "/project-record")) {
+            assertTrue(text, isProjectChatRequest(text))
+        }
+        for (text in listOf("", "mail@test", "Explain /note", "/notebook", "/recording", "/table")) {
+            assertFalse(text, isProjectChatRequest(text))
+        }
+    }
+
+    @Test
+    fun sendsProjectCommandsOnceThroughTheRegularChatBox() = runTest {
         for (prompt in listOf(
+            "@test add new note Budget: Allow €500",
+            "/note @test Budget: Include delivery",
+            "@project Kitchen refit: Link note Budget to meeting Weekly",
+            "@test Add actions from meeting Weekly",
             "@test add todo to call Malik tomorrow at 9am",
             "@project Kitchen refit: Add todo to order tiles at 2027-05-14 09:00",
         )) {
@@ -32,6 +48,9 @@ class ProtocolTest {
     @Test
     fun rejectedProjectMessagesReturnTheDesktopExplanationWithoutRepeatingEnter() = runTest {
         for ((prompt, explanation) in listOf(
+            "/note @missing Budget: Keep the quote" to "I couldn’t find that project. Type @ and choose a project.",
+            "/project-meeting @test Weekly" to "This chat belongs to another project.",
+            "/todo @test Call Malik" to "Send or remove your attachments before using a project shortcut.",
             "  @missing add todo to order tiles" to "I couldn’t find that project. Type @ and choose a project.",
             "@project Kitchen: read the file" to "Open the project before adding files, or remove these attachments first.",
             "@Kitchen read the notes" to "I couldn’t open that project. Your message hasn’t been sent. Open Projects and choose it there.",
@@ -56,6 +75,25 @@ class ProtocolTest {
             assertEquals(explanation, (sent as? Outcome.Failed)?.message)
             assertTrue(partial)
             assertEquals(1, desktop.delivered.count { it.key == "enter" })
+        }
+    }
+
+    @Test
+    fun pageShortcutNeverSendsAnUnexpectedFileEvenIfItArrivesAfterTyping() = runTest {
+        for (late in listOf(false, true)) {
+            val desktop = FakeDesktop()
+            desktop.chatSession = "home"
+            desktop.element("composer", "Message Sovra", "MultilineTextInput", 500.0)
+            fun attach() {
+                val button = desktop.element("remove", "Remove file", "Button")
+                desktop.replace(button, button.copy(composerAction = "remove"))
+            }
+            if (late) desktop.onDeliver = { if (it.text != null) attach() } else attach()
+            val (result, partial) = sendChatMessage(desktop.client(), "/groups")
+            assertEquals(ErrorCode.InvalidRequest, (result as? Outcome.Failed)?.code)
+            assertEquals(late, partial)
+            assertFalse(desktop.delivered.any { it.key == "enter" })
+            if (!late) assertTrue(desktop.delivered.isEmpty())
         }
     }
 
@@ -137,6 +175,159 @@ class ProtocolTest {
         desktop.onRead = { Json.parseToJsonElement("""{"summary":42}""").jsonObject }
         assertNull(client.groupSummary())
         assertTrue(desktop.delivered.isEmpty())
+    }
+
+    @Test
+    fun rejectsSetupForAnotherSkillOrConnector() = runTest {
+        val base = fixture("connector-status-response.json")
+        val available = Json.parseToJsonElement(base.replace("installing", "not_connected")).jsonObject
+        for (wrong in listOf(base.replace("browse-the-web", "voice"), base.replace("chrome", "github"))) {
+            val mismatch = Json.parseToJsonElement(wrong).jsonObject
+            val desktop = FakeDesktop()
+            val client = desktop.client()
+            desktop.onRead = { mismatch }
+            assertTrue(client.connectorStatus("chrome", "browse-the-web") is Outcome.Failed)
+            assertTrue(client.installConnector("chrome", "browse-the-web") is Outcome.Failed)
+            assertFalse(desktop.requests.contains("data:install_connector"))
+            desktop.onRead = { if (it.textField("kind") == "connector_status") available else mismatch }
+            assertTrue(client.installConnector("chrome", "browse-the-web") is Outcome.Failed)
+            assertEquals(1, desktop.requests.count { it == "data:install_connector" })
+        }
+        val connector = Json.parseToJsonElement(base).jsonObject["connector"]
+        val row = """{"name":"voice","title":"Voice","description":"","argument_hint":"","connector":$connector}"""
+        assertNull(parseWorkspaceSkills(Json.parseToJsonElement("""{"skills":[$row]}"""))!!.single().connector)
+    }
+
+    @Test
+    fun setupAlreadyRunningReadyOrDesktopOnlyNeverStartsAgain() = runTest {
+        val base = fixture("connector-status-response.json")
+        val desktop = FakeDesktop()
+        val client = desktop.client()
+        for (reply in listOf(base, base.replace("installing", "connected"),
+            base.replace("installing", "needs_setup").replace("true", "false"))) {
+            desktop.onRead = { Json.parseToJsonElement(reply).jsonObject }
+            assertTrue(client.installConnector("chrome", "browse-the-web") is Outcome.Ok)
+        }
+        assertEquals(List(3) { "data:connector_status" }, desktop.requests.filter { it.startsWith("data:") })
+    }
+
+    @Test
+    fun connectorSetupRequiresAnInspectionInTheSessionThatCheckedStatus() = runTest {
+        val available = Json.parseToJsonElement(
+            fixture("connector-status-response.json").replace("installing", "not_connected")
+        ).jsonObject
+        for (closed in listOf(true, false)) {
+            val desktop = FakeDesktop()
+            desktop.onRead = { available }
+            desktop.windowClosed = closed
+            if (!closed) desktop.dropReplyFor = "inspect"
+            val result = desktop.client().installConnector("chrome", "browse-the-web")
+            assertTrue(result is Outcome.Failed)
+            assertFalse("data:install_connector" in desktop.requests)
+        }
+    }
+
+    @Test
+    fun lostSetupReplyRecoversByStatusOnly() = runTest {
+        val base = fixture("connector-status-response.json")
+        val desktop = FakeDesktop()
+        var started = false
+        desktop.onRead = {
+            if (it.textField("kind") == "install_connector") started = true
+            Json.parseToJsonElement(base.replace("installing", if (started) "connected" else "not_connected")).jsonObject
+        }
+        desktop.dropReplyFor = "install_connector"
+        val result = desktop.client().startConnectorSetup("chrome", "browse-the-web")
+        assertEquals(ConnectorPhase.Connected, (result as Outcome.Ok).value.phase)
+        assertEquals(listOf("data:connector_status", "data:install_connector", "data:connector_status"),
+            desktop.requests.filter { it.startsWith("data:") })
+    }
+
+    @Test
+    fun pollingStopsAndCanBeRestartedAfterTimeoutOrLostConnection() = runTest {
+        val setup = parseConnectorResponse(Json.parseToJsonElement(fixture("connector-status-response.json")))!!
+        var calls = 0
+        val timeout = watchConnector({ calls++; ok(setup) }) {}
+        assertTrue(timeout != null)
+        assertEquals(90, calls)
+        calls = 0
+        assertEquals("Offline", watchConnector({ calls++; fail(ErrorCode.Unreachable, "Offline") }) {})
+        assertEquals(5, calls)
+        val updates = mutableListOf<ConnectorSetup>()
+        val ready = setup.copy(phase = ConnectorPhase.Connected, ready = true)
+        assertNull(watchConnector({ ok(ready) }) { updates.add(it) })
+        assertEquals(listOf(ready), updates)
+    }
+
+    @Test
+    fun connectorStatusAndInstallMatchDesktopFixturesByteForByte() = runTest {
+        assertEquals(
+            compact(fixture("connector-status-request.json")),
+            encodeRequest(
+                RemoteOperation.Data("01".repeat(32), "03".repeat(32), 8, connectorStatusQuery("chrome", "browse-the-web")),
+            ),
+        )
+        assertEquals(
+            compact(fixture("connector-install-request.json")),
+            encodeRequest(
+                RemoteOperation.Data("01".repeat(32), "03".repeat(32), 9, installConnectorQuery("chrome", "browse-the-web")),
+            ),
+        )
+
+        val expected = ConnectorSetup(
+            id = "chrome",
+            skill = "browse-the-web",
+            title = "Chrome helper",
+            kind = "helper",
+            phase = ConnectorPhase.Installing,
+            ready = false,
+            canInstallInChat = true,
+            summary = "Install the Chrome helper so Sovra can open websites in a visible browser window.",
+            actionLabel = "Install Chrome helper",
+            fallbackTab = "plugins",
+            fallbackLabel = "Open Plugins",
+            percent = 55,
+            error = null,
+            steps = listOf(
+                ConnectorStep("Check Google Chrome", ConnectorStepState.Completed, "Checking browser installation."),
+                ConnectorStep("Install the Sovra Chrome helper", ConnectorStepState.InProgress, "Preparing the helper on this computer…"),
+                ConnectorStep("Connect Chrome to Sovra", ConnectorStepState.Pending, ""),
+            ),
+        )
+
+        val desktop = FakeDesktop()
+        var installationAllowed = false
+        desktop.onRead = { query ->
+            when (query.textField("kind")) {
+                "connector_status" -> {
+                    assertEquals("chrome", query.textField("connector"))
+                    assertEquals("browse-the-web", query.textField("skill"))
+                    val reply = fixture("connector-status-response.json")
+                    Json.parseToJsonElement(if (installationAllowed) reply.replace("installing", "not_connected") else reply).jsonObject
+                }
+                "install_connector" -> {
+                    assertEquals("chrome", query.textField("connector"))
+                    assertEquals("browse-the-web", query.textField("skill"))
+                    Json.parseToJsonElement(fixture("connector-install-response.json")).jsonObject
+                }
+                else -> null
+            }
+        }
+        val client = desktop.client()
+        assertEquals(expected, (client.connectorStatus("chrome", "browse-the-web") as Outcome.Ok).value)
+        // A fresh status in the same session must allow the action.
+        installationAllowed = true
+        assertEquals(expected, (client.installConnector("chrome", "browse-the-web") as Outcome.Ok).value)
+        assertTrue(desktop.delivered.isEmpty())
+        assertEquals(listOf("data:connector_status", "control:inspect", "data:install_connector"),
+            desktop.requests.takeLast(3))
+
+        // install_connector is a mutation: a dropped reply returns OutcomeUnknown and is never replayed.
+        desktop.requests.clear()
+        desktop.dropReplyFor = "install_connector"
+        val lost = client.installConnector("chrome", "browse-the-web")
+        assertEquals(ErrorCode.OutcomeUnknown, (lost as Outcome.Failed).code)
+        assertEquals(1, desktop.requests.count { it == "data:install_connector" })
     }
 
     @Test

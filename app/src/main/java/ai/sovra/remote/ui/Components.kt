@@ -140,7 +140,7 @@ fun SButton(
     compact: Boolean = false,
     enabled: Boolean = true,
     hint: String? = null,
-    /** Read aloud instead of the label, for a button that must say what it acts on ("Allow, Agent 2, Fix login"). */
+    /** Read aloud instead of the label, for a button that must say what it acts on ("Allow, Session 2, Fix login"). */
     says: String? = null,
     /** Why it cannot be used, read aloud with it while it is unavailable: a grey button alone gives no reason. */
     whyNot: String? = null,
@@ -228,6 +228,7 @@ fun SearchBox(
     /** What the box is for, when it is not a search (a folder's path). */
     icon: androidx.compose.ui.graphics.vector.ImageVector = SovraIcons.Search,
     clearLabel: String = "Clear search",
+    enabled: Boolean = true,
 ) {
     val p = LocalPalette.current
     val shape = RoundedCornerShape(Radius.button)
@@ -247,6 +248,7 @@ fun SearchBox(
             BasicTextField(
                 value, onChange,
                 Modifier.fillMaxWidth().semantics { contentDescription = placeholder },
+                enabled = enabled,
                 singleLine = true,
                 textStyle = Type.body.copy(color = p.text),
                 cursorBrush = SolidColor(p.ring),
@@ -256,7 +258,7 @@ fun SearchBox(
         }
         if (value.isNotEmpty()) {
             Box(
-                Modifier.size(44.dp).semantics { contentDescription = clearLabel }.clickable(onClickLabel = clearLabel, role = Role.Button) { onChange("") },
+                Modifier.size(44.dp).semantics { contentDescription = clearLabel }.clickable(enabled = enabled, onClickLabel = clearLabel, role = Role.Button) { onChange("") },
                 contentAlignment = Alignment.Center,
             ) { SIcon(SovraIcons.Close, null, tint = p.secondaryText, size = 18.dp) }
         } else {
@@ -275,6 +277,9 @@ fun ListRow(
     icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
     chevron: Boolean = true,
     selected: Boolean = false,
+    badge: String? = null,
+    titleMaxLines: Int = 2,
+    subtitleMaxLines: Int = 2,
     onClick: () -> Unit,
 ) {
     val p = LocalPalette.current
@@ -285,7 +290,7 @@ fun ListRow(
             .heightIn(min = Layout.control + 12.dp)
             .clip(shape)
             .background(if (selected) p.selection else p.surface)
-            .border(1.dp, p.border, shape)
+            .border(1.dp, if (selected) p.ring else p.border, shape)
             .semantics { this.selected = selected }
             .alpha(if (enabled) 1f else 0.6f)
             .clickable(enabled = enabled, role = Role.Button, onClickLabel = hint, onClick = onClick)
@@ -299,8 +304,18 @@ fun ListRow(
             }
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            SText(title, style = Type.label, maxLines = 2)
-            if (!subtitle.isNullOrBlank()) SText(subtitle, style = Type.caption, tone = TextTone.Secondary, maxLines = 2)
+            SText(title, style = Type.label, maxLines = titleMaxLines)
+            if (!subtitle.isNullOrBlank()) SText(subtitle, style = Type.caption, tone = TextTone.Secondary, maxLines = subtitleMaxLines)
+        }
+        if (!badge.isNullOrBlank()) {
+            Box(
+                Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(p.selection)
+                    .padding(horizontal = Space.small, vertical = 2.dp),
+            ) {
+                SText(badge, style = Type.caption.copy(fontWeight = FontWeight.SemiBold), tone = TextTone.Link, maxLines = 1)
+            }
         }
         if (chevron) SIcon(SovraIcons.Chevron, null, tint = p.mutedText, size = 18.dp)
     }

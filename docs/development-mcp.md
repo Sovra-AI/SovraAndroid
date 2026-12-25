@@ -1,5 +1,51 @@
 # Test the running app through MCP
 
+## PR checks
+
+Check [Desktop dependency](../AGENTS.md#desktop-dependency) before scheduling.
+Confirm the published choice and exact revision with `scripts/pr_dependency.py --verify -`.
+Share an authorized matching companion between phone checks in turn. Build
+the mobile app first so a long-running desktop session cannot block that build.
+
+Test only the Android debug APK through Development MCP on one owned emulator.
+Run the changed workflow at small (320 dp), medium (600 dp) and large (840 dp)
+widths. Restore the original size even on failure. No physical phone, iOS run,
+desktop test suite, Gradle test suite or additional device sweep is part of PR
+verification. Build once and install once.
+
+Set `SOVRA_ANDROID_DEVICE` to the serial of a running disposable emulator you
+own and ANDROID_HOME to the Android SDK directory. Run `scripts/pr-ci --preflight`
+before queueing to check the emulator's architecture and build inputs.
+[Build the debug APK](development.md#checks) with `scripts/pr-ci` and install it once.
+If building before boot, choose the target as described in that guide, then
+set SOVRA_ANDROID_DEVICE before installing. On Windows prefix Python commands
+with `py -3`, including `py -3 scripts/pr-screen small`.
+Use portrait at the default display scale. Run `scripts/pr-screen small`,
+then launch via MCP. Run `scripts/pr-screen medium` and `scripts/pr-screen large`
+in order without reinstalling. At each size wait for layout, inspect the bounds,
+exercise the changed workflow and verify the outcome through MCP. Run
+`scripts/pr-screen restore` in cleanup even after a failed check. If a resize
+fails, inspect the saved size in build and the emulator before changing it.
+
+## Desktop dependency
+
+Set **Desktop dependency** in the PR before starting the emulator checks.
+
+- **None** covers UI-only work. Run the Android emulator alone and never queue
+  desktop work.
+- **Existing main** covers paired journeys that need a live connection. Reuse
+  an authorized running harness verified against desktop `main`. If none is
+  available, report the missing session.
+- **Linked change** requires the desktop PR or commit link and full desktop
+  commit SHA. Check that the revision belongs to the linked change. For this
+  integration reuse a verified matching build or build that exact SHA in an
+  isolated checkout. Record which revision served the journey.
+
+Do not stop a shared session or run the desktop test suite. Keep pairing links
+and credentials out of PR notes.
+
+## Development setup
+
 How a coding assistant (Claude Code, Codex and others) inspects and operates Sovra on an
 Android phone or emulator, the way the desktop's
 [Development mode](https://github.com/Sovra-AI/SovraHarness/blob/main/docs/development-mcp.md)
@@ -21,7 +67,7 @@ There are two parts:
 
 - The debug build installed: `./gradlew :app:installDebug`.
 - A phone with USB debugging allowed, or a running emulator, unlocked.
-- `adb`, from `ANDROID_HOME`, `ANDROID_SDK_ROOT`, the default macOS SDK folder, or the `PATH`.
+- `adb`, from `ANDROID_HOME`, `ANDROID_SDK_ROOT`, the default macOS, Linux or Windows SDK folder, or the `PATH`.
 
 ## Connect a coding assistant
 
@@ -121,7 +167,9 @@ acknowledge. The test drops the link, checks the last answer stays visible and w
 the completed reply after automatic reconnection. It checks the click arrived only once
 and also checks the visible error when opening fails. The emulator is stopped after the check. Screenshots,
 inspections and test logs are saved under `build/history-mcp/`. `HISTORY_ANDROID_AVD` can select
-an installed AVD; the runner refuses to use a device already occupying its emulator port.
+an installed AVD. The runner refuses to use a device already occupying its emulator port.
+If a newly created Android 36 AVD stays offline during the read-only boot, start that dedicated
+test AVD normally once, wait for the home screen and shut it down before retrying.
 
 Add `--research` to send a question to the fake computer and follow a simulated team
 through two more outages. Check the initial “Sovra is thinking…” message, each progress
@@ -129,6 +177,12 @@ update, and the end of a long answer. The test types an unsent follow-up, checks
 after each reconnect and verifies that only the original request reached the computer.
 The standard run checks the file skill picker in place of this extra journey.
 Use `--reviews` to verify a saved report and reopen a draft. The fake computer checks that **Review again** and **Send** each arrive once. Then open **Chats**, tap **Chat**, and check that the empty composer appears after one New chat action. Use `--reviews --compact` to tap the already selected **Chat** bubble at 320 dp wide.
+
+Run `scripts/test-history.py --connector` to open the guide for `/browse-the-web`
+in Chat. The fake computer reports 55% progress and then **Ready to use**. The
+check selects **Use skill**, verifies that the example leaves the message box
+empty, and types an unsent draft. The native assertions check that setup was
+requested once and no chat input reached the computer. Add `--font-scale 2.0` for large text in the dark theme.
 
 Run `scripts/test-history.py --meetings` on a 320 dp phone with the in-memory
 computer. The check types `@kit`, chooses a suggested project, then opens
@@ -148,3 +202,9 @@ draft before opening a conversation. Repeat with `--font-scale 2.0` for larger t
 These display changes affect only the runner's disposable emulator data image. A passing
 run requires both Development MCP observations and the native test assertions; screenshots
 alone are not a pass.
+
+Run `python3 scripts/test-history.py --project-chat` with the same setup to
+test a declined project note. The driver sends `/note @missing Budget: Keep the quote`
+from Chat, then adds “today” to the draft while the computer is responding.
+It checks that the explanation appears and the edit survives. The native test
+also verifies that the computer received only the original note and one Enter.

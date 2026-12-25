@@ -288,13 +288,23 @@ class ScreenGalleryTest {
         compose.onAllNodesWithText("Web search").onFirst().performClick()
         capture("5c-chat-skill", Shot.Remote(Tab.Chat), settle = 500)
         capture("6-more", Shot.Remote(Tab.More))
-        page(SIDEBAR, HELP)
+        // Open a real More page from the Directory (Help items shown when Settings is tapped).
+        desktop.onDeliver = { input ->
+            if (input.target == "nav-settings") {
+                desktop.elements.clear()
+                desktop.elements += SIDEBAR + HELP
+            }
+        }
+        compose.onNodeWithText("Settings").performClick()
+        compose.waitUntil(8_000) { compose.onAllNodesWithText("Getting started").fetchSemanticsNodes().isNotEmpty() }
         capture("7-more-help", Shot.Remote(Tab.More))
         capture("8-more-help-dark", Shot.Remote(Tab.More), Appearance.Dark)
-        capture("7b-more-typing", Shot.Remote(Tab.More))
+        compose.onNodeWithText("Settings").performClick()
+        compose.waitUntil(8_000) { compose.onAllNodesWithText("Getting started").fetchSemanticsNodes().isNotEmpty() }
         compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Your display name"))
         compose.onNodeWithText("Your display name").performClick()
         capture("7b-more-typing", Shot.Remote(Tab.More), settle = 500)
+        desktop.onDeliver = previousDelivery
         capture("9-settings", Shot.Settings)
         compose.onNodeWithText("Advanced settings").performScrollTo().performClick()
         capture("9b-settings-advanced", Shot.Settings, settle = 500)

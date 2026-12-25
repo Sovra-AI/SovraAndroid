@@ -24,6 +24,9 @@ import ai.sovra.remote.protocol.AgentState
 import ai.sovra.remote.protocol.AskQuestion
 import ai.sovra.remote.protocol.Outcome
 import ai.sovra.remote.protocol.agentSections
+import ai.sovra.remote.protocol.agentsIn
+import ai.sovra.remote.protocol.folderOf
+import ai.sovra.remote.protocol.projectLabel
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -67,6 +70,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -100,7 +104,7 @@ fun agentsSummary(board: AgentBoard): String = when {
     board.needsYou > 0 -> needing(board.needsYou)
     board.working > 0 -> "${board.working} working"
     board.total > 0 -> "Nothing is running"
-    else -> "No agents yet"
+    else -> "No sessions yet"
 }
 
 private fun needing(count: Long) = if (count == 1L) "1 needs you" else "$count need you"
@@ -128,43 +132,59 @@ fun AgentsScreen(
     var starting by rememberSaveable { mutableStateOf(false) }
     // Choosing a folder: for the agent being written, or to open as a project.
     var browsing by rememberSaveable { mutableStateOf(false) }
-    // The project just opened from here: the next agent most likely goes there.
-    var opened by rememberSaveable { mutableStateOf<String?>(null) }
-    // The New agent form, starts that did not finish, and what was written or sent to an
+    // The New session form, starts that did not finish, and what was written or sent to an
     // agent are kept with the computer's agents, not here: they outlive this page.
     val drafts by store.agents.drafts.collectAsState()
+    val opened = drafts.project
+    var git by rememberSaveable(opened, focus) { mutableStateOf(false) }
     BackHandler { if (starting) starting = false else onBack() }
     DisposableEffect(store) {
         store.agents.watching = true
         onDispose { store.agents.watching = false }
     }
     val board = state.board
+    // A notification must reach its question even when a different project is showing.
+    var revealed by remember(focus) { mutableStateOf(false) }
+    LaunchedEffect(focus, board) {
+        if (focus != null && board != null && !revealed) {
+            val agent = board.agents.firstOrNull { it.id == focus } ?: return@LaunchedEffect
+            if (opened != null) store.agents.showProject(board.folderOf(agent))
+            revealed = true
+        }
+    }
+    if (git && board?.gitAvailable == true && opened != null && board.projects.any { it.folder == opened }) {
+        return ProjectGitPage(store, board, opened, live, away) { git = false }
+    }
     if (browsing && !starting) return FolderPicker(store, live, madeLater = false, onClose = { browsing = false }) { chosen ->
         when (val result = store.ask(AgentRequest.OpenProject(chosen.folder.path, chosen.newFolder))) {
             is Outcome.Failed -> result.message
             is Outcome.Ok -> {
                 browsing = false
-                opened = chosen.path
-                store.setNotice(Notice(Tone.Success, "“${chosen.newFolder ?: chosen.folder.name}” is open on your computer. Tap New agent to start work in it."))
+                store.agents.showProject(chosen.path)
+                store.setNotice(Notice(Tone.Success, "“${chosen.newFolder ?: chosen.folder.name}” is open on your computer. Tap New session to start work in it."))
                 null
             }
         }
     }
+    val visible = remember(board, opened) { board?.agentsIn(opened).orEmpty() }
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
         if (!browsing) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.compact)) {
-            IconAction(SovraIcons.Back, if (starting) "Back to agents" else "Back", { if (starting) starting = false else onBack() })
+            IconAction(SovraIcons.Back, if (starting) "Back to sessions" else "Back", { if (starting) starting = false else onBack() })
             Column(Modifier.weight(1f)) {
-                SText(if (starting) "New agent" else "Agents", Modifier.semantics { heading() }, style = Type.sectionTitle, maxLines = 1)
+                SText(if (starting) "New session" else "Sessions", Modifier.semantics { heading() }, style = Type.sectionTitle, maxLines = 1)
                 // Said aloud when it changes, so a new "needs you" is heard while on this page.
-                if (!starting && board != null) SText(agentsSummary(board), Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = Type.caption, tone = TextTone.Secondary, maxLines = 1)
+                if (!starting && board != null) SText(if (opened == null) agentsSummary(board) else sessionCount(visible.size), Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = Type.caption, tone = TextTone.Secondary, maxLines = 1)
             }
-            if (!starting && board != null) SButton("New agent", { starting = true }, variant = ButtonVariant.Primary, enabled = live)
+            if (!starting && board != null) SButton("New session", { starting = true }, variant = ButtonVariant.Primary, enabled = live)
         }
         if (away != null && board != null && !browsing) NoticeBanner(Tone.Warning, away)
         when {
             board == null -> NoBoard(state, awayEmpty)
-            starting -> NewAgent(store, state, board, drafts.form, opened, live, browsing, { browsing = it }) { starting = false }
-            else -> AgentList(store, state, board, drafts, live, focus, windowClosed, onOpened, { browsing = true }) {
+            starting -> NewAgent(store, state, board, drafts.form, opened, live, browsing, { browsing = it }) { folder ->
+                store.agents.showProject(folder)
+                starting = false
+            }
+            else -> AgentList(store, state, board, drafts, live, focus, windowClosed, onOpened, visible, opened, store.agents::showProject, { browsing = true }, { git = true }) {
                 alerts()
                 for (failed in drafts.failed) StartFailed(
                     failed,
@@ -188,7 +208,7 @@ private fun NoBoard(state: AgentsState, away: String?) {
             state.agentsTooOld -> {
                 SIcon(SovraIcons.Computer, null, tint = LocalPalette.current.link, size = 36.dp)
                 SText("Update Sovra on your computer", style = Type.sectionTitle.copy(textAlign = TextAlign.Center))
-                SText("The Sovra there can’t show its agents on a phone yet. Update it, then open this page again. Code still works as before.", style = centred, tone = TextTone.Secondary)
+                SText("Sovra on your computer can’t show sessions on a phone yet. Update it, then open this page again. Code still works as before.", style = centred, tone = TextTone.Secondary)
             }
             state.problem != null -> SText(state.problem, style = centred, tone = TextTone.Secondary)
             // Nothing is being read, so no spinner: it would turn for ever.
@@ -201,9 +221,83 @@ private fun NoBoard(state: AgentsState, away: String?) {
     }
 }
 
+internal fun sessionCount(count: Int) = if (count == 1) "1 session" else "$count sessions"
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun AgentList(store: RemoteStore, state: AgentsState, board: AgentBoard, drafts: AgentDrafts, live: Boolean, focus: String?, windowClosed: Boolean, onOpened: () -> Unit, onOpenProject: () -> Unit, alerts: @Composable () -> Unit) {
-    val groups = remember(board) { agentSections(board.agents) }
+private fun ProjectSwitcher(
+    board: AgentBoard, opened: String?, visible: List<AgentCard>, live: Boolean, select: (String?) -> Unit, openFolder: () -> Unit, openGit: () -> Unit,
+) {
+    var choosing by rememberSaveable { mutableStateOf(false) }
+    val current = board.projects.firstOrNull { it.folder == opened }
+    val label = current?.let(board::projectLabel) ?: opened ?: "All projects"
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.small), verticalArrangement = Arrangement.spacedBy(Space.small)) {
+        if (board.projects.isNotEmpty() || opened != null) {
+            val p = LocalPalette.current
+            val shape = RoundedCornerShape(Radius.button)
+            Row(
+                Modifier.heightIn(min = Layout.control).clip(shape).background(p.surface).border(1.dp, p.border, shape)
+                    .clickable(role = Role.Button) { choosing = true }
+                    .semantics { contentDescription = "Switch project, $label" }
+                    .padding(horizontal = Space.small, vertical = Space.compact),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.snug),
+            ) {
+                SText(shortened(label, 36), Modifier.weight(1f, fill = false), style = Type.label)
+                SIcon(SovraIcons.Chevron, null, Modifier.rotate(90f), tint = p.link, size = 16.dp)
+            }
+        }
+        if (current != null && board.gitAvailable) {
+            SButton("Git", openGit, compact = true, enabled = live, hint = "Review branches and worktrees for ${current.name}")
+        }
+        SButton("New project", openFolder, compact = true, enabled = live, hint = "Choose or create a folder on your computer")
+    }
+    if (opened != null) {
+        val elsewhere = board.needsYou - visible.count { it.state == AgentState.NeedsYou }
+        if (elsewhere > 0) SButton("${needing(elsewhere)} elsewhere · See all", { select(null) }, variant = ButtonVariant.Ghost)
+    }
+    if (choosing) AlertDialog(
+        onDismissRequest = { choosing = false },
+        title = { SText("Switch project", style = Type.sectionTitle) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.small)) {
+                ProjectOption("All projects", agentsSummary(board), opened == null) { select(null); choosing = false }
+                for (project in board.projects) {
+                    val cards = board.agentsIn(project.folder)
+                    val waiting = cards.count { it.state == AgentState.NeedsYou }
+                    val detail = listOfNotNull(
+                        project.folder.takeUnless { it == project.name },
+                        sessionCount(cards.size),
+                        if (waiting > 0) needing(waiting.toLong()) else null,
+                    ).joinToString(" · ")
+                    ProjectOption(project.name, detail, project.folder == opened) { select(project.folder); choosing = false }
+                }
+            }
+        },
+        confirmButton = { SButton("Close", { choosing = false }, variant = ButtonVariant.Ghost) },
+    )
+}
+
+@Composable
+internal fun ProjectOption(label: String, detail: String, current: Boolean, choose: () -> Unit) {
+    val p = LocalPalette.current
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = Layout.control).clip(RoundedCornerShape(Radius.button))
+            .background(if (current) p.selection else p.surface)
+            .clickable(role = Role.RadioButton, onClick = choose).semantics { selected = current }
+            .padding(Space.small),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            SText(label, style = Type.label)
+            SText(detail, style = Type.caption, tone = TextTone.Secondary)
+        }
+        if (current) SIcon(SovraIcons.Check, null, tint = p.link, size = 16.dp)
+    }
+}
+
+@Composable
+private fun AgentList(store: RemoteStore, state: AgentsState, board: AgentBoard, drafts: AgentDrafts, live: Boolean, focus: String?, windowClosed: Boolean, onOpened: () -> Unit, visible: List<AgentCard>, opened: String?, select: (String?) -> Unit, onOpenProject: () -> Unit, openGit: () -> Unit, alerts: @Composable () -> Unit) {
+    val groups = remember(visible) { agentSections(visible) }
     val list = rememberLazyListState()
     val now = rememberNow(everyMs = 30_000) // labels change once a minute
     // Go to the agent a notification was about, once, when it is in the list.
@@ -227,18 +321,18 @@ private fun AgentList(store: RemoteStore, state: AgentsState, board: AgentBoard,
             Column(verticalArrangement = Arrangement.spacedBy(Space.small)) {
                 alerts()
                 state.problem?.let { NoticeBanner(Tone.Warning, it) }
-                SButton("Open a project", onOpenProject, enabled = live, hint = "Choose a folder on your computer, or start a new project")
+                ProjectSwitcher(board, opened, visible, live, select, onOpenProject, openGit)
             }
         }
         if (groups.isEmpty()) item("empty") {
             Column(Modifier.fillMaxWidth().padding(vertical = Space.extra), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.small)) {
                 if (board.loading) {
                     CircularProgressIndicator(color = LocalPalette.current.ring)
-                    SText("Your computer is reading its saved agents…", tone = TextTone.Secondary)
+                    SText("Your computer is reading its saved sessions…", tone = TextTone.Secondary)
                 } else {
-                    SIcon(SovraIcons.Team, null, tint = LocalPalette.current.link, size = 36.dp)
-                    SText("No agents yet", style = Type.sectionTitle)
-                    SText("Tap New agent and say what you want built. Start as many as you like: each one shows here.", style = Type.body.copy(textAlign = TextAlign.Center), tone = TextTone.Secondary)
+                    SIcon(SovraIcons.Sessions, null, tint = LocalPalette.current.link, size = 36.dp)
+                    SText(if (opened == null) "No sessions yet" else "No sessions here yet", style = Type.sectionTitle)
+                    SText("Tap New session and say what you want built. Each session will appear here.", style = Type.body.copy(textAlign = TextAlign.Center), tone = TextTone.Secondary)
                 }
             }
         }
@@ -250,7 +344,7 @@ private fun AgentList(store: RemoteStore, state: AgentsState, board: AgentBoard,
             items(section.agents, key = { "agent:${it.id}" }) { agent -> Agent(store, agent, drafts.messages[agent.id], drafts.sent[agent.id]?.note, live, now, focused = agent.id == focus, windowClosed, onOpened) }
         }
         if (board.total > board.agents.size) item("more") {
-            SText("Showing ${board.agents.size} of ${board.total}. The rest are on your computer.", style = Type.caption, tone = TextTone.Muted)
+            SText("This list covers ${board.agents.size} of ${board.total} sessions across all projects. The rest are on your computer.", style = Type.caption, tone = TextTone.Muted)
         }
     }
 }
@@ -275,9 +369,42 @@ private fun StartFailed(failed: FailedStart, onAgain: () -> Unit, onDismiss: () 
         if (failed.reason.isNotBlank()) SText(failed.reason)
         SText("What you wrote and chose is kept.", style = Type.caption, tone = TextTone.Secondary)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.small), verticalArrangement = Arrangement.spacedBy(Space.small)) {
-            SButton("Try again", onAgain, variant = ButtonVariant.Primary, hint = "Open New agent with what you wrote and chose")
+            SButton("Try again", onAgain, variant = ButtonVariant.Primary, hint = "Open New session with what you wrote and chose")
             SButton("Dismiss", onDismiss, variant = ButtonVariant.Ghost, hint = "Put this aside and drop what you wrote")
         }
+    }
+}
+
+@Composable
+private fun AgentLocation(agent: AgentCard) {
+    val summary = listOfNotNull(
+        agent.project.ifBlank { null },
+        when {
+            agent.ownCopy -> "Own copy"
+            agent.worktree != null -> "Worktree"
+            else -> "Project folder"
+        },
+        agent.branch?.let { "Branch $it" },
+        when (agent.filesChanged) { 0L -> null; 1L -> "1 file changed"; else -> "${agent.filesChanged} files changed" },
+    ).joinToString(" · ")
+    if (agent.projectFolder == null && agent.worktree == null) {
+        SText(summary, style = Type.caption, tone = TextTone.Secondary)
+        return
+    }
+    var expanded by rememberSaveable(agent.id) { mutableStateOf(false) }
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = Layout.control)
+            .clickable(role = Role.Button, onClickLabel = if (expanded) "Hide folder details" else "Show folder details") { expanded = !expanded }
+            .semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" },
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.snug),
+    ) {
+        SIcon(SovraIcons.Folder, null, tint = LocalPalette.current.link, size = 16.dp)
+        SText(summary, Modifier.weight(1f), style = Type.caption, tone = TextTone.Link)
+        SIcon(SovraIcons.Chevron, null, Modifier.rotate(if (expanded) 270f else 90f), tint = LocalPalette.current.link, size = 16.dp)
+    }
+    if (expanded) {
+        agent.projectFolder?.let { SText("Project folder · $it", style = Type.caption) }
+        agent.worktree?.let { SText("Worktree · $it", style = Type.caption) }
     }
 }
 
@@ -294,6 +421,7 @@ private fun Agent(store: RemoteStore, agent: AgentCard, kept: String?, sent: Str
     var stopping by rememberSaveable(agent.id) { mutableStateOf(false) }
     var saving by rememberSaveable(agent.id) { mutableStateOf(false) }
     val copy = copyActions(agent)
+    var bringing by remember(agent.id, agent.projectFolder, agent.worktree, agent.branch, copy.bringIn, live) { mutableStateOf(false) }
     val who = spoken(agent)
     val enabled = live && !sending
     val ask: (AgentRequest, (AgentReply) -> Unit) -> Unit = { request, then ->
@@ -311,6 +439,21 @@ private fun Agent(store: RemoteStore, agent: AgentCard, kept: String?, sent: Str
         text = { Column(Modifier.verticalScroll(rememberScrollState())) { SText("“${agent.title}” stops where it is. What it has done so far stays, and you can message it to carry on.") } },
         confirmButton = { SButton("Stop", { stopping = false; ask(AgentRequest.Stop(agent.id)) {} }, variant = ButtonVariant.Danger, hint = "Stop ${agent.title} now", says = "Stop $who") },
         dismissButton = { SButton("Cancel", { stopping = false }, variant = ButtonVariant.Ghost, says = "Cancel, keep $who going") },
+    )
+    if (bringing && copy.bringIn) AlertDialog(
+        onDismissRequest = { bringing = false },
+        title = { SText("Bring these changes into the project?", style = Type.sectionTitle) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.small)) {
+                SText("This adds the work from “${agent.title}” to ${agent.projectFolder ?: agent.project.ifBlank { "the project folder" }}.")
+                agent.branch?.let { SText("Branch $it", style = Type.caption) }
+                SText("If the changes don’t fit, Sovra will explain what to do next.")
+            }
+        },
+        confirmButton = {
+            SButton("Bring in changes", { bringing = false; ask(AgentRequest.BringIn(agent.id)) {} }, variant = ButtonVariant.Primary, enabled = enabled)
+        },
+        dismissButton = { SButton("Cancel", { bringing = false }, variant = ButtonVariant.Ghost) },
     )
     // Saving changes the project's own history, so it asks first, in the computer's own words,
     // which list every file. Only the confirm button sends, and only the files it showed.
@@ -333,10 +476,9 @@ private fun Agent(store: RemoteStore, agent: AgentCard, kept: String?, sent: Str
         Column(verticalArrangement = Arrangement.spacedBy(Space.compact)) {
             // A heading, so a screen reader can jump from agent to agent.
             SText(numbered(agent), Modifier.semantics { contentDescription = who; heading() }, style = Type.label, maxLines = 3)
-            SText(
-                listOfNotNull(agent.project.ifEmpty { null }, agent.branch, agent.helper.ifEmpty { null }, agent.model, agent.thinking, if (agent.ownCopy) "own copy" else null).joinToString(" · "),
-                style = Type.caption, tone = TextTone.Secondary, maxLines = 2,
-            )
+            AgentLocation(agent)
+            val helper = listOfNotNull(agent.helper.ifEmpty { null }, agent.model, agent.thinking).joinToString(" · ")
+            if (helper.isNotEmpty()) SText(helper, style = Type.caption, tone = TextTone.Secondary)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.snug)) {
                 StatusDot(stateColor(agent.state))
                 SText(stateLine(agent, now), Modifier.weight(1f), style = Type.caption, tone = TextTone.Secondary, maxLines = 1)
@@ -350,11 +492,9 @@ private fun Agent(store: RemoteStore, agent: AgentCard, kept: String?, sent: Str
             if (agent.newsIsLastWords) MarkdownBox(agent.news, "What $who said last")
             else SText(agent.news, tone = if (agent.state == AgentState.Stuck) TextTone.Danger else TextTone.Primary, maxLines = 6)
         }
-        val facts = listOfNotNull(
-            agent.plan?.let { (done, total) -> "Step $done of $total done" },
-            when (agent.filesChanged) { 0L -> null; 1L -> "1 file changed"; else -> "${agent.filesChanged} files changed" },
-        )
-        if (facts.isNotEmpty()) SText(facts.joinToString(" · "), style = Type.caption, tone = TextTone.Secondary)
+        agent.plan?.let { (done, total) ->
+            SText("Step $done of $total done", style = Type.caption, tone = TextTone.Secondary)
+        }
         changingNowLine(agent)?.let { line ->
             // File names fit a small screen; a screen reader hears the full paths.
             val said = changingNowSpoken(agent) ?: line
@@ -362,7 +502,7 @@ private fun Agent(store: RemoteStore, agent: AgentCard, kept: String?, sent: Str
         }
         if (agent.sharedFiles > 0) {
             SText(
-                if (agent.sharedFiles == 1L) "Another agent is changing one of the same files." else "Another agent is changing ${agent.sharedFiles} of the same files.",
+                if (agent.sharedFiles == 1L) "Another session is changing one of the same files." else "Another session is changing ${agent.sharedFiles} of the same files.",
                 style = Type.caption, tone = TextTone.Warning,
             )
         }
@@ -426,8 +566,8 @@ private fun Agent(store: RemoteStore, agent: AgentCard, kept: String?, sent: Str
         if (copy.removeAtComputer) SText(REMOVE_COPY_AT_COMPUTER, style = Type.caption, tone = TextTone.Muted)
         if (copy.bringIn || copy.fit != null || copy.save) FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.small), verticalArrangement = Arrangement.spacedBy(Space.small)) {
             if (copy.bringIn) SButton(
-                BRING_IN, { ask(AgentRequest.BringIn(agent.id)) {} }, variant = ButtonVariant.Primary, enabled = enabled,
-                hint = "Adds its work to the project. Nothing changes if it does not fit", says = "$BRING_IN, $who",
+                BRING_IN, { bringing = true }, variant = ButtonVariant.Primary, enabled = enabled,
+                hint = "Review before adding its work to the project", says = "$BRING_IN, $who",
             )
             copy.fit?.let { label -> SButton(label, { ask(AgentRequest.FitToProject(agent.id)) {} }, enabled = enabled, hint = "Sends it Sovra's request; it works on it like any other") }
             if (copy.save) SButton(SAVE_CHANGES_ASK, { saving = true }, enabled = enabled, hint = "Shows what would be saved and asks first", says = "$SAVE_CHANGES_ASK, $who")
@@ -580,7 +720,7 @@ private fun Questions(ask: AgentAsk.Question, enabled: Boolean, who: String, onA
         val answers = questionAnswers(ask.questions, chosen, typed)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.small), verticalArrangement = Arrangement.spacedBy(Space.small)) {
             SButton("Send answer", { answers?.let(onAnswer) }, variant = ButtonVariant.Primary, enabled = enabled && answers != null, says = "Send answer to $who")
-            SButton("Skip", { onAnswer(emptyList()) }, variant = ButtonVariant.Ghost, enabled = enabled, hint = "Let the agent decide", says = "Skip the question from $who")
+            SButton("Skip", { onAnswer(emptyList()) }, variant = ButtonVariant.Ghost, enabled = enabled, hint = "Let the helper decide", says = "Skip the question from $who")
         }
     }
 }
@@ -603,12 +743,12 @@ internal fun WordsBox(value: String, onChange: (String) -> Unit, placeholder: St
 
 /** Where a new agent goes until the person picks: the project just opened, or the first one listed. */
 internal fun suggestedProject(board: AgentBoard, opened: String?): String? =
-    (board.projects.firstOrNull { it.folder == opened } ?: board.projects.firstOrNull())?.folder
+    if (opened == null) board.projects.firstOrNull()?.folder else board.projects.firstOrNull { it.folder == opened }?.folder
 
 @Composable
 private fun NewAgent(
     store: RemoteStore, state: AgentsState, board: AgentBoard, form: NewAgentForm, opened: String?, live: Boolean, browsing: Boolean, onBrowse: (Boolean) -> Unit,
-    onStarted: () -> Unit,
+    onStarted: (String) -> Unit,
 ) {
     val p = LocalPalette.current
     // Every choice is kept with the agents, so closing this form, leaving the page or a start
@@ -617,7 +757,7 @@ private fun NewAgent(
     val edit = store.agents::edit
     // Read from the agents themselves: on Try again this form opens before the page has heard of the change.
     var text by remember { mutableStateOf(store.agents.drafts.value.form.text) }
-    // Not picked yet: the project just opened, once the computer lists it, or the first.
+    // Wait for a newly opened project. Never send a draft to a different folder by default.
     val project = form.project ?: suggestedProject(board, opened)
     // A folder chosen by hand. It stays on offer when a project is picked instead.
     val picked = form.picked?.let { ChosenFolder(it, form.newFolder) }
@@ -643,11 +783,11 @@ private fun NewAgent(
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.medium)) {
         Column(verticalArrangement = Arrangement.spacedBy(Space.small)) {
             SText("What should it do?", style = Type.label)
-            WordsBox(text, { words -> text = words; edit { it.copy(text = words) } }, "For example: add a search box to the shop page", "What the agent should do", minHeight = 96.dp)
+            WordsBox(text, { words -> text = words; edit { it.copy(text = words, project = project) } }, "For example: add a search box to the shop page", "What should the helper do?", minHeight = 96.dp)
         }
         Choice(
             "Project",
-            board.projects.map { it.folder to (it.name + if (it.busy) " · an agent is working here" else "") } + listOfNotNull(picked?.let { PICKED to it.label }),
+            board.projects.map { it.folder to (board.projectLabel(it) + if (it.busy) " · a session is running here" else "") } + listOfNotNull(picked?.let { PICKED to it.label }),
             project,
             last = { SButton("Choose a folder…", { onBrowse(true) }, enabled = live, hint = "Look through the folders on your computer") },
         ) { chosen -> edit { it.copy(project = chosen, ownCopy = null) } }
@@ -679,14 +819,14 @@ private fun NewAgent(
         ) {
             Column(Modifier.weight(1f)) {
                 SText(OWN_COPY, style = Type.label)
-                SText("Its changes stay apart from your project and from other agents until you bring them in.", style = Type.caption, tone = TextTone.Secondary)
+                SText("Its changes stay apart from your project and from other sessions until you bring them in.", style = Type.caption, tone = TextTone.Secondary)
             }
             Switch(copy, { on -> edit { it.copy(ownCopy = on) } }, Modifier.semantics { contentDescription = OWN_COPY }, colors = SwitchDefaults.colors(checkedTrackColor = p.primary, uncheckedTrackColor = p.hover))
         }
         SText("It asks you before it changes anything.", style = Type.caption, tone = TextTone.Secondary)
         form.refused?.let { why ->
             Column(Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }, verticalArrangement = Arrangement.spacedBy(Space.snug)) {
-                NoticeBanner(Tone.Warning, "The agent did not start. $why")
+                NoticeBanner(Tone.Warning, "The session did not start. $why")
                 SText("What you wrote and chose is still here. Change it or tap Start to try again.", style = Type.caption, tone = TextTone.Secondary)
             }
         }
@@ -711,7 +851,7 @@ private fun NewAgent(
                             sending = false
                         }
                         when (result) {
-                            is Outcome.Ok -> { store.agents.started(accepted); onStarted() }
+                            is Outcome.Ok -> { store.agents.started(accepted); onStarted(place?.path ?: folder) }
                             is Outcome.Failed -> edit { it.copy(refused = result.message) }
                         }
                     }
@@ -747,7 +887,7 @@ private fun Choice(title: String, options: List<Pair<String, String>>, chosen: S
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.snug),
                 ) {
                     if (on) SIcon(SovraIcons.Check, null, tint = p.link, size = 16.dp)
-                    SText(label, style = Type.label, maxLines = 2)
+                    SText(label, style = Type.label)
                 }
             }
             last()
@@ -757,7 +897,7 @@ private fun Choice(title: String, options: List<Pair<String, String>>, chosen: S
 
 private const val PICKED = NewAgentForm.PICKED
 
-/** The way to the agents from the Code tab, with how many wait for the person. */
+/** The shortcut to sessions, with how many wait for the person. */
 @Composable
 fun AgentsButton(needsYou: Long, onClick: () -> Unit) {
     val p = LocalPalette.current
@@ -768,13 +908,13 @@ fun AgentsButton(needsYou: Long, onClick: () -> Unit) {
             .clip(shape)
             .background(p.surface)
             .border(1.dp, p.border, shape)
-            .clickable(role = Role.Button, onClickLabel = "See every agent", onClick = onClick)
-            .semantics(mergeDescendants = true) { contentDescription = if (needsYou > 0) "Agents, ${needing(needsYou)}" else "Agents" }
+            .clickable(role = Role.Button, onClickLabel = "See every session", onClick = onClick)
+            .semantics(mergeDescendants = true) { contentDescription = if (needsYou > 0) "Sessions, ${needing(needsYou)}" else "Sessions" }
             .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.snug),
     ) {
-        SIcon(SovraIcons.Team, null, tint = p.link, size = 20.dp)
-        SText("Agents", style = Type.label, maxLines = 1)
+        SIcon(SovraIcons.Sessions, null, tint = p.link, size = 20.dp)
+        SText("Sessions", style = Type.label, maxLines = 1)
         if (needsYou > 0) CountBadge(needsYou)
     }
 }

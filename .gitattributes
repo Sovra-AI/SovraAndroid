@@ -1,0 +1,4 @@
+# Git Bash and the shell revision comparison need LF even on Windows.
+gradlew text eol=lf
+scripts/*.sh text eol=lf
+transport-revision.txt text eol=lf

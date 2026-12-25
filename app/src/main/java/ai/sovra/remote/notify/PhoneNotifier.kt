@@ -63,7 +63,7 @@ class PhoneNotifier(private val context: Context, private val storage: Storage) 
         val service = context.getSystemService(NotificationManager::class.java)
         service.createNotificationChannel(
             NotificationChannel(NEEDS_YOU, "Needs you", NotificationManager.IMPORTANCE_HIGH).apply {
-                description = "An agent waits for your OK or an answer, or couldn’t finish."
+                description = "A session needs your approval or an answer, or couldn’t finish."
                 lockscreenVisibility = android.app.Notification.VISIBILITY_PRIVATE
             },
         )
