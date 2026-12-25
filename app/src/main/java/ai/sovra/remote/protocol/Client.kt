@@ -331,9 +331,9 @@ class RemoteClient(
     }
 
     /** Every page includes approvals, so the same read can recover clipped replies. */
-    suspend fun messages(chat: String, view: InspectResult? = null): Outcome<ChatUpdate> {
+    suspend fun messages(chat: String, view: InspectResult? = null, includeResearch: Boolean = false): Outcome<ChatUpdate> {
         if (!idIsSendable(chat)) return fail(ErrorCode.InvalidRequest, "Pick a chat from the list first.")
-        val query = chatUpdateQuery(chat, view)
+        val query = chatUpdateQuery(chat, view, includeResearch)
         return when (val result = readRecord(query.toJson())) {
             is Outcome.Failed -> result
             is Outcome.Ok -> parseChatUpdate(chat, result.value)?.let(::ok)

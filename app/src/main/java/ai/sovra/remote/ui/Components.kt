@@ -605,6 +605,15 @@ class FollowEnd(private val list: LazyListState) : NestedScrollConnection {
     var following by mutableStateOf(true)
         private set
 
+    /** Jump and remeasure together. Deferring the scroll leaves the previous end visible,
+     * which resumes automatic following before the reader can see the start of the report. */
+    suspend fun readFrom(index: Int) {
+        yieldingToReader {
+            list.scrollToItem(index)
+            following = !list.canScrollForward
+        }
+    }
+
     /** The reader asked for the newest content, for example by sending a message. */
     fun resume() {
         following = true

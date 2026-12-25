@@ -404,7 +404,9 @@ class RemoteStore internal constructor(
                 val update = if (session == null) {
                     ChatUpdate()
                 } else {
-                    when (val page = remote.messages(session, view.value)) {
+                    val previous = _state.value
+                    val includeResearch = previous.snapshot?.chatSession == session && previous.chatUpdate.report != null
+                    when (val page = remote.messages(session, view.value, includeResearch)) {
                         is Outcome.Ok -> page.value
                         is Outcome.Failed -> ChatUpdate()
                     }

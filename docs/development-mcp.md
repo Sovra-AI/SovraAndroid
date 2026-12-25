@@ -171,10 +171,12 @@ an installed AVD. The runner refuses to use a device already occupying its emula
 If a newly created Android 36 AVD stays offline during the read-only boot, start that dedicated
 test AVD normally once, wait for the home screen and shut it down before retrying.
 
-Add `--research` to send a question to the fake computer and follow a simulated team
+Add `--research` to send a question to the fake computer and follow simulated deep research
 through two more outages. Check the initial “Sovra is thinking…” message, each progress
 update, and the end of a long answer. The test types an unsent follow-up, checks the draft
 after each reconnect and verifies that only the original request reached the computer.
+It opens the steps, expands a completed step, taps a read page using a test link handler,
+reopens sources after reconnecting and jumps to the beginning of the long report.
 The standard run checks the file skill picker in place of this extra journey.
 Use `--reviews` to verify a saved report and reopen a draft. The fake computer checks that **Review again** and **Send** each arrive once. Then open **Chats**, tap **Chat**, and check that the empty composer appears after one New chat action. Use `--reviews --compact` to tap the already selected **Chat** bubble at 320 dp wide.
 
