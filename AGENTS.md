@@ -56,8 +56,11 @@ Record one choice under **Desktop dependency** in the PR before scheduling work.
 From trusted main pipe `gh pr view NUMBER --json body --jq .body` into
 `python3 scripts/pr_dependency.py --verify -` before booking a slot and before
 merging. Verify the result against the diff. Reassess changes and stop on errors.
-Check the pinned transport with `python3 scripts/pr_transport.py` in the
-reviewed candidate. Build mobile before launching a new long-running companion.
+Run `python3 scripts/pr-ci --preflight` on the reviewed candidate before
+booking a slot. This checks the pinned transport, JDK, NDK and architecture.
+Set SOVRA_ANDROID_DEVICE for a running owned emulator, or ABIS to build
+before booting a non-native image. Use `py -3` on Windows. Build mobile
+before launching a new long-running companion.
 
 - **None** — Android UI only. Use just the emulator and never queue desktop work.
 - **Existing main** — if the journey needs a live connection, reuse an authorized
@@ -71,7 +74,8 @@ Never stop shared sessions or run the desktop test suite for an Android PR.
 ## Commands
 
 ```bash
-scripts/pr-ci                         # trusted PRs, build transport and APK for MCP
+scripts/pr-ci --preflight             # inspect the build inputs outside the queue
+scripts/pr-ci                         # one emulator architecture and one APK for MCP
 scripts/build-rust.sh                 # Rust transport + Kotlin bindings (needs NDK, cargo-ndk)
 ./gradlew :app:testDebugUnitTest      # optional development unit tests
 ./gradlew :app:installDebug

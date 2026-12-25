@@ -8,6 +8,8 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ## [Unreleased]
 
+- Android PRs check the pinned transport, JDK, NDK and emulator architecture before queueing, then package only that architecture. The PR runner also supports Git for Windows.
+
 - The shared create-pr instructions catch desktop merge conflicts before the owner starts expensive checks.
 
 - PR checks verify the exact desktop dependency, find the pinned transport and reuse Gradle configuration. The watcher shows the time left for each PR.

@@ -29,12 +29,17 @@ STATE_DIR = pathlib.Path.home() / ".cache" / "ai.sovra.remote.development-mcp-an
 
 
 def find_adb():
+    filename = "adb.exe" if os.name == "nt" else "adb"
     for variable in ("ANDROID_HOME", "ANDROID_SDK_ROOT"):
-        candidate = pathlib.Path(os.environ.get(variable, "")) / "platform-tools" / "adb"
-        if os.environ.get(variable) and candidate.exists():
+        candidate = pathlib.Path(os.environ.get(variable, "")) / "platform-tools" / filename
+        if os.environ.get(variable) and candidate.is_file():
             return str(candidate)
-    default = pathlib.Path.home() / "Library" / "Android" / "sdk" / "platform-tools" / "adb"
-    return str(default) if default.exists() else "adb"
+    if os.name == "nt":
+        sdk = pathlib.Path(os.environ.get("LOCALAPPDATA") or pathlib.Path.home() / "AppData/Local") / "Android/Sdk"
+    else:
+        sdk = pathlib.Path.home() / ("Library/Android/sdk" if sys.platform == "darwin" else "Android/Sdk")
+    default = sdk / "platform-tools" / filename
+    return str(default) if default.is_file() else "adb"
 
 
 ADB = find_adb()

@@ -32,21 +32,33 @@ Debug builds use the application id `ai.sovra.remote.native`; release builds use
 
 ## Checks
 
-Before queueing a PR build, run `python3 scripts/pr_transport.py` in the
-reviewed candidate. It reports a clean transport crate matching the exact
+Before queueing a PR build, run `python3 scripts/pr-ci --preflight` in the
+reviewed candidate. It checks the JDK, NDK and target architecture without
+building the app. It also locates a clean transport crate matching the exact
 commit in `transport-revision.txt`. An explicit RUST_CRATE must match. With
 no override it checks a sibling `sovra-remote-transport-pin-<first seven SHA digits>`
 then the regular sibling checkouts. It never switches or edits a checkout.
 The build repeats this quick check. Follow [Desktop dependency](../AGENTS.md#desktop-dependency)
 for the separate question of whether a running desktop is needed.
 
-For trusted pull requests run `scripts/pr-ci` in a Bash and Python 3 environment
-on macOS or Linux. On the shared Mac queue it through the heavy runner.
 Set ANDROID_HOME and JAVA_HOME for the Android SDK and Gradle JDK.
-The script defaults to arm64-v8a.
-Set `ABIS=x86_64` for an Intel emulator. The wrapper reserves the Cargo cache
+For a running emulator, set SOVRA_ANDROID_DEVICE to its serial. A physical
+device or mismatched ABIS value stops the build. To build before booting
+the emulator, leave SOVRA_ANDROID_DEVICE unset. The default is the native
+architecture of the build host. Set `ABIS=x86_64` or `ABIS=arm64-v8a` when
+the planned image has a different architecture. Keep these choices through
+the build. The PR APK contains only the selected architecture. Regular debug
+and release builds still support both.
+
+For trusted PRs run `scripts/pr-ci` with Bash and Python 3.9+ on macOS or
+Linux. On the shared Mac queue it through the heavy runner. On Windows
+install Git for Windows and use `py -3 scripts/pr-ci --preflight` then
+`py -3 scripts/pr-ci`. Set GIT_BASH to Git's `bin/bash.exe` if installed in a
+custom location. The same Bash transport script and Gradle wrapper run on
+all platforms. The wrapper reserves the Cargo cache
 while generating bindings. It uses `Sovra/PR/android` under `~/Library/Caches`
-on macOS or the XDG cache directory on Linux. A busy cache fails early.
+on macOS, the XDG cache directory on Linux or LOCALAPPDATA on Windows.
+A busy cache fails early.
 Set an absolute CARGO_TARGET_DIR for a private cache.
 
 Gradle uses its build and configuration caches for the debug APK. The wrapper
