@@ -1,0 +1,280 @@
+{
+  "chat": "chat-1",
+  "title": "Invoices",
+  "messages": [
+    {
+      "id": "m0",
+      "from": "you",
+      "author": "You",
+      "text": "File my invoices once they are paid.",
+      "timestamp": "09:00",
+      "at_ms": 1765350000000
+    },
+    {
+      "id": "m1",
+      "from": "sovra",
+      "author": "Sovra",
+      "timestamp": "09:01",
+      "at_ms": 1765350000001,
+      "text": "Here is what I would build.\n\nHere is the plan:\n1. When an invoice arrives, read it\n2. Ask you when it is over 500\n3. File it",
+      "workflow_plans": {
+        "reply": "Here is what I would build.",
+        "plans": [
+          {
+            "plan": "plan-1",
+            "lines": [
+              {
+                "quoted": "When an invoice arrives, read it"
+              },
+              {
+                "quoted": "Ask you when it is over 500"
+              },
+              {
+                "quoted": "File it"
+              }
+            ],
+            "assumptions": [
+              {
+                "quoted": "Paid invoices go into the folder Paid"
+              },
+              {
+                "quoted": "You are the one who answers"
+              },
+              {
+                "quoted": "It runs on this computer"
+              }
+            ],
+            "standing": {
+              "kind": "forgotten",
+              "words": "This plan is from before Sovra was closed. Ask for it again."
+            },
+            "workflow": null,
+            "can_answer": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "m2",
+      "from": "sovra",
+      "author": "Sovra",
+      "timestamp": "09:01",
+      "at_ms": 1765350000002,
+      "text": "Here is what I would build.\n\nHere is the plan:\n1. When an invoice arrives, read it\n2. Ask you when it is over 500\n3. File it",
+      "workflow_plans": {
+        "reply": "Here is what I would build.",
+        "plans": [
+          {
+            "plan": "plan-2",
+            "lines": [
+              {
+                "quoted": "When an invoice arrives, read it"
+              },
+              {
+                "quoted": "Ask you when it is over 500"
+              },
+              {
+                "quoted": "File it"
+              }
+            ],
+            "assumptions": [
+              {
+                "quoted": "Paid invoices go into the folder Paid"
+              },
+              {
+                "quoted": "You are the one who answers"
+              },
+              {
+                "quoted": "It runs on this computer"
+              }
+            ],
+            "standing": {
+              "kind": "replaced",
+              "words": "A newer plan has taken this one's place."
+            },
+            "workflow": null,
+            "can_answer": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "m3",
+      "from": "sovra",
+      "author": "Sovra",
+      "timestamp": "09:01",
+      "at_ms": 1765350000003,
+      "text": "Here is what I would build.\n\nHere is the plan:\n1. When an invoice arrives, read it\n2. Ask you when it is over 500\n3. File it",
+      "workflow_plans": {
+        "reply": "Here is what I would build.",
+        "plans": [
+          {
+            "plan": "plan-3",
+            "lines": [
+              {
+                "quoted": "When an invoice arrives, read it"
+              },
+              {
+                "quoted": "Ask you when it is over 500"
+              },
+              {
+                "quoted": "File it"
+              }
+            ],
+            "assumptions": [
+              {
+                "quoted": "Paid invoices go into the folder Paid"
+              },
+              {
+                "quoted": "You are the one who answers"
+              },
+              {
+                "quoted": "It runs on this computer"
+              }
+            ],
+            "standing": {
+              "kind": "declined",
+              "words": "You said not now."
+            },
+            "workflow": null,
+            "can_answer": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "m4",
+      "from": "sovra",
+      "author": "Sovra",
+      "timestamp": "09:01",
+      "at_ms": 1765350000004,
+      "text": "Here is what I would build.\n\nHere is the plan:\n1. When an invoice arrives, read it\n2. Ask you when it is over 500\n3. File it",
+      "workflow_plans": {
+        "reply": "Here is what I would build.",
+        "plans": [
+          {
+            "plan": "plan-4",
+            "lines": [
+              {
+                "quoted": "When an invoice arrives, read it"
+              },
+              {
+                "quoted": "Ask you when it is over 500"
+              },
+              {
+                "quoted": "File it"
+              }
+            ],
+            "assumptions": [
+              {
+                "quoted": "Paid invoices go into the folder Paid"
+              },
+              {
+                "quoted": "You are the one who answers"
+              },
+              {
+                "quoted": "It runs on this computer"
+              }
+            ],
+            "standing": {
+              "kind": "built",
+              "words": "It is built, and it is off."
+            },
+            "workflow": "art-1765350000000-4",
+            "can_answer": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "m5",
+      "from": "sovra",
+      "author": "Sovra",
+      "timestamp": "09:01",
+      "at_ms": 1765350000005,
+      "text": "Here is what I would build.\n\nHere is the plan:\n1. When an invoice arrives, read it\n2. Ask you when it is over 500\n3. File it",
+      "workflow_plans": {
+        "reply": "Here is what I would build.",
+        "plans": [
+          {
+            "plan": "plan-5",
+            "lines": [
+              {
+                "quoted": "When an invoice arrives, read it"
+              },
+              {
+                "quoted": "Ask you when it is over 500"
+              },
+              {
+                "quoted": "File it"
+              }
+            ],
+            "assumptions": [
+              {
+                "quoted": "Paid invoices go into the folder Paid"
+              },
+              {
+                "quoted": "You are the one who answers"
+              },
+              {
+                "quoted": "It runs on this computer"
+              }
+            ],
+            "standing": {
+              "kind": "approved",
+              "words": "Sovra's helper is building it."
+            },
+            "workflow": null,
+            "can_answer": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "m6",
+      "from": "sovra",
+      "author": "Sovra",
+      "timestamp": "09:01",
+      "at_ms": 1765350000006,
+      "text": "Here is what I would build.\n\nHere is the plan:\n1. When an invoice arrives, read it\n2. Ask you when it is over 500\n3. File it",
+      "workflow_plans": {
+        "reply": "Here is what I would build.",
+        "plans": [
+          {
+            "plan": "plan-6",
+            "lines": [
+              {
+                "quoted": "When an invoice arrives, read it"
+              },
+              {
+                "quoted": "Ask you when it is over 500"
+              },
+              {
+                "quoted": "File it"
+              }
+            ],
+            "assumptions": [
+              {
+                "quoted": "Paid invoices go into the folder Paid"
+              },
+              {
+                "quoted": "You are the one who answers"
+              },
+              {
+                "quoted": "It runs on this computer"
+              }
+            ],
+            "standing": {
+              "kind": "waiting",
+              "words": "Nothing is built until you press Build it."
+            },
+            "workflow": null,
+            "can_answer": true
+          }
+        ]
+      }
+    }
+  ],
+  "total": 7,
+  "approvals": []
+}

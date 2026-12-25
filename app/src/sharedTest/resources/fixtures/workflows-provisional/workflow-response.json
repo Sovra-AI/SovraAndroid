@@ -1,0 +1,237 @@
+{
+  "view": "5f1c0a9b7e3d2147",
+  "workflow": {
+    "id": "art-1765350000000-4",
+    "name": {
+      "quoted": "File my invoices"
+    },
+    "description": {
+      "quoted": "Files each invoice once it is paid"
+    },
+    "hash": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+    "changed_at_ms": 1765340000000,
+    "on": true,
+    "in_use": {
+      "hash": "a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2",
+      "words": "You turned it on, from Sam's phone.",
+      "at_ms": 1765341000000
+    },
+    "changes_not_in_use": true,
+    "helper_built": false,
+    "suggestions": 1,
+    "when": {
+      "text": "When: I press Run.",
+      "at_a_time": false,
+      "cut": false
+    },
+    "steps": [
+      {
+        "step": "s1",
+        "number": "1",
+        "depth": 0,
+        "under": null,
+        "text": "Do: read the text of \"a.pdf\".",
+        "cut": false,
+        "marks": [],
+        "notes": []
+      },
+      {
+        "step": "s2",
+        "number": "2",
+        "depth": 0,
+        "under": null,
+        "text": "If [the text from step 1] contains \"paid\":",
+        "cut": false,
+        "marks": [],
+        "notes": []
+      },
+      {
+        "step": "s3",
+        "number": "2.1",
+        "depth": 1,
+        "under": {
+          "step": "s2",
+          "part": "then",
+          "words": "Then"
+        },
+        "text": "Do: move \"a.pdf\" from \"Invoices\" into \"Paid\".",
+        "cut": false,
+        "marks": [
+          {
+            "mark": "asks_you_first",
+            "words": "Asks you first"
+          }
+        ],
+        "notes": [
+          {
+            "kind": "fill_in",
+            "text": "Step 2.1 still has a blank: \"Which folder?\" Fill it in before this workflow is turned on."
+          }
+        ]
+      },
+      {
+        "step": "s4",
+        "number": "2.2",
+        "depth": 1,
+        "under": {
+          "step": "s2",
+          "part": "then",
+          "words": "Then"
+        },
+        "text": "If [the total from step 1] is over 500:",
+        "cut": false,
+        "marks": [],
+        "notes": []
+      },
+      {
+        "step": "s5",
+        "number": "2.2.1",
+        "depth": 2,
+        "under": {
+          "step": "s4",
+          "part": "then",
+          "words": "Then"
+        },
+        "text": "Ask me: \"Is this invoice right?\"",
+        "cut": false,
+        "marks": [
+          {
+            "mark": "asks_you_first",
+            "words": "Asks you first"
+          }
+        ],
+        "notes": []
+      },
+      {
+        "step": "s6",
+        "number": "2.2.2",
+        "depth": 2,
+        "under": {
+          "step": "s4",
+          "part": "otherwise",
+          "words": "Otherwise"
+        },
+        "text": "Wait 1 hour.",
+        "cut": false,
+        "marks": [],
+        "notes": []
+      },
+      {
+        "step": "s7",
+        "number": "2.3",
+        "depth": 1,
+        "under": {
+          "step": "s2",
+          "part": "otherwise",
+          "words": "Otherwise"
+        },
+        "text": "Do: delete \"a.pdf\" from \"Invoices\".",
+        "cut": false,
+        "marks": [
+          {
+            "mark": "cannot_be_undone",
+            "words": "Cannot be undone"
+          },
+          {
+            "mark": "asks_you_first",
+            "words": "Asks you first"
+          }
+        ],
+        "notes": [
+          {
+            "kind": "worth_knowing",
+            "text": "A deleted file cannot be brought back."
+          }
+        ]
+      },
+      {
+        "step": "s8",
+        "number": "3",
+        "depth": 0,
+        "under": null,
+        "text": "Do: send an email to \"accounts@example.com\" with [the text from step 1].",
+        "cut": false,
+        "marks": [
+          {
+            "mark": "leaves_this_computer",
+            "words": "Leaves this computer"
+          },
+          {
+            "mark": "cannot_be_undone",
+            "words": "Cannot be undone"
+          }
+        ],
+        "notes": [
+          {
+            "kind": "fix",
+            "text": "Step 3 sends to an address that is not in your contacts. Choose who it goes to."
+          }
+        ]
+      }
+    ],
+    "notes": [
+      {
+        "kind": "worth_knowing",
+        "text": "It only starts when you press Run."
+      }
+    ],
+    "can_do": {
+      "reads": [
+        "Files in a folder you choose: \"/home/sam/Invoices\""
+      ],
+      "changes": [
+        "Files in a folder you choose: \"/home/sam/Invoices\" and \"/home/sam/Paid\""
+      ],
+      "sends": [
+        "Email, to: \"accounts@example.com\""
+      ],
+      "asks": [
+        "Before step 2.1, before it moves a file."
+      ]
+    },
+    "can_now_do_more": [
+      "Email, to: \"accounts@example.com\""
+    ],
+    "tried": {
+      "worked": false,
+      "problem": "Step 2.1 would not work: no folder is chosen.",
+      "at_ms": 1765342000000
+    },
+    "try": {
+      "can": false,
+      "reason": "This workflow is not ready to be tried. Fix what is listed here first.",
+      "to_fix": [
+        "Step 2.1 still has a blank: \"Which folder?\" Fill it in before this workflow is turned on.",
+        "Step 3 sends to an address that is not in your contacts. Choose who it goes to."
+      ]
+    },
+    "run": {
+      "can": false,
+      "reason": "What is on the screen is not in use yet. Turn it on as it is first.",
+      "to_fix": [],
+      "ask": null
+    },
+    "turn_on": {
+      "can": false,
+      "ask": null,
+      "reasons": [
+        {
+          "kind": "not_ready",
+          "text": "Step 2.1 still has a blank: \"Which folder?\" Fill it in before this workflow is turned on."
+        },
+        {
+          "kind": "not_ready",
+          "text": "Step 3 sends to an address that is not in your contacts. Choose who it goes to."
+        },
+        {
+          "kind": "suggestion_waiting",
+          "text": "A change Sovra's helper suggests waits for your answer."
+        }
+      ]
+    },
+    "questions": [
+      "run-7c21:s3/ask/1"
+    ]
+  },
+  "gone": null
+}

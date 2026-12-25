@@ -1,0 +1,73 @@
+{
+  "view": "5f1c0a9b7e3d2150",
+  "id": "art-1765350000000-4",
+  "name": {
+    "quoted": "File my invoices"
+  },
+  "runs": [
+    {
+      "run": "run-7c22",
+      "words": "Waiting for its turn.",
+      "started": "You started it, from Sam's phone.",
+      "started_at_ms": null,
+      "ended_at_ms": null,
+      "in_progress": true,
+      "waiting_its_turn": true,
+      "questions": 0,
+      "simulated": false
+    },
+    {
+      "run": "run-7c21",
+      "words": "Waiting for an answer.",
+      "started": "You started it, from Sam's phone.",
+      "started_at_ms": 1765350000000,
+      "ended_at_ms": null,
+      "in_progress": true,
+      "waiting_its_turn": false,
+      "questions": 1,
+      "simulated": false
+    },
+    {
+      "run": "try-7c20",
+      "words": "The try ended. Every step would work.",
+      "started": "You tried it.",
+      "started_at_ms": 1765346400000,
+      "ended_at_ms": 1765346410000,
+      "in_progress": false,
+      "waiting_its_turn": false,
+      "questions": 0,
+      "simulated": true
+    },
+    {
+      "run": "run-7c19",
+      "words": "It finished. Every step that should run has run.",
+      "started": "You started it, from Sam's phone.",
+      "started_at_ms": 1765263600000,
+      "ended_at_ms": 1765263604000,
+      "in_progress": false,
+      "waiting_its_turn": false,
+      "questions": 0,
+      "simulated": false
+    },
+    {
+      "run": "run-7c18",
+      "words": "You stopped it, from Sam's phone.",
+      "started": "It started by itself.",
+      "started_at_ms": 1765177200000,
+      "ended_at_ms": 1765177300000,
+      "in_progress": false,
+      "waiting_its_turn": false,
+      "questions": 0,
+      "simulated": false
+    }
+  ],
+  "next": "after-2",
+  "older": 240,
+  "not_started": [
+    {
+      "at_ms": 1765330000000,
+      "why": "This workflow has reached its limit on runs for today."
+    }
+  ],
+  "gone": null
+}

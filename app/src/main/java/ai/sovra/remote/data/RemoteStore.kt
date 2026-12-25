@@ -24,6 +24,8 @@ import ai.sovra.remote.protocol.startConnectorSetup
 import ai.sovra.remote.protocol.RemoteClient
 import ai.sovra.remote.protocol.Route
 import ai.sovra.remote.protocol.Skill
+import ai.sovra.remote.protocol.WORKFLOWS_FEATURE
+import ai.sovra.remote.protocol.WorkflowRequest
 import ai.sovra.remote.protocol.decodeTicket
 import ai.sovra.remote.protocol.fail
 import ai.sovra.remote.protocol.findStop
@@ -79,7 +81,14 @@ data class RemoteState(
     val route: Route? = null,
     /** Commands the open chat is waiting for the person to allow. */
     val chatUpdate: ChatUpdate = ChatUpdate(),
-)
+    /** The chat [chatUpdate] was read from. Kept while Sovra's window is closed, when no chat is shown. */
+    val chatUpdateOf: String? = null,
+    /** What the computer said it answers; null until it has said Hello. */
+    val features: Set<String>? = null,
+) {
+    /** The computer answers about its workflows. Null while that is not known yet. */
+    val offersWorkflows: Boolean? get() = features?.contains(WORKFLOWS_FEATURE)
+}
 
 /** Bounded exponential backoff with full jitter, 1 s to 30 s, as the desktop contract asks. */
 class Backoff(private val minMs: Long = 1000, private val maxMs: Long = 30_000) {
@@ -135,6 +144,9 @@ class RemoteStore internal constructor(
 
     /** The computer's coding agents and its notifications. */
     val agents = AgentCenter()
+
+    /** The computer's workflows, and the presses about them. */
+    val workflows = WorkflowCenter()
     internal val meetings = MeetingNotebook(scope) { if (retired) null else client }
 
     /** The paired computer was forgotten or replaced: drop what was shown of it. */
@@ -164,6 +176,7 @@ class RemoteStore internal constructor(
         agents.onInbox = null
         _state.value.desktop?.let { storage.agentWriting[it.address.device] = agents.unsent() }
         agents.reset()
+        workflows.reset()
         meetings.reset()
         onComputerGone?.invoke()
         onComputerGone = null
@@ -238,6 +251,7 @@ class RemoteStore internal constructor(
     // Keep names and routing hints together. Storage disambiguates duplicate names,
     // so use its final label in the UI too, including when the address did not move.
     private fun follow(remote: RemoteClient, computerName: String?) {
+        if (!retired && client === remote) _state.update { it.copy(features = remote.features) }
         if (retired || pairing || !live || _state.value.disconnecting || client !== remote) return
         val saved = _state.value.desktop ?: return
         val address = remote.address ?: return
@@ -439,6 +453,7 @@ class RemoteStore internal constructor(
                 backoff.reset()
                 consecutiveUnreachable = 0
                 windowWasClosed = false
+                closedPlansRead = false
                 val session = view.value.chatSession
                 val generating = findStop(view.value) != null
                 val inBurst = System.currentTimeMillis() < burstUntilMs
@@ -454,8 +469,12 @@ class RemoteStore internal constructor(
                     session == null -> ChatUpdate()
                     needMessages -> {
                         forceNextMessagesPoll = false
-                        when (val page = remote.messages(session, view.value)) {
-                            is Outcome.Ok -> page.value
+                        val held = if (session == _state.value.chatUpdateOf) _state.value.chatUpdate else ChatUpdate()
+                        when (val page = remote.messages(session, view.value, held)) {
+                            is Outcome.Ok -> {
+                                planSubjects(page.value)
+                                page.value
+                            }
                             is Outcome.Failed -> if (session == lastChatSessionForUpdate) _state.value.chatUpdate else ChatUpdate()
                         }
                     }
@@ -467,7 +486,7 @@ class RemoteStore internal constructor(
                 _state.update {
                     it.copy(
                         phase = Phase.Connected, snapshot = view.value, updatedAt = System.currentTimeMillis(),
-                        detail = null, progress = null, route = route, chatUpdate = update,
+                        detail = null, progress = null, route = route, chatUpdate = update, chatUpdateOf = session,
                     )
                 }
                 scope.launch { agents.poll(remote) }
@@ -491,6 +510,7 @@ class RemoteStore internal constructor(
                         windowWasClosed = true
                         _state.update { it.copy(phase = Phase.WindowClosed, updatedAt = System.currentTimeMillis(), detail = null, progress = null, route = remote.route) }
                         scope.launch { agents.poll(remote) }
+                        if (foreground) scope.launch { readPlans(remote) }
                         // Nothing on screen waits for these looks: they only find out when the window opens.
                         schedule(closedLookMs(_state.value.preferences.refreshMs))
                         return
@@ -715,6 +735,66 @@ class RemoteStore internal constructor(
         result to lookOnce()
     }.await()
 
+    // Workflows. Like an agent request, neither a read nor a press needs Sovra's window.
+
+    /** Read what is on screen for as long as the caller waits. Never while the app is not on screen. */
+    suspend fun watchWorkflows(places: Collection<WorkflowPlace>) {
+        while (true) {
+            val remote = if (foreground && _state.value.offersWorkflows != false) runCatching { ensureClient() }.getOrNull() else null
+            workflows.rest(if (remote == null) WorkflowCenter.GOING_MS else workflows.tick(remote, places))
+        }
+    }
+
+    suspend fun olderRuns(id: String) {
+        workflows.older(client ?: return, id)
+    }
+
+    /** The person pressed something about workflows. Nothing else in the app calls this. */
+    fun pressWorkflow(request: WorkflowRequest) {
+        workflows.begin(request)?.let(::sendPress)
+    }
+
+    /** The person pressed **Try again** after no answer came. */
+    fun tryWorkflowAgain(subject: String) {
+        workflows.again(subject)?.let(::sendPress)
+    }
+
+    private fun sendPress(pressed: Pressed) {
+        scope.launch {
+            workflows.send(runCatching { ensureClient() }.getOrNull(), pressed)
+            if (pressed.request is WorkflowRequest.ApprovePlan || pressed.request is WorkflowRequest.DeclinePlan) {
+                forceNextMessagesPoll = true
+                closedPlansRead = false
+            }
+            lookOnce()
+        }
+    }
+
+    /** The chat was read again: a plan's press that nobody answered for may be tried again. */
+    private fun planSubjects(update: ChatUpdate) {
+        for (plan in update.plans.values.flatMap { it.plans.items }) workflows.looked(WorkflowCenter.planPart(plan.plan))
+    }
+
+    /** Whether the chat was searched for a waiting plan since the window closed. */
+    private var closedPlansRead = false
+
+    /**
+     * With Sovra's window closed no chat is shown, but a plan that waits in one can still be read
+     * and declined. Its chat is read once when the window closes, and again while a plan in it
+     * may still change.
+     */
+    private suspend fun readPlans(remote: RemoteClient) {
+        if (_state.value.offersWorkflows != true) return
+        val open = _state.value.chatUpdate.plans.values.any { message -> message.plans.items.any { it.open } }
+        if (closedPlansRead && !open) return
+        closedPlansRead = true
+        val chat = _state.value.chatUpdateOf ?: ((remote.chats(1) as? Outcome.Ok)?.value?.open ?: return)
+        val update = (remote.plansIn(chat) as? Outcome.Ok)?.value ?: return
+        if (retired || client !== remote || _state.value.phase != Phase.WindowClosed) return
+        planSubjects(update)
+        _state.update { it.copy(chatUpdate = update, chatUpdateOf = chat) }
+    }
+
     internal suspend fun projectNames() = (client?.meetingProjects() as? Outcome.Ok)?.value.orEmpty()
 
     suspend fun folders(path: String?): Outcome<FolderListing> =
@@ -911,6 +991,7 @@ class RemoteStore internal constructor(
         }
         setPreferences(_state.value.preferences.copy(keepConnected = false))
         agents.reset()
+        workflows.reset()
         meetings.reset()
         onComputerGone?.invoke()
         _state.update {

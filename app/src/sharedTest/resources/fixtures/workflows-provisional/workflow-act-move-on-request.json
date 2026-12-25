@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "operation": {
+    "op": "workflow",
+    "generation": "0101010101010101010101010101010101010101010101010101010101010101",
+    "session": "0303030303030303030303030303030303030303030303030303030303030303",
+    "sequence": 7,
+    "press": "4f0c6a1e9d2b47538c1a0e6f7b3d5a92",
+    "request": {
+      "act": "move_on",
+      "question": "try-7c23:s3/ask/1",
+      "content": "c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5"
+    }
+  }
+}

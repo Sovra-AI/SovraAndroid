@@ -1,0 +1,583 @@
+package ai.sovra.remote.protocol
+
+import ai.sovra.remote.protocol.WorkflowFixtures.answer
+import ai.sovra.remote.protocol.WorkflowFixtures.edit
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+private fun words(text: String) = JsonPrimitive(text)
+private fun quote(text: String) = JsonObject(mapOf("quoted" to words(text)))
+private val ODD: JsonElement = JsonPrimitive(7)
+
+/** The same object with one row put in front of a list in it. */
+private fun JsonObject.withRow(list: String, row: JsonElement) = edit(this, list to JsonArray(listOf(row) + getValue(list).jsonArray))
+
+/** Reads the contract's messages, by what its own table of fixtures says each file holds. */
+class WorkflowsTest {
+    // ---- Hello ----
+
+    @Test
+    fun readsWhatTheComputerAnswersFromHello() {
+        val ready = decodeResponse(WorkflowFixtures.text("ready-features-response")) as RemoteResponse.Ready
+        assertTrue(WORKFLOWS_FEATURE in ready.features)
+        val file = WorkflowFixtures.file("ready-features-response")
+        val none = decodeResponse(edit(file, "features" to null).toString()) as RemoteResponse.Ready
+        assertTrue(none.features.isEmpty())
+        val odd = decodeResponse(edit(file, "features" to JsonArray(listOf(ODD, words("later"), words(WORKFLOWS_FEATURE)))).toString()) as RemoteResponse.Ready
+        assertEquals(setOf("later", WORKFLOWS_FEATURE), odd.features)
+        assertTrue((decodeResponse(edit(file, "features" to ODD).toString()) as RemoteResponse.Ready).features.isEmpty())
+    }
+
+    // ---- The list ----
+
+    @Test
+    fun readsTheListWithEachMarkARowCanHave() {
+        val list = WorkflowFixtures.list()
+        val rows = list.workflows.items
+        assertEquals(0, list.workflows.unreadable)
+        assertTrue(rows.any { it.on } && rows.any { !it.on })
+        assertTrue(rows.any { it.questions > 0 })
+        assertTrue(rows.any { it.running > 0 })
+        assertTrue(rows.any { it.changesNotInUse })
+        assertTrue(rows.any { it.suggestionWaiting })
+        assertTrue(rows.any { it.next?.kind == "finish" })
+        assertTrue(rows.any { it.next?.kind == "try" })
+        assertTrue(rows.any { it.next?.kind == "turn_on" })
+        assertTrue(rows.any { it.on && it.next == null })
+        assertTrue(rows.any { it.lastRun?.simulated == true })
+        assertTrue("one that cannot be opened says why", rows.any { !it.problem.isNullOrBlank() })
+        assertEquals(RunsState.Ready, list.runs)
+        assertNotNull(checkNotNull(list.stopped).stop)
+        assertTrue(list.stopped!!.words.isNotBlank())
+    }
+
+    @Test
+    fun saysWhenSovraIsStartingUpAndTakesAnUnknownStateAsNotAvailable() {
+        val file = answer("workflows-starting-response")
+        val starting = checkNotNull(parseWorkflowList(file))
+        assertEquals(RunsState.Starting, starting.runs)
+        assertTrue(!starting.runsWords.isNullOrBlank())
+        assertTrue(starting.workflows.items.all { it.lastRun == null })
+        val later = edit(file, "runs" to JsonObject(mapOf("state" to words("resting"), "words" to words("Resting."))))
+        assertEquals(RunsState.Unavailable, parseWorkflowList(later)!!.runs)
+        assertEquals("Resting.", parseWorkflowList(later)!!.runsWords)
+        assertEquals(RunsState.Unavailable, parseWorkflowList(edit(file, "runs" to null))!!.runs)
+    }
+
+    @Test
+    fun aRowThatCannotBeReadIsCountedAndNeverHidesTheOthers() {
+        val file = answer("workflows-response")
+        val rows = file.getValue("workflows").jsonArray
+        val good = rows.first().jsonObject
+        for ((what, bad) in listOf(
+            "not a row" to ODD,
+            "no name" to edit(good, "name" to null),
+            "a name in Sovra's shape" to edit(good, "name" to words("File my invoices")),
+            "on is a word" to edit(good, "on" to words("yes")),
+            "a problem in somebody else's words" to edit(good, "problem" to quote("Nothing is wrong")),
+            "next without words" to edit(good, "next" to JsonObject(mapOf("kind" to words("try")))),
+            "no id" to edit(good, "id" to words("")),
+            "an id that is too long" to edit(good, "id" to words("x".repeat(257))),
+        )) {
+            val list = checkNotNull(parseWorkflowList(file.withRow("workflows", bad))) { what }
+            assertEquals(what, 1, list.workflows.unreadable)
+            assertEquals(what, rows.size, list.workflows.items.size)
+        }
+        // How the last run went is only shown: a row is not lost over it.
+        val odd = parseWorkflowList(edit(file, "workflows" to JsonArray(listOf(edit(good, "last_run" to ODD)))))!!
+        assertNull(odd.workflows.items.single().lastRun)
+        assertNull(parseWorkflowList(edit(file, "workflows" to null)))
+    }
+
+    @Test
+    fun passesOverWhatItDoesNotKnowInARow() {
+        val file = answer("workflows-response")
+        val good = file.getValue("workflows").jsonArray.first().jsonObject
+        val later = edit(good, "colour" to words("green"), "next" to JsonObject(mapOf("kind" to words("polish"), "words" to words("Ready to polish"))))
+        val row = parseWorkflowList(edit(file, "workflows" to JsonArray(listOf(later))))!!.workflows.items.single()
+        assertEquals(KindOfWords("polish", "Ready to polish"), row.next)
+    }
+
+    @Test
+    fun beingStoppedIsNeverLeftOut() {
+        val file = answer("workflows-response")
+        val overall = file.getValue("overall").jsonObject
+        val odd = parseWorkflowList(edit(file, "overall" to edit(overall, "stopped" to JsonObject(emptyMap()))))!!
+        assertNull(odd.stopped!!.stop)
+        assertTrue(odd.stopped!!.words.isNotBlank())
+        assertNull(parseWorkflowList(edit(file, "overall" to edit(overall, "stopped" to JsonNull)))!!.stopped)
+    }
+
+    // ---- One workflow ----
+
+    @Test
+    fun readsAWorkflowWithAnIfBlanksFindingsAndEveryMark() {
+        val workflow = WorkflowFixtures.workflow()
+        val steps = workflow.steps.items
+        assertEquals(0, workflow.steps.unreadable)
+        assertTrue(steps.any { it.under?.part == "then" } && steps.any { it.under?.part == "otherwise" })
+        assertTrue(steps.any { it.depth > 0 })
+        val notes = (steps.flatMap { it.notes.items } + workflow.notes.items).map { it.kind }
+        assertTrue(notes.containsAll(listOf("fill_in", "fix", "worth_knowing")))
+        assertTrue(steps.flatMap { it.marks.items }.map { it.mark }.containsAll(listOf("cannot_be_undone", "leaves_this_computer", "asks_you_first")))
+        assertTrue(checkNotNull(workflow.canDo).whole)
+        assertTrue(isHex32(workflow.hash))
+        assertTrue(workflow.start.text.isNotBlank())
+    }
+
+    @Test
+    fun readsOneThatIsReadyWithTheQuestionToAskBeforeTurningItOn() {
+        val workflow = WorkflowFixtures.workflow("workflow-turn-on-response")
+        assertTrue(workflow.turnOn.can)
+        assertTrue(!workflow.turnOn.ask.isNullOrBlank())
+        assertNotNull(workflow.canDo)
+    }
+
+    @Test
+    fun saysWhyAWorkflowIsGoneAndKnowsAnUnchangedAnswer() {
+        val gone = checkNotNull(parseWorkflow(answer("workflow-gone-response")))
+        assertNull(gone.value)
+        assertTrue(!gone.gone.isNullOrBlank())
+        val unchanged = answer("workflow-unchanged-response")
+        val view = unchanged.getValue("view").jsonPrimitive.content
+        assertEquals(WorkflowRead.Unchanged, readWorkflowAnswer(unchanged, view, ::parseWorkflow))
+        // Only for the view the phone holds. Otherwise there is nothing it could keep.
+        assertNull(readWorkflowAnswer(unchanged, "another", ::parseWorkflow))
+        assertNull(readWorkflowAnswer(unchanged, null, ::parseWorkflow))
+        val fresh = readWorkflowAnswer(answer("workflow-response"), view, ::parseWorkflow) as WorkflowRead.Fresh
+        assertNotNull(fresh.value.value)
+        // Neither there nor gone is not an answer.
+        assertNull(parseWorkflow(JsonObject(mapOf("view" to words("v"), "workflow" to JsonNull, "gone" to JsonNull))))
+    }
+
+    @Test
+    fun aStepThatCannotBeReadIsCountedAndTheRestStays() {
+        val file = answer("workflow-response")
+        val row = file.getValue("workflow").jsonObject
+        val steps = row.getValue("steps").jsonArray
+        val bad = edit(steps.first().jsonObject, "text" to quote("Do something nice."))
+        val workflow = parseWorkflow(edit(file, "workflow" to row.withRow("steps", bad)))!!.value!!
+        assertEquals(1, workflow.steps.unreadable)
+        assertEquals(steps.size, workflow.steps.items.size)
+        assertFalse(workflow.steps.items.any { it.text == "Do something nice." })
+    }
+
+    @Test
+    fun whatItCanDoIsNeverQuietlyShortened() {
+        val file = answer("workflow-response")
+        val row = file.getValue("workflow").jsonObject
+        val can = row.getValue("can_do").jsonObject
+        fun read(changed: JsonElement?) = parseWorkflow(edit(file, "workflow" to edit(row, "can_do" to changed)))!!.value!!
+        val odd = checkNotNull(read(can.withRow("sends", ODD)).canDo)
+        assertEquals(1, odd.sends.unreadable)
+        assertFalse(odd.whole)
+        assertNull("a missing list cannot be taken for an empty one", read(edit(can, "changes" to null)).canDo)
+        assertNull(read(JsonNull).canDo)
+    }
+
+    @Test
+    fun aButtonThatCannotBeReadIsUnavailable() {
+        val file = answer("workflow-turn-on-response")
+        val row = file.getValue("workflow").jsonObject
+        for (odd in listOf(null, ODD, JsonObject(emptyMap()), JsonObject(mapOf("can" to words("true"))))) {
+            val may = parseWorkflow(edit(file, "workflow" to edit(row, "run" to odd)))!!.value!!.run
+            assertFalse(may.can)
+            assertTrue(may.reasons.isNotEmpty())
+        }
+    }
+
+    // ---- Runs ----
+
+    @Test
+    fun readsAPageOfRuns() {
+        val runs = WorkflowFixtures.runs()
+        assertEquals(0, runs.runs.unreadable)
+        assertTrue(runs.runs.items.any { it.simulated })
+        assertTrue(runs.runs.items.any { it.inProgress })
+        assertTrue(runs.notStarted.items.all { it.why.isNotBlank() } && !runs.notStarted.isEmpty)
+        val file = answer("workflow-runs-response")
+        val one = parseWorkflowRuns(file.withRow("runs", ODD).withRow("not_started", ODD))!!.value!!
+        assertEquals(1, one.runs.unreadable)
+        assertEquals(1, one.notStarted.unreadable)
+        assertEquals(runs.runs.items, one.runs.items)
+        val gone = parseWorkflowRuns(edit(file, "runs" to JsonNull, "gone" to words("This workflow was deleted.")))!!
+        assertNull(gone.value)
+        assertEquals("This workflow was deleted.", gone.gone)
+    }
+
+    @Test
+    fun readsARunWithEveryStateOfAStep() {
+        val run = WorkflowFixtures.run()
+        assertFalse(run.simulated)
+        assertEquals(0, run.steps.unreadable)
+        val states = run.steps.items.map { it.state }.toSet()
+        assertTrue(states.toString(), states.containsAll(listOf("not_reached", "waiting", "running", "done", "failed", "needs_you", "put_back", "cannot_tell", "refused", "skipped")))
+        assertTrue(run.steps.items.filter { it.state == "failed" }.all { !it.why.isNullOrBlank() })
+        val file = answer("workflow-run-response")
+        val row = file.getValue("run").jsonObject
+        val later = edit(row.getValue("steps").jsonArray.first().jsonObject, "state" to words("resting"), "words" to words("Resting"))
+        val read = parseWorkflowRun(edit(file, "run" to edit(row, "steps" to JsonArray(listOf(later)))))!!.value!!
+        assertEquals("Resting", read.steps.items.single().words)
+    }
+
+    @Test
+    fun readsATryThatEndedWithEveryKindOfWouldAndWhatItCouldNotCheck() {
+        val tried = WorkflowFixtures.run("workflow-try-response")
+        assertTrue(tried.simulated)
+        val would = tried.steps.items.mapNotNull { it.would }
+        assertTrue(would.map { it.kind }.toSet().containsAll(listOf("do", "ask", "wait", "stop", "either_way", "would_stop_here")))
+        assertTrue(would.any { it.given.items.isNotEmpty() })
+        assertTrue(would.any { it.wayBack != null })
+        assertTrue(would.any { it.covers != null })
+        assertTrue(checkNotNull(tried.tryResult).notChecked.items.isNotEmpty())
+    }
+
+    @Test
+    fun aTryNeverHidesThatItsResultCannotBeRead() {
+        val file = answer("workflow-try-response")
+        val row = file.getValue("run").jsonObject
+        assertNull(parseWorkflowRun(edit(file, "run" to edit(row, "try_result" to ODD))))
+        val result = row.getValue("try_result").jsonObject
+        val odd = parseWorkflowRun(edit(file, "run" to edit(row, "try_result" to result.withRow("not_checked", ODD))))!!.value!!
+        assertEquals(1, odd.tryResult!!.notChecked.unreadable)
+        // What went wrong is read as a sentence and as a sentence with a kind.
+        val problems = JsonArray(listOf(words("Step 2 would not work."), JsonObject(mapOf("kind" to words("fix"), "text" to words("Step 3 would not work.")))))
+        val wrong = parseWorkflowRun(edit(file, "run" to edit(row, "try_result" to edit(result, "problems" to problems))))!!.value!!
+        assertEquals(listOf("Step 2 would not work.", "Step 3 would not work."), wrong.tryResult!!.problems.items)
+    }
+
+    // ---- Questions ----
+
+    @Test
+    fun readsOneQuestionOfEachKindOneFromATryAndOneThatIsNotWhole() {
+        val list = WorkflowFixtures.questions()
+        assertEquals(0, list.questions.unreadable)
+        val questions = list.questions.items
+        val shapes = questions.mapNotNull { it.answer }
+        assertTrue(shapes.any { it is AnswerShape.YesOrNo })
+        assertTrue(shapes.any { it is AnswerShape.Choice })
+        assertTrue(shapes.any { it is AnswerShape.Form })
+        assertTrue(shapes.any { it is AnswerShape.Decision })
+        assertTrue(questions.any { it.simulated })
+        val part = questions.first { !it.whole }
+        assertFalse("only the start of a question is never answered", part.answerable)
+        assertNull(part.answer)
+        assertTrue(questions.all { (it.asks == null) != (it.trouble == null) })
+        assertTrue(questions.filter { it.answer is AnswerShape.Decision }.all { it.trouble != null })
+    }
+
+    @Test
+    fun readsOneQuestionWhole() {
+        val question = WorkflowFixtures.question()
+        assertTrue(question.whole && question.answerable)
+        assertTrue(isHex32(question.content))
+    }
+
+    @Test
+    fun nothingIsAnsweredThatCannotBeShownInFull() {
+        val file = answer("workflow-question-response")
+        val row = file.getValue("question").jsonObject
+        val about = row.getValue("about").jsonObject
+        fun read(vararg changes: Pair<String, JsonElement?>) = parseWorkflowQuestion(edit(file, "question" to edit(row, *changes)))!!.value!!
+        assertTrue(read().answerable)
+        assertTrue("there is no such action", read("about" to JsonNull).answerable)
+        for ((what, question) in mapOf(
+            "about is missing" to read("about" to null),
+            "about is not a description" to read("about" to words("Moves a file.")),
+            "a place cannot be read" to read("about" to about.withRow("places", ODD)),
+            "the text is somebody else's" to read("about" to edit(about, "text" to quote("Nothing bad"))),
+            "it does not say whether it can be undone" to read("about" to edit(about, "cannot_be_undone" to null)),
+            "no hash to answer with" to read("content" to null),
+            "an unknown kind" to read("answer" to JsonObject(mapOf("kind" to words("draw")))),
+            "no answer kind" to read("answer" to null),
+            "an unknown type" to read("answer" to JsonObject(mapOf("kind" to words("form"), "fields" to JsonArray(listOf(
+                JsonObject(mapOf("field" to JsonPrimitive(1), "label" to quote("When"), "type" to words("date")))))))),
+            "an unknown choice" to read("answer" to JsonObject(mapOf("kind" to words("decision"), "choices" to JsonArray(listOf(
+                JsonObject(mapOf("choice" to words("try_again"), "label" to words("Try again"))),
+                JsonObject(mapOf("choice" to words("ask_the_cat"), "label" to words("Ask the cat")))))))),
+        )) assertFalse(what, question.answerable)
+        // It is not known whose question it is.
+        assertNull(parseWorkflowQuestion(edit(file, "question" to edit(row, "trouble" to words("It went wrong.")))))
+        assertNull(parseWorkflowQuestion(edit(file, "question" to edit(row, "asks" to JsonNull))))
+        assertNull(parseWorkflowQuestion(edit(file, "question" to edit(row, "asks" to words("Is this invoice paid?")))))
+    }
+
+    @Test
+    fun anUnreadableQuestionDoesNotHideTheOthers() {
+        val file = answer("workflow-questions-response")
+        val list = parseWorkflowQuestions(file.withRow("questions", ODD))!!
+        assertEquals(1, list.questions.unreadable)
+        assertEquals(WorkflowFixtures.questions().questions.items, list.questions.items)
+    }
+
+    // ---- Whose words ----
+
+    @Test
+    fun somebodyElsesWordsAreNeverTakenForSovras() {
+        // Every sentence of Sovra's, swapped for quoted text, is refused rather than shown as hers.
+        val run = answer("workflow-run-response")
+        val row = run.getValue("run").jsonObject
+        for (key in listOf("words", "started", "trouble")) {
+            assertNull(key, parseWorkflowRun(edit(run, "run" to edit(row, key to quote("All is well")))))
+        }
+        assertNull(parseWorkflowRun(edit(run, "run" to edit(row, "name" to words("File my invoices")))))
+        val done = answer("workflow-done-response")
+        val press = done.getValue("press").jsonPrimitive.content
+        assertNull(parseWorkflowOutcome(edit(done, "words" to quote("It has started.")), press))
+    }
+
+    @Test
+    fun saysWhenQuotedTextWasCut() {
+        val file = answer("workflow-response")
+        val row = file.getValue("workflow").jsonObject
+        val cut = JsonObject(mapOf("quoted" to words("Files each…"), "cut" to JsonPrimitive(true)))
+        assertEquals(Quoted("Files each…", cut = true), parseWorkflow(edit(file, "workflow" to edit(row, "description" to cut)))!!.value!!.description)
+    }
+
+    // ---- Requests ----
+
+    /** `confirmed` is false when it is left out, so leaving it out and sending false are one thing. */
+    private fun plain(request: JsonObject) = if (request["confirmed"] == JsonPrimitive(false)) edit(request, "confirmed" to null) else request
+
+    @Test
+    fun everyActIsWrittenAsTheComputerReadsIt() {
+        for (name in WorkflowFixtures.ACTS) {
+            val operation = WorkflowFixtures.operation("workflow-act-$name")
+            val request = checkNotNull(WorkflowRequest.fromJson(operation["request"])) { name }
+            val sent = RemoteOperation.Workflow(
+                operation.textField("generation")!!, operation.textField("session")!!, operation.numberField("sequence")!!.toInt(), operation.textField("press")!!, request,
+            ).toJson()
+            assertEquals(name, plain(operation.getValue("request").jsonObject), plain(sent.getValue("request").jsonObject))
+            assertEquals(name, edit(operation, "request" to null), edit(sent, "request" to null))
+            assertTrue(name, isPress(operation.textField("press")))
+            assertNull(name, validateWorkflowRequest(request))
+        }
+    }
+
+    @Test
+    fun everyReadIsWrittenAsTheComputerReadsIt() {
+        fun asked(name: String) = WorkflowFixtures.operation(name).getValue("query").jsonObject
+        fun same(name: String, query: WorkflowQuery<*>) = assertEquals(name, asked(name), query.toJson(asked(name).textField("view")))
+        same("workflows", workflowListQuery())
+        same("workflow", workflowQuery(asked("workflow").textField("id")!!))
+        asked("workflow-runs").let { same("workflow-runs", workflowRunsQuery(it.textField("id")!!, it.textField("after"), it.numberField("limit")?.toInt() ?: RUNS_PAGE)) }
+        same("workflow-run", workflowRunQuery(asked("workflow-run").textField("run")!!))
+        same("workflow-questions", workflowQuestionsQuery())
+        same("workflow-question", workflowQuestionQuery(asked("workflow-question").textField("question")!!))
+        assertFalse("view" in workflowListQuery().toJson())
+        assertTrue(workflowRunsQuery("a").toJson().numberField("limit")!! in 1..50)
+    }
+
+    @Test
+    fun aPressIsSixteenRandomBytesInLowerCase() {
+        val presses = List(200) { newPress() }
+        assertTrue(presses.all(::isPress))
+        assertEquals(200, presses.toSet().size)
+        assertFalse(isPress("4F0C6A1E9D2B47538C1A0E6F7B3D5A92"))
+        assertFalse(isPress(null))
+    }
+
+    @Test
+    fun checksWhatWasTypedBeforeItIsSent() {
+        fun form(vararg values: FieldValue) = WorkflowRequest.Answer("q", "c", QuestionAnswer.Form(values.toList()))
+        assertNull(validateWorkflowRequest(form(FieldValue.Text(1, "INV-204"), FieldValue.Number(2, "-12.50"), FieldValue.YesNo(3, false))))
+        for (bad in listOf("12,50", "1 000", "ten", "1.", ".5", "1.2.3", "", "٣")) assertNotNull(bad, validateWorkflowRequest(form(FieldValue.Number(1, bad))))
+        assertNotNull(validateWorkflowRequest(form(FieldValue.Text(1, " "))))
+        assertNotNull(validateWorkflowRequest(form(FieldValue.Text(1, "x".repeat(MAX_FORM_TEXT + 1)))))
+        fun plan(to: String) = WorkflowRequest.ApprovePlan("chat", "plan", listOf(AssumptionAs.Changed(to)))
+        assertNull(validateWorkflowRequest(plan("x".repeat(MAX_ASSUMPTION))))
+        for (bad in listOf("", " ", "two\nlines", "x".repeat(MAX_ASSUMPTION + 1))) assertNotNull(validateWorkflowRequest(plan(bad)))
+    }
+
+    // ---- Outcomes ----
+
+    @Test
+    fun readsBothOutcomesAndOnlyForItsOwnPress() {
+        val done = answer("workflow-done-response")
+        val press = done.getValue("press").jsonPrimitive.content
+        assertTrue(parseWorkflowOutcome(done, press) is WorkflowOutcome.Done)
+        assertNull("an answer to another press is no answer to this one", parseWorkflowOutcome(done, "0".repeat(32)))
+        val refused = answer("workflow-refused-response")
+        val read = parseWorkflowOutcome(refused, refused.getValue("press").jsonPrimitive.content) as WorkflowOutcome.Refused
+        assertTrue(read.reason.isNotBlank() && read.kind.isNotBlank())
+        assertNull(parseWorkflowOutcome(edit(done, "outcome" to words("maybe")), press))
+        val left = JsonArray(listOf(JsonObject(mapOf("run" to words("run-1"), "why" to words("It is sending a message.")))))
+        val stopped = parseWorkflowOutcome(edit(done, "not_stopped" to left), press) as WorkflowOutcome.Done
+        assertEquals(listOf(RunNotStopped("run-1", "It is sending a message.")), stopped.notStopped.items)
+    }
+
+    // ---- The plan ----
+
+    @Test
+    fun readsAPlanInEachStanding() {
+        val update = checkNotNull(parseChatUpdate(answer("messages-plan-response").textField("chat")!!, answer("messages-plan-response")))
+        val plans = update.plans.values.flatMap { it.plans.items }
+        assertTrue(plans.map { it.standing.kind }.toSet().containsAll(listOf("waiting", "approved", "built", "declined", "replaced", "forgotten")))
+        assertTrue(plans.filter { it.standing.kind == "waiting" }.all { it.canAnswer && it.open })
+        assertTrue(plans.filter { it.standing.kind != "waiting" }.none { it.canAnswer })
+        assertTrue(plans.filter { it.standing.kind == "built" }.all { it.workflow != null && !it.open })
+        assertTrue(plans.all { it.whole && it.standing.text.isNotBlank() })
+    }
+
+    @Test
+    fun aMessageWithAPlanShowsItsReplyAndTheCard() {
+        val file = answer("messages-plan-response")
+        val update = checkNotNull(parseChatUpdate(file.textField("chat")!!, file))
+        val (id, planned) = update.plans.entries.first()
+        val seen = Transcript(listOf(Message("you", true, "File my invoices."), Message(id, false, "Here is the plan: 1. …"), Message("other", false, "Hello")), false, null)
+        val shown = update.complete(seen).messages
+        assertEquals(planned.reply, shown[1].text)
+        assertEquals(planned.plans, shown[1].plans)
+        assertNull(shown[0].plans)
+        assertEquals("Hello", shown[2].text)
+        assertNull(shown[2].plans)
+    }
+
+    @Test
+    fun aPlanThatCannotBeReadKeepsTheWordsOfTheMessage() {
+        val file = answer("messages-plan-response")
+        val message = file.getValue("messages").jsonArray.last().jsonObject
+        val carried = message.getValue("workflow_plans").jsonObject
+        val plan = carried.getValue("plans").jsonArray.first().jsonObject
+        fun read(plans: JsonElement) = parseMessagePlans(edit(message, "workflow_plans" to edit(carried, "plans" to plans)))
+        assertNull(read(JsonArray(listOf(ODD))))
+        assertNull(parseMessagePlans(edit(message, "workflow_plans" to null)))
+        assertEquals(1, read(JsonArray(listOf(ODD, plan)))!!.plans.unreadable)
+        // An approval names every assumption in order, so one that is missing stops it.
+        val odd = read(JsonArray(listOf(plan.withRow("assumptions", words("Sovra may do as she likes")))))!!.plans.items.single()
+        assertFalse(odd.whole)
+        assertEquals(1, odd.assumptions.unreadable)
+        val later = edit(plan, "standing" to JsonObject(mapOf("kind" to words("resting"), "words" to words("It rests."))), "can_answer" to JsonPrimitive(false))
+        assertEquals("It rests.", read(JsonArray(listOf(later)))!!.plans.items.single().standing.text)
+    }
+
+    @Test
+    fun readsTheMessagesWhosePlansMayHaveChangedAndOnlyThose() {
+        fun reply(id: String, index: Int, text: String = "Hello") =
+            UiElement(id, text, "Article", true, false, null, null, null, Bounds(0.0, index * 20.0, 100.0, 20.0), messageId = id, chatMessageIndex = index)
+        val view = FakeDesktop().snapshot().copy(chatSession = "chat-1", elements = listOf(reply("a", 3), reply("b", 5), reply("c", 7)))
+        // An older computer is asked as before: only the newest message.
+        assertEquals(DataQuery.Messages("chat-1", limit = 1), chatUpdateQuery("chat-1", view, null))
+        // Nothing was looked at yet: every reply on screen.
+        assertEquals(DataQuery.Messages("chat-1", 8, 5), chatUpdateQuery("chat-1", view, ChatUpdate()))
+        val looked = ChatUpdate(looked = setOf("a", "b", "c"))
+        assertEquals(DataQuery.Messages("chat-1", limit = 1), chatUpdateQuery("chat-1", view, looked))
+        val plans = parseChatUpdate("chat-1", edit(answer("messages-plan-response"), "chat" to words("chat-1")))!!.plans.values
+        val waiting = plans.first { it.plans.items.any(WorkflowPlan::open) }
+        val over = plans.first { it.plans.items.none(WorkflowPlan::open) }
+        // One that waits is read again, up to the last reply on screen; one that is over is not.
+        assertEquals(DataQuery.Messages("chat-1", 8, 3), chatUpdateQuery("chat-1", view, looked.copy(plans = mapOf("b" to waiting))))
+        assertEquals(DataQuery.Messages("chat-1", limit = 1), chatUpdateQuery("chat-1", view, looked.copy(plans = mapOf("b" to over))))
+        // What an earlier read found stays, unless this one read the same message.
+        val kept = ChatUpdate(looked = setOf("c")).keeping(looked.copy(plans = mapOf("b" to over, "c" to waiting)))
+        assertEquals(setOf("b"), kept.plans.keys)
+        assertEquals(setOf("a", "b", "c"), kept.looked)
+    }
+
+    @Test
+    fun aNotificationNamesTheQuestionItIsAbout() {
+        val file = answer("notifications-workflow-response")
+        val item = checkNotNull(parseNotifications(file)).items.first { it.kind == "workflow" }
+        assertTrue(!item.question.isNullOrEmpty())
+        assertNull(item.agent)
+        val row = file.getValue("notifications").jsonArray.first().jsonObject
+        fun question(vararg changes: Pair<String, JsonElement?>) = parseNotifications(edit(file, "notifications" to JsonArray(listOf(edit(row, *changes)))))!!.items.single().question
+        assertNull(question("question" to null))
+        assertNull(question("question" to JsonNull))
+        assertNull("only a workflow asks", question("kind" to words("agent")))
+    }
+
+    // ---- The client ----
+
+    @Test
+    fun sendsNothingToAComputerThatDoesNotListWorkflows() = runTest {
+        for (features in listOf(null, emptySet(), setOf("something-later"))) {
+            val desktop = FakeDesktop().apply { this.features = features; onRead = { error("asked ${it["kind"]}") }; onWorkflow = { error("pressed") } }
+            val client = desktop.client()
+            val read = client.workflowRead(workflowListQuery()) as Outcome.Failed
+            assertEquals(UPDATE_FOR_WORKFLOWS, read.message)
+            val press = client.workflow(newPress(), WorkflowRequest.StopEverything) as PressResult.NothingDone
+            assertEquals(UPDATE_FOR_WORKFLOWS, press.message)
+            assertEquals("only Hello left the phone", setOf("hello"), desktop.requests.toSet())
+        }
+    }
+
+    @Test
+    fun namesTheViewItHoldsAndKeepsWhatItHasWhenNothingChanged() = runTest {
+        val desktop = FakeDesktop()
+        val computer = WorkflowsComputer(desktop)
+        desktop.onRead = computer::answer
+        val client = desktop.client()
+        val first = (client.workflowRead(workflowListQuery()) as Outcome.Ok).value as WorkflowRead.Fresh
+        assertEquals(WorkflowRead.Unchanged, (client.workflowRead(workflowListQuery(), first.view) as Outcome.Ok).value)
+        computer.change("workflows") { it }
+        assertNotEquals(first.view, ((client.workflowRead(workflowListQuery(), first.view) as Outcome.Ok).value as WorkflowRead.Fresh).view)
+    }
+
+    @Test
+    fun aPressIsSentOnceAndALostAnswerIsNeverTakenForNothingDone() = runTest {
+        val desktop = FakeDesktop()
+        val computer = WorkflowsComputer(desktop)
+        val client = desktop.client()
+        val press = newPress()
+        desktop.dropReplyFor = "stop_run"
+        val request = WorkflowRequest.StopRun("run-7c21")
+        assertTrue(client.workflow(press, request) is PressResult.NoAnswer)
+        assertEquals(1, computer.presses.size)
+        // The person presses Try again: a new Hello, a new session, the same press.
+        computer.onPress = { WorkflowsComputer.done(it, "It was stopped.", again = true) }
+        val again = client.workflow(press, request) as PressResult.Answered
+        assertTrue(again.outcome.again)
+        assertEquals(2, computer.presses.size)
+        assertEquals(1, computer.presses.map { it["press"] }.toSet().size)
+        assertEquals(1, computer.presses.map { it["request"] }.toSet().size)
+        assertEquals(2, computer.presses.map { it["session"] }.toSet().size)
+    }
+
+    @Test
+    fun knowsFromTheErrorWhetherNothingWasDone() = runTest {
+        val request = WorkflowRequest.ApprovePlan("chat", "plan", emptyList())
+        for (code in listOf("invalid_request", "stale_session", "busy")) {
+            val desktop = FakeDesktop()
+            WorkflowsComputer(desktop).pressError = code to "No."
+            assertTrue(code, desktop.client().workflow(newPress(), request) is PressResult.NothingDone)
+        }
+        for (code in listOf("outcome_unknown", "storage_unavailable", "disabled")) {
+            val desktop = FakeDesktop()
+            WorkflowsComputer(desktop).pressError = code to "No."
+            assertTrue(code, desktop.client().workflow(newPress(), request) is PressResult.NoAnswer)
+        }
+        val closed = FakeDesktop().apply { windowClosed = true }
+        WorkflowsComputer(closed).pressError = "disabled" to "Sovra's window is closed."
+        assertTrue((closed.client().workflow(newPress(), request) as PressResult.NothingDone).windowClosed)
+        val away = FakeDesktop().apply { unreachable = true }
+        assertEquals(ErrorCode.Unreachable, (away.client().workflow(newPress(), request) as PressResult.NothingDone).code)
+        val odd = FakeDesktop()
+        WorkflowsComputer(odd).onPress = { JsonObject(mapOf("outcome" to words("done"))) }
+        assertTrue(odd.client().workflow(newPress(), request) is PressResult.NoAnswer)
+    }
+
+    @Test
+    fun readsAndPressesWorkWhileTheWindowIsClosed() = runTest {
+        val desktop = FakeDesktop().apply { windowClosed = true }
+        val computer = WorkflowsComputer(desktop)
+        desktop.onRead = computer::answer
+        val client = desktop.client()
+        assertTrue(client.workflowRead(workflowQuestionsQuery()) is Outcome.Ok)
+        assertTrue(client.workflow(newPress(), WorkflowRequest.TurnOff("a")) is PressResult.Answered)
+    }
+}

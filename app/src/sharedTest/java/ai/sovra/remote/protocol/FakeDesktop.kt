@@ -32,6 +32,14 @@ class FakeDesktop {
     /** What Hello reports as the computer's current address; null is an older computer. */
     var address: PeerAddress? = null
     var computerName: String? = null
+    /** What Hello says it answers; null leaves the field out, as an older computer does. */
+    var features: Set<String>? = null
+    /** Answers one press about workflows with its result. Unset is an older computer. */
+    var onWorkflow: ((JsonObject) -> JsonObject)? = null
+
+    /** Thrown by a scripted answer to refuse the request with an error code instead. */
+    class Refusal(val code: String, val words: String = code, val windowClosed: Boolean = false) : Exception(words)
+
     /** A computer that names each view and answers "unchanged"; false is an older one. */
     var namesViews = false
     /** Supports atomic `send_chat` / `send_code`; false mimics older desktops (`invalid_request`, no sequence consumed). */
@@ -169,6 +177,7 @@ class FakeDesktop {
             val op = operation["op"]!!.jsonPrimitive.content
             val action = (operation["request"] as? JsonObject)?.get("action")?.jsonPrimitive?.content
                 ?: (operation["query"] as? JsonObject)?.get("kind")?.jsonPrimitive?.content
+                ?: (operation["request"] as? JsonObject)?.takeIf { op == "workflow" }?.get("act")?.jsonPrimitive?.content
             requests += if (action != null) "$op:$action" else op
             if (action != null) sequences += operation["sequence"]!!.jsonPrimitive.int
             if (operation["op"]!!.jsonPrimitive.content == "disconnect" && paired) {
@@ -177,7 +186,12 @@ class FakeDesktop {
                 closed = true
                 throw TransportFailure(TransportFailureKind.Closed, "revoked")
             }
-            val reply = handle(request)
+            val reply = try {
+                handle(request)
+            } catch (refusal: Refusal) {
+                val closed = refusal.windowClosed || refusal.code == "disabled" && windowClosed
+                JsonObject(error(refusal.code, refusal.words) + if (closed) mapOf("detail" to buildJsonObject { put("window_closed", true) }) else emptyMap())
+            }
             val waitMs = replyWaitSeconds.toLong() * 1000L
             val latency = replyDelayMs(op)
             kotlinx.coroutines.delay(minOf(latency, waitMs))
@@ -215,6 +229,7 @@ class FakeDesktop {
                     put("max_request_bytes", 32768); put("max_response_bytes", 8388608)
                     address?.let { put("address", it.toJson()) }
                     computerName?.let { put("computer_name", it) }
+                    features?.let { put("features", JsonArray(it.map(::JsonPrimitive))) }
                 }
             }
             // A server predating `data` cannot decode it and never consumes a sequence.
@@ -239,6 +254,10 @@ class FakeDesktop {
                 val answer = onAgent ?: return error("invalid_request")
                 answer(op["request"]!!.jsonObject)?.let { return error(agentRefusal, it) }
                 return buildJsonObject { put("status", "result"); put("value", buildJsonObject { put("accepted", true) }) }
+            }
+            if (op["op"]!!.jsonPrimitive.content == "workflow") {
+                val answer = onWorkflow ?: return error("invalid_request")
+                return buildJsonObject { put("status", "result"); put("value", answer(op)) }
             }
             // Everything from here on needs the window. The request was counted.
             if (refuseScreenOnce) {

@@ -137,6 +137,8 @@ sealed interface RemoteOperation {
     data class Data(val generation: String, val session: String, val sequence: Int, val query: JsonObject): RemoteOperation
     /** One request to one coding agent. It names the agent and the step, so it carries no view revision. */
     data class Agent(val generation: String, val session: String, val sequence: Int, val request: AgentRequest) : RemoteOperation
+    /** One press of the person about workflows. [press] is the same only when the person presses Try again. */
+    data class Workflow(val generation: String, val session: String, val sequence: Int, val press: String, val request: WorkflowRequest) : RemoteOperation
     data class Control(
         val generation: String,
         val session: String,
@@ -161,6 +163,10 @@ sealed interface RemoteOperation {
             is Agent -> {
                 put("op", "agent"); put("generation", operation.generation); put("session", operation.session)
                 put("sequence", operation.sequence); put("request", operation.request.toJson())
+            }
+            is Workflow -> {
+                put("op", "workflow"); put("generation", operation.generation); put("session", operation.session)
+                put("sequence", operation.sequence); put("press", operation.press); put("request", operation.request.toJson())
             }
             is Control -> {
                 put("op", "control")
@@ -217,6 +223,8 @@ sealed interface RemoteResponse {
         val address: PeerAddress? = null,
         /** Missing keeps the saved label. An explicit empty string clears it. */
         val computerName: String? = null,
+        /** What this computer answers beyond the first contract. Names not known here are kept and ignored. */
+        val features: Set<String> = emptySet(),
     ) : RemoteResponse
 
     data class Result(val value: JsonElement) : RemoteResponse
@@ -250,7 +258,9 @@ fun decodeResponse(text: String): RemoteResponse? {
                 val name = value.string("computer_name")?.takeIf {
                     it.isEmpty() || (it.isNotBlank() && utf8Length(it) <= 80 && it.none(Char::isISOControl))
                 }?.trim()
-                RemoteResponse.Ready(version, generation!!, session!!, maxRequest, maxResponse, parseAddress(value["address"]), name)
+                val features = (value["features"] as? JsonArray).orEmpty()
+                    .mapNotNull { (it as? JsonPrimitive)?.takeIf(JsonPrimitive::isString)?.content }.toSet()
+                RemoteResponse.Ready(version, generation!!, session!!, maxRequest, maxResponse, parseAddress(value["address"]), name, features)
             } else null
         }
         "result" -> value["value"]?.let(RemoteResponse::Result)

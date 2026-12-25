@@ -1,0 +1,122 @@
+{
+  "view": "5f1c0a9b7e3d2146",
+  "workflows": [
+    {
+      "id": "art-1765350000000-4",
+      "name": {
+        "quoted": "File my invoices"
+      },
+      "on": true,
+      "next": null,
+      "changes_not_in_use": false,
+      "suggestions": 0,
+      "questions": 1,
+      "running": 1,
+      "last_run": {
+        "run": "run-7c21",
+        "words": "Waiting for an answer.",
+        "started_at_ms": 1765350000000,
+        "ended_at_ms": null,
+        "in_progress": true,
+        "simulated": false
+      },
+      "problem": null,
+      "changed_at_ms": 1765340000000
+    },
+    {
+      "id": "art-1765350000000-5",
+      "name": {
+        "quoted": "Send the weekly report to everyone who asked for it last quarter"
+      },
+      "on": true,
+      "next": {
+        "kind": "try",
+        "words": "Ready to try"
+      },
+      "changes_not_in_use": true,
+      "suggestions": 1,
+      "questions": 0,
+      "running": 0,
+      "last_run": {
+        "run": "run-6b10",
+        "words": "It finished. Every step that should run has run.",
+        "started_at_ms": 1765350000000,
+        "ended_at_ms": 1765350004000,
+        "in_progress": false,
+        "simulated": false
+      },
+      "problem": null,
+      "changed_at_ms": 1765340000000
+    },
+    {
+      "id": "art-1765350000000-6",
+      "name": {
+        "quoted": "Tidy the downloads folder"
+      },
+      "on": false,
+      "next": {
+        "kind": "finish",
+        "words": "Not ready yet"
+      },
+      "changes_not_in_use": false,
+      "suggestions": 0,
+      "questions": 0,
+      "running": 0,
+      "last_run": {
+        "run": "run-5a09",
+        "words": "Step 2 would not work.",
+        "started_at_ms": 1765350000000,
+        "ended_at_ms": 1765350004000,
+        "in_progress": false,
+        "simulated": true
+      },
+      "problem": null,
+      "changed_at_ms": 1765340000000
+    },
+    {
+      "id": "art-1765350000000-7",
+      "name": {
+        "quoted": "Remind me to water the plants"
+      },
+      "on": false,
+      "next": {
+        "kind": "turn_on",
+        "words": "Ready to turn on"
+      },
+      "changes_not_in_use": false,
+      "suggestions": 0,
+      "questions": 0,
+      "running": 0,
+      "last_run": null,
+      "problem": null,
+      "changed_at_ms": 1765340000000
+    },
+    {
+      "id": "art-1765350000000-8",
+      "name": {
+        "quoted": "Old backup"
+      },
+      "on": true,
+      "next": null,
+      "changes_not_in_use": false,
+      "suggestions": 0,
+      "questions": 0,
+      "running": 0,
+      "last_run": null,
+      "problem": "This workflow was made by a newer version of Sovra. Update Sovra to open it.",
+      "changed_at_ms": 1765340000000
+    }
+  ],
+  "overall": {
+    "running": 1,
+    "questions": 1,
+    "stopped": {
+      "stop": "stop-3f",
+      "words": "Every workflow is stopped until you let them run again. You stopped them, from Sam's phone."
+    }
+  },
+  "runs": {
+    "state": "ready",
+    "words": null
+  }
+}

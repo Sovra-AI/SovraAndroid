@@ -126,6 +126,8 @@ data class Message(
     val attachments: List<ChatAttachment> = emptyList(),
     val activityCards: List<ActivityCard> = emptyList(),
     val speaker: ChatSpeaker? = null,
+    /** Plans for a workflow that Sovra's helper made in this reply; null for every other message. */
+    val plans: Rows<WorkflowPlan>? = null,
 )
 
 data class Transcript(
@@ -266,6 +268,7 @@ private fun directorySubtitle(key: String): String? = when (key.trim().lowercase
     "artifacts" -> "View saved pages, tables, documents and records."
     "records" -> "Browse saved records and history."
     "schedules" -> "Set up recurring tasks and reminders."
+    "workflows" -> "Tasks Sovra does the same way every time."
     "groups" -> "Start or join a Sovra group, invite people and share notes."
     "models" -> "Download local models and pick your active AI."
     "training" -> "Review training runs and fine-tuned models."
