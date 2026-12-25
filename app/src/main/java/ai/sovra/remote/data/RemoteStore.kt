@@ -47,6 +47,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * [WindowClosed]: connected, and Sovra runs on the computer, but its window is closed. The
@@ -182,11 +183,9 @@ class RemoteStore internal constructor(
         onComputerGone = null
         val replace = replaceSession ?: return
         replaceSession = null
-        val next = if (transportHost != null) {
-            RemoteStore(storage, transportHost)
-        } else {
-            RemoteStore(storage, factory).also { it.closing = closing }
-        }
+        // In the scope of this one: whoever ends that ends every store that came after the first.
+        val next = RemoteStore(storage, factory, scope, transportHost)
+        if (transportHost == null) next.closing = closing
         next.replaceSession = replace
         replace(next)
     }
@@ -741,10 +740,17 @@ class RemoteStore internal constructor(
 
     // Workflows. Like an agent request, neither a read nor a press needs Sovra's window.
 
-    /** Read what is on screen for as long as the caller waits. Never while the app is not on screen. */
-    suspend fun watchWorkflows(places: Collection<WorkflowPlace>) {
+    /**
+     * Read what is on screen for as long as the caller waits. Never while the app is not on
+     * screen, and not while the computer does not answer: finding it again is the work of
+     * [refresh], which waits longer each time.
+     *
+     * An answer is read on another thread. What it changes is on the screen, so it is taken in
+     * on the store's own thread, whatever the caller runs on.
+     */
+    suspend fun watchWorkflows(places: Collection<WorkflowPlace>): Unit = withContext(scope.coroutineContext.minusKey(Job)) {
         while (true) {
-            val remote = if (foreground && _state.value.offersWorkflows != false) runCatching { ensureClient() }.getOrNull() else null
+            val remote = if (foreground && _state.value.reachesAgents && _state.value.offersWorkflows != false) runCatching { ensureClient() }.getOrNull() else null
             workflows.rest(if (remote == null) WorkflowCenter.GOING_MS else workflows.tick(remote, places))
         }
     }
@@ -779,21 +785,28 @@ class RemoteStore internal constructor(
         for (plan in update.plans.values.flatMap { it.plans.items }) workflows.looked(WorkflowCenter.planPart(plan.plan))
     }
 
-    /** Whether the chat was searched for a waiting plan since the window closed. */
+    /** Whether the chat was searched for a waiting plan since the window closed, or is being searched. */
     private var closedPlansRead = false
 
     /**
      * With Sovra's window closed no chat is shown, but a plan that waits in one can still be read
-     * and declined. Its chat is read once when the window closes, and again while a plan in it
-     * may still change.
+     * and declined. Its chat is read once when the window closes, again after an answer that was
+     * lost on the way, and while a plan in it may still change.
      */
     private suspend fun readPlans(remote: RemoteClient) {
         if (_state.value.offersWorkflows != true) return
         val open = _state.value.chatUpdate.plans.values.any { message -> message.plans.items.any { it.open } }
         if (closedPlansRead && !open) return
         closedPlansRead = true
-        val chat = _state.value.chatUpdateOf ?: ((remote.chats(1) as? Outcome.Ok)?.value?.open ?: return)
-        val update = (remote.plansIn(chat) as? Outcome.Ok)?.value ?: return
+        fun <T> read(result: Outcome<T>): T? = when (result) {
+            is Outcome.Ok -> result.value
+            is Outcome.Failed -> {
+                if (result.code != ErrorCode.InvalidRequest) closedPlansRead = false
+                null
+            }
+        }
+        val chat = _state.value.chatUpdateOf ?: read(remote.chats(1))?.open ?: return
+        val update = read(remote.plansIn(chat)) ?: return
         if (retired || client !== remote || _state.value.phase != Phase.WindowClosed) return
         planSubjects(update)
         _state.update { it.copy(chatUpdate = update, chatUpdateOf = chat) }

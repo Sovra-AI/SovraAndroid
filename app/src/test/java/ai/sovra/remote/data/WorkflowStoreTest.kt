@@ -11,60 +11,48 @@ import ai.sovra.remote.protocol.desktopAddress
 import ai.sovra.remote.protocol.textField
 import android.content.ContextWrapper
 import android.content.SharedPreferences
-import java.util.concurrent.Executors
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 
 /** Workflows through the app's own store: which computer offers them, when it reads, and what a lost connection leaves. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class WorkflowStoreTest {
-    private val main = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
-    private val lifetime = SupervisorJob()
+    @get:Rule internal val main = StoreThread()
     private val desktop = FakeDesktop().apply { paired = true }
     private val computer = WorkflowsComputer(desktop)
 
     @Before
     fun setUp() {
-        Dispatchers.setMain(main)
-        desktop.onRead = { query -> computer.answer(query) ?: other(query) }
+        desktop.onRead = { query -> computer.answer(query) ?: alsoAnswers(query) }
     }
 
-    @After
-    fun tearDown() {
-        runBlocking { lifetime.cancelAndJoin() }
-        Dispatchers.resetMain()
-        main.close()
-    }
-
-    private var other: (JsonObject) -> JsonObject? = { null }
+    private val other = SavedDesktop(desktopAddress.copy(device = "ab".repeat(32)), "Personal", 2)
+    private var alsoAnswers: (JsonObject) -> JsonObject? = { null }
 
     private fun store(): RemoteStore {
         val prefs = MemoryPreferences()
         val storage = Storage(object : ContextWrapper(null) {
             override fun getSharedPreferences(name: String?, mode: Int): SharedPreferences = prefs
         })
+        check(storage.saveDesktop(other))
         check(storage.saveDesktop(SavedDesktop(desktopAddress, "Work", 1)))
-        return RemoteStore(storage, { desktop.transport() }, CoroutineScope(lifetime + Dispatchers.Main.immediate))
+        return RemoteStore(storage, { desktop.transport() }, main.scope)
     }
 
     private fun with(body: suspend CoroutineScope.(RemoteStore) -> Unit) = runBlocking(Dispatchers.Main) {
@@ -114,6 +102,53 @@ class WorkflowStoreTest {
         watching.cancel()
     }
 
+    private suspend fun readsNothingMore(store: RemoteStore) {
+        val before = computer.reads.size
+        repeat(4) {
+            store.workflows.lookAgain()
+            delay(80)
+        }
+        assertEquals(before, computer.reads.size)
+    }
+
+    @Test
+    fun aReadOnItsWayWhenThePageClosesIsTheLastOne() = with { store ->
+        desktop.replyDelayMs = { op -> if (op == "data") 60 else 0 }
+        val watching = launch { store.watchWorkflows(listOf(WorkflowPlace.All, WorkflowPlace.Questions)) }
+        until { computer.reads.isNotEmpty() }
+        watching.cancelAndJoin()
+        readsNothingMore(store)
+    }
+
+    @Test
+    fun theComputerThatWasLeftForAnotherIsNotReadAnyMore() = with { store ->
+        store.replaceSession = {}
+        val watching = launch { store.watchWorkflows(listOf(WorkflowPlace.All)) }
+        until { store.workflows.state.value.list.value != null }
+        assertTrue(store.selectComputer(other.address.device))
+        readsNothingMore(store)
+        assertNull("nothing of it is kept", store.workflows.state.value.list.value)
+        watching.cancel()
+    }
+
+    /** Looking for a computer that is away is the store's own work, which waits longer each time. */
+    @Test
+    fun anOpenPageDoesNotLookForAComputerThatIsAway() = with { store ->
+        val watching = launch { store.watchWorkflows(listOf(WorkflowPlace.All)) }
+        until { store.workflows.state.value.list.value != null }
+        desktop.unreachable = true
+        desktop.closeConnections()
+        store.refresh()
+        until { store.state.value.phase == Phase.Unreachable }
+        val before = desktop.tries
+        repeat(20) {
+            store.workflows.lookAgain()
+            delay(10)
+        }
+        assertTrue("${desktop.tries - before} tries", desktop.tries - before <= 2)
+        watching.cancel()
+    }
+
     @Test
     fun aLostAnswerIsReadAboutAfterReconnectingAndNeverSentByItself() = with { store ->
         val place = listOf(WorkflowPlace.One(workflow.id))
@@ -146,7 +181,7 @@ class WorkflowStoreTest {
 
     @Test
     fun aPlanInTheOpenChatIsShownAndItsPressReadsTheChatAgain() {
-        other = { if (it.textField("kind") == "messages") chat else null }
+        alsoAnswers = { if (it.textField("kind") == "messages") chat else null }
         desktop.chatSession = chatId
         val rows = WorkflowFixtures.answer("messages-plan-response").getValue("messages") as kotlinx.serialization.json.JsonArray
         rows.forEachIndexed { index, row ->
@@ -170,7 +205,10 @@ class WorkflowStoreTest {
     @Test
     fun withTheWindowClosedAPlanIsReadAndDeclinedButNotBuilt() {
         desktop.windowClosed = true
-        other = { query ->
+        var lost = 2
+        alsoAnswers = { query ->
+            // What is lost on the way is asked for again: the window stays closed meanwhile.
+            if (query.textField("kind") in setOf("chats", "messages") && lost-- > 0) throw FakeDesktop.Refusal("busy")
             when (query.textField("kind")) {
                 "chats" -> JsonObject(mapOf("chats" to kotlinx.serialization.json.JsonArray(emptyList()), "total" to JsonPrimitive(0), "open" to JsonPrimitive(chatId)))
                 "messages" -> chat
@@ -178,7 +216,8 @@ class WorkflowStoreTest {
             }
         }
         with { store ->
-            until { store.state.value.chatUpdate.plans.isNotEmpty() }
+            // Pulling down looks now, in place of the seconds between two looks at a closed window.
+            withTimeout(5_000) { while (store.state.value.chatUpdate.plans.isEmpty()) { store.pullConnection(); delay(20) } }
             assertEquals(Phase.WindowClosed, store.state.value.phase)
             val waiting = store.state.value.chatUpdate.plans.values.flatMap { it.plans.items }.first { it.canAnswer }
             val build = WorkflowRequest.ApprovePlan(chatId, waiting.plan, emptyList())

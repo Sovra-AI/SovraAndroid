@@ -8,6 +8,7 @@ import ai.sovra.remote.protocol.WorkflowsComputer
 import ai.sovra.remote.protocol.WorkflowsComputer.Companion.ASK_NOT_KNOWN
 import ai.sovra.remote.protocol.WorkflowsComputer.Companion.NOT_READ
 import ai.sovra.remote.protocol.textField
+import android.os.Looper
 import android.view.KeyEvent
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -53,6 +54,14 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -355,6 +364,31 @@ class WorkflowsScreenTest {
         appears("Send this answer")
         pressBack()
         reach("Water the plants")
+    }
+
+    /**
+     * Compose is drawn on one thread, so what it reads may change on that one only. A page asks
+     * for its reads itself, and an answer comes back on a thread of its own: it has to be taken
+     * in on the main one all the same.
+     */
+    @Test
+    fun everythingAPageReadsChangesOnTheMainThread() {
+        val elsewhere = CopyOnWriteArrayList<String>()
+        val watching = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        fun <T> watch(name: String, state: StateFlow<T>) = watching.launch {
+            // Unconfined goes on wherever the change was made.
+            state.drop(1).collect { if (Looper.myLooper() != Looper.getMainLooper()) elsewhere += "$name on ${Thread.currentThread().name}" }
+        }
+        watch("the workflows", host.workflows.state)
+        watch("the computer", host.store.state)
+        watch("the agents", host.store.agents.state)
+        open("File my invoices")
+        reach("Run").performClick()
+        pressed(1)
+        pressBack()
+        openQuestion(0)
+        watching.cancel()
+        assertEquals(emptyList<String>(), elsewhere.distinct())
     }
 
     /** What TalkBack reads for a card or a choice is what is under it, so its name has to be part of it. */

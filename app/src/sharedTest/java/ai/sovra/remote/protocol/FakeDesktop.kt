@@ -66,6 +66,8 @@ class FakeDesktop {
     /** Change the window between inspect and the next mutation this many times. */
     var churn = 0
     var unreachable = false
+    /** How often a phone tried to reach it, whether or not it could. */
+    var tries = 0
     /** Sovra runs but its window is closed: looks at the window are refused, everything else answers. */
     var windowClosed = false
     /** A computer that says its window is closed; false is an older one, which only answers `disabled`. */
@@ -130,6 +132,7 @@ class FakeDesktop {
     fun transport(): PhoneTransport = object : PhoneTransport {
         override fun deviceId() = "ab".repeat(32)
         override suspend fun connect(address: PeerAddress): DesktopConnection {
+            tries += 1
             if (unreachable || address.device != DESKTOP) throw TransportFailure(TransportFailureKind.Unreachable, "offline")
             return Connection().also { connections += it }
         }
