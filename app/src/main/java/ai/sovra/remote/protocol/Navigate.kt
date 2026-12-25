@@ -119,6 +119,7 @@ suspend fun openConversation(client: RemoteClient, title: String): Outcome<Unit>
 /** A deliberate tap on the Chat bubble or New chat starts one fresh conversation. */
 suspend fun startFreshChat(client: RemoteClient): Outcome<Delivered> {
     var view = openChatPage(client).orReturn { return it }
+    if (view.chatProject != null) view = openSidebarPage(client, id = "Chat").orReturn { return it }
     if (findNavigation(view, NEW_CHAT_LABEL) == null) {
         val expand = findNavigation(view, "Expand sidebar and chat history")
         if (expand != null) {
@@ -257,11 +258,13 @@ internal fun isProjectChatRequest(text: String): Boolean {
  * older computer. `partial` on failure says the message may already be in the box or
  * waiting for review on the computer.
  */
-suspend fun sendChatMessage(client: RemoteClient, text: String, attachmentChat: String? = null): Pair<Outcome<Unit>, Boolean> {
+suspend fun sendChatMessage(
+    client: RemoteClient, text: String, attachmentChat: String? = null, projectChat: String? = null,
+): Pair<Outcome<Unit>, Boolean> {
     val message = text.replace("\u0000", "")
     if (message.isBlank()) return fail(ErrorCode.InvalidRequest, "Write a message first.") to false
     if (client.supportsAtomicSend != false) {
-        when (val atomic = client.sendChat(message, attachmentChat, expectAttachments = attachmentChat != null)) {
+        when (val atomic = client.sendChat(message, projectChat ?: attachmentChat, expectAttachments = attachmentChat != null)) {
             is Outcome.Ok -> {
                 val notice = atomic.value.notice
                 return if (notice != null) fail(ErrorCode.InvalidRequest, explainNotice(notice)) to true
@@ -274,6 +277,7 @@ suspend fun sendChatMessage(client: RemoteClient, text: String, attachmentChat: 
             }
         }
     }
+    if (projectChat != null) return fail(ErrorCode.InvalidRequest, "Update Sovra on your computer to send to this project.") to false
     return client.withUserPriority { sendChatMessageLegacy(client, message, attachmentChat) }
 }
 

@@ -144,6 +144,36 @@ class ProtocolTest {
     }
 
     @Test
+    fun libraryWireMatchesDesktop() = runTest {
+        fun request(name: String, query: JsonObject) {
+            val operation = RemoteOperation.Data("01".repeat(32), "03".repeat(32), 3, query)
+            assertEquals(compact(fixture("$name-request.json")), encodeRequest(operation))
+        }
+        val library = LibraryQuery()
+        val raw = Json.parseToJsonElement(fixture("library-response.json"))
+        val page = checkNotNull(libraryPage(raw, library))
+        val saved = page.items.first()
+        val project = page.projects.last()
+        request("library", library.json())
+        request("library-item", checkNotNull(saved.reader(0)))
+        request("library-link", checkNotNull(saved.link(project, true)))
+        request("project-chats", projectChatsQuery("kitchen"))
+        assertEquals("kitchen", page.items[1].reader(0)?.textField("project"))
+        assertNull(page.items.last().reader(0))
+        val desktop = FakeDesktop().apply {
+            records = mapOf("library" to raw,
+                "library_item" to Json.parseToJsonElement(fixture("library-item-response.json")),
+                "library_link" to Json.parseToJsonElement(fixture("library-link-response.json")),
+                "project_chats" to Json.parseToJsonElement(fixture("project-chats-response.json")))
+        }
+        val client = desktop.client()
+        assertEquals(ok(LibraryText("Delivery is on Monday.", null)), client.libraryItem(saved, 0))
+        assertEquals("chat-1", (client.projectChats("kitchen") as Outcome.Ok).value.chats.single().id)
+        assertEquals(ok(Unit), client.linkWork(library, saved, project, true))
+        assertEquals(2164260864L, libraryText(Json.parseToJsonElement("""{"text":"x","next_offset":2164260864}"""), 0)?.next)
+    }
+
+    @Test
     fun meetingWireMatchesDesktop() {
         val request = MeetingDraft("kitchen", "visit-1", 0, "Site visit", "Measurements agreed.\nAction: Call Malik")
         val operation = RemoteOperation.Data("01".repeat(32), "03".repeat(32), 7, request.query())
@@ -443,6 +473,11 @@ class ProtocolTest {
         assertEquals(
             compact(fixture("inspect-request.json")),
             encodeRequest(RemoteOperation.Control("01".repeat(32), "03".repeat(32), 1, null, UiRequest.Inspect)),
+        )
+        assertEquals(
+            compact(fixture("open-project-chat-request.json")),
+            encodeRequest(RemoteOperation.Control("00".repeat(31) + "01", "00".repeat(31) + "02",
+                1, "0123456789abcdef", UiRequest.OpenProjectChat("project-1", "chat-1"))),
         )
         assertEquals(
             compact(fixture("send-chat-request.json")),

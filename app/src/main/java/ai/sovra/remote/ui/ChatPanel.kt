@@ -118,6 +118,7 @@ fun ChatPanel(
 ) {
     val p = LocalPalette.current
     val state by store.state.collectAsState()
+    val projectChat = snapshot.chatSession.takeIf { snapshot.chatProject != null }
     val draftKey = "chat:${snapshot.chatSession}"
     var draft by rememberSaveable(draftKey) { mutableStateOf(store.drafts[draftKey].orEmpty()) }
     androidx.compose.runtime.SideEffect {
@@ -263,7 +264,7 @@ fun ChatPanel(
         if (previousSkill == previousHelp) skillName = null
         helpName = null
         store.launch {
-            if (store.send(text, attachmentChat = null)) {
+            if (store.send(text, projectChat = projectChat)) {
                 pending = Pending(text, System.currentTimeMillis())
                 if (text.startsWith("/")) {
                     store.refresh()
@@ -312,12 +313,12 @@ fun ChatPanel(
         // A project switch can change the active chat before the acknowledgement.
         // Keep the complete command editable, including any selected skill, so
         // the originating chat can also recover it after a tab change.
-        val project = isProjectChatRequest(text)
+        val project = projectChat != null || isProjectChatRequest(text)
         draft = if (project) outgoing else ""
         skillName = null
         helpName = null
         store.launch {
-            if (store.send(outgoing, attachmentChat, projectDraftKey = draftKey.takeIf { project })) {
+            if (store.send(outgoing, attachmentChat, projectDraftKey = draftKey.takeIf { project }, projectChat = projectChat)) {
                 if (project && draft == outgoing) draft = ""
                 pending = Pending(text, System.currentTimeMillis())
                 if (text.startsWith("/")) {
@@ -379,7 +380,7 @@ fun ChatPanel(
                         runCatching { focus.requestFocus() }
                     },
                 )
-                composer == null && cards.isEmpty() -> Column(
+                composer == null && projectChat == null && cards.isEmpty() -> Column(
                     Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.Center,
                     horizontalAlignment = Alignment.CenterHorizontally,

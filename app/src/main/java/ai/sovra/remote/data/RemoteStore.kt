@@ -17,6 +17,9 @@ import ai.sovra.remote.protocol.MAX_DATA_PAGE
 import ai.sovra.remote.protocol.FolderListing
 import ai.sovra.remote.protocol.InspectResult
 import ai.sovra.remote.protocol.Intent
+import ai.sovra.remote.protocol.LibraryQuery
+import ai.sovra.remote.protocol.LibraryProject
+import ai.sovra.remote.protocol.LibraryItem
 import ai.sovra.remote.protocol.Outcome
 import ai.sovra.remote.protocol.PhoneTransport
 import ai.sovra.remote.protocol.SavedOutput
@@ -715,6 +718,24 @@ class RemoteStore internal constructor(
         result to lookOnce()
     }.await()
 
+    private fun offlineLibrary() = fail(ErrorCode.Unreachable, "Reconnect to your computer and try again.")
+    internal suspend fun library(query: LibraryQuery) = client?.library(query) ?: offlineLibrary()
+    internal suspend fun libraryItem(item: LibraryItem, offset: Long) = client?.libraryItem(item, offset) ?: offlineLibrary()
+    internal suspend fun projectChats(project: String) = client?.projectChats(project) ?: offlineLibrary()
+
+    internal suspend fun linkWork(query: LibraryQuery, item: LibraryItem, project: LibraryProject, linked: Boolean) =
+        run { it.linkWork(query, item, project, linked) } ?: offlineLibrary()
+
+    internal suspend fun openProjectChat(project: String, chat: String?): Boolean {
+        val result = run { it.openProjectChat(project, chat) } as? Outcome.Ok ?: return false
+        // run() starts a refresh. Don't switch tabs until the computer shows that exact chat.
+        val opened = kotlinx.coroutines.withTimeoutOrNull(8_000) {
+            state.first { it.snapshot?.chatSession == result.value && it.snapshot.chatProject == project }
+        }
+        if (opened == null) setNotice(Notice(Tone.Warning, "Couldn’t confirm which chat opened. Check the project on your computer."))
+        return opened != null
+    }
+
     internal suspend fun projectNames() = (client?.meetingProjects() as? Outcome.Ok)?.value.orEmpty()
 
     suspend fun folders(path: String?): Outcome<FolderListing> =
@@ -724,16 +745,16 @@ class RemoteStore internal constructor(
 
     private var projectSendWarning: Notice? = null
 
-    suspend fun send(text: String, attachmentChat: String? = null, projectDraftKey: String? = null): Boolean =
-        scope.async { sendHere(text, attachmentChat, projectDraftKey) }.await()
+    suspend fun send(text: String, attachmentChat: String? = null, projectDraftKey: String? = null, projectChat: String? = null): Boolean =
+        scope.async { sendHere(text, attachmentChat, projectDraftKey, projectChat) }.await()
 
-    private suspend fun sendHere(text: String, attachmentChat: String?, projectDraftKey: String?): Boolean {
+    private suspend fun sendHere(text: String, attachmentChat: String?, projectDraftKey: String?, projectChat: String?): Boolean {
         fetchingSkills?.await()
         val remote = runCatching { ensureClient() }.getOrNull() ?: return false
         cancelTimer()
         _state.update { it.copy(working = true) }
         val (result, partial) = try {
-            sendChatMessage(remote, text, attachmentChat)
+            sendChatMessage(remote, text, attachmentChat, projectChat)
         } finally {
             _state.update { it.copy(working = false) }
         }

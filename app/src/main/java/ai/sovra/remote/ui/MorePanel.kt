@@ -126,6 +126,7 @@ fun MorePanel(
     onScroll: (UiElement, Int) -> Unit,
     title: String? = null,
     onOpened: (String) -> Unit = {},
+    onLibrary: ((String) -> Unit)? = null,
     /** Code has a screen of its own on the phone. */
     onCode: () -> Unit = {},
     onOpenWorkspace: (String) -> Unit = {},
@@ -179,7 +180,11 @@ fun MorePanel(
     }
     val openEntry: (DirectoryEntry) -> Unit = { entry ->
         val idLower = entry.id.trim().lowercase()
-        when (idLower) {
+        if (onLibrary != null && idLower in setOf("projects", "artifacts")) {
+            store.meetings.reset()
+            onActiveFieldChange(null)
+            onLibrary(idLower)
+        } else when (idLower) {
             "chat" -> {
                 store.meetings.reset()
                 onActiveFieldChange(null)
@@ -343,7 +348,14 @@ internal fun MoreDirectory(
 ) {
     val entries = remember(snapshot) {
         val notebook = DirectoryEntry("meetings", "Meetings", "Take project notes and turn actions into board cards.")
-        listOf(notebook) + directoryEntries(snapshot).filterNot { it.id.trim().equals(notebook.id, ignoreCase = true) }
+        val desktop = directoryEntries(snapshot)
+        val native = listOf(notebook,
+            DirectoryEntry("projects", "Projects", "Start a project chat or find a conversation."),
+            DirectoryEntry("artifacts", "Artifacts", "Find saved work, notes, files, meetings and recordings."))
+        native.map { row ->
+            desktop.firstOrNull { it.id.equals(row.id, ignoreCase = true) && row != notebook }
+                ?.copy(subtitle = row.subtitle) ?: row
+        } + desktop.filterNot { page -> native.any { it.id.equals(page.id, ignoreCase = true) } }
     }
     val showDescriptions = !tightKeyboard && !compact
     LazyColumn(verticalArrangement = Arrangement.spacedBy(Space.small), modifier = Modifier.fillMaxSize()) {
@@ -383,7 +395,7 @@ internal fun MoreDirectory(
                 )
             }
         }
-        if (entries.size == 1) {
+        if (entries.size == 3) {
             item {
                 Card(subtle = true) {
                     SText("Open Sovra’s main window on your computer to see more pages here.", tone = TextTone.Secondary)

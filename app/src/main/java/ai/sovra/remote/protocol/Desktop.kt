@@ -53,9 +53,12 @@ fun readableText(snapshot: InspectResult, within: UiElement? = null): List<UiEle
     .filter { it.visible && it.kind == ElementKind.Content && !it.label.isNullOrBlank() && (within == null || contains(within, it)) }
     .sortedWith(byReadingOrder)
 
+internal val InspectResult.inProjectChat: Boolean
+    get() = activeTab == "Projects" && chatProject != null && chatSession != null
+
 /** Sovra's chat transcript: the visible `Log` region (labelled "Conversation"). */
 fun conversationArea(snapshot: InspectResult): UiElement? {
-    if (snapshot.activeTab != null && snapshot.activeTab != "Chat") return null
+    if (snapshot.activeTab != null && snapshot.activeTab != "Chat" && !snapshot.inProjectChat) return null
     val logs = snapshot.elements.filter { it.visible && it.role == "Log" && it.bounds.width > 0 && it.bounds.height > 0 }
     return logs.firstOrNull { it.label?.trim()?.lowercase() == "conversation" } ?: logs.firstOrNull()
 }
@@ -72,7 +75,7 @@ private val NOT_COMPOSER = Regex("(search|filter|find)", RegexOption.IGNORE_CASE
  * nothing on the Code page or another sidebar tab is.
  */
 fun findComposer(snapshot: InspectResult): UiElement? {
-    if (snapshot.activeTab != null && snapshot.activeTab != "Chat") return null
+    if (snapshot.activeTab != null && snapshot.activeTab != "Chat" && !snapshot.inProjectChat) return null
     if (showsCode(snapshot)) return null
     if (snapshot.activeTab == null) {
         val otherPageActive = sidebarPages(snapshot, includeHidden = true).any {
@@ -84,6 +87,11 @@ fun findComposer(snapshot: InspectResult): UiElement? {
         it.visible && it.disabled != true && it.kind == ElementKind.Text && it.role != "SearchInput" &&
             !(it.label != null && NOT_COMPOSER.containsMatchIn(it.label))
     }
+    // Project tools also have text fields. Never treat a note or search box as a message.
+    if (snapshot.inProjectChat) return inputs.firstOrNull { it.label == "Message Sovra" }
+        ?: inputs.singleOrNull { it.role == "MultilineTextInput" }?.takeIf {
+            snapshot.elements.any { control -> control.visible && control.composerAction == "send" }
+        }
     val withAction = inputs.filter { it.composerAction != null }
     if (withAction.isNotEmpty()) return withAction.maxByOrNull { it.bounds.y }
     val multiline = inputs.filter { it.role == "MultilineTextInput" }
