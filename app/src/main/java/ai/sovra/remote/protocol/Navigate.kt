@@ -175,13 +175,37 @@ fun planTyping(text: String): List<Intent> {
 fun bareCommand(text: String): String = if (Regex("^\\s*/[A-Za-z0-9-]+$").matches(text)) "$text " else text
 
 /**
- * Send a chat message through Sovra's real chat box, the way a person would: open Chat
- * if needed, focus the box, clear it, type, press Enter. `partial` on failure says some
- * text may already be in the box on the computer.
+ * Send a chat message through Sovra's real chat box. Uses the atomic 1-round-trip
+ * `send_chat` action first, and falls back transparently to the multi-step typing flow
+ * (held under User priority so background polls cannot interleave) when paired with an
+ * older computer. `partial` on failure says the message may already be in the box or
+ * waiting for review on the computer.
  */
 suspend fun sendChatMessage(client: RemoteClient, text: String, attachmentChat: String? = null): Pair<Outcome<Unit>, Boolean> {
     val message = text.replace("\u0000", "")
     if (message.isBlank()) return fail(ErrorCode.InvalidRequest, "Write a message first.") to false
+    if (client.supportsAtomicSend != false) {
+        when (val atomic = client.sendChat(message, attachmentChat, expectAttachments = attachmentChat != null)) {
+            is Outcome.Ok -> {
+                val notice = atomic.value.notice
+                return if (notice != null) fail(ErrorCode.InvalidRequest, explainNotice(notice)) to true
+                else ok(Unit) to false
+            }
+            is Outcome.Failed -> {
+                if (atomic.code != ErrorCode.InvalidRequest || client.supportsAtomicSend != false) {
+                    return atomic to (atomic.code == ErrorCode.OutcomeUnknown)
+                }
+            }
+        }
+    }
+    return client.withUserPriority { sendChatMessageLegacy(client, message, attachmentChat) }
+}
+
+private suspend fun sendChatMessageLegacy(
+    client: RemoteClient,
+    message: String,
+    attachmentChat: String?,
+): Pair<Outcome<Unit>, Boolean> {
     val page = if (attachmentChat == null) openChatPage(client) else client.inspect()
     if (page is Outcome.Failed) return page to false
     val composer = findComposer((page as Outcome.Ok).value)

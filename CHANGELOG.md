@@ -8,6 +8,28 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ## [Unreleased]
 
+### Changed
+
+- Use a single shared warm connection endpoint across saved computers so switching
+  computers only replaces the active session instead of rebinding or blocking on an
+  offline computer.
+- Send Chat and Code messages in a single atomic request (`send_chat` / `send_code`)
+  with automatic per-generation fallback to the multi-step typing flow on older
+  computers.
+- Prioritize user actions ahead of background polls and coalesce duplicate queued
+  background refreshes so sending never waits behind polling storms.
+- Adapt refresh intervals to link type and activity (faster burst polling while sending
+  or generating, calmer idle polling over relays) and skip redundant message history
+  reads when the screen has not changed.
+
+### Fixed
+
+- Watch OS network changes with `ConnectivityManager` to refresh the transport endpoint
+  and retry immediately instead of waiting out reconnect backoff after Wi-Fi, cellular
+  or VPN transitions.
+- Refresh the warm endpoint before rebinding on repeated `Unreachable` errors or when
+  the home relay is disconnected.
+
 ## [0.22.0] - 2026-12-22
 
 ### Added

@@ -1,7 +1,12 @@
 package ai.sovra.remote.protocol
 
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -205,7 +210,7 @@ class ClientTest {
 
     @Test
     fun typesThroughTheRealComposerThenPressesEnter() = runTest {
-        val desktop = FakeDesktop()
+        val desktop = FakeDesktop().apply { supportsAtomicSend = false }
         desktop.element("nav", "Settings", "Button")
         desktop.element("composer", "Ask Sovra anything", "MultilineTextInput", 500.0)
         val (result, _) = sendChatMessage(desktop.client(), "Hello there\nsecond line")
@@ -222,7 +227,7 @@ class ClientTest {
 
     @Test
     fun typesASkillWithWordsAfterItUnchanged() = runTest {
-        val desktop = FakeDesktop()
+        val desktop = FakeDesktop().apply { supportsAtomicSend = false }
         desktop.element("composer", "Message Sovra", "MultilineTextInput", 500.0)
         assertTrue(sendChatMessage(desktop.client(), "/table three plants").first is Outcome.Ok)
         assertTrue(Input("type", text = "/table three plants") in desktop.delivered)
@@ -238,14 +243,14 @@ class ClientTest {
 
     @Test
     fun neverMistakesAFormFieldOrSearchBoxForTheChatBox() = runTest {
-        val form = FakeDesktop()
+        val form = FakeDesktop().apply { supportsAtomicSend = false }
         form.element("group-name", "1. What should the group be called?", "TextInput", 336.0)
         form.element("search", "Search chats", "TextInput", 500.0)
         val (result, _) = sendChatMessage(form.client(), "hi")
         assertTrue(result is Outcome.Failed)
         assertEquals(emptyList<Input>(), form.delivered)
 
-        val both = FakeDesktop()
+        val both = FakeDesktop().apply { supportsAtomicSend = false }
         both.element("search", "Search chats", "TextInput", 800.0)
         both.element("composer", "Message Sovra", "MultilineTextInput", 700.0)
         sendChatMessage(both.client(), "hi")
@@ -254,12 +259,127 @@ class ClientTest {
 
     @Test
     fun stopsAfterOpeningChatIfThereIsStillNoChatBox() = runTest {
-        val desktop = FakeDesktop()
+        val desktop = FakeDesktop().apply { supportsAtomicSend = false }
         desktop.element("nav-chat", "Chat", "Button", 120.0)
         val (result, partial) = sendChatMessage(desktop.client(), "hi")
         assertTrue(result is Outcome.Failed)
         assertEquals(false, partial)
         assertEquals(listOf(Input("click", "nav-chat")), desktop.delivered)
+    }
+
+    @Test
+    fun priorityLockLetsUserPreemptBackgroundAndCoalescesDuplicateBackgroundKeys() = runTest {
+        val lock = PriorityLock()
+        val order = mutableListOf<String>()
+        val holdEntered = CompletableDeferred<Unit>()
+        val releaseHold = CompletableDeferred<Unit>()
+
+        val holder = launch {
+            lock.withLock(Priority.User) {
+                order += "holder"
+                holdEntered.complete(Unit)
+                releaseHold.await()
+            }
+        }
+        holdEntered.await()
+
+        val bg1 = async { lock.withLock(Priority.Background, "inspect") { order += "bg-inspect-1"; "ok" } }
+        yield()
+        val bg2 = async { lock.withLock(Priority.Background, "inspect") { order += "bg-inspect-2"; "dup" } }
+        yield()
+        val user1 = async { lock.withLock(Priority.User) { order += "user-1"; "u1" } }
+        yield()
+        val bgAgents = async { lock.withLock(Priority.Background, "agents") { order += "bg-agents"; "a" } }
+        yield()
+
+        assertNull(bg2.await())
+        releaseHold.complete(Unit)
+        holder.join()
+        assertEquals("ok", bg1.await())
+        assertEquals("u1", user1.await())
+        assertEquals("a", bgAgents.await())
+        assertEquals(listOf("holder", "user-1", "bg-inspect-1", "bg-agents"), order)
+    }
+
+    @Test
+    fun atomicSendChatAndSendCodeCompleteInAtMostTwoRequestsAndSurfaceNotice() = runTest {
+        val desktop = FakeDesktop().apply {
+            chatSession = "chat-1"
+            codeSession = "code-1"
+        }
+        val client = desktop.client()
+        val beforeFirst = desktop.requests.size
+        val (chatOk, chatPartial) = sendChatMessage(client, "Hello\nworld\nthree lines")
+        assertTrue(chatOk is Outcome.Ok)
+        assertFalse(chatPartial)
+        val firstControl = desktop.requests.drop(beforeFirst).filter { it.startsWith("control:") }
+        assertEquals(listOf("control:inspect", "control:send_chat"), firstControl)
+        assertEquals(true, client.supportsAtomicSend)
+
+        // Second send while held snapshot is valid takes only 1 request (after an inspect).
+        assertTrue(client.inspect() is Outcome.Ok)
+        val beforeSecond = desktop.requests.size
+        desktop.onSendChat = { "I couldn't find that project. Type @ and choose a project." }
+        val (noticeResult, noticePartial) = sendChatMessage(client, "@missing add todo")
+        assertEquals(ErrorCode.InvalidRequest, noticeResult.code())
+        assertTrue(noticePartial)
+        assertEquals("I couldn't find that project. Type @ and choose a project.", (noticeResult as Outcome.Failed).message)
+        assertEquals(listOf("control:send_chat"), desktop.requests.drop(beforeSecond))
+
+        // Code send uses atomic send_code in <= 2 requests.
+        val beforeCode = desktop.requests.size
+        val (codeResult, codePartial) = sendCodeRequest(client, "Run tests\nand lint", session = "code-1")
+        assertTrue(codeResult is Outcome.Ok)
+        assertFalse(codePartial)
+        assertEquals(listOf("control:inspect", "control:send_code"), desktop.requests.drop(beforeCode))
+    }
+
+    @Test
+    fun atomicSendFallsBackToLegacyFlowAndCachesUnsupportedPerGeneration() = runTest {
+        val desktop = FakeDesktop().apply { supportsAtomicSend = false }
+        desktop.element("composer", "Message Sovra", "MultilineTextInput", 500.0)
+        val client = desktop.client()
+
+        val (first, firstPartial) = sendChatMessage(client, "Hello\nlegacy")
+        assertTrue(first is Outcome.Ok)
+        assertFalse(firstPartial)
+        assertEquals(false, client.supportsAtomicSend)
+        assertEquals(1, desktop.requests.count { it == "control:send_chat" })
+        assertTrue(Input("click", "composer") in desktop.delivered)
+        assertTrue(Input("key", key = "enter") in desktop.delivered)
+
+        // Subsequent sends in the same generation skip send_chat completely.
+        val (second, _) = sendChatMessage(client, "Second message")
+        assertTrue(second is Outcome.Ok)
+        assertEquals(1, desktop.requests.count { it == "control:send_chat" })
+
+        // When the desktop updates (new generation), atomic send is tried again.
+        desktop.generation = "99".repeat(32)
+        desktop.supportsAtomicSend = true
+        desktop.closeConnections()
+        assertTrue(client.inspect() is Outcome.Ok)
+        assertNull(client.supportsAtomicSend)
+        val (third, _) = sendChatMessage(client, "Back on atomic")
+        assertTrue(third is Outcome.Ok)
+        assertEquals(true, client.supportsAtomicSend)
+        assertEquals(2, desktop.requests.count { it == "control:send_chat" })
+    }
+
+    @Test
+    fun atomicSendDoesNotFallBackAfterAtomicSendSucceededInGeneration() = runTest {
+        val desktop = FakeDesktop()
+        desktop.element("composer", "Message Sovra", "MultilineTextInput", 500.0)
+        val client = desktop.client()
+        assertTrue(sendChatMessage(client, "First ok").first is Outcome.Ok)
+        assertEquals(true, client.supportsAtomicSend)
+        val deliveredBefore = desktop.delivered.size
+
+        desktop.atomicSendError = "invalid_request"
+        val (result, partial) = sendChatMessage(client, "Refused by new server")
+        assertEquals(ErrorCode.InvalidRequest, result.code())
+        assertFalse(partial)
+        assertEquals(true, client.supportsAtomicSend)
+        assertEquals(deliveredBefore, desktop.delivered.size)
     }
 
     @Test

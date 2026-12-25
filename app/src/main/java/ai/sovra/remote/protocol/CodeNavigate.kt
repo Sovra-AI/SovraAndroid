@@ -233,13 +233,32 @@ suspend fun openCodeFolder(client: RemoteClient, path: String): Outcome<Unit> {
 }
 
 /**
- * Send a request through Code's real message box: bring the conversation to the front,
- * focus the box, clear it, type, press Enter. `partial` on failure says some text may
- * already be in the box on the computer.
+ * Send a request through Code's real message box. Uses the atomic 1-round-trip
+ * `send_code` action first, and falls back transparently to the multi-step typing flow
+ * (held under User priority so background polls cannot interleave) on older computers.
+ * `partial` on failure says some text may already be in the box on the computer.
  */
-suspend fun sendCodeRequest(client: RemoteClient, text: String): Pair<Outcome<Unit>, Boolean> {
+suspend fun sendCodeRequest(client: RemoteClient, text: String, session: String? = null): Pair<Outcome<Unit>, Boolean> {
     val message = text.replace("\u0000", "")
     if (message.isBlank()) return fail(ErrorCode.InvalidRequest, "Write what you want first.") to false
+    if (client.supportsAtomicSend != false) {
+        when (val atomic = client.sendCode(message, session)) {
+            is Outcome.Ok -> {
+                val notice = atomic.value.notice
+                return if (notice != null) fail(ErrorCode.InvalidRequest, explainNotice(notice)) to true
+                else ok(Unit) to false
+            }
+            is Outcome.Failed -> {
+                if (atomic.code != ErrorCode.InvalidRequest || client.supportsAtomicSend != false) {
+                    return atomic to (atomic.code == ErrorCode.OutcomeUnknown)
+                }
+            }
+        }
+    }
+    return client.withUserPriority { sendCodeRequestLegacy(client, message) }
+}
+
+private suspend fun sendCodeRequestLegacy(client: RemoteClient, message: String): Pair<Outcome<Unit>, Boolean> {
     val page = showCodeConversation(client)
     if (page is Outcome.Failed) return page to false
     val box = codeScreen((page as Outcome.Ok).value)?.composer?.box

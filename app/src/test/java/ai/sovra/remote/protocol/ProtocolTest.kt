@@ -21,7 +21,7 @@ class ProtocolTest {
             "@test add todo to call Malik tomorrow at 9am",
             "@project Kitchen refit: Add todo to order tiles at 2027-05-14 09:00",
         )) {
-            val desktop = FakeDesktop()
+            val desktop = FakeDesktop().apply { supportsAtomicSend = false }
             desktop.element("composer", "Message Sovra", "MultilineTextInput", 500.0)
             assertTrue(sendChatMessage(desktop.client(), prompt).first is Outcome.Ok)
             assertEquals(listOf(prompt), desktop.delivered.mapNotNull { it.text })
@@ -37,7 +37,7 @@ class ProtocolTest {
             "@Kitchen read the notes" to "I couldn’t open that project. Your message hasn’t been sent. Open Projects and choose it there.",
             "@Kitchen check measurements" to "This project already had a draft. Review both parts before sending.",
         )) {
-            val desktop = FakeDesktop()
+            val desktop = FakeDesktop().apply { supportsAtomicSend = false }
             desktop.chatSession = "home"
             desktop.element("composer", "Message Sovra", "MultilineTextInput", 500.0)
             desktop.element("old", "Already showing", "Alert")
@@ -61,7 +61,7 @@ class ProtocolTest {
 
     @Test
     fun lateAttachmentRefusalAlsoKeepsTheDraft() = runTest {
-        val desktop = FakeDesktop()
+        val desktop = FakeDesktop().apply { supportsAtomicSend = false }
         desktop.element("composer", "Message Sovra", "MultilineTextInput", 500.0)
         desktop.onDeliver = { if (it.key == "enter") desktop.attachmentNotice = "The photo is still loading." }
         val result = sendChatMessage(desktop.client(), "@Kitchen what’s in this photo?").first
@@ -71,7 +71,7 @@ class ProtocolTest {
 
     @Test
     fun staleAndNonComposerNoticesDoNotRejectProjectQuestions() = runTest {
-        val desktop = FakeDesktop()
+        val desktop = FakeDesktop().apply { supportsAtomicSend = false }
         desktop.element("composer", "Message Sovra", "MultilineTextInput", 500.0)
         desktop.element("alert", "An unrelated desktop alert", "Alert")
         val client = desktop.client()
@@ -87,7 +87,7 @@ class ProtocolTest {
 
     @Test
     fun unconfirmedProjectSendAsksForVerificationAndNeverRepeatsEnter() = runTest {
-        val desktop = FakeDesktop()
+        val desktop = FakeDesktop().apply { supportsAtomicSend = false }
         desktop.element("composer", "Message Sovra", "MultilineTextInput", 500.0)
         desktop.onDeliver = { if (it.key == "enter") desktop.windowClosed = true }
         val (sent, partial) = sendChatMessage(desktop.client(), "@Kitchen add todo to order tiles")
@@ -254,6 +254,30 @@ class ProtocolTest {
             encodeRequest(RemoteOperation.Control("01".repeat(32), "03".repeat(32), 1, null, UiRequest.Inspect)),
         )
         assertEquals(
+            compact(fixture("send-chat-request.json")),
+            encodeRequest(
+                RemoteOperation.Control(
+                    "00".repeat(31) + "01",
+                    "00".repeat(31) + "02",
+                    1,
+                    "0123456789abcdef",
+                    UiRequest.SendChat(chat = "chat-1", text = "Summarise today's notes", expectAttachments = false),
+                ),
+            ),
+        )
+        assertEquals(
+            compact(fixture("send-code-request.json")),
+            encodeRequest(
+                RemoteOperation.Control(
+                    "00".repeat(31) + "01",
+                    "00".repeat(31) + "02",
+                    1,
+                    "0123456789abcdef",
+                    UiRequest.SendCode(session = "code-1", text = "Run the test suite"),
+                ),
+            ),
+        )
+        assertEquals(
             compact(fixture("data-request.json")),
             encodeRequest(RemoteOperation.Data("01".repeat(32), "03".repeat(32), 2, DataQuery.Messages("chat-42", 150, 50).toJson())),
         )
@@ -310,6 +334,15 @@ class ProtocolTest {
         assertNotNull(validateUiRequest(UiRequest.Type("a".repeat(4097))))
         assertNotNull(validateUiRequest(UiRequest.Type("é".repeat(2049))))
         assertNull(validateUiRequest(UiRequest.Type("hello world")))
+        assertNotNull(validateUiRequest(UiRequest.SendChat(chat = null, text = "   ")))
+        assertNotNull(validateUiRequest(UiRequest.SendChat(chat = null, text = "hi\u0000")))
+        assertNotNull(validateUiRequest(UiRequest.SendChat(chat = null, text = "a".repeat(MAX_SEND_TEXT_BYTES + 1))))
+        assertNotNull(validateUiRequest(UiRequest.SendChat(chat = null, text = "look", expectAttachments = true)))
+        assertNotNull(validateUiRequest(UiRequest.SendChat(chat = "bad\nid", text = "hi")))
+        assertNull(validateUiRequest(UiRequest.SendChat(chat = "chat-1", text = "a".repeat(MAX_SEND_TEXT_BYTES), expectAttachments = true)))
+        assertNotNull(validateUiRequest(UiRequest.SendCode(session = null, text = " ")))
+        assertNotNull(validateUiRequest(UiRequest.SendCode(session = "bad\tid", text = "fix")))
+        assertNull(validateUiRequest(UiRequest.SendCode(session = "code-1", text = "Run tests")))
     }
 
     @Test
