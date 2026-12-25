@@ -397,7 +397,7 @@ class RemoteClient(
     }
 
     private suspend fun connectorLocked(connector: String, skill: String, install: Boolean): Outcome<ConnectorSetup> {
-        if (!idIsSendable(connector) || !idIsSendable(skill)) {
+        if (!isValidId(connector) || !isValidId(skill)) {
             return fail(ErrorCode.InvalidRequest, "This connector setup is not available.")
         }
         val query = if (install) installConnectorQuery(connector, skill) else connectorStatusQuery(connector, skill)
