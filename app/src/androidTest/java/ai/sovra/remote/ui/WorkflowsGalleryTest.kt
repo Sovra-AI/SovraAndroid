@@ -174,7 +174,7 @@ class WorkflowsGalleryTest {
         assumeTrue(arguments.getString("gallery") == "workflows" && arguments.getString("hold") == "true")
         val folder = File(compose.activity.filesDir, "workflows-mcp").apply { deleteRecursively(); mkdirs() }
         with({ it.showChat("plan-waiting"); it.computer.onPress = { press -> WorkflowsComputer.done(press) } }, { it.show(look, over = null, tab = Tab.More) }) {
-            appears("Workflows")
+            appears("Everything in Sovra") // Workflows itself can be below what is in view at large text.
             File(folder, "ready").writeText("")
             compose.waitUntil("the driver is finished", 900_000) { File(folder, "finished").exists() }
             File(compose.activity.getExternalFilesDir(null), "workflows-mcp.txt").writeText(host.computer.presses.joinToString("\n") + "\n" + host.desktop.delivered.joinToString("\n"))

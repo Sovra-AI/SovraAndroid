@@ -107,7 +107,16 @@ sealed interface PressState {
 }
 
 /** @property unanswered it was sent once before and nobody answered: it may have been done. */
-data class Pressed(val press: String, val request: WorkflowRequest, val state: PressState, val unanswered: Boolean = false)
+data class Pressed(val press: String, val request: WorkflowRequest, val state: PressState, val unanswered: Boolean = false) {
+    /** Changes when there is something new to say about it, and not when only the same is said again. */
+    val news: String get() = press + when (state) {
+        PressState.Sending -> ":sending"
+        is PressState.NoAnswer -> ":no-answer"
+        is PressState.Done -> ":done"
+        is PressState.Refused -> ":refused"
+        is PressState.NothingDone -> ":nothing-done"
+    }
+}
 
 data class WorkflowsState(
     val list: Seen<WorkflowList> = Seen(),

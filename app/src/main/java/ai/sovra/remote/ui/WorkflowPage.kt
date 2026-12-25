@@ -121,7 +121,7 @@ internal fun WorkflowPage(
                 if (id in state.fillingIn) NoticeBanner(Tone.Info, "Sovra’s helper is still filling in the steps.")
                 workflow.questions.forEachIndexed { at, question -> WaitingForYou(if (workflow.questions.size > 1) at + 1 else null) { onQuestion(question) } }
                 // Beside the list, the list already says this and has the button.
-                if (alone) state.list.value?.stopped?.let { StoppedCard(it, state.presses[WorkflowRequest.RUN_AGAIN], acts) }
+                if (alone) state.list.value?.stopped?.let { StoppedCard(it, state, acts) }
                 PressNote(
                     pressed, acts.live, onAgain = { acts.again(subject) }, onDismiss = { acts.dismiss(subject) },
                     offer = when ((pressed?.state as? PressState.Refused)?.outcome?.kind?.let(::afterRefusal)) {
@@ -135,9 +135,7 @@ internal fun WorkflowPage(
                 )
                 going.forEach { Going(it, state, acts, now) { onRun(it.run) } }
                 Buttons(workflow, acts.live && !sending, tryIt, run, turnOn) { turningOff = true }
-                state.presses[WorkflowRequest.offSubject(id)]?.let { off ->
-                    PressNote(off, acts.live, onAgain = { acts.again(off.request.subject) }, onDismiss = { acts.dismiss(off.request.subject) })
-                }
+                Told(WorkflowRequest.offSubject(id), state, acts)
             }
         }
         val runsNow = otherVersion(workflow)
@@ -230,10 +228,7 @@ internal fun StopButton(run: String, simulated: Boolean, acts: WorkflowActs, sta
 }
 
 @Composable
-internal fun StopNote(run: String, state: WorkflowsState, acts: WorkflowActs) {
-    val subject = WorkflowRequest.stopSubject(run)
-    PressNote(state.presses[subject], acts.live, onAgain = { acts.again(subject) }, onDismiss = { acts.dismiss(subject) })
-}
+internal fun StopNote(run: String, state: WorkflowsState, acts: WorkflowActs) = Told(WorkflowRequest.stopSubject(run), state, acts)
 
 @Composable
 private fun Buttons(workflow: Workflow, live: Boolean, tryIt: () -> Unit, run: () -> Unit, turnOn: () -> Unit, turnOff: () -> Unit) = Card(Modifier.fillMaxWidth()) {

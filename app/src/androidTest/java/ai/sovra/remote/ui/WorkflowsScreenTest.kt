@@ -38,6 +38,7 @@ import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -52,6 +53,7 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
+import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.CopyOnWriteArrayList
@@ -401,6 +403,46 @@ class WorkflowsScreenTest {
         compose.onNode(hasText("Paid") and hasClickAction()).assertExists()
     }
 
+    private val AccessibilityNodeInfoCompat.children get() = (0 until childCount).mapNotNull { getChild(it) }
+    private val AccessibilityNodeInfoCompat.own get() = (contentDescription ?: text)?.toString().orEmpty()
+    private val AccessibilityNodeInfoCompat.stopsHere get() = isClickable || isScreenReaderFocusable
+
+    /** What a screen reader says at one stop: its own name, or else what is inside it up to the next stop. */
+    private fun AccessibilityNodeInfoCompat.says(): String = own.ifBlank { children.filter { !it.stopsHere }.map { it.says() }.filter { it.isNotBlank() }.joinToString(". ") }
+    private fun AccessibilityNodeInfoCompat.written(): List<String> = listOfNotNull(text?.toString()) + children.filter { !it.stopsHere }.flatMap { it.written() }
+
+    /** Every place in the app where a screen reader stops, from the tree that Android hands to it. */
+    private fun stops(): List<AccessibilityNodeInfoCompat> {
+        fun all(node: AccessibilityNodeInfoCompat): List<AccessibilityNodeInfoCompat> = listOf(node) + node.children.flatMap(::all)
+        val root = InstrumentationRegistry.getInstrumentation().uiAutomation.rootInActiveWindow ?: return emptyList()
+        return runCatching { all(AccessibilityNodeInfoCompat.wrap(root)).filter { it.stopsHere } }.getOrDefault(emptyList())
+    }
+
+    @Test
+    fun aScreenReaderSaysEverythingThatIsWrittenOnWhatCanBePressed() {
+        fun heard(vararg words: String) = compose.waitUntil("one stop says ${words.toList()}: ${stops().map { it.says() }}", 15_000) { stops().any { stop -> words.all { it in stop.says() } } }
+        fun nothingIsLeftOut(page: String) = stops().forEach { stop ->
+            assertNotEquals("$page: a stop without a name", "", stop.says())
+            stop.written().forEach { assertTrue("$page: “$it” is written but not said in “${stop.says()}”", it in stop.says()) }
+        }
+        host.show()
+        heard("File my invoices", "Needs you", "Running", "On")
+        nothingIsLeftOut("the list")
+        reach("Water the plants")
+        heard("Water the plants", "On", "Changes not in use yet")
+        nothingIsLeftOut("the end of the list")
+        reach("Questions for you".takeIf { shown(it) } ?: "See the question").performClick()
+        heard("Is this invoice paid?", "Answer by")
+        nothingIsLeftOut("the questions")
+        pressBack()
+        open("File my invoices")
+        heard("Watch")
+        nothingIsLeftOut("a workflow")
+        reach("Runs and tries").performClick()
+        heard("Simulated", "It finished")
+        nothingIsLeftOut("the runs")
+    }
+
     @Test
     fun aChoiceIsAnsweredWhileSovrasWindowIsClosed() {
         host.desktop.windowClosed = true
@@ -524,7 +566,36 @@ class WorkflowsScreenTest {
         enabled("Turn on")
         reach("Turn on").performClick()
         appears("Workflows")
-        reach("This workflow is not there any more.")
+        comesIntoView("This workflow is not there any more.")
+        assertEquals(1, computer.presses.size)
+    }
+
+    /** It is seen without scrolling for it. */
+    private fun comesIntoView(text: String) = compose.waitUntil("“$text” is in view", 15_000) { runCatching { compose.onNodeWithText(text).assertIsDisplayed() }.isSuccess }
+
+    @Test
+    fun whatCameOfAPressComesIntoViewAtTheLargestText() {
+        computer.onPress = { WorkflowsComputer.done(it, "It is on now.") }
+        host.show { AsWideAs(320, 2f, it) }
+        reach("Water the plants").performClick()
+        enabled("Turn on")
+        button("Turn on").performScrollTo().performClick()
+        comesIntoView("It is on now.")
+        assertEquals(1, computer.presses.size)
+    }
+
+    @Test
+    fun whatIsPressedAtTheEndOfTheListIsAnsweredInView() {
+        computer.onPress = { WorkflowsComputer.done(it, "Everything has stopped.") }
+        computer.change("workflows") { list ->
+            WorkflowFixtures.edit(list, "overall" to WorkflowFixtures.edit(list["overall"]!!.jsonObject, "running" to JsonPrimitive(0), "stopped" to JsonNull))
+        }
+        host.show { AsWideAs(320, 2f, it) }
+        reach("Stop everything")
+        button("Stop everything").performScrollTo().performClick()
+        appears("Stop everything?")
+        compose.onNode(hasText("Stop everything") and hasClickAction() and hasAnyAncestor(isDialog())).performClick()
+        comesIntoView("Everything has stopped.")
         assertEquals(1, computer.presses.size)
     }
 

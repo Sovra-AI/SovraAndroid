@@ -4,7 +4,6 @@
  */
 package ai.sovra.remote.ui
 
-import ai.sovra.remote.data.Pressed
 import ai.sovra.remote.data.PressState
 import ai.sovra.remote.data.Tone
 import ai.sovra.remote.data.WorkflowsState
@@ -27,6 +26,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -79,7 +79,15 @@ internal fun WorkflowListPage(state: WorkflowsState, acts: WorkflowActs, openId:
     val (waiting, others) = list.workflows.items.partition { it.questions > 0 }
     // A workflow that turned out to be gone sends the person back here with the reason.
     val gone = state.presses.values.filter { (it.state as? PressState.Refused)?.outcome?.kind == "gone" }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = Space.large), verticalArrangement = Arrangement.spacedBy(Space.small)) {
+    // That reason, and what came of Stop everything, stand at the top. The person can be at the end.
+    val scroll = rememberLazyListState()
+    val news = (gone + listOfNotNull(state.presses[WorkflowRequest.STOP_EVERYTHING])).map { it.news }
+    var known by rememberSaveable { mutableStateOf(emptyList<String>()) }
+    LaunchedEffect(news) {
+        if (!known.containsAll(news)) scroll.animateScrollToItem(0)
+        known = news
+    }
+    LazyColumn(Modifier.fillMaxSize(), scroll, contentPadding = PaddingValues(bottom = Space.large), verticalArrangement = Arrangement.spacedBy(Space.small)) {
         item("top") {
             Column(verticalArrangement = Arrangement.spacedBy(Space.small)) {
                 seen.problem?.let { NoticeBanner(Tone.Warning, it) }
@@ -87,10 +95,10 @@ internal fun WorkflowListPage(state: WorkflowsState, acts: WorkflowActs, openId:
                     if (list.runs == RunsState.Starting) Tone.Info else Tone.Warning,
                     list.runsWords ?: "Workflows can’t run on this computer right now.",
                 )
-                gone.forEach { Told(it, acts) }
-                Told(state.presses[WorkflowRequest.STOP_EVERYTHING], acts)
+                gone.forEach { Told(it.request.subject, state, acts) }
+                Told(WorkflowRequest.STOP_EVERYTHING, state, acts)
                 if (list.questions > 0) QuestionsCard(list.questions, onQuestions)
-                list.stopped?.let { StoppedCard(it, state.presses[WorkflowRequest.RUN_AGAIN], acts) } ?: Told(state.presses[WorkflowRequest.RUN_AGAIN], acts)
+                list.stopped?.let { StoppedCard(it, state, acts) } ?: Told(WorkflowRequest.RUN_AGAIN, state, acts)
                 if (list.running > 0 && list.stopped == null) StopEverything(acts, "${list.running} running now") { stopping = true }
             }
         }
@@ -108,11 +116,10 @@ internal fun WorkflowListPage(state: WorkflowsState, acts: WorkflowActs, openId:
     }
 }
 
+/** What came of the last press about this. */
 @Composable
-private fun Told(pressed: Pressed?, acts: WorkflowActs) {
-    if (pressed == null) return
-    PressNote(pressed, acts.live, onAgain = { acts.again(pressed.request.subject) }, onDismiss = { acts.dismiss(pressed.request.subject) })
-}
+internal fun Told(subject: String, state: WorkflowsState, acts: WorkflowActs) =
+    PressNote(state.presses[subject], acts.live, onAgain = { acts.again(subject) }, onDismiss = { acts.dismiss(subject) })
 
 @Composable
 internal fun ListHeading(text: String) =
@@ -144,7 +151,7 @@ private fun StopEverything(acts: WorkflowActs, running: String?, onStop: () -> U
 
 /** Who stopped everything, and the one way to let workflows start again. */
 @Composable
-internal fun StoppedCard(stopped: WorkflowsStopped, pressed: Pressed?, acts: WorkflowActs) = Part("Workflows are stopped") {
+internal fun StoppedCard(stopped: WorkflowsStopped, state: WorkflowsState, acts: WorkflowActs) = Part("Workflows are stopped") {
     SText(stopped.words)
     val stop = stopped.stop
     if (stop == null) SText("Let them run again on your computer.", tone = TextTone.Secondary)
@@ -152,7 +159,7 @@ internal fun StoppedCard(stopped: WorkflowsStopped, pressed: Pressed?, acts: Wor
         "Let workflows run again", { acts.press(WorkflowRequest.LetRunAgain(stop)) }, variant = ButtonVariant.Primary, enabled = acts.live,
         reasons = listOf("What was stopped stays stopped."),
     )
-    Told(pressed, acts)
+    Told(WorkflowRequest.RUN_AGAIN, state, acts)
 }
 
 @Composable
@@ -195,7 +202,7 @@ private fun WorkflowCard(row: WorkflowRow, state: WorkflowsState, acts: Workflow
             if (broken == null) SIcon(SovraIcons.Chevron, null, tint = p.mutedText, size = 18.dp)
         }
         if (broken != null && row.on) SButton("Turn off", { asking = true }, Modifier.fillMaxWidth().heightIn(min = Layout.touch), enabled = acts.live, says = "Turn off this workflow")
-        if (broken != null) Told(state.presses[WorkflowRequest.offSubject(row.id)], acts)
+        if (broken != null) Told(WorkflowRequest.offSubject(row.id), state, acts)
     }
 }
 

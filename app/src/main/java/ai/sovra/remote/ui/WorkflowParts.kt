@@ -31,6 +31,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -40,6 +42,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -251,31 +255,43 @@ internal fun SameSize(first: @Composable (Modifier) -> Unit, second: @Composable
  */
 @Composable
 internal fun PressNote(pressed: Pressed?, live: Boolean, onAgain: () -> Unit, onDismiss: () -> Unit, offer: Pair<String, () -> Unit>? = null) {
+    // The button can be at the end of a page whose top says what came of it. News comes into
+    // view by itself. A page that only opens again stays where it was.
+    val place = remember { BringIntoViewRequester() }
+    val known = remember { arrayOf(pressed?.news) }
+    LaunchedEffect(pressed?.news) {
+        if (known[0] != pressed?.news) {
+            known[0] = pressed?.news
+            if (pressed != null) place.bringIntoView()
+        }
+    }
     if (pressed == null) return
-    when (val state = pressed.state) {
-        PressState.Sending -> Row(
-            Modifier.fillMaxWidth().heightIn(min = Layout.touch).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.small),
-        ) {
-            CircularProgressIndicator(Modifier.size(18.dp), color = LocalPalette.current.ring, strokeWidth = 2.dp)
-            SText("Asking Sovra…", tone = TextTone.Secondary)
-        }
-        is PressState.Done -> Note(Tone.Success, state.outcome.words, onDismiss) {
-            state.outcome.notStopped.items.forEach { SText("Not stopped: ${it.why}", tone = TextTone.Warning) }
-            MoreOnComputer(state.outcome.notStopped.unreadable)
-        }
-        is PressState.Refused -> Note(Tone.Warning, state.outcome.reason, onDismiss) {
-            state.outcome.toFix.forEach { SText("• $it", style = Type.caption) }
-            if (afterRefusal(state.outcome.kind) == AfterRefusal.OnTheComputer) SText(ON_YOUR_COMPUTER, style = Type.caption, tone = TextTone.Secondary)
-            offer?.let { (label, act) -> SButton(label, act, Modifier.fillMaxWidth().heightIn(min = Layout.touch), enabled = live) }
-        }
-        is PressState.NothingDone -> Note(Tone.Warning, nothingDoneWords(state), onDismiss) {}
-        is PressState.NoAnswer -> Note(Tone.Warning, NOT_HEARD, null) {
-            SText(notHeardWords(state.lookedAgain))
-            SameSize(
-                { SButton("Try again", onAgain, it, enabled = live && state.lookedAgain, whyNot = "Sovra is reading how things are now") },
-                { SButton("Leave it", onDismiss, it, variant = ButtonVariant.Ghost) },
-            )
+    Box(Modifier.fillMaxWidth().bringIntoViewRequester(place)) {
+        when (val state = pressed.state) {
+            PressState.Sending -> Row(
+                Modifier.fillMaxWidth().heightIn(min = Layout.touch).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.small),
+            ) {
+                CircularProgressIndicator(Modifier.size(18.dp), color = LocalPalette.current.ring, strokeWidth = 2.dp)
+                SText("Asking Sovra…", tone = TextTone.Secondary)
+            }
+            is PressState.Done -> Note(Tone.Success, state.outcome.words, onDismiss) {
+                state.outcome.notStopped.items.forEach { SText("Not stopped: ${it.why}", tone = TextTone.Warning) }
+                MoreOnComputer(state.outcome.notStopped.unreadable)
+            }
+            is PressState.Refused -> Note(Tone.Warning, state.outcome.reason, onDismiss) {
+                state.outcome.toFix.forEach { SText("• $it", style = Type.caption) }
+                if (afterRefusal(state.outcome.kind) == AfterRefusal.OnTheComputer) SText(ON_YOUR_COMPUTER, style = Type.caption, tone = TextTone.Secondary)
+                offer?.let { (label, act) -> SButton(label, act, Modifier.fillMaxWidth().heightIn(min = Layout.touch), enabled = live) }
+            }
+            is PressState.NothingDone -> Note(Tone.Warning, nothingDoneWords(state), onDismiss) {}
+            is PressState.NoAnswer -> Note(Tone.Warning, NOT_HEARD, null) {
+                SText(notHeardWords(state.lookedAgain))
+                SameSize(
+                    { SButton("Try again", onAgain, it, enabled = live && state.lookedAgain, whyNot = "Sovra is reading how things are now") },
+                    { SButton("Leave it", onDismiss, it, variant = ButtonVariant.Ghost) },
+                )
+            }
         }
     }
 }
