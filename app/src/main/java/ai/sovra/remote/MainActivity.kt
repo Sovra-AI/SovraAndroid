@@ -1,7 +1,9 @@
 package ai.sovra.remote
 
+import ai.sovra.remote.data.NetworkMonitor
 import ai.sovra.remote.data.RemoteStore
 import ai.sovra.remote.data.Storage
+import ai.sovra.remote.data.TransportHost
 import ai.sovra.remote.data.createNativeTransport
 import ai.sovra.remote.notify.NoticeLink
 import ai.sovra.remote.notify.PhoneNotifier
@@ -26,10 +28,17 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 
 class SovraApp : Application() {
     val storage by lazy { Storage(this) }
     val notifier by lazy { PhoneNotifier(this, storage) }
+    val transportHost by lazy { TransportHost { reach -> createNativeTransport(storage, reach) } }
+    private val monitorScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var networkMonitor: NetworkMonitor? = null
+    private var sessionCreated = false
     private fun bind(store: RemoteStore) {
         store.agents.onInbox = notifier::sync
         store.onComputerGone = notifier::clear
@@ -40,10 +49,19 @@ class SovraApp : Application() {
         }
     }
     private val session: androidx.compose.runtime.MutableState<RemoteStore> by lazy {
-        mutableStateOf(RemoteStore(storage) { reach -> createNativeTransport(storage, reach) }.also(::bind))
+        sessionCreated = true
+        mutableStateOf(RemoteStore(storage, transportHost).also(::bind))
     }
     val store: RemoteStore get() = session.value
     val names by lazy { PairingNames(Build.MODEL ?: "My phone") }
+
+    override fun onCreate() {
+        super.onCreate()
+        networkMonitor = NetworkMonitor(this, monitorScope) {
+            if (sessionCreated) store.onNetworkChanged()
+            else transportHost.networkChanged()
+        }.also(NetworkMonitor::start)
+    }
 }
 
 private sealed interface Screen {

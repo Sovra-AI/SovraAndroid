@@ -27,6 +27,7 @@ const val MAX_RESPONSE_BYTES = 8 * 1024 * 1024
 /** `sovra_core::remote_control::MAX_SESSION_REQUESTS`: renew with Hello after this. */
 const val MAX_SESSION_REQUESTS = 4096
 const val MAX_TEXT_BYTES = 4096
+const val MAX_SEND_TEXT_BYTES = 32 * 1024
 const val MAX_TARGET_BYTES = 2048
 const val MAX_SCROLL_LINES = 100
 const val MAX_PHONE_NAME_BYTES = 80
@@ -55,6 +56,15 @@ sealed interface UiRequest {
     data class Type(val text: String) : UiRequest
     data class Key(val key: String) : UiRequest
     data class Scroll(val target: String, val lines: Int) : UiRequest
+    data class SendChat(
+        val chat: String? = null,
+        val text: String,
+        val expectAttachments: Boolean = false,
+    ) : UiRequest
+    data class SendCode(
+        val session: String? = null,
+        val text: String,
+    ) : UiRequest
 
     val isMutation: Boolean get() = this !is Inspect && this !is Screenshot
 
@@ -67,9 +77,24 @@ sealed interface UiRequest {
             is Type -> { put("action", "type"); put("text", request.text) }
             is Key -> { put("action", "key"); put("key", request.key) }
             is Scroll -> { put("action", "scroll"); put("target", request.target); put("lines", request.lines) }
+            is SendChat -> {
+                put("action", "send_chat")
+                request.chat?.let { put("chat", it) }
+                put("text", request.text)
+                put("expect_attachments", request.expectAttachments)
+            }
+            is SendCode -> {
+                put("action", "send_code")
+                request.session?.let { put("session", it) }
+                put("text", request.text)
+            }
         }
     }
 }
+
+/** A chat, code session, or card id the desktop accepts: non-empty, no controls, at most 128 UTF-8 bytes. */
+internal fun isValidId(id: String): Boolean =
+    id.isNotEmpty() && utf8Length(id) <= 128 && id.none { it.code < 0x20 || it.code == 0x7F }
 
 /** Same rules as `UiRequest::validate` on the desktop, so bad input never costs a sequence. */
 fun validateUiRequest(request: UiRequest): String? = when (request) {
@@ -83,6 +108,20 @@ fun validateUiRequest(request: UiRequest): String? = when (request) {
             "That text is too long to send in one go (4096 bytes)."
         } else null
     is UiRequest.Key -> if (request.key.isEmpty() || utf8Length(request.key) > 80) "That key is not supported." else null
+    is UiRequest.SendChat ->
+        validateSendText(request.text, "Write a message first.")
+            ?: request.chat?.takeUnless(::isValidId)?.let { "Pick a chat from the list first." }
+            ?: if (request.expectAttachments && request.chat == null) "The attachments changed. Check the draft before sending." else null
+    is UiRequest.SendCode ->
+        validateSendText(request.text, "Write what you want first.")
+            ?: request.session?.takeUnless(::isValidId)?.let { "Open a project first." }
+}
+
+private fun validateSendText(text: String, emptyMessage: String): String? = when {
+    text.contains('\u0000') -> "That message contains unsupported characters."
+    text.isBlank() -> emptyMessage
+    utf8Length(text) > MAX_SEND_TEXT_BYTES -> "That message is too long to send in one go (32768 bytes)."
+    else -> null
 }
 
 private fun validateTarget(target: String): String? {

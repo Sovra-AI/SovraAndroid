@@ -57,7 +57,7 @@ class ScreensTest {
 
     @Test
     fun sendsThroughTheRealChatBoxAndRunsABareSkill() = runTest {
-        val desktop = FakeDesktop()
+        val desktop = FakeDesktop().apply { supportsAtomicSend = false }
         desktop.element("search", "Search chats", "TextInput", 500.0)
         desktop.element("composer", "Message Sovra", "MultilineTextInput", 700.0)
         val (result, _) = sendChatMessage(desktop.client(), "/new")
@@ -68,7 +68,7 @@ class ScreensTest {
 
     @Test
     fun opensChatFirstWhenAnotherPageIsShowing() = runTest {
-        val desktop = FakeDesktop()
+        val desktop = FakeDesktop().apply { supportsAtomicSend = false }
         desktop.element("nav-chat", "Chat", "Button", 120.0)
         desktop.onDeliver = { if (it.target == "nav-chat") desktop.element("composer", "Message Sovra", "MultilineTextInput", 700.0) }
         val (result, _) = sendChatMessage(desktop.client(), "hi")

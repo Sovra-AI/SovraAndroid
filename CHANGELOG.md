@@ -24,11 +24,29 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ### Changed
 
+- Use a single shared warm connection endpoint across saved computers so switching
+  computers only replaces the active session instead of rebinding or blocking on an
+  offline computer.
+- Send Chat and Code messages in a single atomic request (`send_chat` / `send_code`)
+  with automatic per-generation fallback to the multi-step typing flow on older
+  computers.
+- Prioritize user actions ahead of background polls and coalesce duplicate queued
+  background refreshes so sending never waits behind polling storms.
+- Adapt refresh intervals to link type and activity (faster burst polling while sending
+  or generating, calmer idle polling over relays) and skip redundant message history
+  reads when the screen has not changed.
 - Android PRs reuse one debug build for small, medium and large emulator checks through MCP.
 - The three checks use 320, 600 and 840 dp widths to match the Android PR watcher.
 
 ### Fixed
 
+- Connector setup uses the same ID checks as Chat and Code after the send changes.
+- Android keeps the draft when a computer refuses a send or cannot confirm delivery. It switches to typing only when an older computer cannot read the send action, and checks for unexpected attachments again if the screen changes.
+- Watch OS network changes with `ConnectivityManager` to refresh the transport endpoint
+  and retry immediately instead of waiting out reconnect backoff after Wi-Fi, cellular
+  or VPN transitions.
+- Refresh the warm endpoint before rebinding on repeated `Unreachable` errors or when
+  the home relay is disconnected.
 - **More** keeps the list beside the open page from 560 dp, including when the navigation tabs move to the side at 600 dp. Each new page opens at the top and only the current destination stays highlighted.
 - Fixed clicking visible header/tab buttons sitting above a `ScrollView` (such as **Artifacts → Records**) without scrolling the body container below them.
 - In Chat, tap **Change** to search by model or provider and scroll the list. Models outside the computer’s visible window can be selected, and your unfinished message stays in place. Search and Clear pause together while the computer updates the list.

@@ -14,6 +14,8 @@ interface DesktopConnection {
     fun peer(): String
     /** The path in use right now; it can change while connected (relay first, then direct). */
     fun route(): Route = Route.Unknown
+    /** Round-trip time estimate in milliseconds for the selected path, if known. */
+    fun rttMs(): UInt? = null
     fun isClosed(): Boolean
     fun wasRevoked(): Boolean = false
     /** Maximum silence between pieces of the reply, including the first piece. */
@@ -25,5 +27,7 @@ interface DesktopConnection {
 interface PhoneTransport {
     fun deviceId(): String
     suspend fun connect(address: PeerAddress): DesktopConnection
+    suspend fun networkChanged() {}
+    fun relayConnected(): Boolean = true
     suspend fun close()
 }

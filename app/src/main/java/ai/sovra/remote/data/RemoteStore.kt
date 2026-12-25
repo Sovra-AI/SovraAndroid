@@ -26,6 +26,7 @@ import ai.sovra.remote.protocol.Route
 import ai.sovra.remote.protocol.Skill
 import ai.sovra.remote.protocol.decodeTicket
 import ai.sovra.remote.protocol.fail
+import ai.sovra.remote.protocol.findStop
 import ai.sovra.remote.protocol.loadSkills
 import ai.sovra.remote.protocol.sendChatMessage
 import ai.sovra.remote.protocol.sendCodeRequest
@@ -99,15 +100,21 @@ class RemoteStore internal constructor(
     private val storage: Storage,
     private val factory: TransportFactory,
     private val scope: CoroutineScope,
+    private val transportHost: TransportHost? = null,
 ) {
     constructor(storage: Storage, factory: TransportFactory) :
-        this(storage, factory, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate))
+        this(storage, factory, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate), null)
+
+    constructor(storage: Storage, transportHost: TransportHost) :
+        this(storage, transportHost::acquire, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate), transportHost)
 
     private val _state = MutableStateFlow(RemoteState())
     val state: StateFlow<RemoteState> = _state
 
     private val connection: OnlyOne<RemoteClient> = OnlyOne {
-        RemoteClient(factory(_state.value.preferences.reach), _state.value.desktop?.address, ::follow)
+        val reach = _state.value.preferences.reach
+        val transport = transportHost?.acquire(reach) ?: factory(reach)
+        RemoteClient(transport, _state.value.desktop?.address, ::follow, ownsTransport = transportHost == null)
     }
     private val client get() = connection.current
     private var timer: Job? = null
@@ -149,7 +156,11 @@ class RemoteStore internal constructor(
         retired = true
         foreground = false
         kept = false
-        shut()
+        burstUntilMs = 0L
+        consecutiveUnreachable = 0
+        lastChatSessionForUpdate = null
+        forceNextMessagesPoll = false
+        shut(releaseHost = false)
         agents.onInbox = null
         _state.value.desktop?.let { storage.agentWriting[it.address.device] = agents.unsent() }
         agents.reset()
@@ -158,8 +169,11 @@ class RemoteStore internal constructor(
         onComputerGone = null
         val replace = replaceSession ?: return
         replaceSession = null
-        val next = RemoteStore(storage, factory)
-        next.closing = closing
+        val next = if (transportHost != null) {
+            RemoteStore(storage, transportHost)
+        } else {
+            RemoteStore(storage, factory).also { it.closing = closing }
+        }
         next.replaceSession = replace
         replace(next)
     }
@@ -180,6 +194,10 @@ class RemoteStore internal constructor(
     private var closing: Job? = null
     private var fetchingSkills: Deferred<Boolean>? = null
     private val backoff = Backoff()
+    private var consecutiveUnreachable = 0
+    private var burstUntilMs = 0L
+    private var lastChatSessionForUpdate: String? = null
+    private var forceNextMessagesPoll = false
 
     /** Nobody is looking: give an unreachable computer much longer between tries. */
     private val keptBackoff = Backoff(KEPT_MS, KEPT_MAX_MS)
@@ -207,10 +225,13 @@ class RemoteStore internal constructor(
     private fun endsWindowClosed(phase: Phase) = phase == Phase.Disabled || phase == Phase.Revoked || phase == Phase.Incompatible
 
     private suspend fun ensureClient(): RemoteClient {
-        closing?.join()
+        if (transportHost == null) closing?.join()
         check(!retired)
         val remote = connection.get()
-        check(!retired)
+        if (retired) {
+            connection.take()?.close()
+            throw IllegalStateException("Store retired")
+        }
         return remote
     }
 
@@ -235,7 +256,19 @@ class RemoteStore internal constructor(
 
     private fun schedule(delayMs: Long) {
         timer?.cancel()
-        timer = if (live && !retired) scope.launch { delay(delayMs); refresh() } else null
+        timer = if (live && !retired && !_state.value.working) {
+            scope.launch { delay(delayMs); refresh() }
+        } else null
+    }
+
+    private fun cancelTimer() {
+        timer?.cancel()
+        timer = null
+    }
+
+    private fun refreshAfterAction() {
+        cancelTimer()
+        scope.launch { refresh() }
     }
 
     /** Record a step of the current connection attempt. */
@@ -275,12 +308,14 @@ class RemoteStore internal constructor(
         // The link is a bearer credential: it is decoded here and never stored or logged.
         val ticket = decodeTicket(link)
             ?: return fail(ErrorCode.InvalidInvitation, "That is not a Sovra pairing code. Scan the code shown on your computer.")
-        closing?.join()
+        if (transportHost == null) closing?.join()
         kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { resetClient() }
         kotlinx.coroutines.currentCoroutineContext().ensureActive()
         // A dedicated client: the shared one may be mid-refresh for another computer.
         val remote = try {
-            RemoteClient(factory(_state.value.preferences.reach), null)
+            val reach = _state.value.preferences.reach
+            val transport = transportHost?.acquire(reach) ?: factory(reach)
+            RemoteClient(transport, null, ownsTransport = transportHost == null)
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
         } catch (error: Exception) {
@@ -315,6 +350,7 @@ class RemoteStore internal constructor(
     /** The person pulled down on the open screen. Read it again now, ahead of the usual wait. */
     suspend fun pullScreen() {
         if (_state.value.desktop == null) return
+        forceNextMessagesPoll = true
         pullNow()
     }
 
@@ -369,8 +405,10 @@ class RemoteStore internal constructor(
         // The app was left and was not asked to stay connected: an action that ends
         // now must not open the connection again, where nothing would close it.
         if (retired || pairing || !live) return
-        closing?.join()
-        closing = null
+        if (transportHost == null) {
+            closing?.join()
+            closing = null
+        }
         if (!foreground && kept) return refreshKept()
         val reconnecting = client?.connected != true
         if (reconnecting) reaching(if (client == null) ConnectionProgress.Step.Starting else ConnectionProgress.Step.Reaching)
@@ -399,25 +437,41 @@ class RemoteStore internal constructor(
         when (view) {
             is Outcome.Ok -> {
                 backoff.reset()
+                consecutiveUnreachable = 0
                 windowWasClosed = false
                 val session = view.value.chatSession
-                val update = if (session == null) {
-                    ChatUpdate()
-                } else {
-                    when (val page = remote.messages(session, view.value)) {
-                        is Outcome.Ok -> page.value
-                        is Outcome.Failed -> ChatUpdate()
+                val generating = findStop(view.value) != null
+                val inBurst = System.currentTimeMillis() < burstUntilMs
+                val unchanged = remote.lastInspectUnchanged
+                val needMessages = session != null && (
+                    !unchanged ||
+                    session != lastChatSessionForUpdate ||
+                    forceNextMessagesPoll ||
+                    inBurst ||
+                    generating
+                )
+                val update = when {
+                    session == null -> ChatUpdate()
+                    needMessages -> {
+                        forceNextMessagesPoll = false
+                        when (val page = remote.messages(session, view.value)) {
+                            is Outcome.Ok -> page.value
+                            is Outcome.Failed -> if (session == lastChatSessionForUpdate) _state.value.chatUpdate else ChatUpdate()
+                        }
                     }
+                    else -> _state.value.chatUpdate
                 }
+                lastChatSessionForUpdate = session
                 if (retired || pairing || client !== remote || _state.value.desktop == null || _state.value.disconnecting) return
+                val route = remote.route
                 _state.update {
                     it.copy(
                         phase = Phase.Connected, snapshot = view.value, updatedAt = System.currentTimeMillis(),
-                        detail = null, progress = null, route = remote.route, chatUpdate = update,
+                        detail = null, progress = null, route = route, chatUpdate = update,
                     )
                 }
                 scope.launch { agents.poll(remote) }
-                schedule(_state.value.preferences.refreshMs)
+                schedule(nextRefreshDelayMs(_state.value.preferences.refreshMs, route, generating, inBurst))
             }
             is Outcome.Failed -> {
                 if (view.code == ErrorCode.NotPaired) {
@@ -433,6 +487,7 @@ class RemoteStore internal constructor(
                     if (retired || pairing || client !== remote || _state.value.desktop == null || _state.value.disconnecting) return
                     if (closed) {
                         backoff.reset()
+                        consecutiveUnreachable = 0
                         windowWasClosed = true
                         _state.update { it.copy(phase = Phase.WindowClosed, updatedAt = System.currentTimeMillis(), detail = null, progress = null, route = remote.route) }
                         scope.launch { agents.poll(remote) }
@@ -448,11 +503,25 @@ class RemoteStore internal constructor(
                     _state.update { it.copy(progress = null) }
                     return // needs the person, not a retry
                 }
-                // The network may have changed under the endpoint (Wi-Fi to mobile data): bind a
-                // fresh one on the next try instead of retrying on sockets of the old network.
-                if (view.code == ErrorCode.Unreachable) resetClient()
+                if (view.code == ErrorCode.Unreachable) handleUnreachable()
                 retryLater()
             }
+        }
+    }
+
+    private suspend fun handleUnreachable() {
+        consecutiveUnreachable += 1
+        val host = transportHost
+        if (host != null) {
+            // Refresh routes on the warm endpoint first; only rebind after repeated failures
+            // or when the home relay is still disconnected.
+            host.networkChanged()
+            if (consecutiveUnreachable >= 2 || !host.relayConnected()) {
+                host.invalidateIfUnhealthy(force = consecutiveUnreachable >= 2)
+                resetClient()
+            }
+        } else {
+            resetClient()
         }
     }
 
@@ -464,6 +533,7 @@ class RemoteStore internal constructor(
         when (result) {
             is Outcome.Ok -> {
                 keptBackoff.reset()
+                consecutiveUnreachable = 0
                 // The notifications say nothing about the window: one known to be closed stays so
                 // until the screen is back and looks, so the page left open is the page found.
                 // Also after a read that failed in between: the computer answering again does
@@ -477,7 +547,7 @@ class RemoteStore internal constructor(
                 if (endsWindowClosed(phase)) windowWasClosed = false
                 _state.update { it.copy(phase = if (phase == Phase.Connected) it.phase else phase, detail = result.message) }
                 if (phase == Phase.Revoked || phase == Phase.Incompatible) return // needs the person
-                if (result.code == ErrorCode.Unreachable) resetClient()
+                if (result.code == ErrorCode.Unreachable) handleUnreachable()
                 schedule(keptBackoff.next())
             }
         }
@@ -489,14 +559,15 @@ class RemoteStore internal constructor(
         kept = on
         if (foreground) return
         keptBackoff.reset()
-        if (on) scope.launch { refresh() } else shut()
+        if (on) scope.launch { refresh() } else shut(releaseHost = true)
     }
 
     fun startLive() {
         if (retired || foreground) return
         foreground = true
-        timer?.cancel()
+        cancelTimer()
         backoff.reset()
+        consecutiveUnreachable = 0
         // The old session ended when the screen was left: say so until a new one answers.
         // Not with the window closed: nothing of the computer's screen is shown then, and the
         // agents page the person was on must not be taken away and brought back for one look.
@@ -517,15 +588,37 @@ class RemoteStore internal constructor(
         if (progress != null && progress.step != ConnectionProgress.Step.Waiting) return // a try is already running
         _state.update { if (it.phase == Phase.Revoked || it.phase == Phase.Incompatible) it.copy(phase = Phase.Connecting) else it }
         backoff.reset()
-        timer?.cancel()
-        timer = null
+        cancelTimer()
         scope.launch { refresh() }
+    }
+
+    /**
+     * Called when the OS reports a real network or link change. Refreshes the warm endpoint
+     * immediately and skips backoff if currently unreachable or waiting to retry.
+     */
+    fun onNetworkChanged() {
+        if (retired || !live || _state.value.desktop == null) return
+        consecutiveUnreachable = 0
+        backoff.reset()
+        keptBackoff.reset()
+        val waiting = _state.value.phase == Phase.Unreachable ||
+            _state.value.progress?.step == ConnectionProgress.Step.Waiting
+        scope.launch {
+            transportHost?.networkChanged()
+            if (!retired && live && waiting) {
+                if (foreground) retryNow()
+                else if (kept) {
+                    cancelTimer()
+                    refresh()
+                }
+            }
+        }
     }
 
     fun stopLive() {
         if (!foreground && kept) return
         foreground = false
-        if (!kept) return shut()
+        if (!kept) return shut(releaseHost = true)
         _state.update { it.copy(progress = null) }
         schedule(KEPT_MS)
     }
@@ -534,19 +627,20 @@ class RemoteStore internal constructor(
     fun reconnect() {
         stopLive()
         if (kept) scope.launch {
+            transportHost?.invalidateIfUnhealthy(force = true)
             resetClient()
             refresh()
         }
     }
 
-    private fun shut() {
-        timer?.cancel()
-        timer = null
+    private fun shut(releaseHost: Boolean = true) {
+        cancelTimer()
         // Leaving closes the endpoint: no background traffic unless it was asked for.
         val earlier = closing
         closing = scope.launch {
             earlier?.join()
             resetClient()
+            if (releaseHost && !live && !retired) transportHost?.shutdown()
         }
         _state.update { it.copy(progress = null, route = null) }
     }
@@ -559,6 +653,7 @@ class RemoteStore internal constructor(
 
     private suspend fun <T> runHere(task: suspend (RemoteClient) -> Outcome<T>): Outcome<T>? {
         val remote = runCatching { ensureClient() }.getOrNull() ?: return null
+        cancelTimer()
         _state.update { it.copy(working = true) }
         val result = try {
             task(remote)
@@ -569,7 +664,7 @@ class RemoteStore internal constructor(
         if (result is Outcome.Failed && phaseFor(result.code) == Phase.Connected) {
             _state.update { it.copy(notice = Notice(if (result.code == ErrorCode.OutcomeUnknown) Tone.Warning else Tone.Danger, result.message)) }
         }
-        scope.launch { refresh() }
+        refreshAfterAction()
         return result
     }
 
@@ -635,6 +730,7 @@ class RemoteStore internal constructor(
     private suspend fun sendHere(text: String, attachmentChat: String?, projectDraftKey: String?): Boolean {
         fetchingSkills?.await()
         val remote = runCatching { ensureClient() }.getOrNull() ?: return false
+        cancelTimer()
         _state.update { it.copy(working = true) }
         val (result, partial) = try {
             sendChatMessage(remote, text, attachmentChat)
@@ -645,13 +741,17 @@ class RemoteStore internal constructor(
             val warning = Notice(if (partial) Tone.Warning else Tone.Danger, result.message)
             if (projectDraftKey != null) projectSendWarning = warning
             setNotice(warning)
-        } else if (result is Outcome.Ok && projectDraftKey != null) {
-            // The person may have switched tabs or continued editing while we checked.
-            drafts.remove(projectDraftKey, text)
-            projectSendWarning?.let { if (_state.value.notice == it) setNotice(null) }
-            projectSendWarning = null
+        } else if (result is Outcome.Ok) {
+            burstUntilMs = System.currentTimeMillis() + BURST_DURATION_MS
+            forceNextMessagesPoll = true
+            if (projectDraftKey != null) {
+                // The person may have switched tabs or continued editing while we checked.
+                drafts.remove(projectDraftKey, text)
+                projectSendWarning?.let { if (_state.value.notice == it) setNotice(null) }
+                projectSendWarning = null
+            }
         }
-        scope.launch { refresh() }
+        refreshAfterAction()
         return result is Outcome.Ok
     }
 
@@ -660,14 +760,21 @@ class RemoteStore internal constructor(
     /** Send a request to the coding helper through Code's own message box. */
     suspend fun sendCode(text: String): Boolean = scope.async {
         val remote = runCatching { ensureClient() }.getOrNull() ?: return@async false
+        cancelTimer()
         _state.update { it.copy(working = true) }
+        val session = _state.value.snapshot?.codeSession
         val (result, partial) = try {
-            sendCodeRequest(remote, text)
+            sendCodeRequest(remote, text, session)
         } finally {
             _state.update { it.copy(working = false) }
         }
-        if (result is Outcome.Failed && phaseFor(result.code) == Phase.Connected) _state.update { it.copy(notice = Notice(if (partial) Tone.Warning else Tone.Danger, result.message)) }
-        scope.launch { refresh() }
+        if (result is Outcome.Ok) {
+            burstUntilMs = System.currentTimeMillis() + BURST_DURATION_MS
+            forceNextMessagesPoll = true
+        } else if (result is Outcome.Failed && phaseFor(result.code) == Phase.Connected) {
+            _state.update { it.copy(notice = Notice(if (partial) Tone.Warning else Tone.Danger, result.message)) }
+        }
+        refreshAfterAction()
         result is Outcome.Ok
     }.await()
 
@@ -749,6 +856,7 @@ class RemoteStore internal constructor(
         fetchingSkills?.let { return it.await() }
         val job = scope.async {
             val remote = runCatching { ensureClient() }.getOrNull() ?: return@async false
+            cancelTimer()
             _state.update { it.copy(working = true) }
             val result = try {
                 loadSkills(remote)
@@ -757,7 +865,7 @@ class RemoteStore internal constructor(
             }
             if (client !== remote) return@async false
             if (result is Outcome.Ok) _state.update { it.copy(skills = result.value) }
-            launch { refresh() }
+            refreshAfterAction()
             result is Outcome.Ok
         }
         fetchingSkills = job
@@ -791,7 +899,11 @@ class RemoteStore internal constructor(
         foreground = false
         kept = false
         windowWasClosed = false
-        shut()
+        burstUntilMs = 0L
+        consecutiveUnreachable = 0
+        lastChatSessionForUpdate = null
+        forceNextMessagesPoll = false
+        shut(releaseHost = !storage.hasPairings())
         if (retired) return
         if (!storage.deleteDesktop()) {
             setNotice(Notice(Tone.Danger, "Couldn’t remove this computer. Check storage and try Disconnect again."))
@@ -832,11 +944,13 @@ class RemoteStore internal constructor(
         if (current.working || current.snapshot?.chatSession != chat ||
             current.chatUpdate.approvals.none { it.id == id } || retired || pairing || current.disconnecting) return false
         val remote = client ?: return false
+        cancelTimer()
         _state.update { it.copy(working = true) }
         try {
             val result = remote.answerApproval(chat, id, choice)
             if (retired || client !== remote || _state.value.snapshot?.chatSession != chat) return false
             if (result is Outcome.Ok && result.value) {
+                forceNextMessagesPoll = true
                 if (id.startsWith("send:") && choice == "allow_once") {
                     setNotice(Notice(Tone.Info, "Sending. Check the receipt on your computer for delivery."))
                 }
@@ -851,9 +965,23 @@ class RemoteStore internal constructor(
 
     fun launch(block: suspend CoroutineScope.() -> Unit) = scope.launch(block = block)
 
-    private companion object {
+    internal companion object {
         /** Well inside the 90 s after which the computer closes an idle connection. */
         const val KEPT_MS = 20_000L
         const val KEPT_MAX_MS = 10 * 60_000L
+        const val BURST_REFRESH_MS = 1200L
+        const val BURST_DURATION_MS = 15_000L
+        const val RELAY_IDLE_REFRESH_MS = 3000L
+
+        internal fun nextRefreshDelayMs(
+            baseRefreshMs: Long,
+            route: Route?,
+            generating: Boolean,
+            bursting: Boolean,
+        ): Long = when {
+            generating || bursting -> BURST_REFRESH_MS
+            route == Route.Relay -> maxOf(baseRefreshMs, RELAY_IDLE_REFRESH_MS)
+            else -> baseRefreshMs
+        }
     }
 }

@@ -34,6 +34,8 @@ class FakeDesktop {
     var computerName: String? = null
     /** A computer that names each view and answers "unchanged"; false is an older one. */
     var namesViews = false
+    /** Supports atomic `send_chat` / `send_code`; false mimics older desktops (`invalid_request`, no sequence consumed). */
+    var supportsAtomicSend = true
     var unchangedReplies = 0
     var generation = nonce()
     /** Null models a desktop predating records; otherwise replies by query kind. */
@@ -80,6 +82,12 @@ class FakeDesktop {
     fun closeConnections() = connections.forEach { it.close() }
     var onRead: ((JsonObject) -> JsonObject?)? = null
     var onDeliver: ((Input) -> Unit)? = null
+    /** Optional refusal notice returned from atomic `send_chat` / `send_code`. */
+    var onSendChat: ((JsonObject) -> String?)? = null
+    var onSendCode: ((JsonObject) -> String?)? = null
+    /** Optional error code returned from atomic `send_chat` / `send_code` instead of delivering. */
+    var atomicSendError: String? = null
+    var confirmDelivery = true
     /** Answers one coding agent request: null takes it, words refuse it. Unset is an older computer. */
     var onAgent: ((JsonObject) -> String?)? = null
     /** The code an agent request is refused with, when `onAgent` gives a reason. */
@@ -211,6 +219,11 @@ class FakeDesktop {
             }
             // A server predating `data` cannot decode it and never consumes a sequence.
             if (op["op"]!!.jsonPrimitive.content == "data" && records == null && onRead == null) return error("invalid_request")
+            // An older server cannot decode `send_chat` / `send_code` and never consumes a sequence.
+            val controlAction = (op["request"] as? JsonObject)?.get("action")?.jsonPrimitive?.content
+            if (op["op"]!!.jsonPrimitive.content == "control" && !supportsAtomicSend &&
+                (controlAction == "send_chat" || controlAction == "send_code")
+            ) return error("invalid_request", "Malformed remote request.")
             val current = session
             val sequence = op["sequence"]!!.jsonPrimitive.int
             if (current == null || op["generation"]!!.jsonPrimitive.content != current.first ||
@@ -273,6 +286,42 @@ class FakeDesktop {
                     }
                 }
                 "screenshot" -> buildJsonObject { put("status", "result"); put("value", buildJsonObject { put("png", "iVBORw0KGgo=") }) }
+                "send_chat", "send_code" -> {
+                    if (churn > 0) {
+                        churn -= 1
+                        revision += 1
+                    }
+                    if ((op["revision"] as? JsonPrimitive)?.content != "r$revision") return error("stale_observation")
+                    atomicSendError?.let { code ->
+                        atomicSendError = null
+                        return error(code, code)
+                    }
+                    val kind = action["action"]!!.jsonPrimitive.content
+                    val text = (action["text"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+                        ?: return error("invalid_request", "Missing text.")
+                    val targetId = if (kind == "send_chat") {
+                        (action["chat"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+                    } else {
+                        (action["session"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+                    }
+                    if (text.isBlank() || text.contains('\u0000') || utf8Length(text) > MAX_SEND_TEXT_BYTES) {
+                        return error("invalid_request", "Invalid message text.")
+                    }
+                    val input = Input(kind, targetId, text)
+                    delivered += input
+                    onDeliver?.invoke(input)
+                    val notice = if (kind == "send_chat") onSendChat?.invoke(action) else onSendCode?.invoke(action)
+                    revision += 1
+                    buildJsonObject {
+                        put("status", "result")
+                        put("value", buildJsonObject {
+                            if (confirmDelivery) put("delivered", true)
+                            if (kind == "send_chat") chatSession?.let { put("chat_session", it) }
+                            else codeSession?.let { put("code_session", it) }
+                            notice?.let { put("notice", it) }
+                        })
+                    }
+                }
                 else -> {
                     if (churn > 0) {
                         churn -= 1

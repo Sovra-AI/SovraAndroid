@@ -577,7 +577,7 @@ class CodeTest {
 
     @Test
     fun sendsThroughCodesOwnMessageBox() = runTest {
-        val desktop = FakeDesktop()
+        val desktop = FakeDesktop().apply { supportsAtomicSend = false }
         desktop.elements += box("root", CODE_WORKSPACE, "Group", 256.0, 34.0, 1024.0, 760.0)
         desktop.elements += box("log", CODE_CONVERSATION, "Log", 865.0, 87.0, 415.0, 460.0)
         desktop.elements += box("draft", CODE_BOX_LABEL, "MultilineTextInput", 882.0, 677.0, 381.0, 56.0)
@@ -594,7 +594,7 @@ class CodeTest {
 
     @Test
     fun opensCodeAndBringsTheConversationBackBeforeSending() = runTest {
-        val desktop = FakeDesktop()
+        val desktop = FakeDesktop().apply { supportsAtomicSend = false }
         desktop.element("nav-chat", "Chat", "Button", 122.0)
         desktop.element("nav-code", "Code", "Button", 152.0)
         desktop.onDeliver = { input ->

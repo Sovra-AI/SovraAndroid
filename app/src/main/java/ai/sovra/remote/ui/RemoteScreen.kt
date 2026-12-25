@@ -323,8 +323,8 @@ fun RemoteScreen(
     LaunchedEffect(tab, live) {
         if (tab != Tab.Skills || !live) return@LaunchedEffect
         while (true) {
-            store.refreshSkillMenu()
-            kotlinx.coroutines.delay(10_000)
+            if (!store.state.value.working) store.refreshSkillMenu()
+            delay(if (store.state.value.route == ai.sovra.remote.protocol.Route.Relay) 20_000L else 10_000L)
         }
     }
 
@@ -400,8 +400,8 @@ fun RemoteScreen(
         LaunchedEffect(showHistory || tab == Tab.Chats, live) {
             if (!live || !(showHistory || tab == Tab.Chats)) return@LaunchedEffect
             while (true) {
-                store.fetchChats()
-                delay(10_000)
+                if (!store.state.value.working) store.fetchChats()
+                delay(if (store.state.value.route == ai.sovra.remote.protocol.Route.Relay) 20_000L else 10_000L)
             }
         }
         Row(Modifier.fillMaxSize()) {

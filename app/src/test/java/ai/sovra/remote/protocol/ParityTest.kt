@@ -24,7 +24,7 @@ private fun view(vararg elements: UiElement) = InspectResult(elements.toList(), 
 class ParityTest {
     @Test
     fun explainsAMissingChatBoxInsteadOfTypingBlindly() = runTest {
-        val desktop = FakeDesktop()
+        val desktop = FakeDesktop().apply { supportsAtomicSend = false }
         val (result, partial) = sendChatMessage(desktop.client(), "hi")
         assertTrue(result is Outcome.Failed)
         assertEquals(false, partial)
