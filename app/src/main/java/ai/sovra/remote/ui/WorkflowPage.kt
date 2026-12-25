@@ -71,9 +71,10 @@ internal fun <T> notThere(seen: Seen<T>?, reading: String, onBackToList: () -> U
     else -> { { Quiet(reading, busy = true) } }
 }
 
+/** @param alone whether this page has the screen to itself, without the list beside it. */
 @Composable
 internal fun WorkflowPage(
-    id: String, state: WorkflowsState, acts: WorkflowActs,
+    id: String, state: WorkflowsState, acts: WorkflowActs, alone: Boolean,
     onRun: (String) -> Unit, onRuns: () -> Unit, onQuestion: (String) -> Unit, onBackToList: () -> Unit,
 ) {
     val seen = state.workflows[id]
@@ -116,15 +117,16 @@ internal fun WorkflowPage(
                 if (changedWhileAsking) NoticeBanner(Tone.Warning, "This workflow changed. Look at it again before you decide.", onDismiss = close)
                 About(workflow, now)
                 if (id in state.fillingIn) NoticeBanner(Tone.Info, "Sovra’s helper is still filling in the steps.")
-                state.list.value?.stopped?.let { StoppedCard(it, state.presses[WorkflowRequest.RUN_AGAIN], acts) }
                 workflow.questions.forEachIndexed { at, question -> WaitingForYou(if (workflow.questions.size > 1) at + 1 else null) { onQuestion(question) } }
+                // Beside the list, the list already says this and has the button.
+                if (alone) state.list.value?.stopped?.let { StoppedCard(it, state.presses[WorkflowRequest.RUN_AGAIN], acts) }
                 PressNote(
                     pressed, acts.live, onAgain = { acts.again(subject) }, onDismiss = { acts.dismiss(subject) },
                     offer = when ((pressed?.state as? PressState.Refused)?.outcome?.kind?.let(::afterRefusal)) {
                         AfterRefusal.TryIt -> ("Try it" to tryIt).takeIf { tryButton(workflow).can }
                         AfterRefusal.TurnOn -> ("Turn on" to turnOn).takeIf { turnOnButton(workflow).can }
                         AfterRefusal.Ask -> "Answer Sovra’s question" to {
-                            ask(if (pressed.request is WorkflowRequest.TurnOn) "turn_on" else "run", (pressed.state as PressState.Refused).outcome.reason)
+                            ask(if (pressed.request is WorkflowRequest.TurnOn) "turn_on" else "run", pressed.state.outcome.reason)
                         }
                         else -> null
                     },
@@ -185,7 +187,9 @@ private fun About(workflow: Workflow, now: Long) = Card(Modifier.fillMaxWidth())
         )
         tried?.problem?.takeIf { !tried.worked }?.let { SText(it, style = Type.caption, tone = TextTone.Warning) }
     }
-    if (workflow.helperBuilt) SText("Worth knowing: Sovra’s helper built parts of this. Read what it can do before you turn it on.", style = Type.caption)
+    if (workflow.helperBuilt) SText(
+        "Worth knowing: Sovra’s helper built parts of this." + if (!workflow.on || workflow.changesNotInUse) " Read what it can do before you turn it on." else "", style = Type.caption,
+    )
     if (workflow.suggestions > 0) StateWordView(changeWaiting)
 }
 
@@ -201,8 +205,9 @@ internal fun WaitingForYou(number: Int?, onOpen: () -> Unit) {
 /** A run or a try that is going on now, with the way to watch it and to stop it. */
 @Composable
 private fun Going(row: WorkflowRunRow, state: WorkflowsState, acts: WorkflowActs, now: Long, onWatch: () -> Unit) = Card(Modifier.fillMaxWidth()) {
-    if (row.simulated) StateWordView(StateWord(SIMULATED, TextTone.Link, WorkflowSign.Next))
-    StateWordView(StateWord(row.words, TextTone.Primary, if (row.waitingItsTurn) WorkflowSign.Waiting else WorkflowSign.Running), style = Type.label)
+    if (row.simulated) StateWordView(simulatedWord)
+    val sign = if (row.questions > 0) WorkflowSign.NeedsYou else if (row.waitingItsTurn) WorkflowSign.Waiting else WorkflowSign.Running
+    StateWordView(StateWord(row.words, TextTone.Primary, sign), style = Type.label)
     SText(listOfNotNull(row.started, runTimeWords(row.startedAtMs, null, now, row.waitingItsTurn)?.replaceFirstChar(Char::uppercase)).joinToString(" "), style = Type.caption, tone = TextTone.Secondary)
     SameSize({ SButton("Watch", onWatch, it, hint = "See it step by step") }, { StopButton(row.run, row.simulated, acts, state, it) })
     StopNote(row.run, state, acts)
@@ -231,8 +236,9 @@ private fun Buttons(workflow: Workflow, live: Boolean, tryIt: () -> Unit, run: (
     val trying = tryButton(workflow)
     val running = runButton(workflow)
     val turning = turnOnButton(workflow)
-    // One button leads: the next thing to do. The others are there, and quieter.
-    val first = if (running.can) "run" else if (turning.can) "on" else "try"
+    // One button leads: the next thing to do. The others are there, and quieter. None leads
+    // when nothing can be pressed: the reasons under them do.
+    val first = if (running.can) "run" else if (turning.can) "on" else if (trying.can) "try" else null
     fun look(which: String) = if (which == first) ButtonVariant.Primary else ButtonVariant.Secondary
     ActButton("Try it", tryIt, look("try"), live && trying.can, trying.reasons.ifEmpty { listOf("Goes through it without changing or sending anything.") })
     ActButton("Run", run, look("run"), live && running.can, running.reasons)
@@ -358,7 +364,7 @@ private fun RunCard(run: WorkflowRunRow, now: Long, onOpen: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.small),
     ) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.compact)) {
-            if (run.simulated) StateWordView(StateWord(SIMULATED, TextTone.Link, WorkflowSign.Next))
+            if (run.simulated) StateWordView(simulatedWord)
             if (run.questions > 0) StateWordView(StateWord(NEEDS_YOU, TextTone.Warning, WorkflowSign.NeedsYou))
             SText(run.words, style = Type.label)
             run.started?.let { SText(it, style = Type.caption, tone = TextTone.Secondary) }

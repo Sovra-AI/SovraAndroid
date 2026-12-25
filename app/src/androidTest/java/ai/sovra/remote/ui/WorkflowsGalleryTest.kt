@@ -1,0 +1,171 @@
+package ai.sovra.remote.ui
+
+import ai.sovra.remote.MainActivity
+import ai.sovra.remote.data.Appearance
+import ai.sovra.remote.data.WorkflowPlace
+import ai.sovra.remote.notify.NoticeLink
+import ai.sovra.remote.protocol.WorkflowFixtures
+import ai.sovra.remote.protocol.WorkflowsComputer
+import android.graphics.Bitmap
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import java.io.File
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
+import org.junit.Assume.assumeTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * Every workflow page and each of its states, saved as pictures of the whole screen from top to
+ * end, so they can be looked at without a computer. The size and the text size are the
+ * device's own: set them first (`scripts/pr-screen small`, `settings put system font_scale 2.0`).
+ * Runs only when asked: `-e gallery workflows`, with `-e look dark` for the dark look and
+ * `-e name small` to begin the file names with. `-e hold true` instead leaves the app open on the
+ * test computer, for Development MCP to use, until `files/workflows-mcp/finished` is made.
+ */
+@RunWith(AndroidJUnit4::class)
+class WorkflowsGalleryTest {
+    @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+    private val arguments = InstrumentationRegistry.getArguments()
+    private val look = if (arguments.getString("look") == "dark") Appearance.Dark else Appearance.Light
+    private val prefix = listOfNotNull("workflows", arguments.getString("name"), look.name.lowercase()).joinToString("-")
+    private lateinit var host: WorkflowsHost
+
+    private fun shown(text: String) = compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+    private fun appears(text: String) = compose.waitUntil("“$text” appears", 20_000) { shown(text) }
+
+    private fun picture(name: String) {
+        compose.waitForIdle()
+        Thread.sleep(400) // until the last frame is on the screen
+        val out = File(compose.activity.getExternalFilesDir(null), "gallery").apply { mkdirs() }
+        val image = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
+        File(out, "$prefix-$name.png").outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        image.recycle()
+    }
+
+    /** One picture for every screenful of the widest page, which on a tablet is the open one. */
+    private fun pages(name: String, most: Int = 8) {
+        for (at in 1..most) {
+            picture("$name-$at")
+            val list = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollBy)).fetchSemanticsNodes()
+                .filter { it.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange) != null }.maxByOrNull { it.size.width.toLong() * it.size.height } ?: return
+            val range = list.config[SemanticsProperties.VerticalScrollAxisRange]
+            if (range.value() >= range.maxValue()) return
+            compose.runOnUiThread { list.config[SemanticsActions.ScrollBy].action?.invoke(0f, list.size.height * 0.85f) }
+        }
+    }
+
+    private fun with(setUp: (WorkflowsHost) -> Unit = {}, open: (WorkflowsHost) -> Unit = { it.show(look) }, then: () -> Unit) {
+        host = WorkflowsHost(compose.activity, System.currentTimeMillis())
+        try {
+            setUp(host)
+            open(host)
+            then()
+        } finally {
+            host.close()
+            compose.waitForIdle()
+        }
+    }
+
+    private fun at(question: String): (WorkflowsHost) -> Unit = { it.show(look, over = null, notice = NoticeLink("workflow-question:$question", null, question)) }
+    private fun tap(text: String) {
+        compose.waitUntil("“$text” can be scrolled to", 20_000) {
+            // On a tablet the list and the open page scroll apart.
+            val panes = compose.onAllNodes(hasScrollToNodeAction())
+            shown(text) || panes.fetchSemanticsNodes().indices.any { runCatching { panes[it].performScrollToNode(hasText(text)) }.isSuccess }
+        }
+        // The open page comes after the list, which can have a button of the same name.
+        val node = compose.onAllNodes(hasText(text) and hasClickAction()).onLast()
+        runCatching { node.performScrollTo() }
+        node.performClick()
+    }
+
+    private fun workflow(name: String) {
+        appears("See the question")
+        tap(name)
+        appears("Try it")
+    }
+
+    @Test
+    fun capturesEveryWorkflowPage() {
+        assumeTrue(arguments.getString("gallery") in setOf("true", "workflows") && arguments.getString("hold") != "true")
+
+        with { appears("See the question"); pages("list") }
+        with({ it.computer.put("workflows", WorkflowFixtures.answer("workflows-starting-response")) }) { compose.waitForIdle(); Thread.sleep(1500); pages("list-starting") }
+        with({
+            it.computer.change("workflows") { list ->
+                WorkflowFixtures.edit(list, "workflows" to JsonArray(emptyList()), "overall" to WorkflowFixtures.edit(list["overall"]!!.jsonObject, "running" to JsonPrimitive(0), "questions" to JsonPrimitive(0), "stopped" to JsonNull))
+            }
+        }) { appears(NO_WORKFLOWS); picture("list-empty") }
+        with({ it.desktop.features = null }) { compose.waitForIdle(); Thread.sleep(1500); picture("older-computer") }
+
+        with { workflow("Tell me about the washing"); pages("unfinished"); tap(WorkflowFixtures.workflow().steps.items.first { it.number == "2.3" }.text); appears("Step 2.3"); picture("step-half") }
+        with { workflow("Water the plants"); pages("ready"); tap("Turn on"); appears("Turn on this workflow?"); pages("turn-on") }
+        with { workflow("File my invoices"); picture("on"); host.desktop.dropReplyFor = "run"; tap("Run"); appears(NOT_HEARD); picture("not-heard") }
+        with({ it.computer.onPress = { press -> WorkflowsComputer.refused(press, "limit", "This workflow has reached its limit on runs for today.") } }) {
+            workflow("File my invoices"); tap("Run"); appears("This workflow has reached its limit on runs for today."); picture("refused")
+        }
+        with { workflow("File my invoices"); tap("Runs and tries"); appears("Starts that did not happen".takeIf { shown(it) } ?: "Runs and tries"); Thread.sleep(500); pages("runs") }
+        with { workflow("File my invoices"); tap("Watch"); appears("A run"); Thread.sleep(500); pages("run") }
+        with { workflow("File my invoices"); compose.runOnIdle { }; tap("Turn off"); appears("Turn off this workflow?"); picture("turn-off") }
+
+        val run = WorkflowFixtures.runs().runs.items.first { it.simulated }.run
+        with({ it.computer.onPress = { press -> WorkflowsComputer.done(press, run = run) } }) {
+            workflow("Morning summary"); tap("Try it"); appears("A try"); Thread.sleep(500); pages("try")
+            tap(WorkflowFixtures.run("workflow-try-response").steps.items.first { it.number == "2.2" }.text); appears("Step 2.2"); picture("try-step-half")
+        }
+        // A run with one step in each state there is, in place of the one that is going on.
+        with({ it.computer.put("workflow_run", WorkflowFixtures.answer("workflow-run-states-response"), "run-7c21") }) {
+            workflow("File my invoices"); tap("Watch"); appears("A run"); Thread.sleep(500); pages("states")
+        }
+
+        with { appears("See the question"); tap("See the question"); appears("Questions for you"); Thread.sleep(500); pages("questions") }
+        val questions = WorkflowFixtures.questions().questions.items
+        for ((name, id) in listOf(
+            "yes" to WorkflowFixtures.question().question, "choice" to questions[0].question, "form" to questions[1].question,
+            "someone-else" to questions[3].question, "decision" to questions[5].question,
+        )) with(open = at(id)) { compose.waitUntil(20_000) { host.workflows.state.value.question[id]?.value != null }; compose.waitForIdle(); pages("question-$name") }
+
+        for (plan in listOf("waiting", "approved", "built", "before")) with({ it.showChat("plan-$plan") }, { it.show(look, over = null) }) { appears("Here is the plan"); picture("plan-$plan") }
+        with({ it.showChat("plan-waiting") }, { it.show(look, over = null) }) {
+            appears("Here is the plan")
+            compose.onNode(hasContentDescription("Change assumption 1")).performScrollTo().performClick()
+            compose.onNodeWithText("Build it").performScrollTo()
+            picture("plan-changing")
+        }
+        with({ it.desktop.windowClosed = true }, { it.show(look, over = null) }) { appears("See your workflows"); picture("window-closed") }
+    }
+
+    /** The external Development MCP driver works the phone; only its paired computer is made up. */
+    @Test
+    fun waitsForDevelopmentMcp() {
+        assumeTrue(arguments.getString("gallery") == "workflows" && arguments.getString("hold") == "true")
+        val folder = File(compose.activity.filesDir, "workflows-mcp").apply { deleteRecursively(); mkdirs() }
+        with({ it.showChat("plan-waiting"); it.computer.onPress = { press -> WorkflowsComputer.done(press) } }, { it.show(look, over = null, tab = Tab.More) }) {
+            appears("Workflows")
+            File(folder, "ready").writeText("")
+            compose.waitUntil("the driver is finished", 900_000) { File(folder, "finished").exists() }
+            File(compose.activity.getExternalFilesDir(null), "workflows-mcp.txt").writeText(host.computer.presses.joinToString("\n") + "\n" + host.desktop.delivered.joinToString("\n"))
+        }
+        folder.deleteRecursively()
+    }
+}

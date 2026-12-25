@@ -76,7 +76,9 @@ internal fun WorkflowsScreen(
     FollowPresses(state, top, onRun = { subject, run -> store.workflows.dismiss(subject); go(WorkflowPlace.Run(run)) }, onGone = toList)
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val beside = listBeside(maxWidth, LocalDensity.current.fontScale)
+        // Two panes only when there is something to choose: an empty list has the whole width.
+        val choices = top != WorkflowPlace.All || state.list.value?.workflows?.items?.isNotEmpty() == true
+        val beside = listBeside(maxWidth, LocalDensity.current.fontScale).takeIf { choices }
         val shown = if (beside != null) listOf(WorkflowPlace.All, top).distinct() else listOf(top)
         val lifecycle = LocalLifecycleOwner.current.lifecycle
         LaunchedEffect(store, shown, live) {
@@ -91,9 +93,9 @@ internal fun WorkflowsScreen(
                         // From the list, another workflow takes the place of the one that was open.
                         onOpen = { onPlaces(listOf(WorkflowPlace.All, WorkflowPlace.One(it))) }, onQuestions = { onPlaces(listOf(WorkflowPlace.All, WorkflowPlace.Questions)) },
                     )
-                    WorkflowPlace.Questions -> WorkflowQuestionsPage(state) { go(WorkflowPlace.Question(it)) }
+                    WorkflowPlace.Questions -> WorkflowQuestionsPage(state, onOnly = { onPlaces(listOf(WorkflowPlace.All, WorkflowPlace.Question(it))) }) { go(WorkflowPlace.Question(it)) }
                     is WorkflowPlace.One -> WorkflowPage(
-                        place.id, state, acts, onRun = { go(WorkflowPlace.Run(it)) }, onRuns = { go(WorkflowPlace.Runs(place.id)) },
+                        place.id, state, acts, alone = beside == null, onRun = { go(WorkflowPlace.Run(it)) }, onRuns = { go(WorkflowPlace.Runs(place.id)) },
                         onQuestion = { go(WorkflowPlace.Question(it)) }, onBackToList = toList,
                     )
                     is WorkflowPlace.Runs -> WorkflowRunsPage(place.id, state, live, onRun = { go(WorkflowPlace.Run(it)) }, onOlder = { store.launch { store.olderRuns(place.id) } }, onBackToList = toList)

@@ -44,7 +44,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -53,6 +55,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 
 internal fun WorkflowSign.icon(): ImageVector? = when (this) {
@@ -66,7 +69,8 @@ internal fun WorkflowSign.icon(): ImageVector? = when (this) {
     WorkflowSign.Back -> SovraIcons.Undo
     WorkflowSign.Computer -> SovraIcons.Computer
     WorkflowSign.Edit -> SovraIcons.Compose
-    WorkflowSign.Next -> SovraIcons.Chevron
+    WorkflowSign.OnlyShown -> SovraIcons.Eye
+    WorkflowSign.Leaves -> SovraIcons.Leaves
     WorkflowSign.None -> null
 }
 
@@ -79,15 +83,14 @@ internal fun WorkflowSign.icon(): ImageVector? = when (this) {
 internal fun QuotedWords(words: Quoted, whose: String, modifier: Modifier = Modifier, style: TextStyle = Type.body, heading: Boolean = false) {
     val p = LocalPalette.current
     Row(
-        modifier.height(IntrinsicSize.Min).semantics(mergeDescendants = true) {
-            contentDescription = "$whose. ${words.text}${if (words.cut) ". Shortened here." else ""}"
-            if (heading) heading()
-        },
+        modifier.height(IntrinsicSize.Min),
         horizontalArrangement = Arrangement.spacedBy(Space.small),
     ) {
         Box(Modifier.width(3.dp).fillMaxHeight().clip(RoundedCornerShape(Radius.small)).background(p.controlBorder))
         Column(Modifier.weight(1f, fill = false)) {
-            SText(words.text, style = style)
+            // Said on the text itself and not on a group around it: a group would be read apart
+            // from the card or the choice it names, which would then have no name.
+            SText(words.text, Modifier.semantics { contentDescription = "$whose. ${words.text}"; if (heading) heading() }, style = style)
             if (words.cut) SText("Shortened here. All of it is on your computer.", style = Type.caption, tone = TextTone.Secondary)
         }
     }
@@ -103,10 +106,17 @@ internal fun WorkflowName(name: Quoted, style: TextStyle = Type.label, heading: 
 /** A state as a word, with a sign that only repeats it. */
 @Composable
 internal fun StateWordView(word: StateWord, modifier: Modifier = Modifier, style: TextStyle = Type.caption) {
-    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.compact)) {
-        word.sign.icon()?.let { SIcon(it, null, tint = toneColor(word.tone), size = 14.dp) }
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(Space.compact)) {
+        word.sign.icon()?.let { FirstLineIcon(it, toneColor(word.tone), 14, style) }
         SText(word.words, style = style, tone = word.tone)
     }
+}
+
+/** A sign beside the first line of its words, which grows with them. */
+@Composable
+internal fun FirstLineIcon(icon: ImageVector, tint: Color, size: Int, style: TextStyle) {
+    val (line, side) = with(LocalDensity.current) { style.lineHeight.toDp() to size.sp.toDp() }
+    Box(Modifier.height(line), contentAlignment = Alignment.Center) { SIcon(icon, null, tint = tint, size = side) }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -119,7 +129,7 @@ internal fun StateWords(words: List<StateWord>, modifier: Modifier = Modifier) {
 
 internal fun markWord(mark: WorkflowMark) = when (mark.mark) {
     "cannot_be_undone" -> StateWord(mark.words, TextTone.Danger, WorkflowSign.NeedsYou)
-    "leaves_this_computer" -> StateWord(mark.words, TextTone.Warning, WorkflowSign.Next)
+    "leaves_this_computer" -> StateWord(mark.words, TextTone.Warning, WorkflowSign.Leaves)
     "asks_you_first" -> StateWord(mark.words, TextTone.Link, WorkflowSign.Unsure)
     else -> StateWord(mark.words, TextTone.Secondary)
 }
@@ -174,9 +184,9 @@ internal fun SimulatedBanner(means: String = SIMULATED_MEANS) {
     Row(
         Modifier.fillMaxWidth().clip(shape).background(p.selection).border(1.dp, p.ring, shape).padding(horizontal = 12.dp, vertical = Space.small)
             .semantics(mergeDescendants = true) { heading() },
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.small),
+        horizontalArrangement = Arrangement.spacedBy(Space.small),
     ) {
-        SIcon(SovraIcons.Play, null, tint = p.link, size = 18.dp)
+        FirstLineIcon(SovraIcons.Eye, p.link, 18, Type.label)
         Column(Modifier.weight(1f)) {
             SText(SIMULATED, style = Type.label, tone = TextTone.Link)
             SText(means, style = Type.caption)

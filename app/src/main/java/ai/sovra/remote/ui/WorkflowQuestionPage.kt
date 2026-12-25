@@ -156,12 +156,12 @@ private fun WhatItDoes(about: QuestionAbout) {
     SText(about.text)
     about.places.forEach { place ->
         Row(horizontalArrangement = Arrangement.spacedBy(Space.small)) {
-            SIcon(SovraIcons.Folder, null, Modifier.padding(top = 3.dp), tint = LocalPalette.current.link, size = 18.dp)
+            FirstLineIcon(SovraIcons.Folder, LocalPalette.current.link, 18, Type.body)
             SText(place, Modifier.weight(1f))
         }
     }
     if (about.cannotBeUndone) StateWordView(StateWord("Cannot be undone", TextTone.Danger, WorkflowSign.NeedsYou), style = Type.label)
-    if (about.leavesThisComputer) StateWordView(StateWord("Leaves this computer", TextTone.Warning, WorkflowSign.Next), style = Type.label)
+    if (about.leavesThisComputer) StateWordView(StateWord("Leaves this computer", TextTone.Warning, WorkflowSign.Leaves), style = Type.label)
 }
 
 @Composable

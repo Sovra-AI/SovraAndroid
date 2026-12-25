@@ -39,7 +39,7 @@ const val NOT_HEARD = "Sovra did not hear back"
 const val CHANGE_THE_PLAN = "Change the plan: "
 
 /** The picture beside a word. The word always says it too: a picture or a colour never stands alone. */
-enum class WorkflowSign { NeedsYou, Running, Done, Wrong, Unsure, Waiting, Passed, Back, Computer, Edit, Next, None }
+enum class WorkflowSign { NeedsYou, Running, Done, Wrong, Unsure, Waiting, Passed, Back, Computer, Edit, OnlyShown, Leaves, None }
 
 data class StateWord(val words: String, val tone: TextTone, val sign: WorkflowSign = WorkflowSign.None)
 
@@ -52,11 +52,14 @@ fun rowWords(row: WorkflowRow): List<StateWord> = buildList {
     // Not a fault: a finished workflow that was only never tried says "Ready to try". Nothing is
     // said when it is on and unchanged, or when all that is left is to answer a waiting change:
     // it cannot be turned on before that, so "Ready to turn on" never stands beside one.
-    row.next?.takeUnless { it.kind == "turn_on" && row.suggestionWaiting }?.let { add(StateWord(it.text, TextTone.Secondary, WorkflowSign.Next)) }
+    row.next?.takeUnless { it.kind == "turn_on" && row.suggestionWaiting }?.let { add(StateWord(it.text, TextTone.Secondary)) }
     if (row.suggestionWaiting) add(changeWaiting)
 }
 
 val changeWaiting = StateWord("A change is waiting for you on your computer", TextTone.Secondary, WorkflowSign.Computer)
+
+/** Beside everything about a try, wherever it is listed. */
+val simulatedWord = StateWord(SIMULATED, TextTone.Link, WorkflowSign.OnlyShown)
 
 fun onOrOff(on: Boolean) = if (on) StateWord("On", TextTone.Success, WorkflowSign.Done) else StateWord("Off", TextTone.Secondary)
 
@@ -70,7 +73,7 @@ fun stepWord(state: String, words: String): StateWord = when (state) {
     "waiting" -> StateWord(words, TextTone.Secondary, WorkflowSign.Waiting)
     "put_back" -> StateWord(words, TextTone.Secondary, WorkflowSign.Back)
     "skipped", "not_reached" -> StateWord(words, TextTone.Secondary, WorkflowSign.Passed)
-    "would_do" -> StateWord(words, TextTone.Link, WorkflowSign.Next)
+    "would_do" -> StateWord(words, TextTone.Link, WorkflowSign.OnlyShown)
     else -> StateWord(words, TextTone.Secondary)
 }
 

@@ -29,6 +29,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -36,6 +37,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
@@ -87,8 +89,8 @@ internal fun WorkflowListPage(state: WorkflowsState, acts: WorkflowActs, openId:
                 )
                 gone.forEach { Told(it, acts) }
                 Told(state.presses[WorkflowRequest.STOP_EVERYTHING], acts)
-                list.stopped?.let { StoppedCard(it, state.presses[WorkflowRequest.RUN_AGAIN], acts) } ?: Told(state.presses[WorkflowRequest.RUN_AGAIN], acts)
                 if (list.questions > 0) QuestionsCard(list.questions, onQuestions)
+                list.stopped?.let { StoppedCard(it, state.presses[WorkflowRequest.RUN_AGAIN], acts) } ?: Told(state.presses[WorkflowRequest.RUN_AGAIN], acts)
                 if (list.running > 0 && list.stopped == null) StopEverything(acts, "${list.running} running now") { stopping = true }
             }
         }
@@ -185,9 +187,9 @@ private fun WorkflowCard(row: WorkflowRow, state: WorkflowsState, acts: Workflow
                     SText(broken)
                 }
                 row.lastRun?.takeIf { broken == null }?.let { last ->
-                    if (last.simulated) StateWordView(StateWord(SIMULATED, TextTone.Link, WorkflowSign.Next))
+                    if (last.simulated) StateWordView(simulatedWord)
                     SText(last.words, style = Type.caption, tone = TextTone.Secondary)
-                    runTimeWords(last.startedAtMs, last.endedAtMs, now)?.let { SText(it, style = Type.caption, tone = TextTone.Muted) }
+                    runTimeWords(last.startedAtMs, last.endedAtMs, now)?.let { SText(it.replaceFirstChar(Char::uppercase), style = Type.caption, tone = TextTone.Muted) }
                 }
             }
             if (broken == null) SIcon(SovraIcons.Chevron, null, tint = p.mutedText, size = 18.dp)
@@ -207,8 +209,16 @@ internal fun TurnOffQuestion(name: ai.sovra.remote.protocol.Quoted, onYes: () ->
 // ---------------------------------------------------------------------------------------
 
 @Composable
-internal fun WorkflowQuestionsPage(state: WorkflowsState, onOpen: (String) -> Unit) {
+internal fun WorkflowQuestionsPage(state: WorkflowsState, onOnly: (String) -> Unit, onOpen: (String) -> Unit) {
     val seen = state.questions
+    // One question needs no list of one. Only on arriving: a list that is being looked at does
+    // not turn into a question under the person's finger when the others are answered elsewhere.
+    var arrived by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(seen.value) {
+        val found = seen.value ?: return@LaunchedEffect
+        if (!arrived && found.more == 0L && found.questions.unreadable == 0) found.questions.items.singleOrNull()?.let { onOnly(it.question) }
+        arrived = true
+    }
     val list = seen.value ?: return if (seen.problem != null) Quiet(seen.problem, icon = SovraIcons.Computer) else Quiet("Reading the questions…", busy = true)
     if (list.questions.isEmpty && list.more == 0L) return Quiet("Nothing is waiting for your answer.", icon = SovraIcons.Check)
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = Space.large), verticalArrangement = Arrangement.spacedBy(Space.small)) {
@@ -223,12 +233,12 @@ private fun QuestionCard(question: WorkflowQuestion, onOpen: (String) -> Unit) {
     val p = LocalPalette.current
     val shape = RoundedCornerShape(Radius.card)
     Column(
-        Modifier.fillMaxWidth().clip(shape).background(p.surface).border(1.dp, p.border, shape)
+        Modifier.testTag("question:${question.question}").fillMaxWidth().clip(shape).background(p.surface).border(1.dp, p.border, shape)
             .clickable(role = Role.Button, onClickLabel = "Open this question") { onOpen(question.question) }
             .padding(horizontal = Space.medium, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(Space.snug),
     ) {
-        if (question.simulated) StateWordView(StateWord(SIMULATED, TextTone.Link, WorkflowSign.Next))
+        if (question.simulated) StateWordView(simulatedWord)
         WorkflowName(question.name)
         question.asks?.let { QuotedWords(it, "The workflow asks") }
         question.trouble?.let {
