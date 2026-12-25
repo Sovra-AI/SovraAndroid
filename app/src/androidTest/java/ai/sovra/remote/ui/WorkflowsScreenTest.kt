@@ -761,7 +761,7 @@ class WorkflowsScreenTest {
             val width = compose.activity.window.decorView.width
             val page = pageHeights()
             for (node in compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult), useUnmergedTree = true).fetchSemanticsNodes()) {
-                if (node.positionInWindow.y !in page) continue
+                if (!node.inView(page)) continue
                 val layouts = mutableListOf<TextLayoutResult>()
                 compose.runOnUiThread { node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts) }
                 val said = node.config.getOrNull(SemanticsProperties.Text)?.joinToString() ?: continue
@@ -782,6 +782,9 @@ class WorkflowsScreenTest {
         }
     }
 
+    /** A list makes its next row ready before it is measured. Such a row is judged once it is on the page. */
+    private fun SemanticsNode.inView(page: ClosedFloatingPointRange<Float>) = layoutInfo.isPlaced && positionInWindow.y in page
+
     /** From the title of the page down to the tabs. The bars around it are the app's own. */
     private fun pageHeights(): ClosedFloatingPointRange<Float> {
         val top = compose.onNode(hasContentDescription("Back") and hasClickAction()).fetchSemanticsNode().positionInWindow.y
@@ -793,7 +796,7 @@ class WorkflowsScreenTest {
     private fun smallTargets(name: String, page: ClosedFloatingPointRange<Float>) {
         fun SemanticsNode.name() = (config.getOrNull(SemanticsProperties.ContentDescription) ?: config.getOrNull(SemanticsProperties.Text))?.joinToString().orEmpty()
         for (node in compose.onAllNodes(hasClickAction()).fetchSemanticsNodes()) {
-            if (node.positionInWindow.y !in page) continue
+            if (!node.inView(page)) continue
             val dp = node.size.height / node.layoutInfo.density.density
             assertTrue("$name: “${node.name()}” is $dp dp high", dp >= 47.5f)
         }

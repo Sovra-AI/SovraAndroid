@@ -190,8 +190,8 @@ class WorkflowCenterTest {
     @Test
     fun oneQuestionIsAnsweredOnce() {
         assertNotNull(center.begin(WorkflowRequest.Answer(question.question, question.content!!, QuestionAnswer.Yes)))
-        assertNull(center.begin(WorkflowRequest.Answer(question.question, question.content!!, QuestionAnswer.No)))
-        assertNull(center.begin(WorkflowRequest.MoveOn(question.question, question.content!!)))
+        assertNull(center.begin(WorkflowRequest.Answer(question.question, question.content, QuestionAnswer.No)))
+        assertNull(center.begin(WorkflowRequest.MoveOn(question.question, question.content)))
     }
 
     @Test

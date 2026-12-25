@@ -62,7 +62,7 @@ class WorkflowsTest {
         assertTrue("one that cannot be opened says why", rows.any { !it.problem.isNullOrBlank() })
         assertEquals(RunsState.Ready, list.runs)
         assertNotNull(checkNotNull(list.stopped).stop)
-        assertTrue(list.stopped!!.words.isNotBlank())
+        assertTrue(list.stopped.words.isNotBlank())
     }
 
     @Test
@@ -118,7 +118,7 @@ class WorkflowsTest {
         val overall = file.getValue("overall").jsonObject
         val odd = parseWorkflowList(edit(file, "overall" to edit(overall, "stopped" to JsonObject(emptyMap()))))!!
         assertNull(odd.stopped!!.stop)
-        assertTrue(odd.stopped!!.words.isNotBlank())
+        assertTrue(odd.stopped.words.isNotBlank())
         assertNull(parseWorkflowList(edit(file, "overall" to edit(overall, "stopped" to JsonNull)))!!.stopped)
     }
 
