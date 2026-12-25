@@ -28,6 +28,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
@@ -91,7 +92,12 @@ internal fun WorkflowsScreen(
                     WorkflowPlace.All -> WorkflowListPage(
                         state, acts, openId = (places.firstOrNull { it is WorkflowPlace.One } as? WorkflowPlace.One)?.id.takeIf { beside != null },
                         // From the list, another workflow takes the place of the one that was open.
-                        onOpen = { onPlaces(listOf(WorkflowPlace.All, WorkflowPlace.One(it))) }, onQuestions = { onPlaces(listOf(WorkflowPlace.All, WorkflowPlace.Questions)) },
+                        onOpen = { onPlaces(listOf(WorkflowPlace.All, WorkflowPlace.One(it))) }, onQuestions = {
+                            // Every visit from here is an arrival: a question that is the only one opens by itself again.
+                            store.workflows.forgetQuestions()
+                            pages.removeState(WorkflowPlace.Questions.save())
+                            onPlaces(listOf(WorkflowPlace.All, WorkflowPlace.Questions))
+                        },
                     )
                     WorkflowPlace.Questions -> WorkflowQuestionsPage(state, onOnly = { onPlaces(listOf(WorkflowPlace.All, WorkflowPlace.Question(it))) }) { go(WorkflowPlace.Question(it)) }
                     is WorkflowPlace.One -> WorkflowPage(
@@ -151,7 +157,10 @@ private fun FollowPresses(state: WorkflowsState, top: WorkflowPlace, onRun: (Str
         val pressed = state.presses[subject]?.takeIf { it.request is WorkflowRequest.Run || it.request is WorkflowRequest.Try }
         (pressed?.state as? PressState.Done)?.outcome?.run?.let { subject to it }
     }
-    LaunchedEffect(started) { started?.let { (subject, run) -> onRun(subject, run) } }
+    // What started after the person had left this page is told on it when they come back. It
+    // does not pull them away to a run that may be long over.
+    val before = remember(top) { started }
+    LaunchedEffect(started) { if (started != null && started != before) onRun(started.first, started.second) }
     val gone = subjects.any { (state.presses[it]?.state as? PressState.Refused)?.outcome?.kind == "gone" }
     LaunchedEffect(gone) { if (gone) onGone() }
 }

@@ -389,6 +389,32 @@ class WorkflowsTest {
         assertEquals(WorkflowFixtures.questions().questions.items, list.questions.items)
     }
 
+    /** A list on screen is told apart by these names, and so is what is pressed in it. */
+    @Test
+    fun aNameThatComesTwiceIsShownOnceAndTheOtherIsCounted() {
+        fun JsonObject.twice(key: String) = withRow(key, getValue(key).jsonArray.first())
+        fun once(rows: Rows<*>, same: Rows<*>) {
+            assertEquals(same.items, rows.items)
+            assertEquals(same.unreadable + 1, rows.unreadable)
+        }
+        once(parseWorkflowList(answer("workflows-response").twice("workflows"))!!.workflows, WorkflowFixtures.list().workflows)
+        once(parseWorkflowRuns(answer("workflow-runs-response").twice("runs"))!!.value!!.runs, WorkflowFixtures.runs().runs)
+        once(parseWorkflowQuestions(answer("workflow-questions-response").twice("questions"))!!.questions, WorkflowFixtures.questions().questions)
+        val workflow = answer("workflow-response")
+        once(parseWorkflow(edit(workflow, "workflow" to workflow.getValue("workflow").jsonObject.twice("steps")))!!.value!!.steps, WorkflowFixtures.workflow().steps)
+        val run = answer("workflow-run-response")
+        once(parseWorkflowRun(edit(run, "run" to run.getValue("run").jsonObject.twice("steps")))!!.value!!.steps, WorkflowFixtures.run().steps)
+        // Two boxes or two decisions of one name: which was meant cannot be said, so the computer is left to ask.
+        for ((kind, key) in listOf("form" to "fields", "decision" to "choices")) {
+            val file = answer("workflow-questions-response")
+            val row = file.getValue("questions").jsonArray.map { it.jsonObject }.first { (it["answer"] as? JsonObject)?.get("kind") == words(kind) }
+            fun read(answer: JsonObject) = parseWorkflowQuestion(JsonObject(mapOf("question" to edit(row, "answer" to answer), "gone" to JsonNull)))!!.value!!.answer
+            val shape = row.getValue("answer").jsonObject
+            assertNotEquals(AnswerShape.OnTheComputer, read(shape))
+            assertEquals(AnswerShape.OnTheComputer, read(shape.twice(key)))
+        }
+    }
+
     // ---- Whose words ----
 
     @Test

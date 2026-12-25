@@ -312,6 +312,16 @@ private fun <T : Any> rows(list: JsonElement?, read: (JsonElement) -> T): Rows<T
 private fun <T : Any> JsonObject.rows(key: String, read: (JsonObject) -> T): Rows<T> =
     rows(get(key)) { read(it as? JsonObject ?: throw Unreadable()) }
 
+/**
+ * Rows that each have a name of their own, by which the phone tells them apart and presses. One
+ * whose name was there already is counted with those that cannot be read: nobody can say which
+ * of the two a press would be about.
+ */
+private fun <T> Rows<T>.named(name: (T) -> Any): Rows<T> {
+    val own = items.distinctBy(name)
+    return Rows(own, unreadable + items.size - own.size)
+}
+
 private fun sentence(value: JsonElement): String =
     (value as? JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { it.isNotBlank() } ?: throw Unreadable()
 
@@ -353,7 +363,7 @@ fun parseWorkflowList(root: JsonObject): WorkflowList? = readable {
     val overall = root.inner("overall")
     val runs = root["runs"] as? JsonObject
     WorkflowList(
-        workflows = root.rows("workflows", ::workflowRow),
+        workflows = root.rows("workflows", ::workflowRow).named { it.id },
         running = overall.count("running"),
         questions = overall.count("questions"),
         // Being stopped is never left out because its row is odd: without the name of the stop
@@ -402,7 +412,7 @@ private fun workflow(row: JsonObject) = Workflow(
             step.thing("step"), step.words("number"), step.depth(), under(step), step.words("text"), step.flag("cut") == true,
             step.rows("marks", ::mark), step.rows("notes", ::kindOfWords),
         )
-    },
+    }.named { it.step },
     notes = row.rows("notes", ::kindOfWords),
     canDo = canDo(row), canNowDoMore = row.sentences("can_now_do_more"),
     tried = readable { row.inner("tried").let { WorkflowTried(it.truth("worked"), it.wordsOrNull("problem"), it.timeOrNull("at_ms")) } },
@@ -427,7 +437,7 @@ fun parseWorkflowRuns(root: JsonObject): Found<WorkflowRuns>? = found(root, "run
                 run.thing("run"), run.words("words"), run.wordsOrNull("started"), run.timeOrNull("started_at_ms"), run.timeOrNull("ended_at_ms"),
                 run.truth("in_progress"), run.truth("waiting_its_turn"), run.count("questions"), run.truth("simulated"),
             )
-        },
+        }.named { it.run },
         next = root.thingOrNull("next"), older = root.numberField("older")?.coerceAtLeast(0) ?: 0,
         notStarted = root.rows("not_started") { NotStarted(it.count("at_ms"), it.words("why")) },
     )
@@ -461,7 +471,7 @@ fun parseWorkflowRun(root: JsonObject): Found<WorkflowRun>? = found(root, "run")
         row.thing("run"), row.thingOrNull("workflow"), quoted(row["name"]), row.truth("same_as_now"), row.truth("simulated"),
         row.words("words"), row.wordsOrNull("started"), row.timeOrNull("started_at_ms"), row.timeOrNull("ended_at_ms"),
         row.truth("in_progress"), row.truth("waiting_its_turn"), row.wordsOrNull("trouble"),
-        row.rows("steps", ::runStep), row.texts("questions").filter(::isOpaqueName),
+        row.rows("steps", ::runStep).named { it.step }, row.texts("questions").filter(::isOpaqueName),
         // What a try could not check is always shown, so a result that cannot be read costs the page.
         if (row.has("try_result")) tryResult(row.inner("try_result")) else null,
     )
@@ -476,14 +486,14 @@ private fun answerShape(value: JsonElement?): AnswerShape = readable {
     fun <T> all(rows: Rows<T>): List<T> = rows.items.takeIf { rows.unreadable == 0 && it.isNotEmpty() } ?: throw Unreadable()
     when (row.textField("kind")) {
         "yes_or_no" -> AnswerShape.YesOrNo
-        "choice" -> AnswerShape.Choice(row.rows("options") { QuestionOption(it.count("option"), quoted(it["label"])) }.also { if (it.items.isEmpty()) throw Unreadable() })
+        "choice" -> AnswerShape.Choice(row.rows("options") { QuestionOption(it.count("option"), quoted(it["label"])) }.named { it.option }.also { if (it.items.isEmpty()) throw Unreadable() })
         "form" -> AnswerShape.Form(all(row.rows("fields") { field ->
             val type = FieldType.entries.firstOrNull { it.wire == field.textField("type") } ?: throw Unreadable()
             QuestionField(field.count("field"), quoted(field["label"]), type)
-        }))
+        }.named { it.field }))
         "decision" -> AnswerShape.Decision(all(row.rows("choices") { choice ->
             DecisionChoice(choice.words("choice").takeIf { it in DECISIONS } ?: throw Unreadable(), choice.words("label"))
-        }))
+        }.named { it.choice }))
         else -> AnswerShape.OnTheComputer
     }
 } ?: AnswerShape.OnTheComputer
@@ -518,7 +528,7 @@ private fun question(row: JsonObject): WorkflowQuestion {
 fun parseWorkflowQuestion(root: JsonObject): Found<WorkflowQuestion>? = found(root, "question") { question(root.inner("question")) }
 
 fun parseWorkflowQuestions(root: JsonObject): QuestionList? = readable {
-    QuestionList(root.rows("questions", ::question), root.numberField("more")?.coerceAtLeast(0) ?: 0)
+    QuestionList(root.rows("questions", ::question).named { it.question }, root.numberField("more")?.coerceAtLeast(0) ?: 0)
 }
 
 /** The plans on one message of the `messages` read; null when it carries none, or none this version can read. */

@@ -1,6 +1,7 @@
 package ai.sovra.remote.ui
 
 import ai.sovra.remote.MainActivity
+import ai.sovra.remote.data.PressState
 import ai.sovra.remote.notify.NoticeLink
 import ai.sovra.remote.protocol.UPDATE_FOR_WORKFLOWS
 import ai.sovra.remote.protocol.WorkflowFixtures
@@ -57,6 +58,7 @@ import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.CopyOnWriteArrayList
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -366,6 +368,54 @@ class WorkflowsScreenTest {
         appears("Send this answer")
         pressBack()
         reach("Water the plants")
+        // Another one is the only one now. It opens by itself as well, and never the earlier one.
+        val next = WorkflowFixtures.questions().questions.items[1]
+        computer.put("workflow_questions", WorkflowFixtures.edit(file, "questions" to JsonArray((file["questions"] as JsonArray).drop(1).take(1)), "more" to JsonPrimitive(0)))
+        reach("See the question").performClick()
+        compose.waitUntil("the other question opens", 15_000) { host.workflows.state.value.question[next.question]?.value != null }
+        appears("Send these answers")
+        assertTrue(computer.presses.isEmpty())
+    }
+
+    /** The answer to a press can come when the person has gone elsewhere. */
+    @Test
+    fun whatStartedAfterThePersonLeftDoesNotPullThemAwayLater() {
+        val run = WorkflowFixtures.runs().runs.items.first { it.simulated }.run
+        val answer = CompletableDeferred<Unit>()
+        computer.onPress = { WorkflowsComputer.done(it, "The try has started.", run = run) }
+        host.desktop.replyDelayMs = { op -> if (op == "workflow") answer.await(); 0 }
+        open("Morning summary")
+        val id = WorkflowFixtures.list().workflows.items.first { it.name.text == "Morning summary" }.id
+        enabled("Try it")
+        reach("Try it").performClick()
+        pressed(1)
+        pressBack()
+        reach("Water the plants")
+        assertEquals(PressState.Sending, host.workflows.state.value.presses["workflow:$id"]?.state)
+        answer.complete(Unit)
+        compose.waitUntil("the answer has come", 15_000) { host.workflows.state.value.presses["workflow:$id"]?.state is PressState.Done }
+        reach("Morning summary").performClick()
+        appears("The try has started.")
+        compose.waitForIdle()
+        assertTrue(shown("Workflow"))
+        assertFalse(shown("A try"))
+        assertEquals(1, computer.presses.size)
+    }
+
+    @Test
+    fun movingATryOnIsNotCalledAnAnswer() {
+        val question = WorkflowFixtures.questions().questions.items.first { it.simulated && it.whole }.question
+        computer.onPress = { WorkflowsComputer.done(it, "It went on as if nobody had answered.") }
+        host.show(over = null, notice = NoticeLink("workflow-question:$question", null, question))
+        val moveOn = "See what happens if nobody answers"
+        appears(moveOn)
+        intoView(button(moveOn))
+        enabled(moveOn)
+        button(moveOn).performClick()
+        appears("The try goes on")
+        assertFalse(shown("Your answer was sent"))
+        assertEquals("move_on", request().textField("act"))
+        assertEquals(1, computer.presses.size)
     }
 
     /**

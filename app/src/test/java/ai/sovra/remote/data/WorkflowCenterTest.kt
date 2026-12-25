@@ -97,6 +97,18 @@ class WorkflowCenterTest {
     }
 
     @Test
+    fun theOpenQuestionsOfAnEarlierVisitAreForgottenAndReadAnewAtOnce() = runTest {
+        center.tick(client, listOf(WorkflowPlace.Questions))
+        assertEquals(6, center.state.value.questions.value!!.questions.items.size)
+        computer.change("workflow_questions") { edit(it, "questions" to JsonArray((it["questions"] as JsonArray).take(1))) }
+        center.forgetQuestions()
+        assertNull(center.state.value.questions.value)
+        center.tick(client, listOf(WorkflowPlace.Questions))
+        assertEquals(1, center.state.value.questions.value!!.questions.items.size)
+        assertEquals("all of them are asked for, not only what changed", listOf("workflow_questions" to false, "workflow_questions" to false), computer.reads)
+    }
+
+    @Test
     fun keepsWhatItHasWhenTheComputerIsBusyOrTheConnectionDrops() = runTest {
         center.tick(client, listOf(WorkflowPlace.All))
         val list = center.state.value.list.value

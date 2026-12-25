@@ -81,7 +81,8 @@ internal fun WorkflowQuestionPage(id: String, state: WorkflowsState, acts: Workf
     seen?.value?.run?.let { if (run != it) run = it }
     val seeRun: @Composable (ButtonVariant) -> Unit = { look -> run?.let { SButton("See what it does now", { onRun(it) }, Modifier.fillMaxWidth().heightIn(min = Layout.touch), variant = look) } }
     (pressed?.state as? PressState.Done)?.let { done ->
-        return Quiet(done.outcome.words, icon = SovraIcons.Check, title = "Your answer was sent") {
+        // Moving a try on is what happens without an answer, so it is not called one.
+        return Quiet(done.outcome.words, icon = SovraIcons.Check, title = if (pressed.request is WorkflowRequest.MoveOn) "The try goes on" else "Your answer was sent") {
             seeRun(ButtonVariant.Primary)
             SButton("Back to your workflows", onBackToList, Modifier.fillMaxWidth().heightIn(min = Layout.touch))
         }

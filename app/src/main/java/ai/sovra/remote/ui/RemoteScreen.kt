@@ -406,13 +406,18 @@ fun RemoteScreen(
     // The skill that turns a task into a plan, in the message box and ready for the task itself.
     val describeTask: () -> Unit = {
         store.launch {
-            if (store.state.value.skills == null) store.refreshSkillMenu(recordsOnly = true)
+            val read = store.state.value.skills != null || store.refreshSkillMenu(recordsOnly = true)
             val skill = store.state.value.skills?.firstOrNull { it.name == WORKFLOWS_SKILL || WORKFLOWS_SKILL in it.aliases }
-            if (skill == null) store.setNotice(Notice(Tone.Warning, "Sovra can’t take a task from chat right now. On your computer, open Skills and turn on “Automate a task”."))
-            else {
-                chosen = skill
-                close()
-                tab = Tab.Chat
+            when {
+                // Whoever went on to something else meanwhile stays there.
+                over != Over.Workflows -> Unit
+                skill != null -> {
+                    chosen = skill
+                    close()
+                    tab = Tab.Chat
+                }
+                !read -> store.setNotice(Notice(Tone.Warning, "Your computer did not say whether it can take a task from chat. Try again in a moment."))
+                else -> store.setNotice(Notice(Tone.Warning, "Sovra can’t take a task from chat right now. On your computer, open Skills and turn on “Automate a task”."))
             }
         }
     }

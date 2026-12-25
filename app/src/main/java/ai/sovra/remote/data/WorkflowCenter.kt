@@ -282,6 +282,16 @@ class WorkflowCenter(private val now: () -> Long = System::currentTimeMillis, pr
         else -> null
     }
 
+    /**
+     * The person is on the way to the open questions. Which ones there were at an earlier visit
+     * says nothing about who waits now, so they are read before any of them is shown.
+     */
+    fun forgetQuestions() {
+        _state.update { it.copy(questions = Seen()) }
+        readAt.remove(questions.key)
+        nudge.update { it + 1 }
+    }
+
     /** Sovra's helper is, or is no longer, filling in the steps of these. */
     fun fillingIn(workflows: Set<String>) {
         if (_state.value.fillingIn != workflows) _state.update { it.copy(fillingIn = workflows) }

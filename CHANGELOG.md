@@ -40,6 +40,7 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ### Fixed
 
+- Switching to another computer ends everything the phone was still asking the one you left.
 - Connector setup uses the same ID checks as Chat and Code after the send changes.
 - Android keeps the draft when a computer refuses a send or cannot confirm delivery. It switches to typing only when an older computer cannot read the send action, and checks for unexpected attachments again if the screen changes.
 - Watch OS network changes with `ConnectivityManager` to refresh the transport endpoint
