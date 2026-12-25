@@ -1,6 +1,8 @@
 /*
  * One open question. Sovra's own description of what a yes does, and every place it can reach,
- * stands above the buttons, and no answer can be pressed before the end of it was on screen.
+ * stands above the buttons, and nothing that lets the workflow go on can be pressed before the
+ * end of it was on screen. A no never waits for that: the answers stay on screen under the
+ * question, so refusing is one press from the moment the question is there.
  * The workflow's own question can say anything, so it is set apart as somebody else's words.
  *
  * An answer is always a press on this page: never from the notification, never by itself.
@@ -32,6 +34,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -42,8 +46,10 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -55,6 +61,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -94,47 +101,86 @@ internal fun WorkflowQuestionPage(id: String, state: WorkflowsState, acts: Workf
     var read by rememberSaveable(id, question.content) { mutableStateOf(question.about == null) }
     var shown by rememberSaveable(id) { mutableStateOf<String?>(null) }
     var changed by rememberSaveable(id) { mutableStateOf(false) }
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
-        if (question.simulated) SimulatedBanner("This is a try. Your answer counts only for the try and changes nothing.")
-        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-            val page by rememberUpdatedState(with(LocalDensity.current) { maxHeight.toPx() })
-            LaunchedEffect(question.content) {
-                // Back to the top first: how far the earlier content was read says nothing about this one.
-                if (shown != null && shown != question.content) {
-                    changed = true
-                    scroll.scrollTo(0)
+    val reply = replyTo(question)
+    val can = acts.live && pressed?.state != PressState.Sending && pressed?.state !is PressState.NoAnswer
+    val answers: @Composable (Modifier) -> Unit = { AnswerButtons(question, reply, can, read, it) { answer -> acts.press(WorkflowRequest.Answer(question.question, question.content!!, answer)) } }
+    // What came of a press stands where it can be seen without moving on in a question that is
+    // not read yet: going to the end by itself would count as having read it.
+    val noteOnTop = remember(pressed?.state) { !read }
+    val noteInView = remember { BringIntoViewRequester() }
+    LaunchedEffect(pressed?.state) { if (pressed != null) noteInView.bringIntoView() }
+    val note: @Composable () -> Unit = {
+        Box(Modifier.fillMaxWidth().bringIntoViewRequester(noteInView)) { PressNote(pressed, acts.live, onAgain = { acts.again(subject) }, onDismiss = { acts.dismiss(subject) }) }
+    }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val room = constraints.maxHeight
+        var above by remember { mutableIntStateOf(0) }
+        var below by remember { mutableIntStateOf(0) }
+        // Large words can make the explanation of a try as tall as the question. Then only
+        // Simulated stays, and the explanation scrolls with the page.
+        var tall by remember(room) { mutableStateOf(false) }
+        val answered = answering(question) == Answering.Buttons
+        // Under the question while enough of it stays in view. Otherwise they scroll with it.
+        val pinned = answered && room - above - below >= room * LEAST_IN_VIEW
+        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
+            if (question.simulated) Box(Modifier.onSizeChanged { above = it.height; if (it.height > room * MOST_ON_TOP) tall = true }) { SimulatedBanner(TRY_MEANS.takeIf { !tall }) }
+            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                val page by rememberUpdatedState(with(LocalDensity.current) { maxHeight.toPx() })
+                LaunchedEffect(question.content) {
+                    // Back to the top first: how far the earlier content was read says nothing about this one.
+                    if (shown != null && shown != question.content) {
+                        changed = true
+                        scroll.scrollTo(0)
+                    }
+                    shown = question.content
+                    snapshotFlow { scroll.value + page + 1 >= aboutEnd }.collect { if (it) read = true }
                 }
-                shown = question.content
-                snapshotFlow { scroll.value + page >= aboutEnd }.collect { if (it) read = true }
+                Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(bottom = Space.large), verticalArrangement = Arrangement.spacedBy(Space.small)) {
+                    if (question.simulated && tall) SText(TRY_MEANS, Modifier.padding(horizontal = Space.compact), style = Type.caption)
+                    seen.problem?.let { NoticeBanner(Tone.Warning, it) }
+                    if (changed) NoticeBanner(Tone.Warning, "This question changed. Read it again before you answer.") { changed = false }
+                    if (pressed != null && noteOnTop) note()
+                    WhoAsks(question, state)
+                    question.about?.let { about ->
+                        // The last line of it counts, not the edge of the card below that line:
+                        // TalkBack brings no more than the line into view.
+                        val edge = with(LocalDensity.current) { Space.medium.toPx() }
+                        Part(
+                            aboutHeading(question),
+                            Modifier.onGloballyPositioned { aboutEnd = it.positionInParent().y + it.size.height - edge },
+                        ) { WhatItDoes(about) }
+                    }
+                    WhenItEnds(question)
+                    when (answering(question)) {
+                        Answering.SomeoneElse -> SText(question.whoMayAnswer, style = Type.label)
+                        Answering.OnTheComputer, Answering.ReadItAll -> SText(ANSWER_ON_COMPUTER, style = Type.label)
+                        Answering.Buttons -> {
+                            reply.boxes(can)
+                            if (pressed != null && !noteOnTop) note()
+                            if (!pinned) answers(Modifier.onSizeChanged { below = it.height })
+                            if (question.simulated) ActButton(
+                                "See what happens if nobody answers", { acts.press(WorkflowRequest.MoveOn(question.question, question.content!!)) }, ButtonVariant.Ghost, enabled = can && read,
+                                reasons = listOf(if (read) "Goes on now as if the time had run out." else "$READ_FIRST."),
+                            )
+                        }
+                    }
+                }
             }
-            Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(bottom = Space.large), verticalArrangement = Arrangement.spacedBy(Space.small)) {
-                seen.problem?.let { NoticeBanner(Tone.Warning, it) }
-                if (changed) NoticeBanner(Tone.Warning, "This question changed. Read it again before you answer.") { changed = false }
-                WhoAsks(question, state)
-                question.about?.let { about ->
-                    Part(
-                        aboutHeading(question),
-                        Modifier.onGloballyPositioned { aboutEnd = it.positionInParent().y + it.size.height },
-                    ) { WhatItDoes(about) }
-                }
-                WhenItEnds(question)
-                when (answering(question)) {
-                    Answering.SomeoneElse -> SText(question.whoMayAnswer, style = Type.label)
-                    Answering.OnTheComputer, Answering.ReadItAll -> SText(ANSWER_ON_COMPUTER, style = Type.label)
-                    Answering.Buttons -> Answers(
-                        question, enabled = acts.live && read && pressed?.state != PressState.Sending && pressed?.state !is PressState.NoAnswer,
-                        note = {
-                            PressNote(pressed, acts.live, onAgain = { acts.again(subject) }, onDismiss = { acts.dismiss(subject) })
-                            if (!read) SText("Read what it does first. Scroll down to the end.", style = Type.caption, tone = TextTone.Secondary)
-                        },
-                        send = { acts.press(WorkflowRequest.Answer(question.question, question.content!!, it)) },
-                        moveOn = { acts.press(WorkflowRequest.MoveOn(question.question, question.content!!)) },
-                    )
-                }
-            }
+            if (pinned) answers(Modifier.onSizeChanged { below = it.height })
         }
     }
 }
+
+/** How much of the page the question keeps for itself while the answers stay under it. */
+private const val LEAST_IN_VIEW = 0.3f
+
+/** How much of the page the heading of a try takes at most. */
+private const val MOST_ON_TOP = 0.2f
+
+private const val TRY_MEANS = "This is a try. Your answer counts only for the try and changes nothing."
+
+/** Beside a button that lets the workflow go on, until all of what it does was on screen. */
+internal const val READ_FIRST = "Read to the end first"
 
 /** Which workflow and step, then its own question, or what went wrong in Sovra's words. */
 @Composable
@@ -174,45 +220,43 @@ private fun WhenItEnds(question: WorkflowQuestion) {
     }
 }
 
+/** What the person has put together so far. [missing] says what is still needed before it can be sent. */
+private class Reply(val label: String, val answer: QuestionAnswer?, val missing: String?, val boxes: @Composable (enabled: Boolean) -> Unit = {})
+
+/** Kept by the question and what it says, so what was picked or typed stays while the answers move, through a refusal, a turn of the phone and Android putting the app away. */
 @Composable
-private fun Answers(question: WorkflowQuestion, enabled: Boolean, note: @Composable () -> Unit, send: (QuestionAnswer) -> Unit, moveOn: () -> Unit) {
-    val whyNot = "Not available right now"
-    val no: @Composable (Modifier) -> Unit = { SButton("No", { send(QuestionAnswer.No) }, it, enabled = enabled, whyNot = whyNot, hint = "Say no and end the run") }
-    when (val shape = question.answer) {
-        AnswerShape.YesOrNo -> {
-            note()
-            // The same size and the same look: neither answer is put forward.
-            SameSize({ SButton("Yes", { send(QuestionAnswer.Yes) }, it, enabled = enabled, whyNot = whyNot, hint = "Say yes") }, no)
-        }
-        is AnswerShape.Choice -> {
-            var picked by rememberSaveable(question.question, question.content) { mutableStateOf<Long?>(null) }
+private fun replyTo(question: WorkflowQuestion): Reply = when (val shape = question.answer) {
+    is AnswerShape.Choice -> {
+        var picked by rememberSaveable(question.question, question.content) { mutableStateOf<Long?>(null) }
+        Reply("Send this answer", picked?.let { QuestionAnswer.Choice(it) }, "Pick one first, or say No.".takeIf { picked == null }) { enabled ->
             Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
                 shape.options.items.forEach { option -> Option(option.label, picked == option.option, enabled) { picked = option.option } }
                 MoreOnComputer(shape.options.unreadable)
             }
-            note()
-            if (picked == null) SText("Pick one first, or say No.", style = Type.caption, tone = TextTone.Secondary)
-            SameSize({ SButton("Send this answer", { picked?.let { send(QuestionAnswer.Choice(it)) } }, it, enabled = enabled && picked != null, whyNot = "Pick one first") }, no)
         }
-        is AnswerShape.Form -> {
-            // Kept by the box's number, so what was typed stays through a refusal, a turn of the
-            // phone and Android putting the app away.
-            val values = shape.fields.map { field -> formBox(question.question, field, enabled) }
-            note()
-            val problem = formProblem(values)
-            problem?.let { SText(it, style = Type.caption, tone = TextTone.Secondary) }
-            SameSize({ SButton("Send these answers", { send(QuestionAnswer.Form(values.filterNotNull())) }, it, enabled = enabled && problem == null, whyNot = problem ?: whyNot) }, no)
-        }
-        is AnswerShape.Decision -> {
-            note()
-            shape.choices.forEach { choice ->
-                SButton(choice.label, { send(QuestionAnswer.Decision(choice.choice)) }, Modifier.fillMaxWidth().heightIn(min = Layout.touch), enabled = enabled, whyNot = whyNot)
-            }
-        }
-        AnswerShape.OnTheComputer, null -> SText(ANSWER_ON_COMPUTER, style = Type.label)
     }
-    if (question.simulated) ActButton(
-        "See what happens if nobody answers", moveOn, ButtonVariant.Ghost, enabled = enabled, reasons = listOf("Goes on now as if the time had run out."),
+    is AnswerShape.Form -> {
+        val boxes = shape.fields.map { FormBox(it, rememberSaveable(question.question, it.field, it.type.wire) { mutableStateOf("") }, rememberSaveable(question.question, it.field, it.type.wire) { mutableStateOf(null) }) }
+        val values = boxes.map { it.value }
+        val problem = formProblem(values)
+        Reply("Send these answers", QuestionAnswer.Form(values.filterNotNull()).takeIf { problem == null }, problem) { enabled -> boxes.forEach { FormBoxView(it, enabled) } }
+    }
+    else -> Reply("Yes", QuestionAnswer.Yes, null)
+}
+
+/** The answers themselves. Only a no can be pressed before [read]. */
+@Composable
+private fun AnswerButtons(question: WorkflowQuestion, reply: Reply, can: Boolean, read: Boolean, modifier: Modifier, send: (QuestionAnswer) -> Unit) = Column(modifier, verticalArrangement = Arrangement.spacedBy(Space.small)) {
+    val shape = question.answer
+    val waits = if (!read) "$READ_FIRST." else reply.missing
+    waits?.let { SText(it, style = Type.caption, tone = TextTone.Secondary) }
+    val whyNot = if (can) waits?.removeSuffix(".") else "Not available right now"
+    if (shape is AnswerShape.Decision) shape.choices.forEach { choice ->
+        SButton(choice.label, { send(QuestionAnswer.Decision(choice.choice)) }, Modifier.fillMaxWidth().heightIn(min = Layout.touch), enabled = can && (read || choice.stops), whyNot = whyNot)
+    } else SameSize(
+        // The same size and the same look: neither answer is put forward.
+        { SButton(reply.label, { reply.answer?.let(send) }, it, enabled = can && waits == null, whyNot = whyNot, hint = if (shape == AnswerShape.YesOrNo) "Say yes" else null) },
+        { SButton("No", { send(QuestionAnswer.No) }, it, enabled = can, whyNot = whyNot, hint = "Say no and end the run") },
     )
 }
 
@@ -231,28 +275,29 @@ private fun Option(label: Quoted, picked: Boolean, enabled: Boolean, onPick: () 
 }
 
 /** One box of a form, and what is in it now; null while it is empty. */
+private class FormBox(val asks: QuestionField, text: MutableState<String>, yes: MutableState<Boolean?>) {
+    var text by text
+    var yes by yes
+    val value: FieldValue? get() = formValues(listOf(asks), mapOf(asks.field to text), yes?.let { mapOf(asks.field to it) } ?: emptyMap()).single()
+}
+
 @Composable
-private fun formBox(question: String, field: QuestionField, enabled: Boolean): FieldValue? {
-    var text by rememberSaveable(question, field.field, field.type.wire) { mutableStateOf("") }
-    var yes by rememberSaveable(question, field.field, field.type.wire) { mutableStateOf<Boolean?>(null) }
-    val value = formValues(listOf(field), mapOf(field.field to text), yes?.let { mapOf(field.field to it) } ?: emptyMap()).single()
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.compact)) {
-        QuotedWords(field.label, "The workflow asks for", style = Type.label)
-        if (field.type == FieldType.YesNo) {
-            Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(Space.small)) {
-                Pick("Yes", yes == true, enabled, Modifier.weight(1f)) { yes = true }
-                Pick("No", yes == false, enabled, Modifier.weight(1f)) { yes = false }
-            }
-        } else {
-            val number = field.type == FieldType.Number
-            val problem = value?.let(::fieldProblem)
-            TypeHere(
-                text, { text = it }, "${field.label.text}. ${if (number) "A number" else "Text"}", enabled,
-                hint = if (number) "For example 12.50" else "Write here", keyboard = if (number) KeyboardType.Decimal else KeyboardType.Text, problem = problem, lines = if (number) 1 else 6,
-            )
+private fun FormBoxView(box: FormBox, enabled: Boolean) = Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.compact)) {
+    val field = box.asks
+    QuotedWords(field.label, "The workflow asks for", style = Type.label)
+    if (field.type == FieldType.YesNo) {
+        Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(Space.small)) {
+            Pick("Yes", box.yes == true, enabled, Modifier.weight(1f)) { box.yes = true }
+            Pick("No", box.yes == false, enabled, Modifier.weight(1f)) { box.yes = false }
         }
+    } else {
+        val number = field.type == FieldType.Number
+        TypeHere(
+            box.text, { box.text = it }, "${field.label.text}. ${if (number) "A number" else "Text"}", enabled,
+            hint = if (number) "For example 12.50" else "Write here", keyboard = if (number) KeyboardType.Decimal else KeyboardType.Text,
+            problem = box.value?.let(::fieldProblem), lines = if (number) 1 else 6,
+        )
     }
-    return value
 }
 
 @Composable

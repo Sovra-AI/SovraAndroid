@@ -11,6 +11,7 @@ import ai.sovra.remote.data.WorkflowsState
 import ai.sovra.remote.protocol.KindOfWords
 import ai.sovra.remote.protocol.Rows
 import ai.sovra.remote.protocol.Workflow
+import ai.sovra.remote.protocol.WorkflowInUse
 import ai.sovra.remote.protocol.WorkflowRequest
 import ai.sovra.remote.protocol.WorkflowRunRow
 import ai.sovra.remote.protocol.WorkflowStep
@@ -48,6 +49,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -138,7 +140,8 @@ internal fun WorkflowPage(
                 }
             }
         }
-        item("steps") { ListHeading("What it does, step by step") }
+        val runsNow = otherVersion(workflow)
+        item("steps") { ListHeading(if (workflow.on && workflow.changesNotInUse) "With the changes, step by step" else "What it does, step by step") }
         item("when") { StepSurface(0, null, null) { SText(workflow.start.text); if (workflow.start.cut) Cut() } }
         itemsIndexed(workflow.steps.items, key = { _, step -> "s:${step.step}" }) { at, step ->
             StepSurface(step.depth, headings[at], onClick = { stepOpen = step.step }) {
@@ -151,8 +154,9 @@ internal fun WorkflowPage(
             Column(verticalArrangement = Arrangement.spacedBy(Space.small)) {
                 MoreOnComputer(workflow.steps.unreadable)
                 if (!workflow.notes.isEmpty) Part("About the whole workflow") { Notes(workflow.notes) }
+                runsNow?.let { RunsNow(it, workflow.on) }
                 Part("What this can do") { CanDo(workflow.canDo) }
-                if (!workflow.canNowDoMore.isEmpty) Part("What it can do now that it could not before") { Sentences(workflow.canNowDoMore) }
+                WhatIsNew(workflow)
                 ListRow("Runs and tries", "What it did, and when", icon = SovraIcons.Chats, onClick = onRuns)
             }
         }
@@ -246,6 +250,28 @@ private fun Buttons(workflow: Workflow, live: Boolean, tryIt: () -> Unit, run: (
     if (workflow.on) ActButton("Turn off", turnOff, enabled = live)
 }
 
+/** What it can do that the version in use could not, or that nobody can say. */
+@Composable
+private fun WhatIsNew(workflow: Workflow) {
+    val known = workflow.inUse?.notRead == null
+    if (known && workflow.canNowDoMore.isEmpty) return
+    Part("What it can do now that it could not before") { if (known) Sentences(workflow.canNowDoMore) else SText(CANNOT_TELL_WHAT_IS_NEW) }
+}
+
+/** How the version in use reads, to compare with the steps above it. Only words: nothing in it can be pressed. */
+@Composable
+private fun RunsNow(version: WorkflowInUse, on: Boolean) = Part(if (on) "What runs now" else "The version last turned on", Modifier.testTag("what-runs-now")) {
+    version.notRead?.let { SText(it) }
+    version.lines?.let { lines ->
+        lines.items.forEach { line ->
+            Column(Modifier.padding(start = 12.dp * line.depth.coerceAtMost(DEEPEST)).semantics(mergeDescendants = true) {}) {
+                line.number?.let { StepSentence(it, line.text, line.cut) } ?: run { SText(line.text); if (line.cut) Cut() }
+            }
+        }
+        MoreOnComputer(lines.unreadable)
+    }
+}
+
 /** Everything it can do, whole, above the button that turns it on. */
 @Composable
 private fun TurnOnQuestion(workflow: Workflow, words: String?, live: Boolean, onYes: () -> Unit, onNo: () -> Unit) {
@@ -255,7 +281,7 @@ private fun TurnOnQuestion(workflow: Workflow, words: String?, live: Boolean, on
         WorkflowName(workflow.name)
         words?.let { SText(it) }
         Part("What this can do") { CanDo(workflow.canDo) }
-        if (!workflow.canNowDoMore.isEmpty) Part("What it can do now that it could not before") { Sentences(workflow.canNowDoMore) }
+        WhatIsNew(workflow)
         SButton("Turn on", onYes, Modifier.fillMaxWidth().heightIn(min = Layout.touch), variant = ButtonVariant.Primary, enabled = live && turnOnButton(workflow).can)
         SButton("Not now", onNo, Modifier.fillMaxWidth().heightIn(min = Layout.touch))
     }

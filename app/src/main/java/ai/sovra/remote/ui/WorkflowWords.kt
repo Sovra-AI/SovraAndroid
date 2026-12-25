@@ -20,6 +20,7 @@ import ai.sovra.remote.protocol.Quoted
 import ai.sovra.remote.protocol.Rows
 import ai.sovra.remote.protocol.StepUnder
 import ai.sovra.remote.protocol.Workflow
+import ai.sovra.remote.protocol.WorkflowInUse
 import ai.sovra.remote.protocol.WorkflowCanDo
 import ai.sovra.remote.protocol.WorkflowPlan
 import ai.sovra.remote.protocol.WorkflowQuestion
@@ -128,6 +129,13 @@ fun turnOnButton(workflow: Workflow) = shown(workflow, button(workflow.turnOn)).
 
 private fun shown(workflow: Workflow, button: WorkflowButton) =
     if (button.can && (workflow.canDo?.whole != true || workflow.canNowDoMore.unreadable > 0)) WorkflowButton(false, listOf(CANNOT_SHOW)) else button
+
+/** The version in use, when there is something to say of it beside the one that is shown. */
+fun otherVersion(workflow: Workflow): WorkflowInUse? =
+    workflow.inUse?.takeIf { it.notRead != null || (workflow.on && workflow.changesNotInUse && it.lines != null) }
+
+/** In place of what is new, when nobody can say. Never left out: that would read as "nothing more". */
+const val CANNOT_TELL_WHAT_IS_NEW = "Sovra cannot tell. Read all of what this can do before you turn it on."
 
 /** What a refusal leads to, beside its reason. */
 enum class AfterRefusal { Nothing, OnTheComputer, TryIt, TurnOn, Ask, LetRunAgain, BackToTheList }

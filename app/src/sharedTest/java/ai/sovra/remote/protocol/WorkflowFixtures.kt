@@ -104,10 +104,44 @@ class WorkflowsComputer(private val desktop: FakeDesktop, private val nowMs: Lon
 
     private fun named(answer: JsonObject, run: JsonElement) = put("workflow_run", WorkflowFixtures.edit(answer, "run" to WorkflowFixtures.edit(answer["run"]!!.jsonObject, "run" to run)))
 
-    /** One of the two workflow files as the workflow a row of the list is about. */
+    /** Turning this workflow on has a question first, in the words of the example that has one. */
+    fun asksBeforeTurningOn(id: String) = editWorkflow(id, "turn_on" to WorkflowFixtures.answer("workflow-turn-on-response")["workflow"]!!.jsonObject["turn_on"]!!)
+
+    /** The version last turned on can no longer be read, which the computer says in these words. */
+    fun cannotReadTheVersionInUse(id: String) {
+        val used = held["workflow:$id"]!!["workflow"]!!.jsonObject["in_use"]!!.jsonObject
+        editWorkflow(
+            id, "in_use" to WorkflowFixtures.edit(used, "lines" to JsonNull, "not_read" to JsonPrimitive(NOT_READ)), "can_now_do_more" to JsonArray(emptyList()),
+            "turn_on" to JsonObject(mapOf("can" to JsonPrimitive(true), "reasons" to JsonArray(emptyList()), "ask" to JsonPrimitive(ASK_NOT_KNOWN))),
+        )
+    }
+
+    /** What this question is about names so many places that no phone shows them all at once. */
+    fun describesAtLength(question: String, places: Int = 30) = editQuestion(question) { row ->
+        val about = row["about"] as? JsonObject ?: WorkflowFixtures.answer("workflow-question-response")["question"]!!.jsonObject["about"]!!.jsonObject
+        arrayOf("about" to WorkflowFixtures.edit(about, "places" to JsonArray((1..places).map { JsonPrimitive("Folder $it to move from: it can change things in \"/home/sam/Invoices/$it\".") })))
+    }
+
+    /** A step that cannot tell whether it happened also offers to go on as if it did. */
+    fun offersToCarryOn(question: String) = editQuestion(question) { row ->
+        val shape = row["answer"]!!.jsonObject
+        val carryOn = json.parseToJsonElement("{\"choice\":\"carry_on\",\"label\":\"$CARRY_ON\"}")
+        arrayOf("answer" to WorkflowFixtures.edit(shape, "choices" to JsonArray((shape["choices"] as JsonArray).toMutableList().apply { add(1, carryOn) })))
+    }
+
+    private fun editQuestion(id: String, changes: (JsonObject) -> Array<Pair<String, JsonElement?>>) = change("workflow_question", id) {
+        val row = it["question"]!!.jsonObject
+        WorkflowFixtures.edit(it, "question" to WorkflowFixtures.edit(row, *changes(row)))
+    }
+
+    private fun editWorkflow(id: String, vararg changes: Pair<String, JsonElement?>) =
+        change("workflow", id) { WorkflowFixtures.edit(it, "workflow" to WorkflowFixtures.edit(it["workflow"]!!.jsonObject, *changes)) }
+
+    /** One of the workflow files as the workflow a row of the list is about. */
     private fun workflowOf(row: JsonObject, question: JsonElement): JsonObject {
         val unfinished = (row["next"] as? JsonObject)?.get("kind") == JsonPrimitive("finish")
-        val answer = WorkflowFixtures.answer(if (unfinished) "workflow-response" else "workflow-turn-on-response")
+        val changed = row["on"] == JsonPrimitive(true) && row["changes_not_in_use"] == JsonPrimitive(true)
+        val answer = WorkflowFixtures.answer(if (unfinished) "workflow-response" else if (changed) "workflow-changed-response" else "workflow-turn-on-response")
         val inUse = row["on"] == JsonPrimitive(true) && row["next"] == JsonNull
         val changes = listOfNotNull(
             "id" to row["id"], "name" to row["name"], "on" to row["on"], "changes_not_in_use" to row["changes_not_in_use"], "suggestions" to row["suggestions"],
@@ -183,6 +217,11 @@ class WorkflowsComputer(private val desktop: FakeDesktop, private val nowMs: Lon
     companion object {
         /** The name given to the run that has one step in every state. */
         const val EVERY_STATE = "run-every-state"
+
+        /** The computer's own sentences for a version it cannot read, which no example holds. */
+        const val NOT_READ = "The version of this workflow that was turned on cannot be read, so Sovra will not run it. Turn it on again."
+        const val CARRY_ON = "It did happen: carry on"
+        const val ASK_NOT_KNOWN = "Sovra cannot read the version last turned on, so it cannot say what is new here. Read all of what this can do before you turn it on."
 
         /** About when the times in the files are from. */
         private const val WRITTEN_MS = 1_765_350_010_000L

@@ -165,6 +165,34 @@ class WorkflowsTest {
     }
 
     @Test
+    fun readsHowTheVersionInUseReadsWhenItIsAnotherOne() {
+        val file = answer("workflow-changed-response")
+        val row = file.getValue("workflow").jsonObject
+        val used = row.getValue("in_use").jsonObject
+        val written = used.getValue("lines").jsonArray.map { it.jsonObject }
+        val workflow = WorkflowFixtures.workflow("workflow-changed-response")
+        assertTrue(workflow.on && workflow.changesNotInUse)
+        val inUse = checkNotNull(workflow.inUse)
+        assertNotEquals("it is another version", workflow.hash, inUse.hash)
+        assertNull(inUse.notRead)
+        val lines = checkNotNull(inUse.lines)
+        assertEquals(0, lines.unreadable)
+        assertEquals(written.map { it.textField("text") }, lines.items.map { it.text })
+        assertEquals(written.map { it.textField("number") }, lines.items.map { it.number })
+        assertTrue("a line that is no step", lines.items.any { it.number == null } && lines.items.any { it.depth > 0 })
+
+        fun read(vararg changes: Pair<String, JsonElement?>) = parseWorkflow(edit(file, "workflow" to edit(row, "in_use" to edit(used, *changes))))!!.value!!.inUse!!
+        assertNull("the one that is shown", read("lines" to JsonNull).lines)
+        assertNull(read("lines" to null, "not_read" to null).lines)
+        assertEquals("It cannot be read.", read("lines" to JsonNull, "not_read" to words("It cannot be read.")).notRead)
+        // What this version cannot read is counted or said, and never passed over.
+        assertEquals(1, read("lines" to JsonArray(written + ODD)).lines!!.unreadable)
+        assertEquals(1, read("lines" to words("Do it")).lines!!.unreadable)
+        assertNotNull(read("not_read" to quote("Nothing more.")).notRead)
+        assertFalse(read("not_read" to quote("Nothing more.")).notRead == "Nothing more.")
+    }
+
+    @Test
     fun saysWhyAWorkflowIsGoneAndKnowsAnUnchangedAnswer() {
         val gone = checkNotNull(parseWorkflow(answer("workflow-gone-response")))
         assertNull(gone.value)

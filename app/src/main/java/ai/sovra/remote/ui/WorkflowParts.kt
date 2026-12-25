@@ -176,9 +176,9 @@ internal fun CanDo(can: WorkflowCanDo?) {
     }
 }
 
-/** Always in view above a try and everything of it. */
+/** Always in view above a try and everything of it. [means] is null where the page says it by itself. */
 @Composable
-internal fun SimulatedBanner(means: String = SIMULATED_MEANS) {
+internal fun SimulatedBanner(means: String? = SIMULATED_MEANS) {
     val p = LocalPalette.current
     val shape = RoundedCornerShape(Radius.button)
     Row(
@@ -189,7 +189,7 @@ internal fun SimulatedBanner(means: String = SIMULATED_MEANS) {
         FirstLineIcon(SovraIcons.Eye, p.link, 18, Type.label)
         Column(Modifier.weight(1f)) {
             SText(SIMULATED, style = Type.label, tone = TextTone.Link)
-            SText(means, style = Type.caption)
+            means?.let { SText(it, style = Type.caption) }
         }
     }
 }

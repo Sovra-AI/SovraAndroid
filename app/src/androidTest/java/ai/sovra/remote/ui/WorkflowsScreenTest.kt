@@ -5,6 +5,8 @@ import ai.sovra.remote.notify.NoticeLink
 import ai.sovra.remote.protocol.UPDATE_FOR_WORKFLOWS
 import ai.sovra.remote.protocol.WorkflowFixtures
 import ai.sovra.remote.protocol.WorkflowsComputer
+import ai.sovra.remote.protocol.WorkflowsComputer.Companion.ASK_NOT_KNOWN
+import ai.sovra.remote.protocol.WorkflowsComputer.Companion.NOT_READ
 import ai.sovra.remote.protocol.textField
 import android.view.KeyEvent
 import androidx.compose.runtime.Composable
@@ -24,23 +26,28 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
@@ -188,10 +195,10 @@ class WorkflowsScreenTest {
         appears("If you say yes")
         val yes = compose.onNode(hasText("Yes") and hasClickAction())
         yes.assertIsNotEnabled()
-        assertTrue(shown("Read what it does first. Scroll down to the end."))
+        assertTrue(shown("$READ_FIRST."))
         for (line in listOf(question.about!!.text) + question.about.places) compose.onNodeWithText(line).performScrollTo().assertIsDisplayed()
-        yes.performScrollTo()
         enabled("Yes")
+        intoView(yes)
         val (first, second) = listOf(yes, compose.onNode(hasText("No") and hasClickAction())).map { it.fetchSemanticsNode().size }
         // An odd width leaves one of them a pixel more.
         assertTrue("neither answer is put forward: $first and $second", first.height == second.height && kotlin.math.abs(first.width - second.width) <= 1)
@@ -201,6 +208,129 @@ class WorkflowsScreenTest {
         assertEquals(1, computer.presses.size)
         assertEquals(question.content, request().textField("content"))
         assertEquals("yes", request()["answer"]!!.jsonObject.textField("kind"))
+    }
+
+    /** A button is under the question, or at its end where little of it would stay in view. */
+    private fun intoView(node: SemanticsNodeInteraction) {
+        runCatching { node.performScrollTo() }
+    }
+
+    private fun button(label: String) = compose.onNode(hasText(label) and hasClickAction())
+
+    private fun press(label: String) {
+        intoView(button(label))
+        button(label).performClick()
+    }
+
+    /** One question as a notification opens it, so long and so large that it does not fit on the screen. */
+    private fun openLong(question: String) {
+        computer.describesAtLength(question)
+        host.show(over = null, notice = NoticeLink("workflow-question:$question", null, question)) { AsWideAs(320, 2f, it) }
+        compose.waitUntil("the question is there", 15_000) { host.workflows.state.value.question[question]?.value != null }
+        appears("$READ_FIRST.")
+    }
+
+    private fun waitsForReading(label: String) =
+        button(label).assertIsNotEnabled().assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, READ_FIRST))
+
+    /**
+     * What only ends the run goes at once, from the top of a question that nobody has read yet;
+     * what lets the workflow go on waits for the end of it and says so. Pressed as TalkBack presses.
+     */
+    private fun refusingNeverWaits(question: String, refuse: String, agree: List<String>, sent: JsonObject) {
+        openLong(question)
+        enabled(refuse)
+        agree.forEach(::waitsForReading)
+        button(refuse).performSemanticsAction(SemanticsActions.OnClick)
+        appears("Your answer was sent")
+        assertEquals(1, computer.presses.size)
+        assertEquals(sent, request()["answer"])
+    }
+
+    /** Reads to the end, and nothing that was waiting for it waits any more. */
+    private fun readToTheEnd(agree: List<String>) {
+        agree.forEach(::waitsForReading)
+        compose.onNodeWithText("Folder 30 to move from", substring = true).performScrollTo()
+        // At this size the last place alone can be taller than what is left of the screen.
+        compose.onNode(hasScrollAction() and SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange)).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 10_000f) }
+        agree.forEach(::enabled)
+        assertFalse(shown("$READ_FIRST."))
+    }
+
+    private fun kind(name: String) = JsonObject(mapOf("kind" to JsonPrimitive(name)))
+    private fun questionAt(at: Int) = WorkflowFixtures.questions().questions.items[at].question
+
+    @Test
+    fun noToAQuestionNeverWaitsForReading() = refusingNeverWaits(WorkflowFixtures.question().question, "No", listOf("Yes"), kind("no"))
+
+    @Test
+    fun noInPlaceOfAChoiceNeverWaitsForReading() = refusingNeverWaits(questionAt(0), "No", listOf("Send this answer"), kind("no"))
+
+    @Test
+    fun noInPlaceOfAFormNeverWaitsForReading() {
+        val question = questionAt(1)
+        openLong(question)
+        // A form has a Yes and a No of its own to pick, so its answer is the last of them.
+        waitsForReading("Send these answers")
+        compose.waitUntil(15_000) { runCatching { compose.onAllNodes(hasText("No") and hasClickAction()).onLast().assertIsEnabled() }.isSuccess }
+        compose.onAllNodes(hasText("No") and hasClickAction()).onLast().performSemanticsAction(SemanticsActions.OnClick)
+        appears("Your answer was sent")
+        assertEquals(listOf<Any?>(kind("no")), computer.presses.map { it["request"]!!.jsonObject["answer"] })
+    }
+
+    @Test
+    fun aDecisionThatOnlyEndsTheRunNeverWaitsForReading() {
+        computer.offersToCarryOn(questionAt(5))
+        refusingNeverWaits(questionAt(5), "Leave it", listOf("Try again from here", WorkflowsComputer.CARRY_ON), JsonObject(mapOf("kind" to JsonPrimitive("decision"), "choice" to JsonPrimitive("leave_it"))))
+    }
+
+    @Test
+    fun whatLetsTheWorkflowGoOnWaitsForTheEndOfTheDescription() {
+        // Picked before it was read: only sending it waits.
+        openLong(questionAt(0))
+        button("Paid").performSemanticsAction(SemanticsActions.OnClick)
+        readToTheEnd(listOf("Send this answer"))
+        button("Send this answer").performSemanticsAction(SemanticsActions.OnClick)
+        appears("Your answer was sent")
+        assertEquals("choice", request()["answer"]!!.jsonObject.textField("kind"))
+    }
+
+    @Test
+    fun aDecisionThatGoesOnWaitsForTheEndOfTheDescription() {
+        computer.offersToCarryOn(questionAt(5))
+        openLong(questionAt(5))
+        readToTheEnd(listOf("Try again from here", WorkflowsComputer.CARRY_ON))
+        button(WorkflowsComputer.CARRY_ON).performSemanticsAction(SemanticsActions.OnClick)
+        pressed(1)
+        assertEquals("carry_on", request()["answer"]!!.jsonObject.textField("choice"))
+    }
+
+    /** Seeing why a no was turned away is not reading what a yes does. */
+    @Test
+    fun aRefusedNoIsSeenWithoutMovingOnInTheQuestion() {
+        computer.onPress = { WorkflowsComputer.refused(it, "not_now", "Sovra is busy with something else.") }
+        openLong(WorkflowFixtures.question().question)
+        enabled("No")
+        button("No").performSemanticsAction(SemanticsActions.OnClick)
+        appears("Sovra is busy with something else.")
+        compose.onNodeWithText("Sovra is busy with something else.").assertIsDisplayed()
+        waitsForReading("Yes")
+        enabled("No")
+        assertEquals(1, computer.presses.size)
+    }
+
+    /** On a phone at its usual text size the answers stay under a long question, a finger away. */
+    @Test
+    fun theAnswersStayUnderALongQuestion() {
+        val question = WorkflowFixtures.question().question
+        computer.describesAtLength(question)
+        host.show(over = null, notice = NoticeLink("workflow-question:$question", null, question)) { AsWideAs(360, content = it) }
+        appears("If you say yes")
+        enabled("No")
+        button("Yes").assertIsDisplayed().assertIsNotEnabled()
+        button("No").assertIsDisplayed().performClick()
+        appears("Your answer was sent")
+        assertEquals(kind("no"), request()["answer"])
     }
 
     @Test
@@ -244,11 +374,10 @@ class WorkflowsScreenTest {
         appears("See your workflows")
         compose.onNodeWithText("See your workflows").performScrollTo().performClick()
         openQuestion(0)
-        val send = compose.onNode(hasText("Send this answer") and hasClickAction())
-        send.performScrollTo().assertIsNotEnabled()
+        button("Send this answer").assertIsDisplayed().assertIsNotEnabled()
         compose.onNode(hasText("Paid") and hasClickAction()).performScrollTo().performClick()
         enabled("Send this answer")
-        send.performScrollTo().performClick()
+        button("Send this answer").performClick()
         pressed(1)
         assertEquals(JsonObject(mapOf("kind" to JsonPrimitive("choice"), "option" to JsonPrimitive(1))), request()["answer"])
     }
@@ -262,11 +391,11 @@ class WorkflowsScreenTest {
         compose.onNodeWithContentDescription("Total. A number").performScrollTo().performTextInput("0")
         compose.onAllNodesWithText("Yes")[0].performScrollTo().performClick()
         enabled("Send these answers")
-        compose.onNodeWithText("Send these answers").performScrollTo().performClick()
+        press("Send these answers")
         appears("The total has to be more than nothing.")
         compose.onNodeWithText("INV-204").performScrollTo().assertIsDisplayed()
         enabled("Send these answers")
-        compose.onNodeWithText("Send these answers").performScrollTo().performClick()
+        press("Send these answers")
         pressed(2)
         assertNotEquals(computer.presses[0].textField("press"), computer.presses[1].textField("press"))
     }
@@ -277,9 +406,9 @@ class WorkflowsScreenTest {
         openQuestion(5)
         appears("What this step does")
         assertFalse(shown("Yes") || shown("If you say yes"))
-        compose.onNodeWithText("Leave it").performScrollTo().assertIsDisplayed()
+        button("Leave it").assertIsDisplayed()
         enabled("Try again from here")
-        compose.onNodeWithText("Try again from here").performScrollTo().performClick()
+        press("Try again from here")
         pressed(1)
         assertEquals("try_again", request()["answer"]!!.jsonObject.textField("choice"))
     }
@@ -309,6 +438,7 @@ class WorkflowsScreenTest {
 
     @Test
     fun turningOnShowsEverythingItCanDoBeforeItIsConfirmed() {
+        computer.asksBeforeTurningOn("c")
         open("Water the plants")
         enabled("Turn on")
         reach("Turn on").performClick()
@@ -322,6 +452,46 @@ class WorkflowsScreenTest {
         compose.onNode(hasText("Turn on") and hasClickAction()).performScrollTo().performClick()
         pressed(1)
         assertEquals(JsonPrimitive(true), request()["confirmed"])
+    }
+
+    @Test
+    fun aChangedWorkflowShowsWhatRunsNowBesideItsNewSteps() {
+        open("Water the plants")
+        val changed = WorkflowFixtures.workflow("workflow-changed-response")
+        reach("Changes not in use yet")
+        reach(changed.steps.items.first { it.number == "2.1" }.text)
+        reach("What runs now")
+        for (line in changed.inUse!!.lines!!.items) {
+            compose.onNode(hasText(line.text) and hasAnyAncestor(hasTestTag("what-runs-now"))).assertExists()
+        }
+        assertTrue("it is only to be read", compose.onAllNodes(hasClickAction() and hasAnyAncestor(hasTestTag("what-runs-now"))).fetchSemanticsNodes().isEmpty())
+        // Nothing to ask about, so one press turns it on.
+        reach("Turn on").performClick()
+        pressed(1)
+        assertEquals("turn_on", request().textField("act"))
+    }
+
+    @Test
+    fun aVersionThatCannotBeReadIsNeverTakenForNothingMore() {
+        computer.cannotReadTheVersionInUse("c")
+        open("Water the plants")
+        reach(NOT_READ)
+        reach(CANNOT_TELL_WHAT_IS_NEW)
+        reach("Turn on").performClick()
+        appears(ASK_NOT_KNOWN)
+        compose.onNodeWithText(CANNOT_TELL_WHAT_IS_NEW).assertExists()
+        assertTrue(computer.presses.isEmpty())
+    }
+
+    @Test
+    fun aWorkflowThatIsGoneLeadsBackToTheListWithTheReason() {
+        computer.onPress = { WorkflowsComputer.refused(it, "gone", "This workflow is not there any more.") }
+        open("Water the plants")
+        enabled("Turn on")
+        reach("Turn on").performClick()
+        appears("Workflows")
+        reach("This workflow is not there any more.")
+        assertEquals(1, computer.presses.size)
     }
 
     @Test

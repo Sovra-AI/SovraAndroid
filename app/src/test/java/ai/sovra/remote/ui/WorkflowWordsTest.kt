@@ -120,6 +120,17 @@ class WorkflowWordsTest {
     }
 
     @Test
+    fun theVersionInUseIsShownWhileItIsAnotherOneOrCannotBeRead() {
+        val changed = WorkflowFixtures.workflow("workflow-changed-response")
+        assertEquals(changed.inUse, otherVersion(changed))
+        assertNull("nothing runs", otherVersion(changed.copy(on = false)))
+        assertNull("what is shown is what runs", otherVersion(changed.copy(changesNotInUse = false, inUse = changed.inUse!!.copy(lines = null))))
+        val notRead = changed.inUse.copy(lines = null, notRead = "It cannot be read.")
+        for (workflow in listOf(changed, changed.copy(on = false), changed.copy(changesNotInUse = false))) assertEquals(notRead, otherVersion(workflow.copy(inUse = notRead)))
+        assertNull(otherVersion(WorkflowFixtures.workflow()))
+    }
+
+    @Test
     fun eachRefusalLeadsSomewhereOrSaysItsReasonAlone() {
         assertEquals(AfterRefusal.OnTheComputer, afterRefusal("not_ready"))
         assertEquals(AfterRefusal.OnTheComputer, afterRefusal("suggestion_waiting"))

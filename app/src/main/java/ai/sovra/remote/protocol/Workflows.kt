@@ -100,8 +100,16 @@ data class WorkflowCanDo(val reads: Rows<String>, val changes: Rows<String>, val
     val whole: Boolean get() = listOf(reads, changes, sends, asks).all { it.unreadable == 0 }
 }
 
-/** The version last turned on. It stays after turning off. */
-data class WorkflowInUse(val hash: String, val words: String, val atMs: Long?)
+/** One line of how another version reads. [number] is null for a line that is no step. */
+data class WorkflowLine(val number: String?, val depth: Int, val text: String, val cut: Boolean)
+
+/**
+ * The version last turned on. It stays after turning off.
+ *
+ * @property lines how it reads, when it is another version than the one shown; null when it is the same.
+ * @property notRead why it cannot be read. Then nobody knows what is new in the one shown.
+ */
+data class WorkflowInUse(val hash: String, val words: String, val atMs: Long?, val lines: Rows<WorkflowLine>?, val notRead: String?)
 
 /** How the last try of the workflow exactly as it is here ended. */
 data class WorkflowTried(val worked: Boolean, val problem: String?, val atMs: Long?)
@@ -190,7 +198,10 @@ enum class FieldType(val wire: String) { Text("text"), Number("number"), YesNo("
 
 data class QuestionField(val field: Long, val label: Quoted, val type: FieldType)
 
-data class DecisionChoice(val choice: String, val label: String)
+data class DecisionChoice(val choice: String, val label: String) {
+    /** It only ends the run, as a no does. The others let the workflow go on. */
+    val stops: Boolean get() = choice == "leave_it"
+}
 
 /** What to draw for an answer. */
 sealed interface AnswerShape {
@@ -371,10 +382,19 @@ private fun mayPress(row: JsonObject, key: String): MayPress = readable {
     MayPress(may.truth("can"), reasons, may.texts("to_fix"), may.wordsOrNull("ask"))
 } ?: MayPress(false, listOf(KindOfWords("", "Do this on your computer.")), emptyList(), null)
 
+/** What cannot be read of it is counted or said: it is never taken for the version that is shown. */
+private fun inUse(row: JsonObject) = WorkflowInUse(
+    row.hash("hash"), row.words("words"), row.timeOrNull("at_ms"),
+    lines = if (!row.has("lines")) null else readable {
+        row.rows("lines") { WorkflowLine(it.wordsOrNull("number"), it.depth(), it.words("text"), it.flag("cut") == true) }
+    } ?: Rows(emptyList(), 1),
+    notRead = if (row.has("not_read")) row.textField("not_read") ?: "Look at that version on your computer." else null,
+)
+
 private fun workflow(row: JsonObject) = Workflow(
     id = row.thing("id"), name = quoted(row["name"]), description = row.quotedOrNull("description"), hash = row.hash("hash"),
     on = row.truth("on"),
-    inUse = readable { row.inner("in_use").let { WorkflowInUse(it.hash("hash"), it.words("words"), it.timeOrNull("at_ms")) } },
+    inUse = readable { inUse(row.inner("in_use")) },
     changesNotInUse = row.truth("changes_not_in_use"), helperBuilt = row.truth("helper_built"), suggestions = row.count("suggestions"),
     start = row.inner("when").let { WorkflowStart(it.words("text"), it.flag("at_a_time") == true, it.flag("cut") == true) },
     steps = row.rows("steps") { step ->

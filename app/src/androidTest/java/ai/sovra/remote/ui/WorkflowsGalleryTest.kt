@@ -105,9 +105,30 @@ class WorkflowsGalleryTest {
         appears("Try it")
     }
 
+    private fun assumeWanted() = assumeTrue(arguments.getString("gallery") in setOf("true", "workflows") && arguments.getString("hold") != "true")
+
+    @Test
+    fun capturesTheVersionThatRunsNow() {
+        assumeWanted()
+        with({ it.computer.asksBeforeTurningOn("c") }) { workflow("Water the plants"); pages("changed"); tap("Turn on"); appears("Turn on this workflow?"); pages("turn-on") }
+        with({ it.computer.cannotReadTheVersionInUse("c") }) { workflow("Water the plants"); pages("not-read"); tap("Turn on"); appears("Turn on this workflow?"); pages("turn-on-not-read") }
+    }
+
+    @Test
+    fun capturesEveryQuestion() {
+        assumeWanted()
+        with { appears("See the question"); tap("See the question"); appears("Questions for you"); Thread.sleep(500); pages("questions") }
+        val questions = WorkflowFixtures.questions().questions.items
+        for ((name, id) in listOf(
+            "yes" to WorkflowFixtures.question().question, "choice" to questions[0].question, "form" to questions[1].question,
+            "someone-else" to questions[3].question, "decision" to questions[5].question,
+            "long" to WorkflowFixtures.question().question, "long-choice" to questions[0].question, "long-form" to questions[1].question, "long-decision" to questions[5].question,
+        )) with({ if (name.startsWith("long")) { it.computer.describesAtLength(id, 9); if (name == "long-decision") it.computer.offersToCarryOn(id) } }, at(id)) { compose.waitUntil(20_000) { host.workflows.state.value.question[id]?.value != null }; compose.waitForIdle(); pages("question-$name") }
+    }
+
     @Test
     fun capturesEveryWorkflowPage() {
-        assumeTrue(arguments.getString("gallery") in setOf("true", "workflows") && arguments.getString("hold") != "true")
+        assumeWanted()
 
         with { appears("See the question"); pages("list") }
         with({ it.computer.put("workflows", WorkflowFixtures.answer("workflows-starting-response")) }) { compose.waitForIdle(); Thread.sleep(1500); pages("list-starting") }
@@ -119,7 +140,6 @@ class WorkflowsGalleryTest {
         with({ it.desktop.features = null }) { compose.waitForIdle(); Thread.sleep(1500); picture("older-computer") }
 
         with { workflow("Tell me about the washing"); pages("unfinished"); tap(WorkflowFixtures.workflow().steps.items.first { it.number == "2.3" }.text); appears("Step 2.3"); picture("step-half") }
-        with { workflow("Water the plants"); pages("ready"); tap("Turn on"); appears("Turn on this workflow?"); pages("turn-on") }
         with { workflow("File my invoices"); picture("on"); host.desktop.dropReplyFor = "run"; tap("Run"); appears(NOT_HEARD); picture("not-heard") }
         with({ it.computer.onPress = { press -> WorkflowsComputer.refused(press, "limit", "This workflow has reached its limit on runs for today.") } }) {
             workflow("File my invoices"); tap("Run"); appears("This workflow has reached its limit on runs for today."); picture("refused")
@@ -137,13 +157,6 @@ class WorkflowsGalleryTest {
         with({ it.computer.put("workflow_run", WorkflowFixtures.answer("workflow-run-states-response"), "run-7c21") }) {
             workflow("File my invoices"); tap("Watch"); appears("A run"); Thread.sleep(500); pages("states")
         }
-
-        with { appears("See the question"); tap("See the question"); appears("Questions for you"); Thread.sleep(500); pages("questions") }
-        val questions = WorkflowFixtures.questions().questions.items
-        for ((name, id) in listOf(
-            "yes" to WorkflowFixtures.question().question, "choice" to questions[0].question, "form" to questions[1].question,
-            "someone-else" to questions[3].question, "decision" to questions[5].question,
-        )) with(open = at(id)) { compose.waitUntil(20_000) { host.workflows.state.value.question[id]?.value != null }; compose.waitForIdle(); pages("question-$name") }
 
         for (plan in listOf("waiting", "approved", "built", "before")) with({ it.showChat("plan-$plan") }, { it.show(look, over = null) }) { appears("Here is the plan"); picture("plan-$plan") }
         with({ it.showChat("plan-waiting") }, { it.show(look, over = null) }) {
