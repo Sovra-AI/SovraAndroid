@@ -21,10 +21,13 @@ import ai.sovra.remote.protocol.Rows
 import ai.sovra.remote.protocol.StepUnder
 import ai.sovra.remote.protocol.Workflow
 import ai.sovra.remote.protocol.WorkflowCanDo
+import ai.sovra.remote.protocol.WorkflowPlan
 import ai.sovra.remote.protocol.WorkflowQuestion
 import ai.sovra.remote.protocol.WorkflowRow
 import ai.sovra.remote.protocol.assumptionProblem
 import ai.sovra.remote.protocol.fieldProblem
+import java.text.DateFormat
+import java.util.Date
 
 const val NEEDS_YOU = "Needs you"
 const val SIMULATED = "Simulated"
@@ -46,10 +49,14 @@ fun rowWords(row: WorkflowRow): List<StateWord> = buildList {
     if (row.running > 0) add(StateWord("Running", TextTone.Link, WorkflowSign.Running))
     add(onOrOff(row.on))
     if (row.changesNotInUse) add(StateWord("Changes not in use yet", TextTone.Secondary, WorkflowSign.Edit))
-    // Not a fault: a finished workflow that was only never tried says "Ready to try".
-    row.next?.let { add(StateWord(it.text, TextTone.Secondary, WorkflowSign.Next)) }
-    if (row.suggestionWaiting) add(StateWord("A change is waiting for you on your computer", TextTone.Secondary, WorkflowSign.Computer))
+    // Not a fault: a finished workflow that was only never tried says "Ready to try". Nothing is
+    // said when it is on and unchanged, or when all that is left is to answer a waiting change:
+    // it cannot be turned on before that, so "Ready to turn on" never stands beside one.
+    row.next?.takeUnless { it.kind == "turn_on" && row.suggestionWaiting }?.let { add(StateWord(it.text, TextTone.Secondary, WorkflowSign.Next)) }
+    if (row.suggestionWaiting) add(changeWaiting)
 }
+
+val changeWaiting = StateWord("A change is waiting for you on your computer", TextTone.Secondary, WorkflowSign.Computer)
 
 fun onOrOff(on: Boolean) = if (on) StateWord("On", TextTone.Success, WorkflowSign.Done) else StateWord("Off", TextTone.Secondary)
 
@@ -110,7 +117,11 @@ private fun button(may: MayPress): WorkflowButton {
 /** A try changes nothing and sends nothing, so it does not wait for what the workflow can do to be shown. */
 fun tryButton(workflow: Workflow) = button(workflow.tryIt)
 fun runButton(workflow: Workflow) = shown(workflow, button(workflow.run))
-fun turnOnButton(workflow: Workflow) = shown(workflow, button(workflow.turnOn))
+
+/** A change that waits is answered on the computer first, whatever else the button says. */
+fun turnOnButton(workflow: Workflow) = shown(workflow, button(workflow.turnOn)).let {
+    if (it.can && workflow.suggestions > 0) WorkflowButton(false, listOf(changeWaiting.words + ".")) else it
+}
 
 private fun shown(workflow: Workflow, button: WorkflowButton) =
     if (button.can && (workflow.canDo?.whole != true || workflow.canNowDoMore.unreadable > 0)) WorkflowButton(false, listOf(CANNOT_SHOW)) else button
@@ -179,6 +190,19 @@ fun offersNo(shape: AnswerShape?) = shape is AnswerShape.YesOrNo || shape is Ans
 // The plan
 // ---------------------------------------------------------------------------------------
 
+/**
+ * The button that brings a plan on when it stopped on its way, with the message it sends in the
+ * chat: an approved plan whose reply ended before the workflow was made, and one that Sovra no
+ * longer keeps. Without it a person would have no way on.
+ *
+ * @param writing Sovra's helper is writing in the chat.
+ */
+fun planMessage(plan: WorkflowPlan, writing: Boolean): Pair<String, String>? = when {
+    plan.approved && !writing -> "Carry on" to "Build it"
+    plan.forgotten -> "Ask for it again" to "Show me the plan for this again."
+    else -> null
+}
+
 /** What the person made of one assumption so far: [text] when changed, [out] when taken out. */
 data class AssumptionEdit(val text: String? = null, val out: Boolean = false)
 
@@ -196,11 +220,11 @@ fun assumptionsProblem(assumptions: List<AssumptionAs>): String? =
 // Times
 // ---------------------------------------------------------------------------------------
 
+/** The day and the time, by the computer's clock. Nothing is counted down: this phone's clock may differ. */
+fun answerBy(expiresAtMs: Long): String = "Answer by ${DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(expiresAtMs))}."
+
 /** "just now", "5 min ago", "3 days ago". */
 fun agoWords(thenMs: Long, nowMs: Long): String = ago(thenMs, nowMs).let { if (it == "just now") it else "$it ago" }
-
-/** "less than a minute", "5 min", "3 h", "2 days". */
-fun spanWords(ms: Long): String = if (ms < 60_000) "less than a minute" else ago(0, ms)
 
 private fun tookWords(ms: Long): String = when {
     ms < 1_000 -> "less than a second"
@@ -208,10 +232,11 @@ private fun tookWords(ms: Long): String = when {
     else -> ago(0, ms)
 }
 
-/** "2 h ago · took 4 s", or null for a run that waits its turn. */
-fun runTimeWords(startedMs: Long?, endedMs: Long?, nowMs: Long): String? {
+/** "2 h ago · took 4 s", or null when its beginning can no longer be read. */
+fun runTimeWords(startedMs: Long?, endedMs: Long?, nowMs: Long, waitingItsTurn: Boolean = false): String? {
     if (startedMs == null) return null
     val started = agoWords(startedMs, nowMs)
+    if (waitingItsTurn) return "Asked for $started"
     return if (endedMs == null || endedMs < startedMs) started else "$started · took ${tookWords(endedMs - startedMs)}"
 }
 

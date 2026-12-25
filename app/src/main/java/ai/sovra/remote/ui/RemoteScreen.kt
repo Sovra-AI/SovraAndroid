@@ -8,10 +8,13 @@ package ai.sovra.remote.ui
 import ai.sovra.remote.data.ConnectionAction
 import ai.sovra.remote.data.ConnectionProgress
 import ai.sovra.remote.data.Phase
+import ai.sovra.remote.data.Notice
 import ai.sovra.remote.data.RemoteStore
 import ai.sovra.remote.data.Tone
 import ai.sovra.remote.data.WINDOW_CLOSED
 import ai.sovra.remote.data.WINDOW_CLOSED_HELP
+import ai.sovra.remote.data.WorkflowCenter
+import ai.sovra.remote.data.WorkflowPlace
 import ai.sovra.remote.data.agentsAwayNote
 import ai.sovra.remote.data.connectionHasThePage
 import ai.sovra.remote.data.connectionView
@@ -21,6 +24,7 @@ import ai.sovra.remote.data.reachesAgents
 import ai.sovra.remote.data.developerLog
 import ai.sovra.remote.data.routeLabel
 import ai.sovra.remote.data.showConnectionCard
+import ai.sovra.remote.data.workflowsAwayNote
 import ai.sovra.remote.notify.Alerts
 import ai.sovra.remote.notify.KeepConnectedService
 import ai.sovra.remote.notify.NoticeLink
@@ -28,6 +32,7 @@ import ai.sovra.remote.notify.PhoneNotifier
 import ai.sovra.remote.notify.waitingForYou
 import ai.sovra.remote.protocol.AgentBoard
 import ai.sovra.remote.protocol.Intent
+import ai.sovra.remote.protocol.Rows
 import ai.sovra.remote.protocol.Skill
 import ai.sovra.remote.protocol.UiElement
 import ai.sovra.remote.protocol.chatModelChoices
@@ -73,6 +78,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -119,14 +125,18 @@ enum class Tab(val label: String, val icon: ImageVector) {
     More("More", SovraIcons.More),
 }
 
-/** A page that covers the tabs until Back: every agent, or the computer's bell. */
-enum class Over { Agents, Bell }
+/** A page that covers the tabs until Back: every agent, the computer's bell, or the workflows. */
+enum class Over { Agents, Bell, Workflows }
 
 private const val QUIET_NOTICE_MS = 5000L
 
 /** What the agents page keeps of itself (New session open, a folder being chosen) while the connection page has taken its place. */
 private const val AGENTS_PAGE = "agents"
+private const val WORKFLOWS_PAGE = "workflows"
 private const val SKILL_PAGE_GRACE_MS = 15_000L
+
+/** `/workflows` on the computer. */
+private const val WORKFLOWS_SKILL = "workflows"
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -173,8 +183,31 @@ fun RemoteScreen(
             if (over == Over.Bell) over = null
         } else over = Over.Agents
     }
+    // Where the person is among the workflows, the list first. Kept with this screen, so it
+    // outlives a reconnect and Android putting the app away.
+    var workflowPlaces by rememberSaveable(stateSaver = listSaver(save = { savePlaces(it) }, restore = { restorePlaces(it) })) {
+        mutableStateOf(listOf<WorkflowPlace>(WorkflowPlace.All))
+    }
+    // A press nobody has answered for is kept the same way: it can then still be tried again
+    // under its own name, and never by itself. Only for the computer it was sent to.
+    rememberSaveable(saver = listSaver<WorkflowCenter, String>(
+        save = { listOf(store.state.value.desktop?.address?.device.orEmpty(), it.unanswered()) },
+        restore = { kept -> store.workflows.also { if (kept.first() == store.state.value.desktop?.address?.device) it.restoreUnanswered(kept.last()) } },
+    )) { store.workflows }
+    val openWorkflows: (WorkflowPlace) -> Unit = { place ->
+        workflowPlaces = placesAfter(listOf(WorkflowPlace.All), place)
+        over = Over.Workflows
+        focus = null
+        forgetAgents()
+    }
     LaunchedEffect(notice) {
         val link = notice ?: return@LaunchedEffect
+        // A workflow's question opens by itself, behind the connection page too if it has to wait.
+        if (link.question != null) {
+            openWorkflows(WorkflowPlace.Question(link.question))
+            onNoticeUsed()
+            return@LaunchedEffect
+        }
         focus = link.agent ?: link.key
         // The newest choice. A notification about no agent opens the bell, also behind a
         // connection page, where it shows once the computer is back unless the person
@@ -252,11 +285,13 @@ fun RemoteScreen(
     // agent, and the Code tab the agent it has open.
     if (notifier != null) {
         val codeSession = if (tab == Tab.Code && over == null && !windowClosed) state.snapshot?.codeSession else null
-        LifecycleStartEffect(notifier, over, codeSession) {
+        val questionShown = (workflowPlaces.last() as? WorkflowPlace.Question)?.question?.takeIf { over == Over.Workflows }
+        LifecycleStartEffect(notifier, over, codeSession, questionShown) {
             notifier.onScreen = { item ->
                 when (over) {
                     Over.Bell -> true
                     Over.Agents -> item.agent != null
+                    Over.Workflows -> item.question != null && item.question == questionShown
                     null -> item.agent != null && item.agent == codeSession
                 }
             }
@@ -368,6 +403,19 @@ fun RemoteScreen(
         }
     }
     val close: () -> Unit = { over = null; focus = null; forgetAgents() }
+    // The skill that turns a task into a plan, in the message box and ready for the task itself.
+    val describeTask: () -> Unit = {
+        store.launch {
+            if (store.state.value.skills == null) store.refreshSkillMenu(recordsOnly = true)
+            val skill = store.state.value.skills?.firstOrNull { it.name == WORKFLOWS_SKILL || WORKFLOWS_SKILL in it.aliases }
+            if (skill == null) store.setNotice(Notice(Tone.Warning, "Sovra can’t take a task from chat right now. On your computer, open Skills and turn on “Automate a task”."))
+            else {
+                chosen = skill
+                close()
+                tab = Tab.Chat
+            }
+        }
+    }
     val shownTab = tab
     val openSavedChat: (String) -> Unit = { title ->
         store.launch {
@@ -393,6 +441,7 @@ fun RemoteScreen(
         val directoryWidth = (260.dp * fontScale.coerceIn(1f, 1.15f)).coerceAtMost(296.dp)
         val moreSplit = tab == Tab.More && snapshot != null && !blocked && maxWidth >= 560.dp
         val readableMax = when {
+            over == Over.Workflows -> Layout.readable + WORKFLOW_LIST_WIDTH + Space.medium
             showHistory -> Layout.readable + historyWidth + Space.medium
             moreSplit -> Layout.readable + directoryWidth + Space.medium
             else -> Layout.readable
@@ -460,9 +509,11 @@ fun RemoteScreen(
                                 waiting,
                                 onOpen = {
                                     val one = waiting.singleOrNull()
+                                    val question = one?.question
                                     focus = if (one == null) null else one.agent ?: one.key
                                     // The agents page answers them on the spot; the bell also lists what is about no agent.
-                                    if (waiting.all { it.agent != null }) showAgents() else over = Over.Bell
+                                    if (question != null) openWorkflows(WorkflowPlace.Question(question))
+                                    else if (waiting.all { it.agent != null }) showAgents() else over = Over.Bell
                                 },
                                 onDismiss = { notifier?.dismiss(waiting, inbox) },
                                 goal = goalOf(agents.board, waiting.singleOrNull()?.agent),
@@ -501,7 +552,7 @@ fun RemoteScreen(
                             // the window closing or opening while one is in use must not start it afresh and lose
                             // an open New session form, a folder being chosen or an answer being picked.
                             // The agents page says in words why its buttons wait, so it is not dimmed as well.
-                            Box(Modifier.weight(1f).alpha(if (live || windowClosed || over == Over.Agents) 1f else 0.5f)) {
+                            Box(Modifier.weight(1f).alpha(if (live || windowClosed || over == Over.Agents || over == Over.Workflows) 1f else 0.5f)) {
                                 when {
                                     over == Over.Agents -> agentsPage.SaveableStateProvider(AGENTS_PAGE) {
                                         // A reconnect is not mentioned in its first moment, as on the tabs.
@@ -523,11 +574,28 @@ fun RemoteScreen(
                                         agents, focus, notifications,
                                         onBack = close,
                                         onAgent = { focus = it; showAgents() },
+                                        onQuestion = { openWorkflows(WorkflowPlace.Question(it)) },
                                     )
+                                    // One place whatever the computer's window does, as for the agents: what was typed
+                                    // into an answer stays while the window opens or closes and through a reconnect.
+                                    over == Over.Workflows -> agentsPage.SaveableStateProvider(WORKFLOWS_PAGE) {
+                                        val awayNow = if (state.reachesAgents) 0L else rememberNow()
+                                        WorkflowsScreen(
+                                            store, workflowPlaces, { workflowPlaces = it }, live = live || windowClosed,
+                                            away = if (windowClosed) null else workflowsAwayNote(state, awayNow),
+                                            onDescribe = if (windowClosed) null else describeTask, onBack = close,
+                                        )
+                                    }
                                     // The last view, if one is held, is not shown: it is not what the computer shows now.
                                     // Pulling down looks at the computer now, ahead of the usual wait.
                                     windowClosed || snapshot == null -> PullToUpdate({ store.pullConnection() }, Modifier.fillMaxSize()) {
-                                        WindowClosedPage(agents.board, showAgents)
+                                        WindowClosedPage(agents.board, showAgents, onWorkflows = { openWorkflows(WorkflowPlace.All) }.takeIf { state.offersWorkflows == true }) {
+                                            // No chat shows now, but a plan that waits in it can still be read and put aside.
+                                            val waitingPlans = state.chatUpdate.plans.values.flatMap { it.plans.items }.filter { it.canAnswer || it.approved }
+                                            if (tab == Tab.Chat && waitingPlans.isNotEmpty()) {
+                                                PlanCards(store, state.chatUpdateOf, Rows(waitingPlans), windowClosed, windowClosed = true, onOpenWorkflow = { openWorkflows(WorkflowPlace.One(it)) })
+                                            }
+                                        }
                                     }
                                     else -> when (tab) {
                                         Tab.Chat -> Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(Space.medium)) {
@@ -565,6 +633,7 @@ fun RemoteScreen(
                                                                 tab = Tab.More
                                                             },
                                                             onScroll = scroll,
+                                                            onOpenWorkflow = { openWorkflows(WorkflowPlace.One(it)) },
                                                         )
                                                     }
                                                 }
@@ -619,6 +688,7 @@ fun RemoteScreen(
                                                     workspace = pluginId,
                                                 )
                                             },
+                                            onOpenWorkflows = { openWorkflows(WorkflowPlace.All) },
                                             browsingDirectory = moreBrowsingDirectory,
                                             onBrowsingDirectoryChange = { moreBrowsingDirectory = it },
                                             activeFieldTarget = moreActiveField,
@@ -699,7 +769,7 @@ private fun TopBar(
  * what is going on, what still works, and the way to it.
  */
 @Composable
-private fun WindowClosedPage(board: AgentBoard?, onAgents: () -> Unit) {
+private fun WindowClosedPage(board: AgentBoard?, onAgents: () -> Unit, onWorkflows: (() -> Unit)? = null, plans: @Composable () -> Unit = {}) {
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Space.large),
         verticalArrangement = Arrangement.spacedBy(Space.medium, Alignment.CenterVertically),
@@ -710,6 +780,8 @@ private fun WindowClosedPage(board: AgentBoard?, onAgents: () -> Unit) {
         SText(WINDOW_CLOSED_HELP, style = Type.body.copy(textAlign = TextAlign.Center), tone = TextTone.Secondary)
         board?.let { SText(agentsSummary(it), style = Type.caption.copy(textAlign = TextAlign.Center), tone = TextTone.Secondary) }
         SButton("See your sessions", onAgents, variant = ButtonVariant.Primary, hint = "Answer questions, send messages, stop or start sessions")
+        if (onWorkflows != null) SButton("See your workflows", onWorkflows, Modifier.heightIn(min = Layout.touch), hint = "Run, stop and answer them")
+        plans()
     }
 }
 

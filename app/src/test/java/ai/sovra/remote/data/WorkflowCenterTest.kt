@@ -69,6 +69,24 @@ class WorkflowCenterTest {
     }
 
     @Test
+    fun aWorkflowTheHelperIsStillFillingInIsReadAsOftenAsOneThatRuns() = runTest {
+        val quiet = "a"
+        computer.change("workflow_runs", quiet) { edit(it, "runs" to JsonArray(emptyList())) }
+        center.tick(client, listOf(WorkflowPlace.One(quiet)))
+        fun reads() = computer.reads.count { it.first == "workflow:$quiet" }
+        now += WorkflowCenter.GOING_MS
+        center.tick(client, listOf(WorkflowPlace.One(quiet)))
+        assertEquals(1, reads())
+        center.fillingIn(setOf(quiet))
+        center.tick(client, listOf(WorkflowPlace.One(quiet)))
+        assertEquals(2, reads())
+        center.fillingIn(emptySet())
+        now += WorkflowCenter.GOING_MS
+        center.tick(client, listOf(WorkflowPlace.One(quiet)))
+        assertEquals(2, reads())
+    }
+
+    @Test
     fun aQuestionAlsoReadsTheRunThatHasTheNumberOfItsStep() = runTest {
         val place = listOf(WorkflowPlace.Question(question.question))
         center.tick(client, place)

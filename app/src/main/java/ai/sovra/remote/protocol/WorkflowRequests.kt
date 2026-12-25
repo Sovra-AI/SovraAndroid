@@ -271,11 +271,7 @@ sealed interface PressResult {
     data class NoAnswer(val message: String) : PressResult
 }
 
-/** Of an error that ended a press which left the phone: whether the contract says that nothing was done. */
-internal fun pressFailed(failed: Outcome.Failed): PressResult = when {
-    failed.code == ErrorCode.InvalidRequest || failed.code == ErrorCode.StaleSession || failed.code == ErrorCode.Busy ||
-        failed.code == ErrorCode.Disabled && failed.windowClosed ->
-        PressResult.NothingDone(failed.code, failed.message, failed.windowClosed)
-    // Anything else does not say, so it counts as unanswered. The same press is safe either way.
-    else -> PressResult.NoAnswer(failed.message)
-}
+/** Of an error that ended a press which left the phone. Every one but this says that nothing was done. */
+internal fun pressFailed(failed: Outcome.Failed): PressResult =
+    if (failed.code == ErrorCode.OutcomeUnknown) PressResult.NoAnswer(failed.message)
+    else PressResult.NothingDone(failed.code, failed.message, failed.windowClosed)

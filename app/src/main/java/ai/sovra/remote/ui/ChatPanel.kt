@@ -115,6 +115,8 @@ fun ChatPanel(
     /** A `/` command opened one of Sovra's pages; the skill's title names it. */
     onOpenedPage: (title: String?) -> Unit,
     onScroll: (UiElement, Int) -> Unit,
+    /** Opens a workflow that was built from a plan in this chat. */
+    onOpenWorkflow: (String) -> Unit = {},
 ) {
     val p = LocalPalette.current
     val state by store.state.collectAsState()
@@ -428,6 +430,15 @@ fun ChatPanel(
                             entry.activityCards.forEach { activity -> ChatActivityCard(activity) }
                             if (entry.text.isNotBlank()) {
                                 AssistantReply(entry.text, entry.speaker?.name ?: "Sovra")
+                            }
+                            entry.plans?.let { plans ->
+                                PlanCards(store, state.chatUpdateOf, plans, live, windowClosed = false, onOpenWorkflow, writing = stop != null || chat.working != null, onSay = ::runCommand.takeIf { canRunCommand }, onChange = {
+                                    // Begun for the person, who finishes it and sends it. What was typed before stays after it.
+                                    if (!draft.startsWith(CHANGE_THE_PLAN)) draft = CHANGE_THE_PLAN + draft
+                                    skillName = null
+                                    helpName = null
+                                    runCatching { focus.requestFocus() }
+                                })
                             }
                         }
                     }

@@ -151,9 +151,10 @@ fun NotificationOffer(notifications: NotificationSwitch) {
 /**
  * @param focus the notification that was tapped, if it is not about an agent.
  * @param onAgent one about an agent was tapped.
+ * @param onQuestion one about an open question of a workflow was tapped.
  */
 @Composable
-fun NotificationsScreen(state: AgentsState, focus: String?, notifications: NotificationSwitch?, onBack: () -> Unit, onAgent: (String) -> Unit) {
+fun NotificationsScreen(state: AgentsState, focus: String?, notifications: NotificationSwitch?, onBack: () -> Unit, onAgent: (String) -> Unit, onQuestion: (String) -> Unit = {}) {
     BackHandler(onBack = onBack)
     val inbox = state.inbox
     val now = rememberNow(everyMs = 30_000) // labels change once a minute
@@ -177,7 +178,7 @@ fun NotificationsScreen(state: AgentsState, focus: String?, notifications: Notif
                     )
                 }
             }
-            items(inbox?.items.orEmpty(), key = { it.key }) { Item(it, goalOf(state.board, it.agent), now, it.key == focus, onAgent) }
+            items(inbox?.items.orEmpty(), key = { it.key }) { Item(it, goalOf(state.board, it.agent), now, it.key == focus, onAgent, onQuestion) }
             if (notifications?.alerts == Alerts.WhileOpen && !state.inboxTooOld) item("closed") {
                 Column(Modifier.padding(top = Space.medium), verticalArrangement = Arrangement.spacedBy(Space.small)) {
                     SText("Notifications show only while Sovra is open.", style = Type.label)
@@ -190,10 +191,11 @@ fun NotificationsScreen(state: AgentsState, focus: String?, notifications: Notif
 }
 
 @Composable
-private fun Item(item: DesktopNotice, goal: String?, now: Long, focused: Boolean, onAgent: (String) -> Unit) {
+private fun Item(item: DesktopNotice, goal: String?, now: Long, focused: Boolean, onAgent: (String) -> Unit, onQuestion: (String) -> Unit) {
     val p = LocalPalette.current
     val shape = RoundedCornerShape(Radius.card)
     val agent = item.agent
+    val question = item.question
     Row(
         Modifier
             .fillMaxWidth()
@@ -201,7 +203,8 @@ private fun Item(item: DesktopNotice, goal: String?, now: Long, focused: Boolean
             .clip(shape)
             .background(p.surface)
             .border(if (focused) 2.dp else 1.dp, if (focused) p.ring else p.border, shape)
-            .then(if (agent != null) Modifier.clickable(role = Role.Button, onClickLabel = "Go to this session") { onAgent(agent) } else Modifier)
+            .then(if (agent != null) Modifier.clickable(role = Role.Button, onClickLabel = "Go to this session") { onAgent(agent) }
+            else if (question != null) Modifier.clickable(role = Role.Button, onClickLabel = "Go to this question") { onQuestion(question) } else Modifier)
             .semantics(mergeDescendants = true) { stateDescription = if (item.read) "Read" else "Unread" }
             .padding(horizontal = Space.medium, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -213,6 +216,6 @@ private fun Item(item: DesktopNotice, goal: String?, now: Long, focused: Boolean
             goal?.let { SText(onTheGoal(it), style = Type.caption, tone = TextTone.Secondary, maxLines = 3) }
             SText(ago(item.atMs, now) + if (item.count > 1) " · ${item.count} times" else "", style = Type.caption, tone = TextTone.Muted, maxLines = 1)
         }
-        if (agent != null) SIcon(SovraIcons.Chevron, null, tint = p.mutedText, size = 18.dp)
+        if (agent != null || question != null) SIcon(SovraIcons.Chevron, null, tint = p.mutedText, size = 18.dp)
     }
 }

@@ -125,18 +125,35 @@ class WorkflowsTest {
     // ---- One workflow ----
 
     @Test
-    fun readsAWorkflowWithAnIfBlanksFindingsAndEveryMark() {
+    fun readsAWorkflowWithAnIfABlankAndAMark() {
         val workflow = WorkflowFixtures.workflow()
         val steps = workflow.steps.items
         assertEquals(0, workflow.steps.unreadable)
         assertTrue(steps.any { it.under?.part == "then" } && steps.any { it.under?.part == "otherwise" })
         assertTrue(steps.any { it.depth > 0 })
-        val notes = (steps.flatMap { it.notes.items } + workflow.notes.items).map { it.kind }
-        assertTrue(notes.containsAll(listOf("fill_in", "fix", "worth_knowing")))
-        assertTrue(steps.flatMap { it.marks.items }.map { it.mark }.containsAll(listOf("cannot_be_undone", "leaves_this_computer", "asks_you_first")))
+        assertTrue(steps.any { step -> step.notes.items.any { it.kind == "fill_in" } })
+        assertTrue(steps.any { it.marks.items.isNotEmpty() })
+        assertTrue(steps.all { it.marks.unreadable == 0 && it.notes.unreadable == 0 })
+        assertNull("it was never on", workflow.inUse)
         assertTrue(checkNotNull(workflow.canDo).whole)
         assertTrue(isHex32(workflow.hash))
         assertTrue(workflow.start.text.isNotBlank())
+    }
+
+    @Test
+    fun readsEveryMarkAndNoteAlsoOnesItDoesNotKnow() {
+        val file = answer("workflow-response")
+        val row = file.getValue("workflow").jsonObject
+        val step = row.getValue("steps").jsonArray.first().jsonObject
+        val marks = listOf("cannot_be_undone", "leaves_this_computer", "asks_you_first", "later").map { JsonObject(mapOf("mark" to words(it), "words" to words("Says $it"))) }
+        val notes = listOf("fill_in", "fix", "worth_knowing", "later").map { JsonObject(mapOf("kind" to words(it), "text" to words("About $it"))) }
+        val marked = edit(step, "marks" to JsonArray(marks + ODD), "notes" to JsonArray(notes + ODD))
+        val read = parseWorkflow(edit(file, "workflow" to edit(row, "steps" to JsonArray(listOf(marked)), "notes" to JsonArray(notes))))!!.value!!
+        assertEquals(marks.map { it.textField("words") }, read.steps.items.single().marks.items.map { it.words })
+        assertEquals(1, read.steps.items.single().marks.unreadable)
+        assertEquals(notes.map { it.textField("text") }, read.steps.items.single().notes.items.map { it.text })
+        assertEquals(1, read.steps.items.single().notes.unreadable)
+        assertEquals(4, read.notes.items.size)
     }
 
     @Test
@@ -220,13 +237,33 @@ class WorkflowsTest {
     }
 
     @Test
-    fun readsARunWithEveryStateOfAStep() {
+    fun readsARunThatWaitsForADecisionMadeFromAnOlderVersion() {
         val run = WorkflowFixtures.run()
-        assertFalse(run.simulated)
+        assertFalse(run.simulated || run.sameAsNow)
+        assertTrue(run.inProgress && run.questions.isNotEmpty())
+        assertTrue(run.steps.items.filter { it.state == "needs_you" }.let { it.isNotEmpty() && it.all { step -> !step.why.isNullOrBlank() } })
+    }
+
+    @Test
+    fun readsARunWhoseVersionOrBeginningIsGone() {
+        val file = answer("workflow-run-response")
+        val row = file.getValue("run").jsonObject
+        val read = parseWorkflowRun(edit(file, "run" to edit(
+            row, "name" to quote(""), "workflow" to JsonNull, "started" to JsonNull, "started_at_ms" to JsonNull, "steps" to JsonArray(emptyList()), "trouble" to words("Sovra no longer has this version."),
+        )))!!.value!!
+        assertEquals("", read.name.text)
+        assertNull(read.workflow)
+        assertNull(read.started)
+        assertNull(read.startedAtMs)
+        assertEquals("Sovra no longer has this version.", read.trouble)
+    }
+
+    @Test
+    fun readsARunWithAStepInEachState() {
+        val run = WorkflowFixtures.run("workflow-run-states-response")
         assertEquals(0, run.steps.unreadable)
         val states = run.steps.items.map { it.state }.toSet()
-        assertTrue(states.toString(), states.containsAll(listOf("not_reached", "waiting", "running", "done", "failed", "needs_you", "put_back", "cannot_tell", "refused", "skipped")))
-        assertTrue(run.steps.items.filter { it.state == "failed" }.all { !it.why.isNullOrBlank() })
+        assertEquals(setOf("not_reached", "waiting", "running", "done", "failed", "needs_you", "put_back", "cannot_tell", "refused", "skipped", "would_do"), states)
         val file = answer("workflow-run-response")
         val row = file.getValue("run").jsonObject
         val later = edit(row.getValue("steps").jsonArray.first().jsonObject, "state" to words("resting"), "words" to words("Resting"))
@@ -551,16 +588,14 @@ class WorkflowsTest {
     @Test
     fun knowsFromTheErrorWhetherNothingWasDone() = runTest {
         val request = WorkflowRequest.ApprovePlan("chat", "plan", emptyList())
-        for (code in listOf("invalid_request", "stale_session", "busy")) {
+        for (code in listOf("invalid_request", "stale_session", "busy", "storage_unavailable", "disabled")) {
             val desktop = FakeDesktop()
             WorkflowsComputer(desktop).pressError = code to "No."
             assertTrue(code, desktop.client().workflow(newPress(), request) is PressResult.NothingDone)
         }
-        for (code in listOf("outcome_unknown", "storage_unavailable", "disabled")) {
-            val desktop = FakeDesktop()
-            WorkflowsComputer(desktop).pressError = code to "No."
-            assertTrue(code, desktop.client().workflow(newPress(), request) is PressResult.NoAnswer)
-        }
+        val slow = FakeDesktop()
+        WorkflowsComputer(slow).pressError = "outcome_unknown" to "It took too long."
+        assertTrue("it may have been done", slow.client().workflow(newPress(), request) is PressResult.NoAnswer)
         val closed = FakeDesktop().apply { windowClosed = true }
         WorkflowsComputer(closed).pressError = "disabled" to "Sovra's window is closed."
         assertTrue((closed.client().workflow(newPress(), request) as PressResult.NothingDone).windowClosed)

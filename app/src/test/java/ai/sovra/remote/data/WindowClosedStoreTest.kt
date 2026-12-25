@@ -33,7 +33,7 @@ import org.junit.Test
 private fun fixture(name: String) = Json.parseToJsonElement(checkNotNull(WindowClosedStoreTest::class.java.getResource("/fixtures/$name")).readText()).jsonObject
 
 /** The phone's settings file, kept in memory. */
-private class MemoryPreferences : SharedPreferences {
+internal class MemoryPreferences : SharedPreferences {
     private val values = mutableMapOf<String, Any?>()
     var failWrite = false
 

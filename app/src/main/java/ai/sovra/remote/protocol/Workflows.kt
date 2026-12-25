@@ -137,8 +137,9 @@ data class Workflow(
 // Runs
 // ---------------------------------------------------------------------------------------
 
+/** @property startedAtMs for a run that waits its turn, when it was asked for. */
 data class WorkflowRunRow(
-    val run: String, val words: String, val started: String, val startedAtMs: Long?, val endedAtMs: Long?,
+    val run: String, val words: String, val started: String?, val startedAtMs: Long?, val endedAtMs: Long?,
     val inProgress: Boolean, val waitingItsTurn: Boolean, val questions: Long, val simulated: Boolean,
 )
 
@@ -168,9 +169,10 @@ data class RunStep(
 
 data class TryResult(val worked: Boolean, val problems: Rows<String>, val notChecked: Rows<KindOfWords>)
 
+/** [name] can be empty when Sovra no longer has the version, and [workflow] and [started] are null when it can no longer read how it began. */
 data class WorkflowRun(
-    val run: String, val workflow: String, val name: Quoted, val sameAsNow: Boolean, val simulated: Boolean,
-    val words: String, val started: String, val startedAtMs: Long?, val endedAtMs: Long?,
+    val run: String, val workflow: String?, val name: Quoted, val sameAsNow: Boolean, val simulated: Boolean,
+    val words: String, val started: String?, val startedAtMs: Long?, val endedAtMs: Long?,
     val inProgress: Boolean, val waitingItsTurn: Boolean, val trouble: String?,
     val steps: Rows<RunStep>, val questions: List<String>, val tryResult: TryResult?,
 )
@@ -207,7 +209,7 @@ data class WorkflowQuestion(
     val whole: Boolean,
     /** The hash of the question. An answer names it. */
     val content: String?,
-    val run: String, val workflow: String, val name: Quoted,
+    val run: String, val name: Quoted,
     /** The step that asks. Its number is the one the run's steps give it. */
     val step: String?,
     val simulated: Boolean,
@@ -240,8 +242,14 @@ data class WorkflowPlan(
     /** An approval names every assumption in order, so one that cannot be read stops it. */
     val whole: Boolean get() = lines.unreadable == 0 && assumptions.unreadable == 0
 
-    /** Where it stands may still change without the chat changing. */
+    /** Where it stands may still change, so its message is read again. */
     val open: Boolean get() = canAnswer || standing.kind == "waiting" || standing.kind == "approved"
+
+    /** It was approved and its workflow is not made yet. */
+    val approved: Boolean get() = standing.kind == "approved"
+
+    /** Sovra no longer keeps it. */
+    val forgotten: Boolean get() = standing.kind == "forgotten"
 }
 
 /** @property reply what the helper said, shown in place of the message's text, which repeats the plan. */
@@ -396,7 +404,7 @@ fun parseWorkflowRuns(root: JsonObject): Found<WorkflowRuns>? = found(root, "run
         id = root.thing("id"), name = root.quotedOrNull("name"),
         runs = root.rows("runs") { run ->
             WorkflowRunRow(
-                run.thing("run"), run.words("words"), run.words("started"), run.timeOrNull("started_at_ms"), run.timeOrNull("ended_at_ms"),
+                run.thing("run"), run.words("words"), run.wordsOrNull("started"), run.timeOrNull("started_at_ms"), run.timeOrNull("ended_at_ms"),
                 run.truth("in_progress"), run.truth("waiting_its_turn"), run.count("questions"), run.truth("simulated"),
             )
         },
@@ -430,8 +438,8 @@ private fun tryResult(row: JsonObject) = TryResult(
 fun parseWorkflowRun(root: JsonObject): Found<WorkflowRun>? = found(root, "run") {
     val row = root.inner("run")
     WorkflowRun(
-        row.thing("run"), row.thing("workflow"), quoted(row["name"]), row.truth("same_as_now"), row.truth("simulated"),
-        row.words("words"), row.words("started"), row.timeOrNull("started_at_ms"), row.timeOrNull("ended_at_ms"),
+        row.thing("run"), row.thingOrNull("workflow"), quoted(row["name"]), row.truth("same_as_now"), row.truth("simulated"),
+        row.words("words"), row.wordsOrNull("started"), row.timeOrNull("started_at_ms"), row.timeOrNull("ended_at_ms"),
         row.truth("in_progress"), row.truth("waiting_its_turn"), row.wordsOrNull("trouble"),
         row.rows("steps", ::runStep), row.texts("questions").filter(::isOpaqueName),
         // What a try could not check is always shown, so a result that cannot be read costs the page.
@@ -475,7 +483,7 @@ private fun question(row: JsonObject): WorkflowQuestion {
     val about = readable { about(row.inner("about")) }
     return WorkflowQuestion(
         question = row.thing("question"), whole = whole, content = row.textField("content")?.takeIf(::isHex32),
-        run = row.thing("run"), workflow = row.thing("workflow"), name = quoted(row["name"]),
+        run = row.thing("run"), name = quoted(row["name"]),
         step = row.textField("step")?.takeIf(::isOpaqueName), simulated = row.truth("simulated"),
         asks = asks, trouble = trouble, about = about,
         // In a whole question `about` is there or null. One that is missing or odd is never passed over.

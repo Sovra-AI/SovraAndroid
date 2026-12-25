@@ -463,7 +463,9 @@ class RemoteStore internal constructor(
                     session != lastChatSessionForUpdate ||
                     forceNextMessagesPoll ||
                     inBurst ||
-                    generating
+                    generating ||
+                    // An approved plan is made into a workflow in a while, or its reply ends first.
+                    _state.value.chatUpdate.plans.values.any { message -> message.plans.items.any { it.approved } }
                 )
                 val update = when {
                     session == null -> ChatUpdate()
@@ -490,6 +492,8 @@ class RemoteStore internal constructor(
                     )
                 }
                 scope.launch { agents.poll(remote) }
+                // What is built is still being filled in for as long as the helper writes in its chat.
+                workflows.fillingIn(if (generating) update.plans.values.flatMap { it.plans.items }.mapNotNull { it.workflow }.toSet() else emptySet())
                 schedule(nextRefreshDelayMs(_state.value.preferences.refreshMs, route, generating, inBurst))
             }
             is Outcome.Failed -> {

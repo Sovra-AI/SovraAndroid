@@ -1,13 +1,14 @@
 /*
- * What the computer sends about workflows. The files are PROVISIONAL: written by hand from the
- * examples in SovraHarness `docs/remote-control.md`, "Workflows by message", before the
- * desktop's own tests wrote any. When those exist, copy them into a folder beside this one,
- * change [FOLDER] and delete the provisional folder. The tests read what a file holds from the
- * file, by the contract's own table of fixtures, so nothing else has to change.
+ * What the computer sends about workflows, written by SovraHarness's own tests from its code
+ * (`crates/sovra-core/src/remote_control/fixtures/`) and copied here unchanged into
+ * `src/sharedTest/resources/fixtures/workflows/`. SovraHarness `docs/remote-control.md`,
+ * "Fixtures", says what each file holds. The tests read their expected words from the files,
+ * so a sentence that changes there needs new copies here and nothing else.
  */
 package ai.sovra.remote.protocol
 
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -15,7 +16,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 
 object WorkflowFixtures {
-    const val FOLDER = "workflows-provisional"
+    const val FOLDER = "workflows"
 
     /** One file for each act, and for each kind of answer. */
     val ACTS = listOf(
@@ -49,10 +50,14 @@ object WorkflowFixtures {
 }
 
 /**
- * The workflows side of the in-memory desktop, answering from the fixtures. Each thing it
- * holds can be replaced while a test runs, which gives it a new `view`, as on the computer.
+ * The workflows side of the in-memory desktop, answering from the fixtures. The files were
+ * written one by one and share names, so what they hold is given the names the list and the
+ * page of runs use; nothing else in them is changed. Each thing held can be replaced while a
+ * test runs, which gives it a new `view`, as on the computer.
+ *
+ * @param nowMs moves every time in the files to about this moment, for screens to be looked at.
  */
-class WorkflowsComputer(private val desktop: FakeDesktop) {
+class WorkflowsComputer(private val desktop: FakeDesktop, private val nowMs: Long? = null) {
     private val held = mutableMapOf<String, JsonObject>()
 
     /** What it is asked, as `kind` or `kind:name`, with whether the phone named the view it holds. */
@@ -69,25 +74,57 @@ class WorkflowsComputer(private val desktop: FakeDesktop) {
     var readError: String? = null
 
     init {
-        put("workflows", WorkflowFixtures.answer("workflows-response"))
-        put("workflow", WorkflowFixtures.answer("workflow-response"))
-        put("workflow", WorkflowFixtures.answer("workflow-turn-on-response"))
-        put("workflow_runs", WorkflowFixtures.answer("workflow-runs-response"))
-        put("workflow_run", WorkflowFixtures.answer("workflow-run-response"))
-        put("workflow_run", WorkflowFixtures.answer("workflow-try-response"))
-        put("workflow_questions", WorkflowFixtures.answer("workflow-questions-response"))
-        WorkflowFixtures.answer("workflow-questions-response")["questions"].let { rows ->
-            for (row in rows as kotlinx.serialization.json.JsonArray) {
-                val question = WorkflowFixtures.edit(row.jsonObject, "whole" to JsonPrimitive(true))
-                // The contract's list leaves these out of a question that is not whole.
-                val whole = if ("content" in question) question else WorkflowFixtures.edit(
-                    question, "content" to JsonPrimitive("cf".repeat(32)), "about" to JsonNull, "answer" to JsonObject(mapOf("kind" to JsonPrimitive("yes_or_no"))),
-                )
-                put("workflow_question", JsonObject(mapOf("view" to JsonPrimitive(""), "question" to whole, "gone" to JsonNull)))
-            }
+        val list = WorkflowFixtures.answer("workflows-response")
+        val runs = WorkflowFixtures.answer("workflow-runs-response")
+        val question = WorkflowFixtures.answer("workflow-question-response")
+        put("workflows", list)
+        for (row in (list["workflows"] as JsonArray).map { it.jsonObject }) {
+            put("workflow", workflowOf(row, question["question"]!!.jsonObject["question"]!!))
+            put("workflow_runs", WorkflowFixtures.edit(runs, "id" to row["id"], "name" to row["name"]))
         }
+        val whole = WorkflowFixtures.answer("workflow-response")
+        put("workflow", whole)
+        put("workflow_runs", WorkflowFixtures.edit(runs, "id" to whole["workflow"]!!.jsonObject["id"]))
+        put("workflow_runs", runs)
+        put("workflow_run", WorkflowFixtures.answer("workflow-run-response"))
+        named(WorkflowFixtures.answer("workflow-run-states-response"), JsonPrimitive(EVERY_STATE))
+        named(WorkflowFixtures.answer("workflow-try-response"), (runs["runs"] as JsonArray).map { it.jsonObject }.first { it["simulated"] == JsonPrimitive(true) }["run"]!!)
+        put("workflow_questions", WorkflowFixtures.answer("workflow-questions-response"))
+        for (row in (WorkflowFixtures.answer("workflow-questions-response")["questions"] as JsonArray).map { it.jsonObject }) {
+            // The list leaves these out of a question that is not whole. Read by itself it has them.
+            val read = if ("content" in row) row else WorkflowFixtures.edit(
+                row, "content" to JsonPrimitive("cf".repeat(32)), "about" to question["question"]!!.jsonObject["about"], "answer" to JsonObject(mapOf("kind" to JsonPrimitive("yes_or_no"))),
+            )
+            put("workflow_question", JsonObject(mapOf("question" to WorkflowFixtures.edit(read, "whole" to JsonPrimitive(true)), "gone" to JsonNull)))
+        }
+        put("workflow_question", question)
         desktop.features = setOf(WORKFLOWS_FEATURE)
         desktop.onWorkflow = ::press
+    }
+
+    private fun named(answer: JsonObject, run: JsonElement) = put("workflow_run", WorkflowFixtures.edit(answer, "run" to WorkflowFixtures.edit(answer["run"]!!.jsonObject, "run" to run)))
+
+    /** One of the two workflow files as the workflow a row of the list is about. */
+    private fun workflowOf(row: JsonObject, question: JsonElement): JsonObject {
+        val unfinished = (row["next"] as? JsonObject)?.get("kind") == JsonPrimitive("finish")
+        val answer = WorkflowFixtures.answer(if (unfinished) "workflow-response" else "workflow-turn-on-response")
+        val inUse = row["on"] == JsonPrimitive(true) && row["next"] == JsonNull
+        val changes = listOfNotNull(
+            "id" to row["id"], "name" to row["name"], "on" to row["on"], "changes_not_in_use" to row["changes_not_in_use"], "suggestions" to row["suggestions"],
+            ("questions" to JsonArray(listOf(question))).takeIf { row["questions"] != JsonPrimitive(0) },
+            ("run" to json.parseToJsonElement("""{"can":true,"reason":null,"to_fix":[],"ask":null}""")).takeIf { inUse },
+            ("turn_on" to json.parseToJsonElement("""{"can":false,"ask":null,"reasons":[{"kind":"already_on","text":"It is on already."}]}""")).takeIf { inUse },
+        )
+        return WorkflowFixtures.edit(answer, "workflow" to WorkflowFixtures.edit(answer["workflow"]!!.jsonObject, *changes.toTypedArray()))
+    }
+
+    /** Every time in an answer, moved from when the files were written to [nowMs]. */
+    private fun moved(value: JsonElement, key: String = ""): JsonElement = when {
+        nowMs == null -> value
+        value is JsonObject -> JsonObject(value.mapValues { (name, inner) -> moved(inner, name) })
+        value is JsonArray -> JsonArray(value.map { moved(it) })
+        key.endsWith("_ms") && value is JsonPrimitive && value != JsonNull -> JsonPrimitive(value.content.toLong() - WRITTEN_MS + nowMs)
+        else -> value
     }
 
     /** The name in an answer that says what it is about. */
@@ -105,12 +142,15 @@ class WorkflowsComputer(private val desktop: FakeDesktop) {
 
     fun put(kind: String, answer: JsonObject, name: String? = nameIn(kind, answer)) {
         views += 1
-        held[listOfNotNull(kind, name).joinToString(":")] = WorkflowFixtures.edit(answer, "view" to JsonPrimitive("view-$views"))
+        held[listOfNotNull(kind, name).joinToString(":")] = WorkflowFixtures.edit(moved(answer).jsonObject, "view" to JsonPrimitive("view-$views"))
     }
 
     /** Change what is held about one thing. */
-    fun change(kind: String, name: String? = null, edit: (JsonObject) -> JsonObject) =
-        put(kind, edit(checkNotNull(held[listOfNotNull(kind, name).joinToString(":")])), name)
+    fun change(kind: String, name: String? = null, edit: (JsonObject) -> JsonObject) {
+        val key = listOfNotNull(kind, name).joinToString(":")
+        views += 1
+        held[key] = WorkflowFixtures.edit(edit(checkNotNull(held[key])), "view" to JsonPrimitive("view-$views"))
+    }
 
     /** Null for a read that is not about workflows. */
     fun answer(query: JsonObject): JsonObject? {
@@ -141,6 +181,12 @@ class WorkflowsComputer(private val desktop: FakeDesktop) {
     }
 
     companion object {
+        /** The name given to the run that has one step in every state. */
+        const val EVERY_STATE = "run-every-state"
+
+        /** About when the times in the files are from. */
+        private const val WRITTEN_MS = 1_765_350_010_000L
+
         fun done(operation: JsonObject, words: String = "It has started.", run: String? = null, again: Boolean = false): JsonObject = WorkflowFixtures.edit(
             WorkflowFixtures.answer("workflow-done-response"),
             "press" to operation["press"], "words" to JsonPrimitive(words), "run" to (run?.let(::JsonPrimitive) ?: JsonNull), "again" to JsonPrimitive(again),

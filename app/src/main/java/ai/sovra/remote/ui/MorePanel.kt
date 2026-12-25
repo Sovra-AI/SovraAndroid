@@ -108,6 +108,7 @@ private fun pageIcon(idOrLabel: String) = when (idOrLabel.trim().lowercase()) {
     "projects" -> SovraIcons.Folder
     "plugins" -> SovraIcons.Plugins
     "schedules" -> SovraIcons.Calendar
+    "workflows" -> SovraIcons.Workflow
     "models" -> SovraIcons.Chip
     "artifacts", "records" -> SovraIcons.Document
     "training" -> SovraIcons.Book
@@ -129,6 +130,8 @@ fun MorePanel(
     /** Code has a screen of its own on the phone. */
     onCode: () -> Unit = {},
     onOpenWorkspace: (String) -> Unit = {},
+    /** Workflows have pages of their own on the phone. */
+    onOpenWorkflows: () -> Unit = {},
     browsingDirectory: Boolean = true,
     onBrowsingDirectoryChange: (Boolean) -> Unit = {},
     activeFieldTarget: String? = null,
@@ -190,6 +193,11 @@ fun MorePanel(
                 onActiveFieldChange(null)
                 onCode()
             }
+            "workflows" -> {
+                store.meetings.reset()
+                onActiveFieldChange(null)
+                onOpenWorkflows()
+            }
             else -> {
                 store.meetings.reset()
                 onActiveFieldChange(null)
@@ -249,6 +257,15 @@ fun MorePanel(
                         "Pick any part of Sovra from the list to view and control it here.",
                         tone = TextTone.Secondary,
                     )
+                }
+            }
+        } else if (snapshot.activeTab.equals("Workflows", ignoreCase = true)) {
+            // The computer shows its own page. The phone's say the same, and can do more.
+            Box(Modifier.fillMaxSize().padding(Space.medium), contentAlignment = Alignment.Center) {
+                Card(subtle = true) {
+                    SText("Workflows", Modifier.semantics { heading() }, style = Type.sectionTitle)
+                    SText("Workflows have pages of their own on this phone.", tone = TextTone.Secondary)
+                    SButton("Open Workflows", onOpenWorkflows, Modifier.fillMaxWidth().heightIn(min = Layout.touch), variant = ButtonVariant.Primary)
                 }
             }
         } else key(snapshot.activeTab ?: title ?: read.title) {

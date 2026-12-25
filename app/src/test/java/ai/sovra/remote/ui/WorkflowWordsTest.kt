@@ -14,6 +14,8 @@ import ai.sovra.remote.protocol.Quoted
 import ai.sovra.remote.protocol.Rows
 import ai.sovra.remote.protocol.StepUnder
 import ai.sovra.remote.protocol.WorkflowFixtures
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -40,8 +42,27 @@ class WorkflowWordsTest {
     }
 
     @Test
+    fun aWaitingChangeIsAnsweredBeforeAnythingIsTurnedOn() {
+        val row = WorkflowFixtures.list().workflows.items.first { it.next?.kind == "turn_on" }
+        assertTrue(row.next!!.text in rowWords(row).map { it.words })
+        val waiting = rowWords(row.copy(suggestionWaiting = true)).map { it.words }
+        assertFalse(row.next!!.text in waiting)
+        assertTrue("A change is waiting for you on your computer" in waiting)
+        // The other two may stand beside a waiting change.
+        for (kind in listOf("finish", "try")) {
+            val next = WorkflowFixtures.list().workflows.items.first { it.next?.kind == kind }
+            assertTrue(kind, next.next!!.text in rowWords(next.copy(suggestionWaiting = true)).map { it.words })
+        }
+        val none = row.copy(next = null, suggestionWaiting = true)
+        assertEquals(listOf("On", "Changes not in use yet", "A change is waiting for you on your computer"), rowWords(none).map { it.words })
+        val ready = WorkflowFixtures.workflow("workflow-turn-on-response").copy(suggestions = 0)
+        assertTrue(turnOnButton(ready).can)
+        assertEquals(WorkflowButton(false, listOf("A change is waiting for you on your computer.")), turnOnButton(ready.copy(suggestions = 1)))
+    }
+
+    @Test
     fun aStepsStateIsSaidInSovrasWordsWithASignBesideIt() {
-        for (step in WorkflowFixtures.run().steps.items + WorkflowFixtures.run("workflow-try-response").steps.items) {
+        for (step in WorkflowFixtures.run("workflow-run-states-response").steps.items) {
             val word = stepWord(step.state, step.words)
             assertEquals(step.words, word.words)
             assertTrue(step.state, word.sign != WorkflowSign.None)
@@ -168,9 +189,26 @@ class WorkflowWordsTest {
         assertEquals("5 min ago", agoWords(0, 300_000))
         assertEquals("1 day ago · took 4 s", runTimeWords(0, 4_000, 86_400_000))
         assertEquals("2 h ago", runTimeWords(0, null, 7_200_000))
-        assertNull("it waits its turn", runTimeWords(null, null, 7_200_000))
-        assertEquals("less than a minute", spanWords(30_000))
-        assertEquals("3 h", spanWords(3 * 3_600_000L))
+        assertEquals("a run that waits its turn has not begun", "Asked for 2 h ago", runTimeWords(0, null, 7_200_000, waitingItsTurn = true))
+        assertNull("its beginning can no longer be read", runTimeWords(null, null, 7_200_000))
+    }
+
+    @Test
+    fun aPlanThatStoppedOnItsWayAlwaysHasAWayOn() {
+        val plans = WorkflowFixtures.answer("messages-plan-response").getValue("messages").jsonArray
+            .mapNotNull { ai.sovra.remote.protocol.parseMessagePlans(it.jsonObject) }.flatMap { it.plans.items }.associateBy { it.standing.kind }
+        assertEquals("Carry on" to "Build it", planMessage(plans.getValue("approved"), writing = false))
+        assertNull("the helper is still writing", planMessage(plans.getValue("approved"), writing = true))
+        assertEquals("Ask for it again" to "Show me the plan for this again.", planMessage(plans.getValue("forgotten"), writing = false))
+        for (kind in listOf("waiting", "built", "declined", "replaced")) assertNull(kind, planMessage(plans.getValue(kind), writing = false))
+    }
+
+    @Test
+    fun saysTheDayAndTheTimeToAnswerByAndCountsNothingDown() {
+        val at = java.util.GregorianCalendar(2026, 11, 25, 14, 30).timeInMillis
+        val words = answerBy(at)
+        assertTrue(words, words.startsWith("Answer by ") && words.contains("25") && words.contains("30"))
+        assertFalse(words.contains("left"))
     }
 
     @Test

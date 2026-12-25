@@ -120,6 +120,8 @@ data class WorkflowsState(
     val presses: Map<String, Pressed> = emptyMap(),
     /** Workflows whose older runs are being read. */
     val readingOlder: Set<String> = emptySet(),
+    /** Workflows that were built from a plan in the open chat while Sovra's helper is still writing there. */
+    val fillingIn: Set<String> = emptySet(),
 )
 
 /** How many things of one kind are kept, so going back shows them at once. */
@@ -177,7 +179,7 @@ class WorkflowCenter(private val now: () -> Long = System::currentTimeMillis, pr
         read(client, workflowQuestionsQuery(), _state.value.questions) { seen -> _state.update { it.copy(questions = seen) } }
     }
 
-    private fun workflow(id: String) = Part("workflow:$id", { it.workflows[id]?.busy == true || it.isGoing(id) }) { client ->
+    private fun workflow(id: String) = Part("workflow:$id", { it.workflows[id]?.busy == true || id in it.fillingIn || it.isGoing(id) }) { client ->
         readFound(client, workflowQuery(id), _state.value.workflows[id]) { seen -> _state.update { it.copy(workflows = it.workflows.with(id, seen)) } }
     }
 
@@ -269,6 +271,11 @@ class WorkflowCenter(private val now: () -> Long = System::currentTimeMillis, pr
         ErrorCode.InvalidRequest, ErrorCode.StorageUnavailable -> held.copy(problem = result.message, busy = false)
         // The connection itself: the page around this one already says so.
         else -> null
+    }
+
+    /** Sovra's helper is, or is no longer, filling in the steps of these. */
+    fun fillingIn(workflows: Set<String>) {
+        if (_state.value.fillingIn != workflows) _state.update { it.copy(fillingIn = workflows) }
     }
 
     /** The page of runs after the ones that are shown. */
