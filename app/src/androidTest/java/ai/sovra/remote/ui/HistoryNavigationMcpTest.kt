@@ -12,6 +12,9 @@ import ai.sovra.remote.protocol.MeetingComputer
 import ai.sovra.remote.protocol.desktopAddress
 import android.content.ClipboardManager
 import androidx.activity.compose.setContent
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -24,6 +27,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -75,16 +79,30 @@ class HistoryNavigationMcpTest {
             desktop.replace(answer, answer.copy(bounds = Bounds(250.0, 400.0, 600.0, 60.0)))
             desktop.element("composer", "Message Sovra", "MultilineTextInput", 700.0)
         }
+        val opened = mutableListOf<String>()
+        val browser = object : UriHandler {
+            override fun openUri(uri: String) {
+                opened.add(uri)
+                File(folder, "source-opened").writeText("")
+            }
+        }
+        fun researchCard(step: Int): String {
+            val phase = when (step) { 1 -> "researching"; 2 -> "writing"; else -> "done" }
+            val status = when (step) { 1 -> "Reading project notes"; 2 -> "Reviewed 12 estimates"; else -> "Report ready in chat" }
+            return """{"kind":"research","phase":"$phase","finished":${step == 3},"title":"Launch research","status":"$status","rows":[
+                    {"title":"Review launch costs","state":"Done","detail":"The estimates match.","sources":[
+                      {"title":"Lab study","url":"https://example.test/study","read":true},
+                      {"title":"Field trials","url":"https://example.test/trials","read":false}]},
+                    {"title":"Compare options","state":"${if (step == 3) "Done" else "Working"}","detail":"**Comparing plans**"}]}"""
+        }
         fun showResearch(step: Int) {
             showRows(if (step == 0) "Starting the launch review." else "The team is comparing the launch options.")
             desktop.element("stop", "Stop generating", "Button", 710.0)
             if (step == 0) return // Stop arrived before the first status.
             val status = desktop.element("progress", if (step == 1) "Checking sources…" else "Comparing estimates…", "Status", 500.0)
             desktop.replace(status, status.copy(bounds = Bounds(250.0, 500.0, 600.0, 60.0)))
-            val team = if (step == 1) "Reading project notes" else "Reviewed 12 estimates"
             desktop.liveTeam = Json.parseToJsonElement(
-                """{"message_id":"team","activity_cards":[{"title":"Launch research","status":"$step of 2 checks","rows":[
-                    {"title":"Researcher","state":"$team"},{"title":"Reviewer","state":"Comparing plans"}]}]}"""
+                """{"message_id":"research-12-research","activity_cards":[${researchCard(step)}]}"""
             ).jsonObject
         }
         val decisions = mutableListOf<String>()
@@ -138,6 +156,7 @@ class HistoryNavigationMcpTest {
                 desktop.onRead = { query -> project.answer(query) ?: desktop.records?.get(query["kind"]?.jsonPrimitive?.content)?.jsonObject }
             }
             if (adaptive || projectChat) records("current")
+            if (research) desktop.chatSession = "launch"
             desktop.onDeliver = { input ->
                 if (input.action == "type" && input.text == "/" && desktop.elements.none { it.target == "find" }) {
                     repeat(8) { desktop.element("match$it", "/match-$it. Find a matching item.", "Button") }
@@ -174,7 +193,9 @@ class HistoryNavigationMcpTest {
             compose.runOnUiThread {
                 activity.setContent {
                     SovraTheme(if ((meetings || references) && activity.resources.configuration.fontScale > 1f) Appearance.Dark else Appearance.Light) {
-                        RemoteScreen(store, onSettings = {}, onUnpaired = {}, startTab = if (adaptive || reviews || references || meetings || projectChat) Tab.Chat else Tab.Chats)
+                        CompositionLocalProvider(LocalUriHandler provides browser) {
+                            RemoteScreen(store, onSettings = {}, onUnpaired = {}, startTab = if (adaptive || reviews || references || meetings || projectChat) Tab.Chat else Tab.Chats)
+                        }
                     }
                 }
             }
@@ -281,18 +302,34 @@ class HistoryNavigationMcpTest {
                 composer.assertTextEquals("Keep this follow-up for later")
                 interruptLink("estimates") {
                     desktop.liveTeam = null
-                    showRows((1..48).joinToString("\n\n") { "Option $it has been checked against the research notes." })
-                    val end = desktop.element("summary", "Review complete. All 48 options checked.", "Article", 600.0)
-                    desktop.replace(end, end.copy(bounds = Bounds(250.0, 600.0, 600.0, 60.0)))
+                    showRows("Report excerpt")
+                    desktop.elements.removeAll { it.target == "reply" }
+                    val report = (1..48).joinToString("\n\n") { "Option $it has been checked against the research notes." }
+                    desktop.onRead = { query ->
+                        if (query["kind"]?.jsonPrimitive?.content == "messages") {
+                            val previous = if (query["limit"]?.jsonPrimitive?.content == "2")
+                                """{"id":"research-12-research","from":"sovra","activity_cards":[${researchCard(3)}]},""" else ""
+                            val closing = JsonPrimitive("$report\n\nReview complete. All 48 options checked.")
+                            Json.parseToJsonElement("""{"chat":"launch","messages":[${previous}{"id":"research-12-closing","from":"sovra","text":$closing}]}""").jsonObject
+                        } else null
+                    }
                 }
                 composer.assertTextEquals("Keep this follow-up for later")
+                assertEquals(listOf("https://example.test/study"), opened)
                 assertEquals(1, desktop.delivered.count { it.key == "enter" })
                 assertEquals(listOf("Research our launch options"), desktop.delivered.mapNotNull { it.text })
             }
             assertEquals(1, desktop.delivered.count { it.target == "c1" })
             waitFor("opened")
             assertEquals(1, desktop.delivered.count { it.target == "expand" })
-            runBlocking(Dispatchers.Main) { showRows("A reply from the older chat."); store.refresh() }
+            runBlocking(Dispatchers.Main) {
+                if (research) {
+                    desktop.chatSession = null
+                    desktop.onRead = null
+                }
+                showRows("A reply from the older chat.")
+                store.refresh()
+            }
             signal("browse-ready")
             waitFor("list-ready")
             runBlocking(Dispatchers.Main) {

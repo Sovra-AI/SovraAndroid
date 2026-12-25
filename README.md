@@ -152,7 +152,9 @@ same Wi-Fi or over mobile data, end-to-end encrypted.
   From 560 dp wide, the list stays beside the open page. On smaller screens, tap
   **Options** to return to the list.
 
-Chat shows team progress, helper names, and research or work steps as they update on a compatible computer.
+- **Deep research** in Chat shows progress while the computer works. Choose it in Skills, or send `/deep-research` with a question. Tap **View research steps** to expand any step, or **Sources** to see web pages across all steps. **Read** means Sovra opened the page. **Search result** means the page appeared in a search. Tap a page to open it on your phone. **Partial report** means some steps could not finish. Use **Read report** or **Start of report** to jump to the beginning of a long answer. These controls need a compatible version of Sovra on the computer.
+
+Chat also shows team progress, helper names and work steps as they update.
 
 To check a project document, first link the folder and open the project's conversation on
 the computer. In the same conversation on your phone, ask “What is the deadline in the linked documents?”

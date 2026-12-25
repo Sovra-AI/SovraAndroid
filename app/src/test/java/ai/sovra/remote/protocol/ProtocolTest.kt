@@ -163,6 +163,100 @@ class ProtocolTest {
     }
 
     @Test
+    fun deepResearchShowsProgressAndSourcesBeforeTheAnswer() {
+        val snapshot = checkNotNull(parseInspect(Json.parseToJsonElement(fixture("research-inspect.json"))))
+        val card = transcript(snapshot).messages.single().activityCards.single()
+        assertEquals("researching", card.phase)
+        assertFalse(card.finished)
+        assertEquals("Working", card.rows.last().state)
+        val sources = card.sources
+        assertEquals(listOf("Lab study", "Field trials"), sources.map { it.title })
+        assertEquals(listOf(true, false), sources.map { it.read })
+        assertEquals("example.test", sources.first().host)
+        assertEquals("https://example.test/study", sources.first().url)
+        assertTrue(card.rows.last().sources.isEmpty())
+    }
+
+    @Test
+    fun partialReportsDoNotClaimAllStepsFinished() {
+        for (status in listOf("Partial report ready in chat", "Partial report saved. Review the gaps in the report.")) {
+            val card = ActivityCard("Study", status, emptyList(), phase = "done", finished = true)
+            assertTrue(card.partial)
+            assertFalse(card.interrupted)
+            assertFalse(card.copy(status = "Your research report is saved").partial)
+        }
+    }
+
+    @Test
+    fun clippedReportsReadTheMatchingStepsAndEarlierDocumentAnswersTogether() {
+        val desktop = FakeDesktop()
+        val article = desktop.element("article", "Excerpt…", "Article")
+        val report = article.copy(messageId = "research-7-closing", chatMessageIndex = 19)
+        val view = desktop.snapshot().copy(chatSession = "chat", elements = listOf(report))
+        assertEquals(DataQuery.Messages("chat", before = 20, limit = 2), chatUpdateQuery("chat", view))
+        val mixed = view.copy(elements = listOf(article.copy(messageId = "document", chatMessageIndex = 16), report))
+        assertEquals(DataQuery.Messages("chat", before = 20, limit = 4), chatUpdateQuery("chat", mixed))
+    }
+
+    @Test
+    fun onlyExplicitResearchSourcesOpenAndReadingTakesPrecedence() {
+        val bad = listOf("file:///tmp/f", "javascript:alert(1)", "sovra://remote-control", "https://localhost",
+            "http://192.168.0.1", "http://[::1]", "http://0x7f.0x1", "http://127.1", "https://host.lan",
+            "https://dev.local.", "http://secret@example.com", "https://example.com:99999",
+            "https://example.com/a b", "https://abc.localhost", "https://example.com%2f@local", "https://example.com\\@localhost")
+        for (url in bad) assertNull(url, researchHost(url))
+        val card = chatActivityCards(Json.parseToJsonElement("""
+            [{"kind":"research","phase":"done","finished":true,"status":"Stopped","title":"Study","rows":[
+              {"title":"First","state":"Done","sources":[{"url":"https://example.com/a","read":"true"},{"url":"http://localhost"}]},
+              {"title":"Next","state":"Couldn’t finish","sources":[{"title":"Paper","url":"https://example.com/a","read":true}]}]}]
+        """)).single()
+        assertTrue(card.finished)
+        assertTrue(card.interrupted)
+        assertFalse(card.rows.first().sources.single().read)
+        assertEquals("Paper", card.sources.single().title)
+    }
+
+    @Test
+    fun aSavedInterruptionWinsOverAStaleMatchingBoard() {
+        val page = Json.parseToJsonElement("""
+          {"chat":"one","messages":[
+           {"from":"sovra","id":"research-6-research","activity_cards":[{"title":"Question","kind":"research",
+            "phase":"done","finished":true,"status":"Stopped","rows":[{"title":"Study","state":"Done",
+            "sources":[{"title":"Source","url":"https://example.test/study","read":true}]}]}]}]}
+        """)
+        val update = requireNotNull(parseChatUpdate("one", page))
+        val active = ActivityCard("Question", "Reviewing sources", emptyList(), phase = "researching")
+        val seen = Transcript(listOf(Message("research-6-research", false, "", activityCards = listOf(active))), false, active.status)
+        val done = update.complete(seen)
+        assertNull(done.working)
+        val stopped = done.messages.single().activityCards.single()
+        assertTrue(stopped.finished)
+        assertTrue(stopped.interrupted)
+        assertEquals("https://example.test/study", stopped.sources.single().url)
+        val other = seen.copy(messages = listOf(seen.messages.single().copy(id = "research-7-research")))
+        assertEquals(other, update.complete(other))
+    }
+
+    @Test
+    fun offscreenResearchIsPairedOnlyWithItsOwnReport() {
+        val page = Json.parseToJsonElement("""
+          {"chat":"one","messages":[
+           {"from":"sovra","id":"research-3-research","activity_cards":[{"title":"Question","kind":"research","phase":"done","finished":true}]},
+           {"from":"sovra","id":"research-3-closing","text":"Full report"}]}
+        """)
+        val update = requireNotNull(parseChatUpdate("one", page))
+        val seen = Transcript(listOf(Message("research-3-closing", false, "Short")), false, null)
+        val complete = update.complete(seen)
+        assertEquals(listOf("research-3-research", "research-3-closing"), complete.messages.map { it.id })
+        assertEquals("Full report", complete.messages.last().text)
+        assertEquals(complete, update.complete(complete))
+        val unrelated = Transcript(listOf(Message("user", true, "next question")), false, null)
+        assertEquals(unrelated, update.complete(unrelated))
+        val mismatch = Json.parseToJsonElement(page.toString().replace("3-research", "2-research"))
+        assertEquals("Full report", requireNotNull(parseChatUpdate("one", mismatch)).complete(seen).messages.single().text)
+    }
+
+    @Test
     fun groupsReturnsNamesWithoutSendingAnythingToChat() = runTest {
         val desktop = FakeDesktop()
         desktop.onRead = { query ->

@@ -97,6 +97,8 @@ check. Reminder notifications follow the Android notification settings above.
 
 The paired phone reads the enabled skill catalogue, including help and example messages. Opening Groups help requests a summary of Sovra group names on that computer. The phone displays it in memory. This lookup does not send the question to a model or open a messaging account.
 
+Deep research shows the page titles, addresses and reading status sent by the paired computer. Only structured web sources become buttons. The phone rejects credentials, non-HTTP(S) schemes, literal IP addresses and common local hostnames. A tap sends the selected address to the device’s link handler. The app does not fetch previews. Search results and page content are untrusted.
+
 A person can start setup on the paired computer by tapping a helper’s setup button. The phone rechecks that the named helper belongs to that skill and permits setup in Chat. It requires a fresh window inspection on that same connection. This revision check is local to the phone. The desktop setup request identifies the helper and skill without a view revision. Losing the reply leads to a status check and never an automatic second installation.
 
 Page shortcuts in Chat share the computer’s message box. The phone disables them while files are attached and stops a shortcut if a fresh inspection shows a file before sending.

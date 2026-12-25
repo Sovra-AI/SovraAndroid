@@ -397,6 +397,7 @@ including each element's label, role, state and bounds.
 
 - Tapping **Chat** starts a fresh conversation through the computer’s New chat button. Restoring a tab or selecting a history row keeps its conversation. **Chat** reads the conversation's labelled messages and sends through Sovra's own chat box.
   Typing `/` offers the enabled skills from the paired computer.
+- **Deep research** reads live progress from chat activity cards, including the offscreen `live_team` card. Older computers still show their plain activity rows. The phone keeps polling without an overall research deadline and never resends work on reconnect. For a recent research report the messages request includes the preceding record so the matching research steps and sources remain available even when a long report pushes the card off the computer’s screen. Only matching research and closing message IDs are paired. Tap **View research steps** to expand or collapse a step. Tap **Sources** to see distinct web addresses, with pages read before search results. If no sources were shared, the steps view says so. Stopped runs keep the available details. **Read report** and **Start of report** pause following the newest text while you read.
 - **Chats** and **Skills** list Sovra's sidebar chats and its `/` skills.
 - **More** opens a directory of every non-Chat desktop page (`nav_tabs` from `Inspect`,
   including badges and active state, falling back to `pages` for older desktops) plus native

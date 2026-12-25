@@ -8,6 +8,8 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ## [Unreleased]
 
+- Follow deep research in Chat, expand steps and open sources on your phone. See which pages Sovra read, review progress if work stops and jump to the start of a long report.
+
 - Android PRs check the pinned transport, JDK, NDK and emulator architecture before queueing, then package only that architecture. The PR runner also supports Git for Windows.
 
 - The shared create-pr instructions catch desktop merge conflicts before the owner starts expensive checks.
