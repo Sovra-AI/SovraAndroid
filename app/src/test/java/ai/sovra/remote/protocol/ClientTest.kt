@@ -366,6 +366,70 @@ class ClientTest {
     }
 
     @Test
+    fun missingConfirmationKeepsTheDraftWithoutSendingTwice() = runTest {
+        val desktop = FakeDesktop().apply { confirmDelivery = false }
+        val (result, partial) = sendChatMessage(desktop.client(), "Keep my draft")
+        assertEquals(ErrorCode.OutcomeUnknown, result.code())
+        assertTrue(partial)
+        assertEquals(listOf("Keep my draft"), desktop.delivered.mapNotNull { it.text })
+    }
+
+    @Test
+    fun refusedFirstSendDoesNotFallBackToTypingInAnotherConversation() = runTest {
+        for (code in listOf(false, true)) {
+            val desktop = FakeDesktop().apply {
+                atomicSendError = "invalid_request"
+                element("composer", "Message Sovra", "MultilineTextInput", 500.0)
+            }
+            val client = desktop.client()
+            val (result, partial) = if (code) sendCodeRequest(client, "Review", "original")
+                else sendChatMessage(client, "Hello")
+            assertEquals(ErrorCode.InvalidRequest, result.code())
+            assertFalse(partial)
+            assertNull(client.supportsAtomicSend)
+            assertTrue(desktop.delivered.isEmpty())
+            assertEquals(1, desktop.requests.count { it == "control:inspect" })
+        }
+    }
+
+    @Test
+    fun atomicPageShortcutWillNotSendAnUnexpectedFileAfterAStaleView() = runTest {
+        val desktop = FakeDesktop().apply { chatSession = "home" }
+        val client = desktop.client()
+        assertTrue(client.inspect() is Outcome.Ok)
+        val remove = desktop.element("remove", "Remove file", "Button")
+        desktop.replace(remove, remove.copy(composerAction = "remove"))
+        desktop.churn = 1
+        val (result, partial) = sendChatMessage(client, "/groups")
+        assertEquals(ErrorCode.InvalidRequest, result.code())
+        assertFalse(partial)
+        assertTrue(desktop.delivered.isEmpty())
+        assertEquals(1, desktop.requests.count { it == "control:send_chat" })
+    }
+
+    @Test
+    fun cancellationDoesNotStrandTheNextUserInThePriorityQueue() = runTest {
+        val lock = PriorityLock()
+        val active = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val holder = launch {
+            lock.withLockJoining {
+                active.complete(Unit)
+                release.await()
+            }
+        }
+        active.await()
+        val cancelled = launch { lock.withLockJoining { error("Cancelled waiter ran") } }
+        val next = async { lock.withLockJoining { "ready" } }
+        yield()
+        release.complete(Unit)
+        cancelled.cancel()
+        holder.join()
+        cancelled.join()
+        assertEquals("ready", next.await())
+    }
+
+    @Test
     fun atomicSendDoesNotFallBackAfterAtomicSendSucceededInGeneration() = runTest {
         val desktop = FakeDesktop()
         desktop.element("composer", "Message Sovra", "MultilineTextInput", 500.0)

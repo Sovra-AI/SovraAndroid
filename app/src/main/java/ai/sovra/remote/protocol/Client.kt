@@ -44,6 +44,9 @@ fun fail(code: ErrorCode, message: String): Outcome.Failed = Outcome.Failed(code
 /** A mutation is retried only on `stale_observation`, which the desktop rejects before delivery. */
 private const val MAX_STALE_RETRIES = 4
 private const val ATOMIC_SEND_UNSUPPORTED = "Update Sovra on your computer to send messages in one step."
+// The legacy transport replies before admitting an unknown action to its session.
+// Other invalid_request replies include deliberate refusals from a current computer.
+private const val LEGACY_DECODE_ERROR = "Malformed remote request."
 
 enum class Priority { User, Background }
 
@@ -135,9 +138,8 @@ internal class PriorityLock {
                 waiter.ready.await()
             } catch (cancelled: CancellationException) {
                 val acquired = synchronized(state) {
-                    userQueue.remove(waiter)
-                    backgroundQueue.remove(waiter)
-                    waiter.ready.isCompleted && !waiter.ready.isCancelled
+                    // Dequeue transfers ownership, even if cancellation beats ready.complete().
+                    !userQueue.remove(waiter) && !backgroundQueue.remove(waiter)
                 }
                 waiter.outcome.completeExceptionally(cancelled)
                 if (acquired) release()
@@ -504,7 +506,8 @@ class RemoteClient(
     suspend fun messages(chat: String, view: InspectResult? = null): Outcome<ChatUpdate> {
         if (!isValidId(chat)) return fail(ErrorCode.InvalidRequest, "Pick a chat from the list first.")
         val query = chatUpdateQuery(chat, view)
-        return when (val result = readRecord(query.toJson(), Priority.Background, "messages:$chat")) {
+        val key = "messages:${query.before}:${query.limit}:$chat"
+        return when (val result = readRecord(query.toJson(), Priority.Background, key)) {
             is Outcome.Failed -> result
             is Outcome.Ok -> parseChatUpdate(chat, result.value)?.let(::ok)
                 ?: fail(ErrorCode.InvalidRequest, "Your computer sent an unreadable chat.")
@@ -593,7 +596,7 @@ class RemoteClient(
         }
     }
 
-    suspend fun chats(limit: Int? = null): Outcome<ChatList> = withClientLock(Priority.Background, "chats") {
+    suspend fun chats(limit: Int? = null): Outcome<ChatList> = withClientLock(Priority.Background, "chats:$limit") {
         val query = DataQuery.Chats(limit)
         validateDataQuery(query)?.let { return@withClientLock fail(ErrorCode.InvalidRequest, it) }
         when (val result = dataLocked(query)) {
@@ -665,7 +668,7 @@ class RemoteClient(
     /**
      * Send a chat message in one round-trip using the desktop's atomic `send_chat` action.
      * Reuses the held snapshot when already connected; refreshes once on `stale_observation`.
-     * If an older desktop rejects `send_chat` with `invalid_request` before atomic send is
+     * If an older desktop cannot decode `send_chat` before atomic send is
      * confirmed for this generation, caches `false` and disconnects so the caller can fall
      * back cleanly to the legacy multi-step typing flow.
      */
@@ -705,13 +708,20 @@ class RemoteClient(
                     is Outcome.Ok -> inspected.value
                 }
             }
+            if (request is UiRequest.SendChat &&
+                !snapshot.matchesAttachments(request.chat.takeIf { request.expectAttachments })
+            ) {
+                return fail(ErrorCode.InvalidRequest, "The attachments changed. Check the draft before sending.")
+            }
             when (val response = controlLocked(request, snapshot.revision)) {
                 is Outcome.Failed -> {
                     if (response.code == ErrorCode.StaleObservation) {
                         heldInSession = false
                         return@repeat
                     }
-                    if (response.code == ErrorCode.InvalidRequest && supportsAtomicSend != true) {
+                    if (response.code == ErrorCode.InvalidRequest && response.message == LEGACY_DECODE_ERROR &&
+                        supportsAtomicSend != true
+                    ) {
                         atomicSendGeneration = session?.generation
                         atomicSendKnown = false
                         // Older servers could not decode `send_chat` / `send_code`, so the
@@ -725,8 +735,11 @@ class RemoteClient(
                     atomicSendKnown = true
                     heldInSession = false
                     val obj = response.value as? JsonObject
-                    val returnedSession = obj?.textField(sessionKey)
-                    val notice = obj?.textField("notice")?.takeIf(String::isNotBlank)
+                    if (obj == null || obj["delivered"] != JsonPrimitive(true)) {
+                        return fail(ErrorCode.OutcomeUnknown, "Check the conversation before sending again. Your computer did not confirm delivery.")
+                    }
+                    val returnedSession = obj.textField(sessionKey)
+                    val notice = obj.textField("notice")?.takeIf(String::isNotBlank)
                     return ok(SendResult(returnedSession, notice))
                 }
             }
@@ -743,13 +756,15 @@ class RemoteClient(
 
     /** A page shortcut must never submit files that appeared since the phone last looked. */
     internal suspend fun actInChat(intent: Intent, attachmentChat: String?): Outcome<Delivered> =
-        actChecked(intent) { view ->
-            val hasFiles = view.elements.any { it.composerAction == "remove" }
-            view.attachmentNotice == null && when (attachmentChat) {
-                null -> !hasFiles
-                else -> hasFiles && view.chatSession == attachmentChat
-            }
+        actChecked(intent) { it.matchesAttachments(attachmentChat) }
+
+    private fun InspectResult.matchesAttachments(attachmentChat: String?): Boolean {
+        val hasFiles = elements.any { it.composerAction == "remove" }
+        return attachmentNotice == null && when (attachmentChat) {
+            null -> !hasFiles
+            else -> hasFiles && chatSession == attachmentChat
         }
+    }
 
     private suspend fun actChecked(
         intent: Intent,

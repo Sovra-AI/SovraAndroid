@@ -81,7 +81,7 @@ class ProtocolTest {
     @Test
     fun pageShortcutNeverSendsAnUnexpectedFileEvenIfItArrivesAfterTyping() = runTest {
         for (late in listOf(false, true)) {
-            val desktop = FakeDesktop()
+            val desktop = FakeDesktop().apply { supportsAtomicSend = false }
             desktop.chatSession = "home"
             desktop.element("composer", "Message Sovra", "MultilineTextInput", 500.0)
             fun attach() {

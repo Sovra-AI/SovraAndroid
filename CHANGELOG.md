@@ -40,6 +40,7 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ### Fixed
 
+- Android keeps the draft when a computer refuses a send or cannot confirm delivery. It switches to typing only when an older computer cannot read the send action, and checks for unexpected attachments again if the screen changes.
 - Watch OS network changes with `ConnectivityManager` to refresh the transport endpoint
   and retry immediately instead of waiting out reconnect backoff after Wi-Fi, cellular
   or VPN transitions.

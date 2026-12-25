@@ -43,7 +43,6 @@ class FakeDesktop {
     val elements = mutableListOf<UiElement>()
     var codeSession: String? = null
     var chatSession: String? = null
-    var codeSession: String? = null
     var attachmentNotice: String? = null
     var liveTeam: JsonObject? = null
     var activeTab: String? = null
@@ -88,6 +87,7 @@ class FakeDesktop {
     var onSendCode: ((JsonObject) -> String?)? = null
     /** Optional error code returned from atomic `send_chat` / `send_code` instead of delivering. */
     var atomicSendError: String? = null
+    var confirmDelivery = true
     /** Answers one coding agent request: null takes it, words refuse it. Unset is an older computer. */
     var onAgent: ((JsonObject) -> String?)? = null
     /** The code an agent request is refused with, when `onAgent` gives a reason. */
@@ -223,7 +223,7 @@ class FakeDesktop {
             val controlAction = (op["request"] as? JsonObject)?.get("action")?.jsonPrimitive?.content
             if (op["op"]!!.jsonPrimitive.content == "control" && !supportsAtomicSend &&
                 (controlAction == "send_chat" || controlAction == "send_code")
-            ) return error("invalid_request")
+            ) return error("invalid_request", "Malformed remote request.")
             val current = session
             val sequence = op["sequence"]!!.jsonPrimitive.int
             if (current == null || op["generation"]!!.jsonPrimitive.content != current.first ||
@@ -315,7 +315,7 @@ class FakeDesktop {
                     buildJsonObject {
                         put("status", "result")
                         put("value", buildJsonObject {
-                            put("delivered", true)
+                            if (confirmDelivery) put("delivered", true)
                             if (kind == "send_chat") chatSession?.let { put("chat_session", it) }
                             else codeSession?.let { put("code_session", it) }
                             notice?.let { put("notice", it) }
