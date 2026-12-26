@@ -8,6 +8,8 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ## [Unreleased]
 
+- Open a project's chats and artifacts from **More → Projects**. Search **More → Artifacts** by project or type, read text, and confirm links to saved work. Recording playback stays on your computer.
+
 - Android PRs check the pinned transport, JDK, NDK and emulator architecture before queueing, then package only that architecture. The PR runner also supports Git for Windows.
 
 - The shared create-pr instructions catch desktop merge conflicts before the owner starts expensive checks.

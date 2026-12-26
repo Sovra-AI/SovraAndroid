@@ -420,6 +420,98 @@ class RemoteClient(
         sendLocked(kind != "approval" && kind != "install_connector") { RemoteOperation.Data(it.generation, it.nonce, it.next, query) }
     }
 
+    private fun unreadableLibrary() = fail(ErrorCode.InvalidRequest, "Couldn’t read this part of the library. Update Sovra on both devices and try again.")
+
+    internal suspend fun library(query: LibraryQuery): Outcome<LibraryPage> = withClientLock(Priority.User) {
+        libraryLocked(query)
+    }
+
+    private suspend fun libraryLocked(query: LibraryQuery): Outcome<LibraryPage> {
+        if (query.offset < 0 || query.search.codePointCount(0, query.search.length) > 128 ||
+            query.search.any(Char::isISOControl) || query.project?.let { !validProjectId(it) } == true) return unreadableLibrary()
+        return when (val result = sendLocked(true) { RemoteOperation.Data(it.generation, it.nonce, it.next, query.json()) }) {
+            is Outcome.Ok -> libraryPage(result.value, query)?.let(::ok) ?: unreadableLibrary()
+            is Outcome.Failed -> if (result.code == ErrorCode.InvalidRequest && result.message == LEGACY_DECODE_ERROR) {
+                // A version that cannot decode this query hasn't consumed its sequence.
+                disconnect()
+                fail(result.code, "Update Sovra on your computer to browse your project library here.")
+            } else result
+        }
+    }
+
+    internal suspend fun libraryItem(item: LibraryItem, offset: Long, scope: String? = null): Outcome<LibraryText> {
+        val query = item.reader(offset, scope) ?: return fail(ErrorCode.InvalidRequest, "Open this item on your computer.")
+        return when (val result = readRecord(query)) {
+            is Outcome.Ok -> libraryText(result.value, offset)?.let(::ok) ?: unreadableLibrary()
+            is Outcome.Failed -> result
+        }
+    }
+
+    /** Re-read the exact page the person reviewed under the lock. Never substitute a newer revision. */
+    internal suspend fun linkWork(
+        page: LibraryQuery, item: LibraryItem, project: LibraryProject, linked: Boolean,
+    ): Outcome<Unit> = withClientLock(Priority.User) {
+        val changed = fail(ErrorCode.StaleObservation, "The project or saved work changed. Refresh and review it again.")
+        val query = item.link(project, linked) ?: return@withClientLock changed
+        when (val fresh = libraryLocked(page)) {
+            is Outcome.Failed -> return@withClientLock fresh
+            is Outcome.Ok -> if (item !in fresh.value.items || project !in fresh.value.projects) return@withClientLock changed
+        }
+        val checked = session
+        val view = inspectLocked()
+        if (view is Outcome.Failed) return@withClientLock view
+        if (session !== checked || (view as Outcome.Ok).value.revision.isBlank()) return@withClientLock changed
+        when (val result = sendLocked(false) { RemoteOperation.Data(it.generation, it.nonce, it.next, query) }) {
+            is Outcome.Failed -> result
+            is Outcome.Ok -> {
+                val row = result.value as? JsonObject
+                if (row?.textField("project") == project.id && row.textField("id") == item.id &&
+                    row.flag("linked") == linked && (row.numberField("revision") ?: 0) > project.revision
+                ) ok(Unit) else fail(ErrorCode.OutcomeUnknown, "Check the project before changing the link again.")
+            }
+        }
+    }
+
+    internal suspend fun projectChats(project: String): Outcome<ChatList> {
+        if (!validProjectId(project)) return unreadableLibrary()
+        val query = projectChatsQuery(project)
+        return when (val result = readRecord(query)) {
+            is Outcome.Failed -> result
+            is Outcome.Ok -> parseChats(result.value)?.takeIf { it.chats.all { chat -> chat.project == project } }
+                ?.let(::ok) ?: unreadableLibrary()
+        }
+    }
+
+    internal suspend fun openProjectChat(project: String, chat: String?): Outcome<String> = withClientLock(Priority.User) {
+        var lastError: Outcome.Failed? = null
+        repeat(MAX_STALE_RETRIES) {
+            val view = when (val read = inspectLocked()) {
+                is Outcome.Failed -> return@withClientLock read
+                is Outcome.Ok -> read.value
+            }
+            when (val result = controlLocked(UiRequest.OpenProjectChat(project, chat), view.revision)) {
+                is Outcome.Failed -> {
+                    if (result.code == ErrorCode.StaleObservation) {
+                        lastError = result
+                        return@repeat
+                    }
+                    return@withClientLock result
+                }
+                is Outcome.Ok -> {
+                    heldInSession = false
+                    val row = result.value as? JsonObject
+                    val id = row?.textField("chat_session")?.takeIf(::isValidId)
+                    return@withClientLock if (id != null && (chat == null || id == chat) && row.textField("project") == project) {
+                        ok(id)
+                    } else {
+                        fail(ErrorCode.OutcomeUnknown, "Check your project chats before opening another one.")
+                    }
+                }
+            }
+        }
+        lastError ?: fail(ErrorCode.StaleObservation, "The window kept changing. Try again.")
+    }
+
     internal suspend fun meetingProjects(): Outcome<List<MeetingProject>> =
         when (val result = readRecord(buildJsonObject { put("kind", "meeting_projects") })) {
             is Outcome.Failed -> if (result.code == ErrorCode.InvalidRequest) {
@@ -601,7 +693,11 @@ class RemoteClient(
         validateDataQuery(query)?.let { return@withClientLock fail(ErrorCode.InvalidRequest, it) }
         when (val result = dataLocked(query)) {
             is Outcome.Failed -> result
-            is Outcome.Ok -> parseChats(result.value)?.let(::ok)
+            is Outcome.Ok -> parseChats(result.value)?.let { list ->
+                // An older computer can include project records in the general list.
+                val personal = list.chats.filter { it.project == null }
+                ok(list.copy(chats = personal, total = (list.total - list.chats.size + personal.size).coerceAtLeast(personal.size)))
+            }
                 ?: fail(ErrorCode.InvalidRequest, "Your computer sent unreadable chats.")
         }
     }
@@ -707,6 +803,9 @@ class RemoteClient(
                     is Outcome.Failed -> return inspected
                     is Outcome.Ok -> inspected.value
                 }
+            }
+            if (request is UiRequest.SendChat && request.chat != null && snapshot.chatSession != request.chat) {
+                return fail(ErrorCode.StaleObservation, "The chat changed. Reopen the conversation before sending.")
             }
             if (request is UiRequest.SendChat &&
                 !snapshot.matchesAttachments(request.chat.takeIf { request.expectAttachments })

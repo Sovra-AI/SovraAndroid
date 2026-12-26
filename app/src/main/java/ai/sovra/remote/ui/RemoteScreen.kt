@@ -34,6 +34,7 @@ import ai.sovra.remote.protocol.chatModelChoices
 import ai.sovra.remote.protocol.findComposer
 import ai.sovra.remote.protocol.moreChats
 import ai.sovra.remote.protocol.openChatPage
+import ai.sovra.remote.protocol.openSidebarPage
 import ai.sovra.remote.protocol.openConversation
 import ai.sovra.remote.protocol.ref
 import ai.sovra.remote.protocol.searchChats
@@ -204,6 +205,7 @@ fun RemoteScreen(
     var picturePickerShown by rememberSaveable { mutableStateOf(false) }
     var pageTitle by rememberSaveable { mutableStateOf<String?>(null) }
     // Lifted above the `if (!pages)` branch so reconnects and resizes never wipe More navigation.
+    var studio by remember(store) { mutableStateOf<StudioRoute?>(null) }
     var moreBrowsingDirectory by rememberSaveable { mutableStateOf(true) }
     var moreActiveField by rememberSaveable { mutableStateOf<String?>(null) }
     var chosen by remember { mutableStateOf<Skill?>(null) }
@@ -291,7 +293,7 @@ fun RemoteScreen(
         }
     }
     // The model picker occupies Chat in place of the composer. Reopening Chat would dismiss it.
-    val hasComposer = snapshot?.let { findComposer(it) != null || chatModelChoices(it.elements)?.open == true } == true
+    val hasComposer = snapshot?.let { it.chatProject != null || findComposer(it) != null || chatModelChoices(it.elements)?.open == true } == true
 
     // The phone follows the computer into Code. A request to build something, typed in
     // Chat, opens Code on the computer; the Chat tab must then show Code, not pull the
@@ -360,6 +362,7 @@ fun RemoteScreen(
         when {
             destination == Tab.Chat && live -> newChat()
             destination == Tab.More && tab == Tab.More -> {
+                studio = null
                 store.meetings.reset()
                 moreBrowsingDirectory = true
                 moreActiveField = null
@@ -387,11 +390,11 @@ fun RemoteScreen(
         val fontScale = LocalDensity.current.fontScale
         val historyWidth = Layout.history * fontScale.coerceIn(1f, 1.5f)
         val conversationMinimum = Layout.conversationMinimum * fontScale.coerceIn(1f, 1.25f)
-        val showHistory = tab == Tab.Chat && snapshot != null && !blocked &&
+        val showHistory = tab == Tab.Chat && snapshot != null && snapshot.chatProject == null && !blocked &&
             maxWidth >= Layout.navigationRail + Space.hair + Space.medium * 3 + historyWidth + conversationMinimum &&
             maxHeight >= Layout.control * 5
         val directoryWidth = (260.dp * fontScale.coerceIn(1f, 1.15f)).coerceAtMost(296.dp)
-        val moreSplit = tab == Tab.More && snapshot != null && !blocked && maxWidth >= 560.dp
+        val moreSplit = tab == Tab.More && studio == null && snapshot != null && !blocked && maxWidth >= 560.dp
         val readableMax = when {
             showHistory -> Layout.readable + historyWidth + Space.medium
             moreSplit -> Layout.readable + directoryWidth + Space.medium
@@ -542,7 +545,21 @@ fun RemoteScreen(
                                                 }
                                             }
                                             // The composer remains at the same call site as the history pane yields.
-                                            Box(Modifier.weight(1f).fillMaxHeight()) {
+                                            Column(Modifier.weight(1f).fillMaxHeight()) {
+                                                snapshot.chatProject?.let { id ->
+                                                    val name = snapshot.chatProjectName ?: "Project"
+                                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                                        IconAction(SovraIcons.Back, "Chats in $name", {
+                                                            studio = StudioRoute(true, id, name)
+                                                            tab = Tab.More
+                                                        })
+                                                        SText(name, Modifier.weight(1f), style = Type.sectionTitle, maxLines = 2)
+                                                        IconAction(SovraIcons.Folder, "Artifacts in $name", {
+                                                            studio = StudioRoute(true, id, name, artifacts = true)
+                                                            tab = Tab.More
+                                                        })
+                                                    }
+                                                }
                                                 chatState.SaveableStateProvider(snapshot.chatSession ?: "chat") {
                                                     val messages = ai.sovra.remote.protocol.transcript(snapshot).messages
                                                     val file = messages.lastOrNull { it.fromYou }?.attachments?.firstOrNull()
@@ -558,6 +575,7 @@ fun RemoteScreen(
                                                             onSkillSent = { skillSentAt = System.currentTimeMillis() },
                                                             onOpenedPage = { title ->
                                                                 // A `/` command (like /help) opened one of Sovra's pages: show it.
+                                                                studio = null
                                                                 pageTitle = title
                                                                 moreBrowsingDirectory = false
                                                                 moreActiveField = null
@@ -601,7 +619,23 @@ fun RemoteScreen(
                                             },
                                             onReload = { store.launch { store.fetchSkills(force = true) } },
                                         )
-                                        Tab.More -> MorePanel(
+                                        Tab.More -> studio?.let { route ->
+                                            ProjectStudio(store, route, busy,
+                                                back = { studio = null; moreBrowsingDirectory = true },
+                                                chat = { studio = null; tab = Tab.Chat },
+                                                computer = {
+                                                    val page = if (route.projects) "Projects" else "Artifacts"
+                                                    store.launch {
+                                                        if (store.perform { openSidebarPage(it, page) }) {
+                                                            pageTitle = page
+                                                            moreBrowsingDirectory = false
+                                                            studio = null
+                                                        }
+                                                    }
+                                                },
+                                            )
+                                        } ?: MorePanel(
+                                            onLibrary = { studio = StudioRoute(it == "projects") },
                                             store = store,
                                             snapshot = snapshot,
                                             disabled = busy,
