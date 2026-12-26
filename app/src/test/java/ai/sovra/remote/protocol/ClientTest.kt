@@ -1,7 +1,9 @@
 package ai.sovra.remote.protocol
 
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.yield
@@ -488,6 +490,26 @@ class ClientTest {
         assertEquals(Outcome.Ok<String?>(null) to false, describe(desktop))
         val nameless = takesTasks("chat-1", keepsAfter = 0).apply { chatSession = null }
         assertEquals(Outcome.Ok<String?>(null) to false, describe(nameless))
+    }
+
+    /**
+     * Pressing Send ends the look that is under way. When that was still being written the computer
+     * never heard of it and counted nothing, and whether it was is chance: hence so often.
+     */
+    @Test
+    fun aLookThatGivesWayDoesNotCostTheNextPress() = runTest {
+        val desktop = FakeDesktop().apply {
+            paired = true
+            element("composer", "Message Sovra", "MultilineTextInput")
+        }
+        val client = desktop.client()
+        repeat(200) { round ->
+            assertTrue(client.inspect() is Outcome.Ok)
+            launch(start = CoroutineStart.UNDISPATCHED) { client.inspect() }.cancelAndJoin()
+            val (sent, _) = sendChatMessage(client, "Water the plants")
+            assertTrue("time ${round + 1}: $sent", sent is Outcome.Ok)
+        }
+        assertEquals(200, desktop.delivered.size)
     }
 
     @Test
