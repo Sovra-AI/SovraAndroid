@@ -203,6 +203,23 @@ class WorkflowStoreTest {
     }
 
     @Test
+    fun aTaskThatWentToANewChatWasSentAndThePersonIsToldWhere() {
+        val moved = "Started a new chat for this, because a workflow is planned in a chat without files."
+        desktop.chatSession = "chat-new"
+        desktop.onSendChat = { moved }
+        val said = JsonObject(mapOf("id" to JsonPrimitive("m1"), "from" to JsonPrimitive("you"), "text" to JsonPrimitive("/workflows File each invoice")))
+        alsoAnswers = { query ->
+            if (query.textField("kind") != "messages") null
+            else JsonObject(mapOf("chat" to JsonPrimitive("chat-new"), "messages" to kotlinx.serialization.json.JsonArray(listOf(said)), "approvals" to kotlinx.serialization.json.JsonArray(emptyList())))
+        }
+        with { store ->
+            assertTrue(store.send("/workflows File each invoice"))
+            assertEquals(Notice(Tone.Info, moved), store.state.value.notice)
+            assertEquals(1, desktop.delivered.size)
+        }
+    }
+
+    @Test
     fun withTheWindowClosedAPlanIsReadAndDeclinedButNotBuilt() {
         desktop.windowClosed = true
         var lost = 2

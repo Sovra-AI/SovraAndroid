@@ -83,7 +83,7 @@ internal fun PlanCard(
         val entries = made.map { (assumption, edit) -> assumptionAs(assumption, edit.value) }
         val problem = when {
             windowClosed -> OPEN_SOVRA_TO_BUILD
-            !plan.whole -> "Part of this plan can’t be shown here. Build it on your computer."
+            !plan.whole -> "This phone cannot show all of this plan, so it can only be built on your computer. You can still change it or say Not now here."
             else -> assumptionsProblem(entries)
         }
         ActButton("Build it", { onBuild(entries) }, ButtonVariant.Primary, live && !busy && problem == null, listOfNotNull(problem))

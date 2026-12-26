@@ -482,6 +482,7 @@ class MorePagesTest {
 
         val pageFixtures = listOf(
             "more-projects" to "Projects",
+            "more-workflows" to "Workflows",
             "more-skills" to "Skills",
             "more-plugins" to "Plugins",
             "more-team" to "Team",

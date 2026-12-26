@@ -44,7 +44,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
-const val NO_WORKFLOWS = "You have no workflows yet. Make one on your computer, or describe a task in a chat."
+const val NO_WORKFLOWS = "You have no workflows yet. Describe a task in chat, or make one on your computer."
 const val WHAT_A_WORKFLOW_IS = "A workflow is a task Sovra does the same way every time."
 const val EVERYDAY_EXAMPLE = "For example: “When an invoice arrives, read it, ask me if it is over 500, then file it.”"
 
@@ -73,7 +73,7 @@ internal fun WorkflowListPage(state: WorkflowsState, acts: WorkflowActs, openId:
     val now = rememberNow(everyMs = 30_000)
     var stopping by rememberSaveable { mutableStateOf(false) }
     if (stopping) AskFirst(
-        "Stop everything?", null, "Every workflow that is running stops now. No workflow starts again until you let them.",
+        "Stop everything?", null, "Every run of every workflow stops. Nothing starts again until you let workflows run again.",
         yes = "Stop everything", danger = true, onYes = { stopping = false; acts.press(WorkflowRequest.StopEverything) }, onNo = { stopping = false },
     )
     val (waiting, others) = list.workflows.items.partition { it.questions > 0 }
@@ -93,7 +93,7 @@ internal fun WorkflowListPage(state: WorkflowsState, acts: WorkflowActs, openId:
                 seen.problem?.let { NoticeBanner(Tone.Warning, it) }
                 if (list.runs != RunsState.Ready) NoticeBanner(
                     if (list.runs == RunsState.Starting) Tone.Info else Tone.Warning,
-                    list.runsWords ?: "Workflows can’t run on this computer right now.",
+                    list.runsWords ?: "This computer cannot run workflows right now.",
                 )
                 gone.forEach { Told(it.request.subject, state, acts) }
                 Told(WorkflowRequest.STOP_EVERYTHING, state, acts)
@@ -146,19 +146,22 @@ private fun Describe(acts: WorkflowActs, first: Boolean = false) {
 @Composable
 private fun StopEverything(acts: WorkflowActs, running: String?, onStop: () -> Unit) {
     running?.let { StateWordView(StateWord(it, TextTone.Link, WorkflowSign.Running), Modifier.padding(horizontal = Space.compact)) }
-    SButton("Stop everything", onStop, Modifier.fillMaxWidth().heightIn(min = Layout.touch), variant = ButtonVariant.Danger, enabled = acts.live, hint = "Stop every workflow")
+    ActButton("Stop everything", onStop, ButtonVariant.Danger, acts.live, listOf("Stops every run of every workflow, until you let them run again."))
 }
 
-/** Who stopped everything, and the one way to let workflows start again. */
+/**
+ * Who stopped everything, and the one way to let workflows start again. Once the computer has
+ * said that only the person there can end this stop, the button is not offered for it any more.
+ */
 @Composable
 internal fun StoppedCard(stopped: WorkflowsStopped, state: WorkflowsState, acts: WorkflowActs) = Part("Workflows are stopped") {
     SText(stopped.words)
-    val stop = stopped.stop
-    if (stop == null) SText("Let them run again on your computer.", tone = TextTone.Secondary)
-    else ActButton(
-        "Let workflows run again", { acts.press(WorkflowRequest.LetRunAgain(stop)) }, variant = ButtonVariant.Primary, enabled = acts.live,
-        reasons = listOf("What was stopped stays stopped."),
-    )
+    val stop = stopped.stop?.takeIf { it !in state.endedThere }
+    val refused = state.presses[WorkflowRequest.RUN_AGAIN]?.state is PressState.Refused
+    if (stop != null) {
+        SText("Nothing can be tried or run until you let workflows run again. What was stopped stays stopped.", style = Type.caption, tone = TextTone.Secondary)
+        ActButton("Let workflows run again", { acts.press(WorkflowRequest.LetRunAgain(stop)) }, variant = ButtonVariant.Primary, enabled = acts.live)
+    } else if (!refused) SText("Let them run again in Sovra on your computer.", tone = TextTone.Secondary)
     Told(WorkflowRequest.RUN_AGAIN, state, acts)
 }
 
@@ -190,7 +193,7 @@ private fun WorkflowCard(row: WorkflowRow, state: WorkflowsState, acts: Workflow
                 if (broken == null) StateWords(rowWords(row))
                 else {
                     StateWordView(onOrOff(row.on))
-                    SText("This workflow can’t be opened.", style = Type.label, tone = TextTone.Warning)
+                    SText("This workflow cannot be opened.", style = Type.label, tone = TextTone.Warning)
                     SText(broken)
                 }
                 row.lastRun?.takeIf { broken == null }?.let { last ->
@@ -208,7 +211,7 @@ private fun WorkflowCard(row: WorkflowRow, state: WorkflowsState, acts: Workflow
 
 @Composable
 internal fun TurnOffQuestion(name: ai.sovra.remote.protocol.Quoted, onYes: () -> Unit, onNo: () -> Unit) = AskFirst(
-    "Turn off this workflow?", name, "What it is doing now stops. It does not start again until you turn it on.", yes = "Turn off", danger = true, onYes = onYes, onNo = onNo,
+    "Turn off this workflow?", name, "Its runs in progress stop.", yes = "Turn off", danger = true, onYes = onYes, onNo = onNo,
 )
 
 // ---------------------------------------------------------------------------------------
@@ -231,7 +234,7 @@ internal fun WorkflowQuestionsPage(state: WorkflowsState, onOnly: (String) -> Un
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = Space.large), verticalArrangement = Arrangement.spacedBy(Space.small)) {
         seen.problem?.let { item("problem") { NoticeBanner(Tone.Warning, it) } }
         items(list.questions.items, key = { it.question }) { QuestionCard(it, onOpen) }
-        item("more") { MoreOnComputer((list.more + list.questions.unreadable).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()) }
+        item("more") { MoreOnComputer(list.more + list.questions.unreadable) }
     }
 }
 

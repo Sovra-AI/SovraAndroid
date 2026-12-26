@@ -151,17 +151,18 @@ internal fun WorkflowQuestionPage(id: String, state: WorkflowsState, acts: Workf
                             Modifier.onGloballyPositioned { aboutEnd = it.positionInParent().y + it.size.height - edge },
                         ) { WhatItDoes(about) }
                     }
+                    if (question.aboutUnreadable) Part(aboutHeading(question)) { SText(CANNOT_SHOW_ABOUT) }
                     WhenItEnds(question)
                     when (answering(question)) {
                         Answering.SomeoneElse -> SText(question.whoMayAnswer, style = Type.label)
                         Answering.OnTheComputer, Answering.ReadItAll -> SText(ANSWER_ON_COMPUTER, style = Type.label)
                         Answering.Buttons -> {
-                            reply.boxes(can)
+                            reply.boxes(can && !question.aboutUnreadable)
                             if (pressed != null && !noteOnTop) note()
                             if (!pinned) answers(Modifier.onSizeChanged { below = it.height })
-                            if (question.simulated) ActButton(
-                                "See what happens if nobody answers", { acts.press(WorkflowRequest.MoveOn(question.question, question.content!!)) }, ButtonVariant.Ghost, enabled = can && read,
-                                reasons = listOf(if (read) "Goes on now as if the time had run out." else "$READ_FIRST."),
+                            if (showsSilence(question)) ActButton(
+                                "See what happens if nobody answers", { acts.press(WorkflowRequest.MoveOn(question.question, question.content!!)) }, ButtonVariant.Ghost, enabled = can && read && !question.aboutUnreadable,
+                                reasons = listOf(if (question.aboutUnreadable) ON_THE_COMPUTER_ONLY else if (read) "Goes on now as if nobody had answered." else "$READ_FIRST."),
                             )
                         }
                     }
@@ -183,6 +184,9 @@ private const val TRY_MEANS = "This is a try. Your answer counts only for the tr
 /** Beside a button that lets the workflow go on, until all of what it does was on screen. */
 internal const val READ_FIRST = "Read to the end first"
 
+/** The same, where a part of what it does cannot be shown here at all. */
+internal const val ON_THE_COMPUTER_ONLY = "Only on your computer."
+
 /** Which workflow and step, then its own question, or what went wrong in Sovra's words. */
 @Composable
 private fun WhoAsks(question: WorkflowQuestion, state: WorkflowsState) = Card(Modifier.fillMaxWidth()) {
@@ -201,6 +205,7 @@ private fun WhoAsks(question: WorkflowQuestion, state: WorkflowsState) = Card(Mo
 @Composable
 private fun WhatItDoes(about: QuestionAbout) {
     SText(about.text)
+    if (about.places.isNotEmpty()) SText("Every folder or address it can reach", style = Type.label)
     about.places.forEach { place ->
         Row(horizontalArrangement = Arrangement.spacedBy(Space.small)) {
             FirstLineIcon(SovraIcons.Folder, LocalPalette.current.link, 18, Type.body)
@@ -215,7 +220,7 @@ private fun WhatItDoes(about: QuestionAbout) {
 private fun WhenItEnds(question: WorkflowQuestion) {
     val ends = question.expiresAtMs
     Column(Modifier.padding(horizontal = Space.compact), verticalArrangement = Arrangement.spacedBy(Space.compact)) {
-        if (ends == null && question.then == null) SText("It waits until you answer.", style = Type.caption, tone = TextTone.Secondary)
+        if (ends == null && question.then == null) SText("This waits as long as it takes.", style = Type.caption, tone = TextTone.Secondary)
         ends?.let { SText(answerBy(it), style = Type.caption) }
         question.then?.let { SText(it.text, style = Type.caption, tone = TextTone.Secondary) }
     }
@@ -229,7 +234,7 @@ private class Reply(val label: String, val answer: QuestionAnswer?, val missing:
 private fun replyTo(question: WorkflowQuestion): Reply = when (val shape = question.answer) {
     is AnswerShape.Choice -> {
         var picked by rememberSaveable(question.question, question.content) { mutableStateOf<Long?>(null) }
-        Reply("Send this answer", picked?.let { QuestionAnswer.Choice(it) }, "Pick one first, or say No.".takeIf { picked == null }) { enabled ->
+        Reply("Send this answer", picked?.let { QuestionAnswer.Choice(it) }, "Choose one first, or say No.".takeIf { picked == null }) { enabled ->
             Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
                 shape.options.items.forEach { option -> Option(option.label, picked == option.option, enabled) { picked = option.option } }
                 MoreOnComputer(shape.options.unreadable)
@@ -245,15 +250,15 @@ private fun replyTo(question: WorkflowQuestion): Reply = when (val shape = quest
     else -> Reply("Yes", QuestionAnswer.Yes, null)
 }
 
-/** The answers themselves. Only a no can be pressed before [read]. */
+/** The answers themselves. Only what ends the run can be pressed before [read], or while part of what it does cannot be shown. */
 @Composable
 private fun AnswerButtons(question: WorkflowQuestion, reply: Reply, can: Boolean, read: Boolean, modifier: Modifier, send: (QuestionAnswer) -> Unit) = Column(modifier, verticalArrangement = Arrangement.spacedBy(Space.small)) {
     val shape = question.answer
-    val waits = if (!read) "$READ_FIRST." else reply.missing
+    val waits = if (question.aboutUnreadable) ON_THE_COMPUTER_ONLY else if (!read) "$READ_FIRST." else reply.missing
     waits?.let { SText(it, style = Type.caption, tone = TextTone.Secondary) }
     val whyNot = if (can) waits?.removeSuffix(".") else "Not available right now"
     if (shape is AnswerShape.Decision) shape.choices.forEach { choice ->
-        SButton(choice.label, { send(QuestionAnswer.Decision(choice.choice)) }, Modifier.fillMaxWidth().heightIn(min = Layout.touch), enabled = can && (read || choice.stops), whyNot = whyNot)
+        SButton(choice.label, { send(QuestionAnswer.Decision(choice.choice)) }, Modifier.fillMaxWidth().heightIn(min = Layout.touch), enabled = can && (waits == null || choice.stops), whyNot = whyNot)
     } else SameSize(
         // The same size and the same look: neither answer is put forward.
         { SButton(reply.label, { reply.answer?.let(send) }, it, enabled = can && waits == null, whyNot = whyNot, hint = if (shape == AnswerShape.YesOrNo) "Say yes" else null) },

@@ -278,6 +278,21 @@ class WorkflowCenterTest {
     }
 
     @Test
+    fun aStopThatOnlyThePersonThereCanEndStaysKnownAfterItsReasonIsPutAway() = runTest {
+        computer.onPress = { WorkflowsComputer.refused(it, "stopped", "Let them run again at the computer.") }
+        send(run)
+        assertTrue("a start that was refused says nothing about the stop", center.state.value.endedThere.isEmpty())
+        val end = WorkflowRequest.LetRunAgain("run-stop-1")
+        send(end)
+        center.dismiss(end.subject)
+        assertEquals(setOf("run-stop-1"), center.state.value.endedThere)
+        // Another reason leaves the way open.
+        computer.onPress = { WorkflowsComputer.refused(it, "not_now", "Sovra is starting up.") }
+        send(WorkflowRequest.LetRunAgain("run-stop-2"))
+        assertEquals(setOf("run-stop-1"), center.state.value.endedThere)
+    }
+
+    @Test
     fun aPressIsFollowedByAFreshLookAtWhatIsOnScreen() = runTest {
         center.tick(client, listOf(WorkflowPlace.One(workflow.id)))
         val before = computer.reads.size

@@ -134,12 +134,17 @@ internal fun WorkflowPage(
                     },
                 )
                 going.forEach { Going(it, state, acts, now) { onRun(it.run) } }
-                Buttons(workflow, acts.live && !sending, tryIt, run, turnOn) { turningOff = true }
+                Buttons(workflow, acts.live && !sending, pressed?.state is PressState.NoAnswer, tryIt, run, turnOn) { turningOff = true }
                 Told(WorkflowRequest.offSubject(id), state, acts)
             }
         }
         val runsNow = otherVersion(workflow)
-        item("steps") { ListHeading(if (workflow.on && workflow.changesNotInUse) "With the changes, step by step" else "What it does, step by step") }
+        item("steps") {
+            Column {
+                ListHeading("Steps")
+                if (workflow.on && workflow.changesNotInUse) SText("With the changes that are not in use yet.", Modifier.padding(start = Space.compact), style = Type.caption, tone = TextTone.Secondary)
+            }
+        }
         item("when") { StepSurface(0, null, null) { SText(workflow.start.text); if (workflow.start.cut) Cut() } }
         itemsIndexed(workflow.steps.items, key = { _, step -> "s:${step.step}" }) { at, step ->
             StepSurface(step.depth, headings[at], onClick = { stepOpen = step.step }) {
@@ -150,7 +155,8 @@ internal fun WorkflowPage(
         }
         item("rest") {
             Column(verticalArrangement = Arrangement.spacedBy(Space.small)) {
-                MoreOnComputer(workflow.steps.unreadable)
+                MoreOnComputer(workflow.steps.unreadable, "Steps")
+                MoreOnComputer(workflow.moreNotes, "Notes")
                 if (!workflow.notes.isEmpty) Part("About the whole workflow") { Notes(workflow.notes) }
                 runsNow?.let { RunsNow(it, workflow.on) }
                 Part("What this can do") { CanDo(workflow.canDo) }
@@ -162,7 +168,7 @@ internal fun WorkflowPage(
 }
 
 @Composable
-internal fun Cut() = SText("Shortened here. All of it is on your computer.", style = Type.caption, tone = TextTone.Secondary)
+internal fun Cut() = SText("This is shortened here. All of it is on your computer.", style = Type.caption, tone = TextTone.Secondary)
 
 @Composable
 internal fun Notes(notes: Rows<KindOfWords>) {
@@ -178,17 +184,9 @@ private fun About(workflow: Workflow, now: Long) = Card(Modifier.fillMaxWidth())
     workflow.inUse?.let { used ->
         SText(used.words + (used.atMs?.let { " " + agoWords(it, now).replaceFirstChar(Char::uppercase) + "." } ?: ""), style = Type.caption, tone = TextTone.Secondary)
     }
-    workflow.tried.let { tried ->
-        SText(
-            when {
-                tried == null -> "Not tried yet as it is now."
-                tried.worked -> "Tried as it is now, and it worked."
-                else -> "Tried as it is now, and it did not work."
-            } + (tried?.atMs?.let { " " + agoWords(it, now).replaceFirstChar(Char::uppercase) + "." } ?: ""),
-            style = Type.caption, tone = TextTone.Secondary,
-        )
-        tried?.problem?.takeIf { !tried.worked }?.let { SText(it, style = Type.caption, tone = TextTone.Warning) }
-    }
+    val tried = triedWord(workflow.tried)
+    StateWordView(tried.copy(words = tried.words + (workflow.tried?.atMs?.let { " " + agoWords(it, now).replaceFirstChar(Char::uppercase) + "." } ?: "")))
+    triedWhy(workflow).forEach { SText(it, style = Type.caption) }
     if (workflow.helperBuilt) SText(
         "Worth knowing: Sovra’s helper built parts of this." + if (!workflow.on || workflow.changesNotInUse) " Read what it can do before you turn it on." else "", style = Type.caption,
     )
@@ -231,18 +229,21 @@ internal fun StopButton(run: String, simulated: Boolean, acts: WorkflowActs, sta
 internal fun StopNote(run: String, state: WorkflowsState, acts: WorkflowActs) = Told(WorkflowRequest.stopSubject(run), state, acts)
 
 @Composable
-private fun Buttons(workflow: Workflow, live: Boolean, tryIt: () -> Unit, run: () -> Unit, turnOn: () -> Unit, turnOff: () -> Unit) = Card(Modifier.fillMaxWidth()) {
+private fun Buttons(workflow: Workflow, reaches: Boolean, unheard: Boolean, tryIt: () -> Unit, run: () -> Unit, turnOn: () -> Unit, turnOff: () -> Unit) = Card(Modifier.fillMaxWidth()) {
     val trying = tryButton(workflow)
     val running = runButton(workflow)
     val turning = turnOnButton(workflow)
     // One button leads: the next thing to do. The others are there, and quieter. None leads
     // when nothing can be pressed: the reasons under them do.
+    val live = reaches && !unheard
     val first = if (running.can) "run" else if (turning.can) "on" else if (trying.can) "try" else null
     fun look(which: String) = if (which == first) ButtonVariant.Primary else ButtonVariant.Secondary
-    ActButton("Try it", tryIt, look("try"), live && trying.can, trying.reasons.ifEmpty { listOf("Goes through it without changing or sending anything.") })
+    if (unheard) SText(LAST_PRESS_OPEN)
+    ActButton("Try it", tryIt, look("try"), live && trying.can, trying.reasons.ifEmpty { listOf("Goes through every step. Nothing is changed or sent.") })
     ActButton("Run", run, look("run"), live && running.can, running.reasons)
-    ActButton("Turn on", turnOn, look("on"), live && turning.can, turning.reasons)
-    if (workflow.on) ActButton("Turn off", turnOff, enabled = live)
+    ActButton("Turn on", turnOn, look("on"), live && turning.can, turning.reasons.ifEmpty { if (workflow.on) listOf("Puts the changes in use. Until then it runs as it was.") else emptyList() })
+    // Stopping is never held back by a start that nobody answered for.
+    if (workflow.on) ActButton("Turn off", turnOff, enabled = reaches)
 }
 
 /** What it can do that the version in use could not, or that nobody can say. */
@@ -253,7 +254,7 @@ private fun WhatIsNew(workflow: Workflow) {
     Part("What it can do now that it could not before") { if (known) Sentences(workflow.canNowDoMore) else SText(CANNOT_TELL_WHAT_IS_NEW) }
 }
 
-/** How the version in use reads, to compare with the steps above it. Only words: nothing in it can be pressed. */
+/** How the version last turned on reads, to compare with the steps above it. Only words: nothing in it can be pressed. */
 @Composable
 private fun RunsNow(version: WorkflowInUse, on: Boolean) = Part(if (on) "What runs now" else "The version last turned on", Modifier.testTag("what-runs-now")) {
     version.notRead?.let { SText(it) }
@@ -339,7 +340,7 @@ private fun WorkflowStepSheet(step: WorkflowStep, onClose: () -> Unit) = DetailS
 @Composable
 internal fun WorkflowRunsPage(id: String, state: WorkflowsState, live: Boolean, onRun: (String) -> Unit, onOlder: () -> Unit, onBackToList: () -> Unit) {
     val seen = state.runs[id]
-    notThere(seen, "Reading what it did…", onBackToList)?.let { return it() }
+    notThere(seen, "Looking at its runs…", onBackToList)?.let { return it() }
     val runs = seen!!.value!!
     if (runs.runs.isEmpty && runs.notStarted.isEmpty) return Quiet("Nothing yet. When you run it or try it, what it did shows here.", icon = SovraIcons.Workflow)
     val now = rememberNow(everyMs = 30_000)
@@ -361,7 +362,7 @@ internal fun WorkflowRunsPage(id: String, state: WorkflowsState, live: Boolean, 
             }
         }
         if (!runs.notStarted.isEmpty) item("not-started") {
-            Part("Starts that did not happen") {
+            Part("Did not start") {
                 runs.notStarted.items.forEach {
                     Column {
                         SText(it.why)

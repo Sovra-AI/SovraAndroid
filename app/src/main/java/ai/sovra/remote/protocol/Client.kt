@@ -26,6 +26,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 
@@ -564,6 +565,20 @@ class RemoteClient(
         return when (val result = readRecord(DataQuery.Messages(chat, limit = PLAN_PAGE).toJson(), Priority.Background, "plans:$chat")) {
             is Outcome.Failed -> result
             is Outcome.Ok -> parseChatUpdate(chat, result.value)?.let(::ok) ?: fail(ErrorCode.InvalidRequest, "Your computer sent an unreadable chat.")
+        }
+    }
+
+    /** Whether the person's [words] are among the newest messages of a chat. */
+    suspend fun saidIn(chat: String, words: String): Outcome<Boolean> {
+        if (!isValidId(chat)) return fail(ErrorCode.InvalidRequest, "Pick a chat from the list first.")
+        fun flat(text: String) = text.split(Regex("\\s+")).filter(String::isNotEmpty).joinToString(" ")
+        return when (val result = readRecord(DataQuery.Messages(chat, limit = PLAN_PAGE).toJson(), Priority.User, "said:$chat")) {
+            is Outcome.Failed -> result
+            is Outcome.Ok -> {
+                val rows = (result.value as? JsonObject)?.get("messages") as? JsonArray
+                    ?: return fail(ErrorCode.InvalidRequest, "Your computer sent an unreadable chat.")
+                ok(rows.any { row -> (row as? JsonObject)?.let { it.textField("from") == "you" && flat(words) in flat(it.textField("text").orEmpty()) } == true })
+            }
         }
     }
 

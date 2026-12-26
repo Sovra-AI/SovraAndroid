@@ -118,7 +118,7 @@ internal fun WorkflowsScreen(
             }
             Box(Modifier.width(1.dp).fillMaxHeight().background(LocalPalette.current.border))
             Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
-                if (top == WorkflowPlace.All) Quiet("Choose a workflow to see its steps and what it did.", icon = SovraIcons.Workflow)
+                if (top == WorkflowPlace.All) Quiet(CHOOSE_A_WORKFLOW, icon = SovraIcons.Workflow)
                 else {
                     PageTop(titleOf(top, state), "Back", { onPlaces(places.dropLast(1)) })
                     Box(Modifier.weight(1f).fillMaxWidth()) { page(top) }
@@ -138,7 +138,7 @@ private fun titleOf(place: WorkflowPlace, state: WorkflowsState): String = when 
     is WorkflowPlace.One -> "Workflow"
     is WorkflowPlace.Runs -> "Runs and tries"
     is WorkflowPlace.Run -> if (state.run[place.run]?.value?.simulated == true) "A try" else "A run"
-    is WorkflowPlace.Question -> if (state.question[place.question]?.value?.trouble != null) "A step went wrong" else "A question for you"
+    is WorkflowPlace.Question -> if (state.question[place.question]?.value?.trouble != null) "A step did not work" else "A question for you"
 }
 
 /**

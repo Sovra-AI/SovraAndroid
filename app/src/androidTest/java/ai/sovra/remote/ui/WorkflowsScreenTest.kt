@@ -3,11 +3,11 @@ package ai.sovra.remote.ui
 import ai.sovra.remote.MainActivity
 import ai.sovra.remote.data.PressState
 import ai.sovra.remote.notify.NoticeLink
+import ai.sovra.remote.protocol.TASK_NOT_SENT
 import ai.sovra.remote.protocol.UPDATE_FOR_WORKFLOWS
 import ai.sovra.remote.protocol.WorkflowFixtures
+import ai.sovra.remote.protocol.WorkflowRun
 import ai.sovra.remote.protocol.WorkflowsComputer
-import ai.sovra.remote.protocol.WorkflowsComputer.Companion.ASK_NOT_KNOWN
-import ai.sovra.remote.protocol.WorkflowsComputer.Companion.NOT_READ
 import ai.sovra.remote.protocol.textField
 import android.os.Looper
 import android.view.KeyEvent
@@ -36,11 +36,13 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isEnabled
+import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onLast
@@ -49,6 +51,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
@@ -489,7 +492,7 @@ class WorkflowsScreenTest {
         heard("Watch")
         nothingIsLeftOut("a workflow")
         reach("Runs and tries").performClick()
-        heard("Simulated", "It finished")
+        heard("Simulated", "Finished. Nothing was changed.")
         nothingIsLeftOut("the runs")
     }
 
@@ -556,6 +559,14 @@ class WorkflowsScreenTest {
         appears(NOT_HEARD)
         enabled("Try again")
         assertEquals("nothing is sent again by itself", 1, computer.presses.size)
+        // Which press it was, and none beside it that could do the same a second time.
+        compose.onNodeWithText("You pressed: Run").assertExists()
+        reach(LAST_PRESS_OPEN)
+        for (held in listOf("Try it", "Run", "Turn on")) {
+            reach(held)
+            button(held).assertIsNotEnabled()
+        }
+        enabled("Turn off")
         reach("Try again").performClick()
         pressed(2)
         leaves(NOT_HEARD)
@@ -601,10 +612,12 @@ class WorkflowsScreenTest {
     fun aVersionThatCannotBeReadIsNeverTakenForNothingMore() {
         computer.cannotReadTheVersionInUse("c")
         open("Water the plants")
-        reach(NOT_READ)
+        val example = WorkflowFixtures.workflow("workflow-not-read-response")
+        reach("What runs now")
+        reach(example.inUse!!.notRead!!)
         reach(CANNOT_TELL_WHAT_IS_NEW)
         reach("Turn on").performClick()
-        appears(ASK_NOT_KNOWN)
+        appears(example.turnOn.ask!!)
         compose.onNodeWithText(CANNOT_TELL_WHAT_IS_NEW).assertExists()
         assertTrue(computer.presses.isEmpty())
     }
@@ -649,23 +662,185 @@ class WorkflowsScreenTest {
         assertEquals(1, computer.presses.size)
     }
 
-    @Test
-    fun aTryIsHeadedSimulatedFromItsFirstStepToItsLast() {
-        val run = WorkflowFixtures.runs().runs.items.first { it.simulated }.run
-        computer.onPress = { WorkflowsComputer.done(it, run = run) }
+    /** From the workflow into a try that went as this example has it. */
+    private fun tryOut(example: String): WorkflowRun {
+        val seen = WorkflowFixtures.run(example)
+        computer.put("workflow_run", WorkflowFixtures.answer(example))
+        computer.onPress = { WorkflowsComputer.done(it, run = seen.run) }
         open("Morning summary")
         enabled("Try it")
         reach("Try it").performClick()
         appears("A try")
-        compose.waitUntil(15_000) { host.workflows.state.value.run[run]?.value != null }
-        val seen = WorkflowFixtures.run("workflow-try-response")
+        compose.waitUntil(15_000) { host.workflows.state.value.run[seen.run]?.value != null }
+        return seen
+    }
+
+    private fun headed(text: String) = compose.onNode(hasText(text) and isHeading()).assertIsDisplayed()
+
+    @Test
+    fun aTryIsHeadedSimulatedFromItsFirstStepToItsLast() {
+        val seen = tryOut("workflow-try-response")
+        headed("It did not work")
+        for (problem in seen.tryResult!!.problems.items) reach(problem).assertIsDisplayed()
+        assertFalse("it is over and asks nothing", shown("See the question") || shown("Stop"))
         for (step in seen.steps.items) {
             reach(step.text)
             compose.onNodeWithText(SIMULATED).assertIsDisplayed()
+            // Sovra's text, with the marks around somebody else's words already in it.
+            for (given in step.would?.given?.items.orEmpty()) reach(given.value!!)
         }
-        for (line in seen.tryResult!!.notChecked.items) reach(line.text)
+        for (line in seen.tryResult.notChecked.items) reach(line.text)
         compose.onNodeWithText(SIMULATED).assertIsDisplayed()
         assertEquals("a try is watched, not started again", 1, computer.presses.size)
+    }
+
+    @Test
+    fun aTryThatWorkedSaysSoAndWhatItDidNotCheck() {
+        val seen = tryOut("workflow-try-worked-response")
+        headed("It worked")
+        for (line in seen.tryResult!!.notChecked.items) reach(line.text)
+    }
+
+    /** Calm, with a heading and a state in words, and why it ended in one place only. */
+    private fun endsEarly(example: String, stands: String) {
+        val seen = tryOut(example)
+        headed("It ended early")
+        assertFalse(shown("It did not work"))
+        val why = seen.tryResult!!.words!!
+        compose.onNodeWithText(why).assertIsDisplayed()
+        for (step in seen.steps.items) {
+            reach(step.text)
+            assertTrue("why it ended is said once", compose.onAllNodesWithText(why).fetchSemanticsNodes().size <= 1)
+        }
+        reach(seen.steps.items.first { it.number == "2.1" }.text)
+        compose.onNode(hasText(seen.steps.items.first { it.number == "2.1" }.text) and hasText(stands) and hasClickAction()).assertExists()
+    }
+
+    @Test
+    fun aTryThatNobodyAnsweredEndsEarlyAndCalmly() = endsEarly("workflow-try-nobody-answered-response", "Nobody answered")
+
+    @Test
+    fun aTryThatEndedByANoEndsEarlyAndCalmly() = endsEarly("workflow-try-said-no-response", "Said no")
+
+    @Test
+    fun aTryThatWasStoppedEndsEarlyAndCalmly() = endsEarly("workflow-try-stopped-response", "Not reached")
+
+    @Test
+    fun aRunLeadsToTheQuestionOfTheStepThatDidNotWork() {
+        val run = WorkflowFixtures.run()
+        open("File my invoices")
+        reach("Watch").performClick()
+        appears("A run")
+        reach(run.steps.items.last().text)
+        compose.onNode(hasText(run.steps.items.last().text) and hasText("Not yet") and hasClickAction()).assertExists()
+        reach("See the question").performClick()
+        appears("What this step does")
+        compose.onNodeWithText("There was no file of that name", substring = true).performScrollTo().assertIsDisplayed()
+        enabled("Leave it")
+        assertFalse(shown("Yes"))
+    }
+
+    @Test
+    fun aWorkflowThatIsOnSaysThatThereIsNothingToTurnOn() {
+        computer.holds("a", "workflow-on-response")
+        open("Morning summary")
+        reach(WorkflowFixtures.workflow("workflow-on-response").turnOn.reasons.single().text)
+        button("Turn on").assertIsNotEnabled()
+        enabled("Run")
+        assertFalse("nothing is wrong and nothing is left to do", shown(ON_YOUR_COMPUTER) || shown("What runs now"))
+    }
+
+    @Test
+    fun aSuggestionThatWaitsIsSaidAndTheWorkflowCanStillBeTried() {
+        computer.holds("a", "workflow-suggestion-response")
+        open("Morning summary")
+        reach(changeWaiting.words)
+        reach(WorkflowFixtures.workflow("workflow-suggestion-response").turnOn.reasons.single().text)
+        button("Turn on").assertIsNotEnabled()
+        enabled("Try it")
+    }
+
+    @Test
+    fun aLastTryThatEndedEarlyIsExplainedOnceAndTriedAgain() {
+        computer.holds("a", "workflow-tried-early-response")
+        open("Morning summary")
+        val why = WorkflowFixtures.workflow("workflow-tried-early-response").tried!!.words!!
+        compose.onNodeWithText("The last try ended early.", substring = true).assertIsDisplayed()
+        reach(why)
+        assertEquals("under the button that waits for it, and nowhere else", 1, compose.onAllNodesWithText(why).fetchSemanticsNodes().size)
+        button("Turn on").assertIsNotEnabled()
+        enabled("Try it")
+    }
+
+    @Test
+    fun aVersionLastTurnedOnThatCannotBeReadIsSaidWhileItIsOff() {
+        computer.holds("a", "workflow-not-read-response")
+        open("Morning summary")
+        reach("The version last turned on")
+        reach(WorkflowFixtures.workflow("workflow-not-read-response").inUse!!.notRead!!)
+        assertFalse(shown("What runs now"))
+        reach(CANNOT_TELL_WHAT_IS_NEW)
+    }
+
+    @Test
+    fun notesThatWereLeftOutAreCountedUnderTheSteps() {
+        computer.holds("a", "workflow-many-notes-response")
+        open("Morning summary")
+        reach(WorkflowFixtures.workflow("workflow-many-notes-response").steps.items.last().text)
+        reach("Notes: 4 more on your computer")
+    }
+
+    @Test
+    fun runsThatWereNotStoppedAreCountedAfterTheOnesThatAreNamed() {
+        computer.onPress = {
+            WorkflowFixtures.edit(
+                WorkflowsComputer.done(it, "Everything else has stopped."), "more_not_stopped" to JsonPrimitive(3),
+                "not_stopped" to JsonArray(listOf(JsonObject(mapOf("run" to JsonPrimitive("run-1"), "why" to JsonPrimitive("It is sending a message."))))),
+            )
+        }
+        computer.change("workflows") { list -> WorkflowFixtures.edit(list, "overall" to WorkflowFixtures.edit(list["overall"]!!.jsonObject, "stopped" to JsonNull)) }
+        host.show()
+        reach("Stop everything").performClick()
+        appears("Stop everything?")
+        compose.onNode(hasText("Stop everything") and hasClickAction() and hasAnyAncestor(isDialog())).performClick()
+        comesIntoView("Not stopped: It is sending a message.")
+        comesIntoView("Not stopped: 3 more on your computer")
+    }
+
+    /** What a yes would do cannot be shown here. Whoever wants to say no still can. */
+    @Test
+    fun aQuestionWhoseActionCannotBeShownCanOnlyBeSaidNoTo() {
+        val question = WorkflowFixtures.question().question
+        computer.describesWhatCannotBeRead(question)
+        host.show(over = null, notice = NoticeLink("workflow-question:$question", null, question))
+        appears(CANNOT_SHOW_ABOUT)
+        enabled("No")
+        button("Yes").assertIsNotEnabled().assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, ON_THE_COMPUTER_ONLY.removeSuffix(".")))
+        press("No")
+        appears("Your answer was sent")
+        assertEquals(kind("no"), request()["answer"])
+    }
+
+    @Test
+    fun aStepWhoseActionCannotBeShownCanOnlyBeLeft() {
+        computer.describesWhatCannotBeRead(questionAt(5))
+        host.show(over = null, notice = NoticeLink("workflow-question:${questionAt(5)}", null, questionAt(5)))
+        appears(CANNOT_SHOW_ABOUT)
+        enabled("Leave it")
+        button("Try again from here").assertIsNotEnabled()
+    }
+
+    @Test
+    fun aScreenReaderSaysHowEveryStepStandsAndHowATryEnded() {
+        computer.put("workflow_run", WorkflowFixtures.answer("workflow-run-states-response"), "run-7c21")
+        open("File my invoices")
+        reach("Watch").performClick()
+        appears("A run")
+        for (step in WorkflowFixtures.run("workflow-run-states-response").steps.items) {
+            reach(step.text)
+            val words = listOfNotNull(step.text, step.words, step.why)
+            compose.waitUntil("one stop says $words: ${stops().map { it.says() }}", 15_000) { stops().any { stop -> words.all { it in stop.says() } } }
+        }
     }
 
     @Test
@@ -695,7 +870,7 @@ class WorkflowsScreenTest {
     fun aTabletKeepsTheListBesideTheWorkflowAndAPhoneDoesNot() {
         var wide by mutableStateOf(840)
         host.show { AsWideAs(wide, content = it) }
-        appears("Choose a workflow to see its steps and what it did.")
+        appears(CHOOSE_A_WORKFLOW)
         compose.onAllNodesWithText("Water the plants")[0].performClick()
         appears("Try it")
         assertEquals("in the list and on its page", 2, compose.onAllNodesWithText("Water the plants").fetchSemanticsNodes().size)
@@ -717,7 +892,7 @@ class WorkflowsScreenTest {
         }
         host.show { AsWideAs(840, content = it) }
         appears(NO_WORKFLOWS)
-        assertFalse("there is nothing to choose", shown("Choose a workflow to see its steps and what it did."))
+        assertFalse("there is nothing to choose", shown(CHOOSE_A_WORKFLOW))
     }
 
     @Test
@@ -747,8 +922,83 @@ class WorkflowsScreenTest {
         enabled("Carry on")
         compose.onNodeWithText("Carry on").performScrollTo().performClick()
         compose.waitUntil(15_000) { host.desktop.delivered.isNotEmpty() }
-        assertEquals(listOf("Build it"), host.desktop.delivered.mapNotNull { it.text })
+        assertEquals(listOf("Build it" to WorkflowsHost.CHAT), host.desktop.delivered.map { it.text to it.target })
         assertTrue("approving again is not what it does", computer.presses.isEmpty())
+    }
+
+    /** On the computer it would open a page there. The phone has its own. */
+    @Test
+    fun workflowsAloneInTheChatOpensThePhonesOwnList() {
+        host.show(over = null)
+        compose.waitUntil(15_000) { host.store.state.value.skills != null }
+        compose.onNode(hasSetTextAction()).performTextInput("/workflows")
+        compose.waitUntil(15_000) { compose.onAllNodes(hasContentDescription("Send") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription("Send").performClick()
+        appears("File my invoices")
+        assertTrue("nothing was sent", host.desktop.delivered.isEmpty() && computer.presses.isEmpty())
+        pressBack()
+        compose.waitUntil(15_000) { compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
+        assertFalse("the message box is empty again", compose.onAllNodes(hasSetTextAction() and hasText("/workflows")).fetchSemanticsNodes().isNotEmpty())
+    }
+
+    private fun describesATask() {
+        host.show(over = null)
+        compose.waitUntil(15_000) { host.store.state.value.skills != null }
+        compose.onNode(hasSetTextAction()).performTextInput("/workflows File each invoice")
+        compose.waitUntil(15_000) { compose.onAllNodes(hasContentDescription("Send") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription("Send").performClick()
+        compose.waitUntil(15_000) { host.desktop.delivered.isNotEmpty() }
+    }
+
+    @Test
+    fun aTaskThatTheComputerDidNotSendOnIsSaidAndItsWordsAreKept() {
+        describesATask()
+        appears(TASK_NOT_SENT)
+        compose.onNode(hasSetTextAction()).assert(hasText("/workflows File each invoice", substring = true))
+        assertEquals("it is not sent again by itself", 1, host.desktop.delivered.size)
+    }
+
+    @Test
+    fun aTaskThatIsInTheChatIsSent() {
+        host.keepsWhatIsSent()
+        describesATask()
+        compose.waitUntil(15_000) { compose.onAllNodes(hasSetTextAction() and hasText("File each invoice", substring = true)).fetchSemanticsNodes().isEmpty() }
+        compose.waitUntil(15_000) { !host.store.state.value.working }
+        assertFalse(shown(TASK_NOT_SENT))
+        assertEquals(1, host.desktop.delivered.size)
+    }
+
+    @Test
+    fun aStopThatOnlyThePersonThereCanEndIsNotOfferedAgain() {
+        val reason = "Sovra can no longer read this stop. Let workflows run again at the computer."
+        computer.onPress = { WorkflowsComputer.refused(it, "stopped", reason) }
+        host.show()
+        reach("Let workflows run again").performClick()
+        appears(reason)
+        leaves("Let workflows run again")
+        compose.onNodeWithContentDescription("Hide this").performClick()
+        leaves(reason)
+        assertFalse(shown("Let workflows run again"))
+        reach("Let them run again in Sovra on your computer.")
+        assertEquals(1, computer.presses.size)
+    }
+
+    /** It names its chat, so the computer refuses it when another one was opened there meanwhile. */
+    @Test
+    fun whatIsToChangeAboutAPlanIsMeantForItsChatAlone() {
+        host.showChat("plan-waiting")
+        host.show(over = null)
+        appears("Change the plan")
+        enabled("Change the plan")
+        compose.onNodeWithText("Change the plan").performScrollTo().performClick()
+        val box = compose.onNode(hasSetTextAction() and hasText(CHANGE_THE_PLAN, substring = true))
+        box.performTextInput("Ask me every time")
+        compose.onNodeWithContentDescription("Send").performClick()
+        compose.waitUntil(15_000) { host.desktop.delivered.isNotEmpty() }
+        val sent = host.desktop.delivered.single()
+        assertEquals(WorkflowsHost.CHAT, sent.target)
+        assertTrue(sent.text!!, sent.text!!.startsWith(CHANGE_THE_PLAN) && "Ask me every time" in sent.text!!)
+        assertTrue(computer.presses.isEmpty())
     }
 
     /** Every text of the page on screen, from the top to the end, at twice the size on the narrowest phone. */
@@ -818,9 +1068,43 @@ class WorkflowsScreenTest {
         appears("Runs and tries")
         compose.waitUntil(15_000) { host.workflows.state.value.runs["b"]?.value != null }
         nothingIsCut("the runs")
-        // The try and a real run ended with the same words: the mark tells them apart.
         reach("Simulated").performClick()
         appears("A try")
-        nothingIsCut("a try")
+        nothingIsCut("a try that worked")
+    }
+
+    /** The narrowest phone at the largest text: everything of this example is on the page, whole. */
+    @Test
+    fun atTheLargestTextNothingIsCutOfHowATryEnds() {
+        for (example in WorkflowFixtures.ENDED_EARLY + "workflow-try-response") {
+            val seen = WorkflowFixtures.run(example)
+            computer.put("workflow_run", WorkflowFixtures.answer(example), "run-7c21")
+            host.show { AsWideAs(320, 2f, it) }
+            reach("File my invoices").performClick()
+            appears("Workflow")
+            reach("Watch").performClick()
+            appears("A try")
+            // The page keeps where it was, and the example before it was read to its end.
+            reach(seen.words)
+            nothingIsCut(example)
+            pressBack()
+            pressBack()
+            appears("Workflows")
+        }
+    }
+
+    @Test
+    fun atTheLargestTextNothingIsCutOfEveryKindOfWorkflow() {
+        for (example in listOf("workflow-on-response", "workflow-suggestion-response", "workflow-tried-early-response", "workflow-not-read-response", "workflow-many-notes-response")) {
+            computer.holds("a", example)
+            host.show { AsWideAs(320, 2f, it) }
+            reach("Morning summary").performClick()
+            appears("Workflow")
+            reach("Runs and tries")
+            compose.onNode(hasScrollToNodeAction()).performScrollToIndex(0)
+            nothingIsCut(example)
+            pressBack()
+            appears("Workflows")
+        }
     }
 }

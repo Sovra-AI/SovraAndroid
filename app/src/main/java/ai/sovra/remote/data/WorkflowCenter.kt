@@ -127,6 +127,8 @@ data class WorkflowsState(
     val question: Map<String, Seen<WorkflowQuestion>> = emptyMap(),
     /** Presses by what they are about. */
     val presses: Map<String, Pressed> = emptyMap(),
+    /** Stops that only the person at the computer can end, as it said when this phone asked. */
+    val endedThere: Set<String> = emptySet(),
     /** Workflows whose older runs are being read. */
     val readingOlder: Set<String> = emptySet(),
     /** Workflows that were built from a plan in the open chat while Sovra's helper is still writing there. */
@@ -313,7 +315,7 @@ class WorkflowCenter(private val now: () -> Long = System::currentTimeMillis, pr
                 val held = seen.value
                 // A fresh first page may have replaced the list meanwhile: this page then belongs nowhere.
                 if (held == null || held.next != after) return@update state
-                if (page == null) return@update state.copy(runs = state.runs.with(id, seen.copy(problem = (result as? Outcome.Failed)?.message ?: "Older runs can’t be shown right now.")))
+                if (page == null) return@update state.copy(runs = state.runs.with(id, seen.copy(problem = (result as? Outcome.Failed)?.message ?: "Older runs cannot be shown right now.")))
                 val names = held.runs.items.map { it.run }.toSet()
                 val rows = Rows(held.runs.items + page.runs.items.filter { it.run !in names }, held.runs.unreadable + page.runs.unreadable)
                 state.copy(runs = state.runs.with(id, seen.copy(value = held.copy(runs = rows, next = page.next, older = page.older), problem = null)))
@@ -365,6 +367,8 @@ class WorkflowCenter(private val now: () -> Long = System::currentTimeMillis, pr
             is PressResult.NothingDone -> if (pressed.unanswered) PressState.NoAnswer() else PressState.NothingDone(result.code, result.message, result.windowClosed)
             is PressResult.NoAnswer -> PressState.NoAnswer()
         }
+        val ended = (pressed.request as? WorkflowRequest.LetRunAgain)?.stop?.takeIf { (state as? PressState.Refused)?.outcome?.kind == "stopped" }
+        if (ended != null) _state.update { it.copy(endedThere = it.endedThere + ended) }
         _state.update { current ->
             if (current.presses[pressed.request.subject]?.press != pressed.press) current
             else current.copy(presses = current.presses + (pressed.request.subject to pressed.copy(state = state, unanswered = state is PressState.NoAnswer)))

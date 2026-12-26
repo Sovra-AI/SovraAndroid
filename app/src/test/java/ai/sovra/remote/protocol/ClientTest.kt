@@ -5,6 +5,8 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.yield
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -299,6 +301,101 @@ class ClientTest {
         assertEquals("u1", user1.await())
         assertEquals("a", bgAgents.await())
         assertEquals(listOf("holder", "user-1", "bg-inspect-1", "bg-agents"), order)
+    }
+
+    /** What the plan card sends belongs to the chat with the plan. The computer turns it away while another one is open. */
+    @Test
+    fun aMessageMeantForOneChatNamesItAndTakesNoFilesAlong() = runTest {
+        val desktop = FakeDesktop().apply { chatSession = "chat-1" }
+        val requests = mutableListOf<JsonObject>()
+        desktop.onSendChat = { request -> requests += request; null }
+        assertTrue(sendChatMessage(desktop.client(), "Build it", inChat = "chat-1").first is Outcome.Ok)
+        assertEquals("chat-1", requests.single().textField("chat"))
+        assertEquals(JsonPrimitive(false), requests.single()["expect_attachments"])
+        assertTrue(sendChatMessage(desktop.client(), "Hello").first is Outcome.Ok)
+        assertNull("an ordinary message goes to the chat that is open", requests.last()["chat"])
+    }
+
+    private val skills = listOf(Skill("workflows", "Automate a task", "", "", aliases = listOf("workflow", "automate")), Skill("web-search", "Web search", "", "<question>"))
+
+    @Test
+    fun knowsATaskForAWorkflowFromTheListAndFromAnythingElse() {
+        for (alone in listOf("/workflows", " /Workflows ", "/automate")) {
+            assertTrue(alone, asksForWorkflows(alone, skills))
+            assertNull(alone, workflowTask(alone, skills))
+        }
+        assertEquals("File each invoice\nonce it is paid", workflowTask("/workflows  File each invoice\nonce it is paid ", skills))
+        assertEquals("tidy up", workflowTask("/automate tidy up", skills))
+        for (other in listOf("workflows", "/web-search workflows", "/workflowsx", "/", "", "what are /workflows")) {
+            assertFalse(other, asksForWorkflows(other, skills))
+            assertNull(other, workflowTask(other, skills))
+        }
+        assertTrue("before the skills are read", asksForWorkflows("/workflows", emptyList()))
+    }
+
+    /** A computer that keeps what it was sent in [chat], in the time that takes, and says [notice]. */
+    private fun takesTasks(chat: String, keepsAfter: Int?, notice: String? = null) = FakeDesktop().apply {
+        chatSession = chat
+        var looks = 0
+        var sent: String? = null
+        onSendChat = { sent = it.textField("text"); notice }
+        onRead = { query ->
+            if (query.textField("kind") != "messages") null
+            else {
+                val said = sent.takeIf { keepsAfter != null && looks++ >= keepsAfter }
+                JsonObject(mapOf("chat" to JsonPrimitive(query.textField("chat")), "messages" to kotlinx.serialization.json.JsonArray(listOfNotNull(
+                    JsonObject(mapOf("id" to JsonPrimitive("m1"), "from" to JsonPrimitive("sovra"), "text" to JsonPrimitive("File each invoice? Tell me more."))),
+                    said?.let { JsonObject(mapOf("id" to JsonPrimitive("m2"), "from" to JsonPrimitive("you"), "text" to JsonPrimitive(it))) },
+                ))))
+            }
+        }
+    }
+
+    private suspend fun describe(desktop: FakeDesktop) = sendWorkflowTask(desktop.client(), "/workflows File each invoice", "File each invoice")
+
+    @Test
+    fun aTaskIsSentOnlyWhenItIsInTheChatTheComputerNames() = runTest {
+        val kept = takesTasks("chat-1", keepsAfter = 0)
+        assertEquals(Outcome.Ok<String?>(null) to false, describe(kept))
+        assertEquals("one look is enough", 1, kept.requests.count { it == "data:messages" })
+        assertEquals("it can take a moment", Outcome.Ok<String?>(null) to false, describe(takesTasks("chat-1", keepsAfter = 3)))
+
+        // Taken without a word, and never sent on: the helper's own words are no proof.
+        val silent = takesTasks("chat-1", keepsAfter = null)
+        val (nothing, unsure) = describe(silent)
+        assertEquals(TASK_NOT_SENT, (nothing as Outcome.Failed).message)
+        assertTrue("the words wait there", unsure)
+        assertEquals("it is never sent twice", 1, silent.delivered.size)
+    }
+
+    @Test
+    fun whatTheComputerSaysAboutATaskIsToldForWhatItIs() = runTest {
+        val moved = "Started a new chat for this, because a workflow is planned in a chat without files."
+        assertEquals("it was sent", Outcome.Ok<String?>(moved) to false, describe(takesTasks("chat-2", keepsAfter = 0, notice = moved)))
+        val choose = "Choose an AI first. Your words are kept in the message box, ready to send after that."
+        assertEquals("it was not", choose, (describe(takesTasks("chat-1", keepsAfter = null, notice = choose)).first as Outcome.Failed).message)
+    }
+
+    /** The computer keeps it until the answer that is being written is finished. Sent again, it would be asked for twice. */
+    @Test
+    fun aTaskThatWaitsBehindAnAnswerIsNotCalledUnsent() = runTest {
+        val busy = takesTasks("chat-1", keepsAfter = null).apply { element("stop", "Stop generating", "Button", 700.0) }
+        assertEquals(Outcome.Ok<String?>(TASK_WAITS) to false, describe(busy))
+        assertEquals(1, busy.delivered.size)
+        // Another chat is open there by now, so its Stop says nothing about this one.
+        val elsewhere = takesTasks("chat-1", keepsAfter = null)
+        elsewhere.element("stop", "Stop generating", "Button", 700.0)
+        val read = elsewhere.onRead
+        elsewhere.onRead = { query -> read?.invoke(query).also { elsewhere.chatSession = "chat-9" } }
+        assertEquals(Outcome.Ok<String?>(null) to false, describe(elsewhere))
+    }
+
+    @Test
+    fun aTaskNobodyCanLookForIsNotCalledLost() = runTest {
+        val desktop = takesTasks("chat-1", keepsAfter = 0).apply { onRead = { throw FakeDesktop.Refusal("busy") } }
+        assertEquals(Outcome.Ok<String?>(null) to false, describe(desktop))
+        val nameless = takesTasks("chat-1", keepsAfter = 0).apply { chatSession = null }
+        assertEquals(Outcome.Ok<String?>(null) to false, describe(nameless))
     }
 
     @Test

@@ -88,6 +88,14 @@ internal class WorkflowsHost(private val activity: ComponentActivity, nowMs: Lon
         desktop.element("composer", "Message Sovra", "MultilineTextInput", 700.0)
     }
 
+    /** What is sent stands in the chat from then on, as when an AI is ready to answer there. */
+    fun keepsWhatIsSent() {
+        desktop.onSendChat = { request ->
+            change { messages = JsonArray(messages + JsonObject(mapOf("id" to JsonPrimitive("sent-${messages.size}"), "from" to JsonPrimitive("you"), "text" to request["text"]!!))) }
+            null
+        }
+    }
+
     /** Something changed on the computer: its next view has another name. */
     fun change(what: () -> Unit) {
         what()

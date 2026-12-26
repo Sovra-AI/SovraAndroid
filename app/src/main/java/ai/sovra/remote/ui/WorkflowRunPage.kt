@@ -1,7 +1,7 @@
 /*
  * One run or try, live: the steps of the version it was made from, each with its state as a
- * sign and a word. A try says "Simulated" above everything from its first step to its end,
- * and always ends with what it could not check.
+ * sign and a word. A try says "Simulated" above everything from its first step to its end.
+ * Once it is over, how it ended comes first, and what it could not check always last.
  */
 package ai.sovra.remote.ui
 
@@ -28,6 +28,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -38,7 +39,7 @@ internal fun WorkflowRunPage(
     onWorkflow: (String) -> Unit, onQuestion: (String) -> Unit, onBackToList: () -> Unit,
 ) {
     val seen = state.run[id]
-    notThere(seen, "Reading what it does…", onBackToList)?.let { return it() }
+    notThere(seen, "Reading this run…", onBackToList)?.let { return it() }
     val run = seen!!.value!!
     val now = rememberNow(everyMs = 30_000)
     var stepOpen by rememberSaveable(id) { mutableStateOf<String?>(null) }
@@ -52,6 +53,7 @@ internal fun WorkflowRunPage(
                 Column(verticalArrangement = Arrangement.spacedBy(Space.small)) {
                     seen.problem?.let { NoticeBanner(Tone.Warning, it) }
                     HowItStands(run, now)
+                    run.tryResult?.let { HowTheTryEnded(it) }
                     run.questions.forEachIndexed { at, question -> WaitingForYou(if (run.questions.size > 1) at + 1 else null) { onQuestion(question) } }
                     if (run.inProgress) StopButton(run.run, run.simulated, acts, state, Modifier.fillMaxWidth().heightIn(min = Layout.touch))
                     StopNote(run.run, state, acts)
@@ -68,8 +70,8 @@ internal fun WorkflowRunPage(
             }
             item("end") {
                 Column(verticalArrangement = Arrangement.spacedBy(Space.small)) {
-                    MoreOnComputer(run.steps.unreadable)
-                    run.tryResult?.let { HowTheTryEnded(it) }
+                    MoreOnComputer(run.steps.unreadable, "Steps")
+                    run.tryResult?.let { NotChecked(it) }
                     run.workflow?.let { SButton("Open the workflow", { onWorkflow(it) }, Modifier.fillMaxWidth().heightIn(min = Layout.touch)) }
                 }
             }
@@ -99,25 +101,28 @@ private fun WouldShort(would: Would) {
 private fun Given(would: Would) {
     would.given.items.forEach { GivenValue(it) }
     MoreOnComputer(would.given.unreadable)
-    if (would.cut) SText("Not everything it would use is shown here. All of it is on your computer.", style = Type.caption, tone = TextTone.Secondary)
+    if (would.cut) SText("Something is left out here. All of it is on your computer.", style = Type.caption, tone = TextTone.Secondary)
 }
 
 @Composable
 private fun GivenValue(value: WouldGive) = Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
     SText("${value.name}:", style = Type.caption, tone = TextTone.Secondary)
-    value.value?.let { QuotedWords(it, value.name) }
+    value.value?.let { SText(it) }
     value.comesFrom?.let { SText(it, style = Type.caption, tone = TextTone.Secondary) }
 }
 
+/** Only a try with something to fix looks like a failure. Why one ended early is said here and nowhere else. */
 @Composable
-private fun HowTheTryEnded(result: TryResult) = Part("What this try could not check") {
-    if (!result.problems.isEmpty) {
-        SText("What would not work", style = Type.label)
-        Sentences(result.problems)
-    }
+private fun HowTheTryEnded(result: TryResult) = Card(Modifier.fillMaxWidth()) {
+    StateWordView(tryEndWord(result.end), Modifier.semantics(mergeDescendants = true) { heading() }, style = Type.sectionTitle)
+    result.words?.let { SText(it) }
+    if (!result.problems.isEmpty) Sentences(result.problems)
+}
+
+@Composable
+private fun NotChecked(result: TryResult) = Part("What it could not check") {
     result.notChecked.items.forEach { SText(it.text) }
     MoreOnComputer(result.notChecked.unreadable)
-    if (result.notChecked.isEmpty) SText("Sovra lists nothing here.", tone = TextTone.Secondary)
     SText("A try shows what each step would be given. It does not show that a folder is there or that a message arrives.", style = Type.caption, tone = TextTone.Secondary)
 }
 
@@ -134,14 +139,19 @@ private fun RunStepSheet(step: RunStep, simulated: Boolean, onClose: () -> Unit)
     SText(would.text, style = Type.label)
     would.because?.let { SText(it) }
     if (!would.assuming.isEmpty) Column(verticalArrangement = Arrangement.spacedBy(Space.compact)) {
-        SText("This supposes", style = Type.label)
+        SText("This assumes", style = Type.label)
         Sentences(would.assuming)
     }
     if (!would.given.isEmpty || would.cut) Column(verticalArrangement = Arrangement.spacedBy(Space.small)) {
-        SText("It would use", style = Type.label)
+        SText("It would be given", style = Type.label)
         Given(would)
     }
-    would.covers?.let { SText(it) }
+    would.covers?.let {
+        Column(verticalArrangement = Arrangement.spacedBy(Space.compact)) {
+            SText("What a yes lets through", style = Type.label)
+            SText(it)
+        }
+    }
     // Words to read. Sovra cannot put a change back, so this is never a button.
     would.wayBack?.let { SText(it, tone = TextTone.Secondary) }
     Marks(would.marks)

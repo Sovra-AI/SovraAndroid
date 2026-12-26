@@ -30,6 +30,7 @@ import ai.sovra.remote.notify.KeepConnectedService
 import ai.sovra.remote.notify.NoticeLink
 import ai.sovra.remote.notify.PhoneNotifier
 import ai.sovra.remote.notify.waitingForYou
+import ai.sovra.remote.protocol.WORKFLOWS_SKILL
 import ai.sovra.remote.protocol.AgentBoard
 import ai.sovra.remote.protocol.Intent
 import ai.sovra.remote.protocol.Rows
@@ -134,9 +135,6 @@ private const val QUIET_NOTICE_MS = 5000L
 private const val AGENTS_PAGE = "agents"
 private const val WORKFLOWS_PAGE = "workflows"
 private const val SKILL_PAGE_GRACE_MS = 15_000L
-
-/** `/workflows` on the computer. */
-private const val WORKFLOWS_SKILL = "workflows"
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -639,6 +637,7 @@ fun RemoteScreen(
                                                             },
                                                             onScroll = scroll,
                                                             onOpenWorkflow = { openWorkflows(WorkflowPlace.One(it)) },
+                                                            onWorkflows = { openWorkflows(WorkflowPlace.All) }.takeIf { state.offersWorkflows == true },
                                                         )
                                                     }
                                                 }

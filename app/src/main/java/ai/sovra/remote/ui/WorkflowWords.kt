@@ -19,12 +19,15 @@ import ai.sovra.remote.protocol.QuestionField
 import ai.sovra.remote.protocol.Quoted
 import ai.sovra.remote.protocol.Rows
 import ai.sovra.remote.protocol.StepUnder
+import ai.sovra.remote.protocol.TryEnd
 import ai.sovra.remote.protocol.Workflow
 import ai.sovra.remote.protocol.WorkflowInUse
 import ai.sovra.remote.protocol.WorkflowCanDo
 import ai.sovra.remote.protocol.WorkflowPlan
 import ai.sovra.remote.protocol.WorkflowQuestion
+import ai.sovra.remote.protocol.WorkflowRequest
 import ai.sovra.remote.protocol.WorkflowRow
+import ai.sovra.remote.protocol.WorkflowTried
 import ai.sovra.remote.protocol.assumptionProblem
 import ai.sovra.remote.protocol.fieldProblem
 import java.text.DateFormat
@@ -33,14 +36,18 @@ import java.util.Date
 const val NEEDS_YOU = "Needs you"
 const val SIMULATED = "Simulated"
 const val SIMULATED_MEANS = "This is a try. Nothing is changed and nothing is sent."
-const val ON_YOUR_COMPUTER = "This is done on your computer."
+const val CHOOSE_A_WORKFLOW = "Choose a workflow to see its steps, try it or run it."
+const val ON_YOUR_COMPUTER = "Do this in Sovra on your computer."
+
+/** In place of a part that this version cannot read. It is never left out without a word. */
+const val CANNOT_SHOW_PART = "This phone cannot show this part. Look at it on your computer."
 const val ANSWER_ON_COMPUTER = "Answer this on your computer."
 const val OPEN_SOVRA_TO_BUILD = "Open Sovra on your computer to build this."
 const val NOT_HEARD = "Sovra did not hear back"
 const val CHANGE_THE_PLAN = "Change the plan: "
 
 /** The picture beside a word. The word always says it too: a picture or a colour never stands alone. */
-enum class WorkflowSign { NeedsYou, Running, Done, Wrong, Unsure, Waiting, Passed, Back, Computer, Edit, OnlyShown, Leaves, None }
+enum class WorkflowSign { NeedsYou, Running, Done, Wrong, Unsure, Waiting, Ahead, Passed, SaidNo, NoReply, Back, Computer, Edit, OnlyShown, Leaves, None }
 
 data class StateWord(val words: String, val tone: TextTone, val sign: WorkflowSign = WorkflowSign.None)
 
@@ -71,14 +78,40 @@ fun stepWord(state: String, words: String): StateWord = when (state) {
     "needs_you" -> StateWord(words, TextTone.Warning, WorkflowSign.NeedsYou)
     "failed", "refused" -> StateWord(words, TextTone.Danger, WorkflowSign.Wrong)
     "cannot_tell" -> StateWord(words, TextTone.Warning, WorkflowSign.Unsure)
+    "nobody_answered" -> StateWord(words, TextTone.Warning, WorkflowSign.NoReply)
     "waiting" -> StateWord(words, TextTone.Secondary, WorkflowSign.Waiting)
+    "not_yet" -> StateWord(words, TextTone.Secondary, WorkflowSign.Ahead)
+    // A person's own no is their choice and no fault.
+    "said_no" -> StateWord(words, TextTone.Secondary, WorkflowSign.SaidNo)
     "put_back" -> StateWord(words, TextTone.Secondary, WorkflowSign.Back)
     "skipped", "not_reached" -> StateWord(words, TextTone.Secondary, WorkflowSign.Passed)
     "would_do" -> StateWord(words, TextTone.Link, WorkflowSign.OnlyShown)
     else -> StateWord(words, TextTone.Secondary)
 }
 
-fun moreOnComputer(count: Int) = "$count more on your computer"
+/** How a try ended, over what there is to say about it. Only one that did not work looks like a failure. */
+fun tryEndWord(end: TryEnd): StateWord = when (end) {
+    TryEnd.Worked -> StateWord("It worked", TextTone.Success, WorkflowSign.Done)
+    TryEnd.DidNotWork -> StateWord("It did not work", TextTone.Danger, WorkflowSign.Wrong)
+    TryEnd.EndedEarly -> StateWord("It ended early", TextTone.Secondary, WorkflowSign.Waiting)
+    TryEnd.Unknown -> StateWord("How it ended cannot be shown here. Look at it on your computer.", TextTone.Secondary, WorkflowSign.Computer)
+}
+
+/** The same on the page of the workflow, about its last try. */
+fun triedWord(tried: WorkflowTried?): StateWord = when (tried?.end) {
+    null -> StateWord("It has not been tried as it is now.", TextTone.Secondary)
+    TryEnd.Worked -> tryEndWord(tried.end).copy(words = "The last try worked.")
+    TryEnd.DidNotWork -> tryEndWord(tried.end).copy(words = "The last try did not work.")
+    TryEnd.EndedEarly -> tryEndWord(tried.end).copy(words = "The last try ended early.")
+    TryEnd.Unknown -> tryEndWord(tried.end).copy(words = "It was tried as it is now. How that ended cannot be shown here. Look at it on your computer.")
+}
+
+/** Why its last try ended so. What also keeps **Turn on** away is said under that button, and once only. */
+fun triedWhy(workflow: Workflow): List<String> =
+    listOfNotNull(workflow.tried?.words, workflow.tried?.problem) - turnOnButton(workflow).reasons.toSet()
+
+/** @param of what there are more of, where it would not be clear from what stands above. */
+fun moreOnComputer(count: Number, of: String? = null) = (of?.let { "$it: " } ?: "") + "$count more on your computer"
 
 /** The heading of each list of an **If** ("Then", "Otherwise"), once, over its first step. */
 fun listHeadings(under: List<StepUnder?>): List<String?> {
@@ -109,12 +142,16 @@ fun canDoLists(can: WorkflowCanDo): List<CanDoList> = listOf(
 /** @property reasons why it is unavailable, all of them, shown under it. */
 data class WorkflowButton(val can: Boolean, val reasons: List<String>)
 
-private const val CANNOT_SHOW = "This app can’t show everything this workflow can do. Do this on your computer."
+private const val CANNOT_SHOW = "This phone cannot show all of it. Use Sovra on your computer for this."
+private const val CHANGE_FIRST = "A change is waiting for your answer. Look at it before you turn this on."
+
+/** Over the buttons while nobody answered for the last press: one more could do the same a second time. */
+const val LAST_PRESS_OPEN = "Sovra did not hear back about your last press. Press Try again or Leave it first."
 
 private fun button(may: MayPress): WorkflowButton {
     if (may.can) return WorkflowButton(true, emptyList())
     val fixed = may.toFix.isNotEmpty() || may.reasons.any { it.kind == "not_ready" || it.kind == "suggestion_waiting" }
-    val reasons = (may.reasons.map { it.text } + may.toFix).distinct().ifEmpty { listOf("This is not possible right now.") }
+    val reasons = (may.reasons.map { it.text } + may.toFix).distinct().ifEmpty { listOf("Not available right now.") }
     return WorkflowButton(false, if (fixed) reasons + ON_YOUR_COMPUTER else reasons)
 }
 
@@ -124,40 +161,65 @@ fun runButton(workflow: Workflow) = shown(workflow, button(workflow.run))
 
 /** A change that waits is answered on the computer first, whatever else the button says. */
 fun turnOnButton(workflow: Workflow) = shown(workflow, button(workflow.turnOn)).let {
-    if (it.can && workflow.suggestions > 0) WorkflowButton(false, listOf(changeWaiting.words + ".")) else it
+    if (it.can && workflow.suggestions > 0) WorkflowButton(false, listOf(CHANGE_FIRST, ON_YOUR_COMPUTER)) else it
 }
 
+/** What the person did not see is not theirs to start. */
 private fun shown(workflow: Workflow, button: WorkflowButton) =
-    if (button.can && (workflow.canDo?.whole != true || workflow.canNowDoMore.unreadable > 0)) WorkflowButton(false, listOf(CANNOT_SHOW)) else button
+    if (button.can && (workflow.canDo?.whole != true || workflow.canNowDoMore.unreadable > 0 || workflow.steps.unreadable > 0)) WorkflowButton(false, listOf(CANNOT_SHOW)) else button
 
-/** The version in use, when there is something to say of it beside the one that is shown. */
-fun otherVersion(workflow: Workflow): WorkflowInUse? =
-    workflow.inUse?.takeIf { it.notRead != null || (workflow.on && workflow.changesNotInUse && it.lines != null) }
+/** The version last turned on, when it is another one than the one that is shown. Also while the workflow is off. */
+fun otherVersion(workflow: Workflow): WorkflowInUse? = workflow.inUse?.takeIf { it.notRead != null || it.lines != null }
 
 /** In place of what is new, when nobody can say. Never left out: that would read as "nothing more". */
 const val CANNOT_TELL_WHAT_IS_NEW = "Sovra cannot tell. Read all of what this can do before you turn it on."
 
 /** What a refusal leads to, beside its reason. */
-enum class AfterRefusal { Nothing, OnTheComputer, TryIt, TurnOn, Ask, LetRunAgain, BackToTheList }
+enum class AfterRefusal { Nothing, TryIt, TurnOn, Ask, LetRunAgain, BackToTheList }
 
 fun afterRefusal(kind: String): AfterRefusal = when (kind) {
-    "not_ready", "suggestion_waiting" -> AfterRefusal.OnTheComputer
     "not_tried" -> AfterRefusal.TryIt
     "off" -> AfterRefusal.TurnOn
     "confirm" -> AfterRefusal.Ask
     "stopped" -> AfterRefusal.LetRunAgain
     "gone" -> AfterRefusal.BackToTheList
-    // changed, already_on: it is read again by itself. The rest is said by the reason alone.
+    // Rather than an offer, the rest have words under them or are said by the reason alone.
     else -> AfterRefusal.Nothing
+}
+
+/** Said under Sovra's reason, or null when the reason says it all. */
+fun refusalHelp(kind: String): String? = when (kind) {
+    "changed", "already_on" -> "This is how it is now. Look at it before you decide."
+    "not_ready", "suggestion_waiting" -> ON_YOUR_COMPUTER
+    "not_fitting" -> "What you wrote is kept. Put it right and send it again."
+    "not_now" -> "Press it again in a moment."
+    else -> null
 }
 
 /** Under a press of which nothing was done. */
 fun nothingDoneWords(state: PressState.NothingDone): String = when {
     state.windowClosed -> OPEN_SOVRA_TO_BUILD
-    state.code == ErrorCode.StaleSession -> "The connection to your computer was renewed. Nothing was done. Press again."
-    state.code == ErrorCode.Busy -> "Your computer is busy. Nothing was done. Press again in a moment."
-    state.code == ErrorCode.Unreachable -> "Your computer can’t be reached right now. Nothing was done."
-    else -> "${state.message.trimEnd('.')}. Nothing was done."
+    state.code == ErrorCode.StaleSession -> "Nothing was done. The connection had to be made again. Press it again."
+    state.code == ErrorCode.Busy -> "Nothing was done. Sovra is busy. Press it again in a moment."
+    state.code == ErrorCode.Unreachable -> "Nothing was sent. Your computer cannot be reached right now."
+    state.code == ErrorCode.Disabled -> "Nothing was done. Phone control is off on your computer."
+    state.code == ErrorCode.NotPaired -> "Nothing was done. Your computer does not know this phone any more."
+    else -> "Nothing was done. ${state.message}"
+}
+
+/** The words on the button that was pressed, to say which press no answer came to. */
+fun pressedWords(request: WorkflowRequest): String = "You pressed: " + when (request) {
+    is WorkflowRequest.Try -> "Try it"
+    is WorkflowRequest.Run -> "Run"
+    is WorkflowRequest.StopRun -> "Stop"
+    is WorkflowRequest.TurnOn -> "Turn on"
+    is WorkflowRequest.TurnOff -> "Turn off"
+    WorkflowRequest.StopEverything -> "Stop everything"
+    is WorkflowRequest.LetRunAgain -> "Let workflows run again"
+    is WorkflowRequest.Answer -> "Your answer"
+    is WorkflowRequest.MoveOn -> "See what happens if nobody answers"
+    is WorkflowRequest.ApprovePlan -> "Build it"
+    is WorkflowRequest.DeclinePlan -> "Not now"
 }
 
 /** Under "Sovra did not hear back". */
@@ -181,6 +243,9 @@ fun answering(question: WorkflowQuestion): Answering = when {
     else -> Answering.Buttons
 }
 
+/** In place of what a yes does, and beside every button that would let it happen. A no is never kept from anybody. */
+const val CANNOT_SHOW_ABOUT = "This phone cannot show all of what this does. You can stop it here. To let it go on, answer on your computer."
+
 /** Every box with what was put in it, or null for one that is still empty. */
 fun formValues(fields: List<QuestionField>, texts: Map<Long, String>, choices: Map<Long, Boolean>): List<FieldValue?> = fields.map { field ->
     when (field.type) {
@@ -192,7 +257,10 @@ fun formValues(fields: List<QuestionField>, texts: Map<Long, String>, choices: M
 
 /** Why the form cannot be sent yet, or null. All boxes are needed. */
 fun formProblem(values: List<FieldValue?>): String? =
-    if (values.any { it == null }) "Fill in every box first." else values.firstNotNullOfOrNull { fieldProblem(it!!) }
+    if (values.any { it == null }) "Fill in every box first, or say No." else values.firstNotNullOfOrNull { fieldProblem(it!!) }
+
+/** A try shows what silence does, where silence does something. */
+fun showsSilence(question: WorkflowQuestion) = question.simulated && question.then != null
 
 /** Whether this kind of answer can also be **No**. A decision about a step that went wrong cannot. */
 fun offersNo(shape: AnswerShape?) = shape is AnswerShape.YesOrNo || shape is AnswerShape.Choice || shape is AnswerShape.Form

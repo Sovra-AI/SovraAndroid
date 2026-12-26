@@ -13,7 +13,9 @@ import ai.sovra.remote.protocol.QuestionField
 import ai.sovra.remote.protocol.Quoted
 import ai.sovra.remote.protocol.Rows
 import ai.sovra.remote.protocol.StepUnder
+import ai.sovra.remote.protocol.TryEnd
 import ai.sovra.remote.protocol.WorkflowFixtures
+import ai.sovra.remote.protocol.WorkflowTried
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
@@ -57,7 +59,7 @@ class WorkflowWordsTest {
         assertEquals(listOf("On", "Changes not in use yet", "A change is waiting for you on your computer"), rowWords(none).map { it.words })
         val ready = WorkflowFixtures.workflow("workflow-turn-on-response").copy(suggestions = 0)
         assertTrue(turnOnButton(ready).can)
-        assertEquals(WorkflowButton(false, listOf("A change is waiting for you on your computer.")), turnOnButton(ready.copy(suggestions = 1)))
+        assertEquals(WorkflowButton(false, listOf("A change is waiting for your answer. Look at it before you turn this on.", ON_YOUR_COMPUTER)), turnOnButton(ready.copy(suggestions = 1)))
     }
 
     @Test
@@ -68,6 +70,62 @@ class WorkflowWordsTest {
             assertTrue(step.state, word.sign != WorkflowSign.None)
         }
         assertEquals(StateWord("Resting", TextTone.Secondary), stepWord("resting", "Resting"))
+    }
+
+    @Test
+    fun onlyWhatDidNotWorkOrWasNotAllowedLooksLikeAFault() {
+        val words = WorkflowFixtures.run("workflow-run-states-response").steps.items.associate { it.state to stepWord(it.state, it.words) }
+        assertEquals(setOf("failed", "refused"), words.filterValues { it.tone == TextTone.Danger || it.sign == WorkflowSign.Wrong }.keys)
+        assertEquals("a person's no is their choice", StateWord("Said no", TextTone.Secondary, WorkflowSign.SaidNo), words["said_no"])
+        assertEquals(StateWord("Nobody answered", TextTone.Warning, WorkflowSign.NoReply), words["nobody_answered"])
+        assertEquals(StateWord("Not yet", TextTone.Secondary, WorkflowSign.Ahead), words["not_yet"])
+    }
+
+    @Test
+    fun aTryThatEndedEarlyIsCalmAndOnlyOneThatDidNotWorkIsAFailure() {
+        assertEquals("It worked" to WorkflowSign.Done, tryEndWord(TryEnd.Worked).let { it.words to it.sign })
+        assertEquals("It did not work" to WorkflowSign.Wrong, tryEndWord(TryEnd.DidNotWork).let { it.words to it.sign })
+        assertEquals("It ended early" to WorkflowSign.Waiting, tryEndWord(TryEnd.EndedEarly).let { it.words to it.sign })
+        for (end in TryEnd.entries) {
+            assertEquals(end.name, end == TryEnd.DidNotWork, tryEndWord(end).tone == TextTone.Danger)
+            assertTrue("never a colour alone", tryEndWord(end).sign != WorkflowSign.None)
+            // The page of the workflow says it with the same sign.
+            val tried = triedWord(WorkflowTried(end, null, null, null))
+            assertEquals(tryEndWord(end).let { it.tone to it.sign }, tried.tone to tried.sign)
+        }
+        assertEquals("It has not been tried as it is now.", triedWord(null).words)
+        // As Sovra says it on the computer.
+        assertEquals("The last try worked.", triedWord(WorkflowTried(TryEnd.Worked, null, null, null)).words)
+        assertEquals("The last try did not work.", triedWord(WorkflowTried(TryEnd.DidNotWork, null, null, null)).words)
+        assertEquals("The last try ended early.", triedWord(WorkflowTried(TryEnd.EndedEarly, null, null, null)).words)
+        for (example in WorkflowFixtures.ENDED_EARLY) assertEquals(TryEnd.EndedEarly, WorkflowFixtures.run(example).tryResult!!.end)
+    }
+
+    @Test
+    fun whyATryEndedIsSaidOnceOnThePageOfItsWorkflow() {
+        val early = WorkflowFixtures.workflow("workflow-tried-early-response")
+        val why = early.tried!!.words!!
+        assertEquals(listOf(why), turnOnButton(early).reasons)
+        assertEquals("the button says it", emptyList<String>(), triedWhy(early))
+        // Without that button's reason it is said beside the try.
+        assertEquals(listOf(why), triedWhy(early.copy(turnOn = MayPress(false, listOf(KindOfWords("already_on", "It is on already.")), emptyList(), null))))
+        assertEquals(emptyList<String>(), triedWhy(WorkflowFixtures.workflow("workflow-on-response")))
+    }
+
+    @Test
+    fun whatIsLeftOutIsCountedAndNamedWhereItWouldNotBeClear() {
+        assertEquals("4 more on your computer", moreOnComputer(4))
+        assertEquals("Notes: 4 more on your computer", moreOnComputer(WorkflowFixtures.workflow("workflow-many-notes-response").moreNotes, "Notes"))
+    }
+
+    @Test
+    fun beingOnAlreadyAndAWaitingSuggestionAreReasonsAndNoFaults() {
+        val on = WorkflowFixtures.workflow("workflow-on-response")
+        assertEquals(WorkflowButton(false, on.turnOn.reasons.map { it.text }), turnOnButton(on))
+        assertTrue(runButton(on).can)
+        val waits = WorkflowFixtures.workflow("workflow-suggestion-response")
+        assertEquals(WorkflowButton(false, waits.turnOn.reasons.map { it.text } + ON_YOUR_COMPUTER), turnOnButton(waits))
+        assertTrue(tryButton(waits).can)
     }
 
     @Test
@@ -120,34 +178,59 @@ class WorkflowWordsTest {
     }
 
     @Test
-    fun theVersionInUseIsShownWhileItIsAnotherOneOrCannotBeRead() {
+    fun theVersionLastTurnedOnIsShownWhileItIsAnotherOneOrCannotBeRead() {
         val changed = WorkflowFixtures.workflow("workflow-changed-response")
         assertEquals(changed.inUse, otherVersion(changed))
-        assertNull("nothing runs", otherVersion(changed.copy(on = false)))
+        assertEquals("also while it is off", changed.inUse, otherVersion(changed.copy(on = false, changesNotInUse = false)))
         assertNull("what is shown is what runs", otherVersion(changed.copy(changesNotInUse = false, inUse = changed.inUse!!.copy(lines = null))))
         val notRead = changed.inUse.copy(lines = null, notRead = "It cannot be read.")
         for (workflow in listOf(changed, changed.copy(on = false), changed.copy(changesNotInUse = false))) assertEquals(notRead, otherVersion(workflow.copy(inUse = notRead)))
         assertNull(otherVersion(WorkflowFixtures.workflow()))
+        assertNull(otherVersion(WorkflowFixtures.workflow("workflow-on-response")))
+        val off = WorkflowFixtures.workflow("workflow-not-read-response")
+        assertEquals(off.inUse, otherVersion(off))
     }
 
     @Test
     fun eachRefusalLeadsSomewhereOrSaysItsReasonAlone() {
-        assertEquals(AfterRefusal.OnTheComputer, afterRefusal("not_ready"))
-        assertEquals(AfterRefusal.OnTheComputer, afterRefusal("suggestion_waiting"))
         assertEquals(AfterRefusal.TryIt, afterRefusal("not_tried"))
         assertEquals(AfterRefusal.TurnOn, afterRefusal("off"))
         assertEquals(AfterRefusal.Ask, afterRefusal("confirm"))
         assertEquals(AfterRefusal.LetRunAgain, afterRefusal("stopped"))
         assertEquals(AfterRefusal.BackToTheList, afterRefusal("gone"))
-        for (alone in listOf("changed", "already_on", "limit", "not_yours", "not_fitting", "press_used", "not_now", "something_later")) assertEquals(alone, AfterRefusal.Nothing, afterRefusal(alone))
+        for (kind in listOf("not_ready", "suggestion_waiting")) assertEquals(ON_YOUR_COMPUTER, refusalHelp(kind))
+        for (kind in listOf("changed", "already_on")) assertEquals("This is how it is now. Look at it before you decide.", refusalHelp(kind))
+        assertEquals("What you wrote is kept. Put it right and send it again.", refusalHelp("not_fitting"))
+        assertEquals("Press it again in a moment.", refusalHelp("not_now"))
+        for (kind in listOf("not_tried", "off", "confirm", "stopped", "gone", "limit", "not_yours", "press_used", "something_later")) assertNull(kind, refusalHelp(kind))
+        for (alone in listOf("not_ready", "suggestion_waiting", "changed", "already_on", "limit", "not_yours", "not_fitting", "press_used", "not_now", "something_later")) assertEquals(alone, AfterRefusal.Nothing, afterRefusal(alone))
     }
 
     @Test
     fun aPressOfWhichNothingWasDoneSaysSo() {
-        for (code in listOf(ErrorCode.StaleSession, ErrorCode.Busy, ErrorCode.Unreachable, ErrorCode.InvalidRequest)) {
-            assertTrue(nothingDoneWords(PressState.NothingDone(code, "It is too long.", false)).contains("Nothing was done."))
+        for (code in listOf(ErrorCode.StaleSession, ErrorCode.Busy, ErrorCode.InvalidRequest, ErrorCode.StorageUnavailable, ErrorCode.Disabled, ErrorCode.NotPaired)) {
+            assertTrue(code.name, nothingDoneWords(PressState.NothingDone(code, "It is too long.", false)).startsWith("Nothing was done. "))
         }
+        assertEquals("Nothing was done. It is too long.", nothingDoneWords(PressState.NothingDone(ErrorCode.InvalidRequest, "It is too long.", false)))
+        assertTrue(nothingDoneWords(PressState.NothingDone(ErrorCode.Unreachable, "x", false)).startsWith("Nothing was sent. "))
         assertEquals(OPEN_SOVRA_TO_BUILD, nothingDoneWords(PressState.NothingDone(ErrorCode.Disabled, "x", windowClosed = true)))
+    }
+
+    @Test
+    fun aStepThatCannotBeReadHoldsBackWhatWouldRunItAndNeverTheTry() {
+        val ready = WorkflowFixtures.workflow("workflow-turn-on-response")
+        assertTrue(turnOnButton(ready).can)
+        val part = ready.copy(steps = Rows(ready.steps.items.drop(1), 1), run = MayPress(true, emptyList(), emptyList(), null))
+        for (button in listOf(turnOnButton(part), runButton(part))) assertEquals(WorkflowButton(false, listOf("This phone cannot show all of it. Use Sovra on your computer for this.")), button)
+        assertEquals(tryButton(ready), tryButton(part))
+    }
+
+    @Test
+    fun aTryShowsWhatSilenceDoesOnlyWhereItDoesSomething() {
+        val asked = WorkflowFixtures.question().copy(simulated = true, then = KindOfWords("refuse", "The workflow ends."))
+        assertTrue(showsSilence(asked))
+        assertFalse(showsSilence(asked.copy(then = null)))
+        assertFalse("silence is never tried out in a real run", showsSilence(asked.copy(simulated = false)))
     }
 
     @Test
@@ -166,7 +249,7 @@ class WorkflowWordsTest {
         val one = WorkflowFixtures.question()
         assertEquals(Answering.Buttons, answering(one))
         assertEquals(Answering.OnTheComputer, answering(one.copy(answer = AnswerShape.OnTheComputer)))
-        assertEquals(Answering.OnTheComputer, answering(one.copy(aboutUnreadable = true)))
+        assertEquals("it can still be said no to", Answering.Buttons, answering(one.copy(about = null, aboutUnreadable = true)))
         assertEquals(Answering.SomeoneElse, answering(one.copy(youMayAnswer = false)))
         assertTrue(offersNo(one.answer))
         assertFalse("leaving a step is one of its own choices", offersNo(questions.first { it.answer is AnswerShape.Decision }.answer))

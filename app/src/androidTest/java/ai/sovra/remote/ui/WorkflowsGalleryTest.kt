@@ -27,6 +27,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assume.assumeTrue
@@ -87,12 +88,14 @@ class WorkflowsGalleryTest {
     }
 
     private fun at(question: String): (WorkflowsHost) -> Unit = { it.show(look, over = null, notice = NoticeLink("workflow-question:$question", null, question)) }
+    private fun reach(text: String) = compose.waitUntil("“$text” can be scrolled to", 20_000) {
+        // On a tablet the list and the open page scroll apart.
+        val panes = compose.onAllNodes(hasScrollToNodeAction())
+        shown(text) || panes.fetchSemanticsNodes().indices.any { runCatching { panes[it].performScrollToNode(hasText(text)) }.isSuccess }
+    }
+
     private fun tap(text: String) {
-        compose.waitUntil("“$text” can be scrolled to", 20_000) {
-            // On a tablet the list and the open page scroll apart.
-            val panes = compose.onAllNodes(hasScrollToNodeAction())
-            shown(text) || panes.fetchSemanticsNodes().indices.any { runCatching { panes[it].performScrollToNode(hasText(text)) }.isSuccess }
-        }
+        reach(text)
         // The open page comes after the list, which can have a button of the same name.
         val node = compose.onAllNodes(hasText(text) and hasClickAction()).onLast()
         runCatching { node.performScrollTo() }
@@ -111,6 +114,7 @@ class WorkflowsGalleryTest {
     fun capturesTheVersionThatRunsNow() {
         assumeWanted()
         with({ it.computer.asksBeforeTurningOn("c") }) { workflow("Water the plants"); pages("changed"); tap("Turn on"); appears("Turn on this workflow?"); pages("turn-on") }
+        with({ it.computer.holds("a", "workflow-not-read-response") }) { workflow("Morning summary"); pages("not-read-off") }
         with({ it.computer.cannotReadTheVersionInUse("c") }) { workflow("Water the plants"); pages("not-read"); tap("Turn on"); appears("Turn on this workflow?"); pages("turn-on-not-read") }
     }
 
@@ -124,6 +128,31 @@ class WorkflowsGalleryTest {
             "someone-else" to questions[3].question, "decision" to questions[5].question,
             "long" to WorkflowFixtures.question().question, "long-choice" to questions[0].question, "long-form" to questions[1].question, "long-decision" to questions[5].question,
         )) with({ if (name.startsWith("long")) { it.computer.describesAtLength(id, 9); if (name == "long-decision") it.computer.offersToCarryOn(id) } }, at(id)) { compose.waitUntil(20_000) { host.workflows.state.value.question[id]?.value != null }; compose.waitForIdle(); pages("question-$name") }
+    }
+
+    /** How a try can end, and what each end says on the page of its workflow. */
+    @Test
+    fun capturesHowATryEnds() {
+        assumeWanted()
+        for (name in listOf("did-not-work", "worked", "nobody-answered", "said-no", "stopped")) {
+            val example = if (name == "did-not-work") "workflow-try-response" else "workflow-try-$name-response"
+            val seen = WorkflowFixtures.run(example)
+            // The try in the list of runs has another name, so each example is held under its own.
+            with({ it.computer.put("workflow_run", WorkflowFixtures.answer(example)); it.computer.onPress = { press -> WorkflowsComputer.done(press, run = seen.run) } }) {
+                workflow("Morning summary"); tap("Try it"); appears("A try"); Thread.sleep(500); pages("try-$name")
+                if (name == "did-not-work") { tap(seen.steps.items.first { it.number == "3.2" }.text); appears("Step 3.2"); picture("try-step-half") }
+            }
+        }
+        // A run with one step in each state there is, in place of the one that is going on.
+        with({ it.computer.put("workflow_run", WorkflowFixtures.answer("workflow-run-states-response"), "run-7c21") }) {
+            workflow("File my invoices"); tap("Watch"); appears("A run"); Thread.sleep(500); pages("states")
+        }
+        for (name in listOf("on", "suggestion", "tried-early", "many-notes")) with({ it.computer.holds("a", "workflow-$name-response") }) {
+            workflow("Morning summary"); pages("is-$name", most = 5)
+            if (name == "many-notes") { reach("Notes: 4 more on your computer"); picture("is-$name-end") }
+        }
+        val question = WorkflowFixtures.question().question
+        with({ it.computer.describesWhatCannotBeRead(question) }, at(question)) { appears(CANNOT_SHOW_ABOUT); pages("question-not-shown") }
     }
 
     @Test
@@ -144,19 +173,9 @@ class WorkflowsGalleryTest {
         with({ it.computer.onPress = { press -> WorkflowsComputer.refused(press, "limit", "This workflow has reached its limit on runs for today.") } }) {
             workflow("File my invoices"); tap("Run"); appears("This workflow has reached its limit on runs for today."); picture("refused")
         }
-        with { workflow("File my invoices"); tap("Runs and tries"); appears("Starts that did not happen".takeIf { shown(it) } ?: "Runs and tries"); Thread.sleep(500); pages("runs") }
+        with { workflow("File my invoices"); tap("Runs and tries"); appears("Did not start".takeIf { shown(it) } ?: "Runs and tries"); Thread.sleep(500); pages("runs") }
         with { workflow("File my invoices"); tap("Watch"); appears("A run"); Thread.sleep(500); pages("run") }
         with { workflow("File my invoices"); compose.runOnIdle { }; tap("Turn off"); appears("Turn off this workflow?"); picture("turn-off") }
-
-        val run = WorkflowFixtures.runs().runs.items.first { it.simulated }.run
-        with({ it.computer.onPress = { press -> WorkflowsComputer.done(press, run = run) } }) {
-            workflow("Morning summary"); tap("Try it"); appears("A try"); Thread.sleep(500); pages("try")
-            tap(WorkflowFixtures.run("workflow-try-response").steps.items.first { it.number == "2.2" }.text); appears("Step 2.2"); picture("try-step-half")
-        }
-        // A run with one step in each state there is, in place of the one that is going on.
-        with({ it.computer.put("workflow_run", WorkflowFixtures.answer("workflow-run-states-response"), "run-7c21") }) {
-            workflow("File my invoices"); tap("Watch"); appears("A run"); Thread.sleep(500); pages("states")
-        }
 
         for (plan in listOf("waiting", "approved", "built", "before")) with({ it.showChat("plan-$plan") }, { it.show(look, over = null) }) { appears("Here is the plan"); picture("plan-$plan") }
         with({ it.showChat("plan-waiting") }, { it.show(look, over = null) }) {
@@ -168,12 +187,18 @@ class WorkflowsGalleryTest {
         with({ it.desktop.windowClosed = true }, { it.show(look, over = null) }) { appears("See your workflows"); picture("window-closed") }
     }
 
+    /** A try that is started ends by a no, as the example has it. Everything else is only done. */
+    private fun answersATry(press: JsonObject): JsonObject {
+        val tries = press["request"]!!.jsonObject["act"] == JsonPrimitive("try")
+        return WorkflowsComputer.done(press, run = WorkflowFixtures.run("workflow-try-said-no-response").run.takeIf { tries })
+    }
+
     /** The external Development MCP driver works the phone; only its paired computer is made up. */
     @Test
     fun waitsForDevelopmentMcp() {
         assumeTrue(arguments.getString("gallery") == "workflows" && arguments.getString("hold") == "true")
         val folder = File(compose.activity.filesDir, "workflows-mcp").apply { deleteRecursively(); mkdirs() }
-        with({ it.showChat("plan-waiting"); it.computer.onPress = { press -> WorkflowsComputer.done(press) } }, { it.show(look, over = null, tab = Tab.More) }) {
+        with({ it.showChat("plan-waiting"); it.computer.onPress = ::answersATry }, { it.show(look, over = null, tab = Tab.More) }) {
             appears("Everything in Sovra") // Workflows itself can be below what is in view at large text.
             File(folder, "ready").writeText("")
             compose.waitUntil("the driver is finished", 900_000) { File(folder, "finished").exists() }

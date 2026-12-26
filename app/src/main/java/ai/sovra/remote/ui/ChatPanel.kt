@@ -6,6 +6,7 @@
 package ai.sovra.remote.ui
 
 import ai.sovra.remote.data.RemoteStore
+import ai.sovra.remote.protocol.asksForWorkflows
 import ai.sovra.remote.protocol.CANCEL_MODEL_CHANGE
 import ai.sovra.remote.protocol.CHAT_MODELS
 import ai.sovra.remote.protocol.ModelChoices
@@ -117,6 +118,8 @@ fun ChatPanel(
     onScroll: (UiElement, Int) -> Unit,
     /** Opens a workflow that was built from a plan in this chat. */
     onOpenWorkflow: (String) -> Unit = {},
+    /** Opens the phone's own list of workflows. Null when the computer does not offer them. */
+    onWorkflows: (() -> Unit)? = null,
 ) {
     val p = LocalPalette.current
     val state by store.state.collectAsState()
@@ -252,10 +255,20 @@ fun ChatPanel(
     // Page shortcuts use the desktop chat box. Only Send may include the pending files.
     val canRunCommand = available && !hasFiles
 
-    fun runCommand(command: String) {
+    /** `/workflows` alone opens the phone's own list, not the page on the computer. */
+    fun showedWorkflows(text: String): Boolean {
+        val show = onWorkflows?.takeIf { asksForWorkflows(text, skills.orEmpty()) } ?: return false
+        skillName = null
+        helpName = null
+        focusManager.clearFocus()
+        show()
+        return true
+    }
+
+    fun runCommand(command: String, inChat: String? = null) {
         if (!canRunCommand) return
         val text = command.trim()
-        if (text.isEmpty()) return
+        if (text.isEmpty() || showedWorkflows(text)) return
         val previousHelp = helpName
         val previousSkill = skillName
         pending = Pending(text, null)
@@ -265,7 +278,7 @@ fun ChatPanel(
         if (previousSkill == previousHelp) skillName = null
         helpName = null
         store.launch {
-            if (store.send(text, attachmentChat = null)) {
+            if (store.send(text, attachmentChat = null, inChat = inChat)) {
                 pending = Pending(text, System.currentTimeMillis())
                 if (text.startsWith("/")) {
                     store.refresh()
@@ -286,6 +299,10 @@ fun ChatPanel(
 
     fun send() {
         if (!canSend) return
+        if (!hasFiles && showedWorkflows(message)) {
+            draft = ""
+            return
+        }
         if (helpRequest != null) {
             // Discovery is read-only. Only a deliberate choice arms a skill for Send.
             draft = ""
@@ -319,7 +336,9 @@ fun ChatPanel(
         skillName = null
         helpName = null
         store.launch {
-            if (store.send(outgoing, attachmentChat, projectDraftKey = draftKey.takeIf { project })) {
+            // What is to change about a plan is meant for the chat that has the plan, and for no other.
+            val inChat = snapshot.chatSession.takeIf { outgoing.startsWith(CHANGE_THE_PLAN) }
+            if (store.send(outgoing, attachmentChat, projectDraftKey = draftKey.takeIf { project }, inChat = inChat)) {
                 if (project && draft == outgoing) draft = ""
                 pending = Pending(text, System.currentTimeMillis())
                 if (text.startsWith("/")) {
@@ -432,7 +451,7 @@ fun ChatPanel(
                                 AssistantReply(entry.text, entry.speaker?.name ?: "Sovra")
                             }
                             entry.plans?.let { plans ->
-                                PlanCards(store, state.chatUpdateOf, plans, live, windowClosed = false, onOpenWorkflow, writing = stop != null || chat.working != null, onSay = ::runCommand.takeIf { canRunCommand }, onChange = {
+                                PlanCards(store, state.chatUpdateOf, plans, live, windowClosed = false, onOpenWorkflow, writing = stop != null || chat.working != null, onSay = { say: String -> runCommand(say, state.chatUpdateOf) }.takeIf { canRunCommand }, onChange = {
                                     // Begun for the person, who finishes it and sends it. What was typed before stays after it.
                                     if (!draft.startsWith(CHANGE_THE_PLAN)) draft = CHANGE_THE_PLAN + draft
                                     skillName = null

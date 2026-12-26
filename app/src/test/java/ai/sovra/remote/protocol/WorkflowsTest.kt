@@ -165,6 +165,73 @@ class WorkflowsTest {
     }
 
     @Test
+    fun readsOneThatIsOnAsItIsWithNothingLeftToTurnOn() {
+        val on = WorkflowFixtures.workflow("workflow-on-response")
+        assertTrue(on.on && !on.changesNotInUse && on.run.can)
+        assertEquals("the version in use is the one that is shown", on.hash, on.inUse!!.hash)
+        assertNull(on.inUse.lines)
+        assertFalse(on.turnOn.can)
+        assertEquals(listOf("already_on"), on.turnOn.reasons.map { it.kind })
+        assertEquals(TryEnd.Worked, on.tried!!.end)
+    }
+
+    @Test
+    fun readsOneThatOnlyWaitsForTheAnswerToASuggestion() {
+        val waits = WorkflowFixtures.workflow("workflow-suggestion-response")
+        assertEquals(1, waits.suggestions)
+        assertFalse(waits.on || waits.turnOn.can)
+        assertEquals(listOf("suggestion_waiting"), waits.turnOn.reasons.map { it.kind })
+        assertEquals("it has nothing to fix", TryEnd.Worked, waits.tried!!.end)
+    }
+
+    @Test
+    fun readsOneWhoseLastTryEndedEarlyAndThatThisKeepsItOff() {
+        val early = WorkflowFixtures.workflow("workflow-tried-early-response")
+        val tried = checkNotNull(early.tried)
+        assertEquals(TryEnd.EndedEarly, tried.end)
+        assertNull("there is nothing to fix", tried.problem)
+        assertTrue(early.tryIt.can && !early.turnOn.can)
+        assertEquals("not_tried", early.turnOn.reasons.single().kind)
+        assertEquals("the one sentence is in both places", tried.words, early.turnOn.reasons.single().text)
+    }
+
+    @Test
+    fun readsOneThatIsOffWhoseVersionLastTurnedOnCannotBeRead() {
+        val off = WorkflowFixtures.workflow("workflow-not-read-response")
+        assertFalse(off.on)
+        assertTrue(!off.inUse!!.notRead.isNullOrBlank())
+        assertNull(off.inUse.lines)
+        assertTrue("nobody knows what is new", off.canNowDoMore.isEmpty)
+        assertTrue(off.turnOn.can && !off.turnOn.ask.isNullOrBlank())
+    }
+
+    @Test
+    fun readsHowManyNotesAreOnlyOnTheComputer() {
+        val many = WorkflowFixtures.workflow("workflow-many-notes-response")
+        assertEquals("the most that are sent", 50, many.steps.items.sumOf { it.notes.items.size } + many.notes.items.size)
+        assertEquals(4, many.moreNotes)
+        assertEquals("what is left to fix is counted by the last of these", 6, many.tryIt.toFix.size)
+        assertEquals(6, many.turnOn.reasons.size)
+        assertTrue(many.turnOn.reasons.all { it.kind == "not_ready" })
+        assertEquals(0, WorkflowFixtures.workflow().moreNotes)
+        val file = answer("workflow-many-notes-response")
+        for (odd in listOf(words("4"), JsonPrimitive(-1))) assertNull("a count is never passed over", parseWorkflow(edit(file, "workflow" to edit(file.getValue("workflow").jsonObject, "more_notes" to odd))))
+    }
+
+    @Test
+    fun aTryThatCannotBeReadIsNotTakenForAWorkflowNobodyTried() {
+        val file = answer("workflow-tried-early-response")
+        val row = file.getValue("workflow").jsonObject
+        val said = row.getValue("tried").jsonObject
+        fun read(tried: JsonElement?) = parseWorkflow(edit(file, "workflow" to edit(row, "tried" to tried)))!!.value!!.tried
+        assertNull(read(JsonNull))
+        for (odd in listOf(ODD, edit(said, "worked" to null), edit(said, "words" to quote("All is well.")))) assertEquals(WorkflowTried(TryEnd.Unknown, null, null, null), read(odd))
+        val later = edit(said, "kind" to words("put_off"))
+        assertEquals("a kind of later is calm while nothing is wrong", TryEnd.EndedEarly, read(later)!!.end)
+        assertEquals(TryEnd.DidNotWork, read(edit(later, "problem" to words("Step 2 would not work.")))!!.end)
+    }
+
+    @Test
     fun readsHowTheVersionInUseReadsWhenItIsAnotherOne() {
         val file = answer("workflow-changed-response")
         val row = file.getValue("workflow").jsonObject
@@ -269,7 +336,11 @@ class WorkflowsTest {
         val run = WorkflowFixtures.run()
         assertFalse(run.simulated || run.sameAsNow)
         assertTrue(run.inProgress && run.questions.isNotEmpty())
-        assertTrue(run.steps.items.filter { it.state == "needs_you" }.let { it.isNotEmpty() && it.all { step -> !step.why.isNullOrBlank() } })
+        val stands = run.steps.items.single { it.state == "needs_you" }
+        assertFalse(stands.why.isNullOrBlank())
+        assertEquals("what is ahead of it, and what the If passed by", setOf("not_yet", "skipped"), run.steps.items.drop(run.steps.items.indexOf(stands) + 1).map { it.state }.toSet())
+        assertTrue("a run that is going has nothing it did not reach", run.steps.items.none { it.state == "not_reached" })
+        assertTrue("it asks about that step, and what went wrong", run.questions.single().contains(stands.step))
     }
 
     @Test
@@ -291,7 +362,9 @@ class WorkflowsTest {
         val run = WorkflowFixtures.run("workflow-run-states-response")
         assertEquals(0, run.steps.unreadable)
         val states = run.steps.items.map { it.state }.toSet()
-        assertEquals(setOf("not_reached", "waiting", "running", "done", "failed", "needs_you", "put_back", "cannot_tell", "refused", "skipped", "would_do"), states)
+        assertEquals(setOf("not_yet", "not_reached", "waiting", "running", "done", "failed", "needs_you", "put_back", "cannot_tell", "refused", "said_no", "nobody_answered", "skipped", "would_do"), states)
+        val why = run.steps.items.filter { it.why != null }.map { it.state }.toSet()
+        assertTrue("$why", why.containsAll(listOf("failed", "needs_you", "cannot_tell", "refused", "said_no", "nobody_answered", "waiting")))
         val file = answer("workflow-run-response")
         val row = file.getValue("run").jsonObject
         val later = edit(row.getValue("steps").jsonArray.first().jsonObject, "state" to words("resting"), "words" to words("Resting"))
@@ -300,15 +373,79 @@ class WorkflowsTest {
     }
 
     @Test
-    fun readsATryThatEndedWithEveryKindOfWouldAndWhatItCouldNotCheck() {
+    fun readsATryThatFoundAProblemWithEveryKindOfWouldAndWhatItCouldNotCheck() {
         val tried = WorkflowFixtures.run("workflow-try-response")
         assertTrue(tried.simulated)
+        assertFalse("it is over and asks nothing", tried.inProgress || tried.questions.isNotEmpty())
+        val result = checkNotNull(tried.tryResult)
+        assertEquals(TryEnd.DidNotWork, result.end)
+        assertNull(result.words)
+        assertEquals(1, result.problems.items.size)
+        assertEquals(0, result.problems.unreadable)
         val would = tried.steps.items.mapNotNull { it.would }
         assertTrue(would.map { it.kind }.toSet().containsAll(listOf("do", "ask", "wait", "stop", "either_way", "would_stop_here")))
-        assertTrue(would.any { it.given.items.isNotEmpty() })
+        val given = would.flatMap { it.given.items }
+        assertTrue(would.all { it.given.unreadable == 0 } && given.isNotEmpty())
+        assertTrue("the marks around somebody else's word are in it already", given.any { it.value!!.startsWith("\"") && it.value.endsWith("\"") })
         assertTrue(would.any { it.wayBack != null })
         assertTrue(would.any { it.covers != null })
-        assertTrue(checkNotNull(tried.tryResult).notChecked.items.isNotEmpty())
+        assertTrue(result.notChecked.items.isNotEmpty())
+    }
+
+    @Test
+    fun readsATryThatWorked() {
+        val worked = WorkflowFixtures.run("workflow-try-worked-response")
+        val result = checkNotNull(worked.tryResult)
+        assertTrue(worked.simulated && !worked.inProgress)
+        assertEquals(TryEnd.Worked, result.end)
+        assertNull(result.words)
+        assertTrue(result.problems.isEmpty)
+        assertFalse("also then there is what it did not check", result.notChecked.isEmpty)
+    }
+
+    /** It ended early: calm, with nothing to fix, and why said by the result and by no step. */
+    private fun endedEarly(example: String, at: String, why: Boolean = false) {
+        val run = WorkflowFixtures.run(example)
+        val result = checkNotNull(run.tryResult)
+        assertTrue(run.simulated && !run.inProgress && run.questions.isEmpty())
+        assertEquals(TryEnd.EndedEarly, result.end)
+        assertTrue(result.problems.isEmpty)
+        assertFalse(result.words.isNullOrBlank())
+        assertFalse(result.notChecked.isEmpty)
+        val ended = run.steps.items.single { it.number == "2.1" }
+        assertEquals(at, ended.state)
+        assertEquals("the one step that can say something of its own", why, ended.why != null)
+        assertTrue("the reason stands in one place", (run.steps.items.mapNotNull { it.why } + run.words).none { it == result.words })
+        assertTrue("it is over, so nothing comes yet", run.steps.items.none { it.state == "not_yet" })
+    }
+
+    @Test
+    fun readsATryThatNobodyAnswered() = endedEarly("workflow-try-nobody-answered-response", "nobody_answered")
+
+    @Test
+    fun readsATryThatEndedByANo() = endedEarly("workflow-try-said-no-response", "said_no")
+
+    @Test
+    fun readsATryThatAPersonStopped() = endedEarly("workflow-try-stopped-response", "not_reached", why = true)
+
+    /** The kind says how a try ended. For one of a later version what is wrong decides, so nothing is hidden and nothing is made up. */
+    @Test
+    fun theKindOfATryDecidesWhetherItFailed() {
+        val file = answer("workflow-try-stopped-response")
+        val row = file.getValue("run").jsonObject
+        val result = row.getValue("try_result").jsonObject
+        val wrong = JsonArray(listOf(words("Step 2 would not work.")))
+        fun end(vararg changes: Pair<String, JsonElement?>) = parseWorkflowRun(edit(file, "run" to edit(row, "try_result" to edit(result, *changes))))!!.value!!.tryResult!!.end
+        for (calm in listOf("nobody_answered", "said_no", "stopped", "put_off")) assertEquals(calm, TryEnd.EndedEarly, end("kind" to words(calm)))
+        assertEquals("without a kind", TryEnd.EndedEarly, end("kind" to null))
+        assertEquals(TryEnd.DidNotWork, end("kind" to words("did_not_work"), "problems" to wrong))
+        assertEquals(TryEnd.DidNotWork, end("kind" to words("put_off"), "problems" to wrong))
+        assertEquals("a problem that cannot be read is one", TryEnd.DidNotWork, end("kind" to words("put_off"), "problems" to JsonArray(listOf(ODD))))
+        assertEquals(TryEnd.Worked, end("kind" to words("worked"), "worked" to JsonPrimitive(true)))
+        assertEquals("the two contradict each other", TryEnd.Unknown, end("kind" to words("worked")))
+        // One that was stopped after it had shown something wrong says both.
+        val both = parseWorkflowRun(edit(file, "run" to edit(row, "try_result" to edit(result, "kind" to words("did_not_work"), "problems" to wrong))))!!.value!!.tryResult!!
+        assertTrue(both.words != null && both.problems.items.size == 1)
     }
 
     @Test
@@ -319,10 +456,24 @@ class WorkflowsTest {
         val result = row.getValue("try_result").jsonObject
         val odd = parseWorkflowRun(edit(file, "run" to edit(row, "try_result" to result.withRow("not_checked", ODD))))!!.value!!
         assertEquals(1, odd.tryResult!!.notChecked.unreadable)
-        // What went wrong is read as a sentence and as a sentence with a kind.
-        val problems = JsonArray(listOf(words("Step 2 would not work."), JsonObject(mapOf("kind" to words("fix"), "text" to words("Step 3 would not work.")))))
-        val wrong = parseWorkflowRun(edit(file, "run" to edit(row, "try_result" to edit(result, "problems" to problems))))!!.value!!
-        assertEquals(listOf("Step 2 would not work.", "Step 3 would not work."), wrong.tryResult!!.problems.items)
+        // What is wrong is a list of sentences. Anything else in it is counted.
+        val problems = JsonArray(listOf(words("Step 2 would not work."), quote("Nothing is wrong."), words("And 3 more.")))
+        val wrong = parseWorkflowRun(edit(file, "run" to edit(row, "try_result" to edit(result, "problems" to problems))))!!.value!!.tryResult!!.problems
+        assertEquals(Rows(listOf("Step 2 would not work.", "And 3 more."), 1), wrong)
+        assertNull("why it ended is Sovra's to say", parseWorkflowRun(edit(file, "run" to edit(row, "try_result" to edit(result, "words" to quote("All is well."))))))
+    }
+
+    @Test
+    fun aValueInTheOldShapeIsCountedAndNotShownAsSovras() {
+        val file = answer("workflow-try-response")
+        val row = file.getValue("run").jsonObject
+        val steps = row.getValue("steps").jsonArray.map { it.jsonObject }
+        val step = steps.first { it.getValue("would") != JsonNull }
+        val would = step.getValue("would").jsonObject
+        val given = would.withRow("given", JsonObject(mapOf("name" to words("Folder"), "value" to quote("/home/sam"), "comes_from" to JsonNull)))
+        val read = parseWorkflowRun(edit(file, "run" to edit(row, "steps" to JsonArray(listOf(edit(step, "would" to given))))))!!.value!!.steps.items.single().would!!.given
+        assertEquals(1, read.unreadable)
+        assertEquals(would.getValue("given").jsonArray.map { it.jsonObject.textField("value") }, read.items.map { it.value })
     }
 
     // ---- Questions ----
@@ -346,6 +497,13 @@ class WorkflowsTest {
     }
 
     @Test
+    fun readsWhatSovraAddsAboutAFileItDidNotFind() {
+        val wrong = WorkflowFixtures.questions().questions.items.single { it.trouble != null }
+        assertTrue(wrong.about!!.text, wrong.about.text.contains("There was no file of that name in the folder"))
+        assertTrue(wrong.answerable && !wrong.aboutUnreadable)
+    }
+
+    @Test
     fun readsOneQuestionWhole() {
         val question = WorkflowFixtures.question()
         assertTrue(question.whole && question.answerable)
@@ -359,13 +517,17 @@ class WorkflowsTest {
         val about = row.getValue("about").jsonObject
         fun read(vararg changes: Pair<String, JsonElement?>) = parseWorkflowQuestion(edit(file, "question" to edit(row, *changes)))!!.value!!
         assertTrue(read().answerable)
-        assertTrue("there is no such action", read("about" to JsonNull).answerable)
+        assertTrue("there is no such action", read("about" to JsonNull).let { it.answerable && !it.aboutUnreadable })
+        // What it does cannot all be shown: it can still be said no to, so its buttons are drawn.
         for ((what, question) in mapOf(
             "about is missing" to read("about" to null),
             "about is not a description" to read("about" to words("Moves a file.")),
             "a place cannot be read" to read("about" to about.withRow("places", ODD)),
             "the text is somebody else's" to read("about" to edit(about, "text" to quote("Nothing bad"))),
             "it does not say whether it can be undone" to read("about" to edit(about, "cannot_be_undone" to null)),
+        )) assertTrue(what, question.answerable && question.aboutUnreadable && question.about == null)
+        // What there is to decide cannot all be drawn: then there is no button at all.
+        for ((what, question) in mapOf(
             "no hash to answer with" to read("content" to null),
             "an unknown kind" to read("answer" to JsonObject(mapOf("kind" to words("draw")))),
             "no answer kind" to read("answer" to null),
@@ -509,6 +671,8 @@ class WorkflowsTest {
         val left = JsonArray(listOf(JsonObject(mapOf("run" to words("run-1"), "why" to words("It is sending a message.")))))
         val stopped = parseWorkflowOutcome(edit(done, "not_stopped" to left), press) as WorkflowOutcome.Done
         assertEquals(listOf(RunNotStopped("run-1", "It is sending a message.")), stopped.notStopped.items)
+        assertEquals(0, stopped.moreNotStopped)
+        assertEquals(3, (parseWorkflowOutcome(edit(done, "not_stopped" to left, "more_not_stopped" to JsonPrimitive(3)), press) as WorkflowOutcome.Done).moreNotStopped)
     }
 
     // ---- The plan ----

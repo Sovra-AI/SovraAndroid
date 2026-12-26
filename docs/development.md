@@ -88,8 +88,9 @@ adb pull /sdcard/Android/data/ai.sovra.remote.native/files/gallery/
 reach, phone control off, busy, update needed, not recognised, and the banner over content):
 pass `-e gallery connection -e class ai.sovra.remote.ui.ConnectionGalleryTest`.
 
-`WorkflowsGalleryTest` captures the workflow pages, every kind of question and the plan card,
-against a test computer that answers with the desktop's own example messages. Pass
+`WorkflowsGalleryTest` captures the workflow pages, every way a try can end, every kind of
+question and the plan card, against a test computer that answers with the desktop's own example
+messages. Pass
 `-e gallery workflows -e class ai.sovra.remote.ui.WorkflowsGalleryTest`. Add `-e look dark` for the
 dark theme and `-e name small` to put a word in front of each picture's name, so that pictures of
 several sizes can be kept side by side. Set the size of the screen first with

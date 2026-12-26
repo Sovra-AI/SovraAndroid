@@ -5,6 +5,8 @@
  */
 package ai.sovra.remote.protocol
 
+import kotlinx.coroutines.delay
+
 private fun overlaps(a: UiElement, b: UiElement): Boolean {
     val p = a.bounds
     val q = b.bounds
@@ -256,12 +258,14 @@ internal fun isProjectChatRequest(text: String): Boolean {
  * (held under User priority so background polls cannot interleave) when paired with an
  * older computer. `partial` on failure says the message may already be in the box or
  * waiting for review on the computer.
+ *
+ * @param inChat the only chat it is meant for: the computer refuses it while another one is open.
  */
-suspend fun sendChatMessage(client: RemoteClient, text: String, attachmentChat: String? = null): Pair<Outcome<Unit>, Boolean> {
+suspend fun sendChatMessage(client: RemoteClient, text: String, attachmentChat: String? = null, inChat: String? = null): Pair<Outcome<Unit>, Boolean> {
     val message = text.replace("\u0000", "")
     if (message.isBlank()) return fail(ErrorCode.InvalidRequest, "Write a message first.") to false
     if (client.supportsAtomicSend != false) {
-        when (val atomic = client.sendChat(message, attachmentChat, expectAttachments = attachmentChat != null)) {
+        when (val atomic = client.sendChat(message, attachmentChat ?: inChat, expectAttachments = attachmentChat != null)) {
             is Outcome.Ok -> {
                 val notice = atomic.value.notice
                 return if (notice != null) fail(ErrorCode.InvalidRequest, explainNotice(notice)) to true
@@ -275,6 +279,56 @@ suspend fun sendChatMessage(client: RemoteClient, text: String, attachmentChat: 
         }
     }
     return client.withUserPriority { sendChatMessageLegacy(client, message, attachmentChat) }
+}
+
+/** The computer took a task and did not send it on. Its own words for that do not always come along. */
+const val TASK_NOT_SENT = "This was not sent. Set up an AI in Sovra on your computer first, then send it again."
+
+/** The computer keeps what is sent to a chat that it is still answering in, and sends it after that. */
+const val TASK_WAITS = "Sovra is still answering in this chat. Your task is sent when it has finished."
+
+private const val TASK_LOOKS = 5
+private const val TASK_LOOK_MS = 400L
+
+private enum class TaskIs { InTheChat, WaitingItsTurn, NotSent, Unknown }
+
+/**
+ * Ask for a workflow: `/workflows` with the [task] after it. The computer can take that and not
+ * send it, when no AI is ready there, and it can open a new chat for it and say so. The chat it
+ * names tells the two apart: only when the words are in there were they sent.
+ *
+ * @return what there is to tell the person although it was sent, or null.
+ */
+suspend fun sendWorkflowTask(client: RemoteClient, text: String, task: String, attachmentChat: String? = null): Pair<Outcome<String?>, Boolean> {
+    val sent = when (val answer = client.sendChat(text.replace("\u0000", ""), attachmentChat, expectAttachments = attachmentChat != null)) {
+        is Outcome.Failed -> return answer to (answer.code == ErrorCode.OutcomeUnknown)
+        is Outcome.Ok -> answer.value
+    }
+    val notice = sent.notice?.let(::explainNotice)
+    return when (sent.session?.let { client.whereIs(task, it) } ?: TaskIs.Unknown) {
+        TaskIs.InTheChat -> ok(notice) to false
+        TaskIs.WaitingItsTurn -> ok(notice ?: TASK_WAITS) to false
+        TaskIs.NotSent -> fail(ErrorCode.InvalidRequest, notice ?: TASK_NOT_SENT) to true
+        // Nobody can say. The computer did take it, and the chat shows what became of it.
+        TaskIs.Unknown -> if (notice != null) fail(ErrorCode.InvalidRequest, notice) to true else ok(null) to false
+    }
+}
+
+/** Words that were just sent can take a moment to be kept, so the chat is looked at more than once. */
+private suspend fun RemoteClient.whereIs(words: String, chat: String): TaskIs {
+    var read = false
+    for (look in 1..TASK_LOOKS) {
+        if (look > 1) delay(TASK_LOOK_MS)
+        when (val said = saidIn(chat, words)) {
+            is Outcome.Ok -> if (said.value) return TaskIs.InTheChat else read = true
+            // A chat that nothing was ever said in is not kept.
+            is Outcome.Failed -> if (said.code == ErrorCode.InvalidRequest) read = true else break
+        }
+    }
+    if (!read) return TaskIs.Unknown
+    // Not in the chat is not yet "not sent": telling the person to send it again would ask for it twice.
+    val view = (inspect() as? Outcome.Ok)?.value?.takeIf { it.chatSession == chat } ?: return TaskIs.Unknown
+    return if (findStop(view) != null || transcript(view).working != null) TaskIs.WaitingItsTurn else TaskIs.NotSent
 }
 
 private suspend fun sendChatMessageLegacy(

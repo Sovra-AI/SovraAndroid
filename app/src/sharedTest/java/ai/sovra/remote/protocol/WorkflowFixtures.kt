@@ -24,6 +24,9 @@ object WorkflowFixtures {
         "answer-yes", "answer-no", "answer-choice", "answer-form", "answer-decision",
     )
 
+    /** The tries that ended before they had shown the whole workflow, one of each kind. */
+    val ENDED_EARLY = listOf("workflow-try-nobody-answered-response", "workflow-try-said-no-response", "workflow-try-stopped-response")
+
     fun text(name: String): String =
         checkNotNull(WorkflowFixtures::class.java.getResource("/fixtures/$FOLDER/$name.json")) { "$name.json is missing from $FOLDER" }.readText()
 
@@ -86,9 +89,12 @@ class WorkflowsComputer(private val desktop: FakeDesktop, private val nowMs: Lon
         put("workflow", whole)
         put("workflow_runs", WorkflowFixtures.edit(runs, "id" to whole["workflow"]!!.jsonObject["id"]))
         put("workflow_runs", runs)
-        put("workflow_run", WorkflowFixtures.answer("workflow-run-response"))
+        val going = WorkflowFixtures.answer("workflow-run-response")
+        put("workflow_run", going)
         named(WorkflowFixtures.answer("workflow-run-states-response"), JsonPrimitive(EVERY_STATE))
-        named(WorkflowFixtures.answer("workflow-try-response"), (runs["runs"] as JsonArray).map { it.jsonObject }.first { it["simulated"] == JsonPrimitive(true) }["run"]!!)
+        for (tried in WorkflowFixtures.ENDED_EARLY + "workflow-try-response") put("workflow_run", WorkflowFixtures.answer(tried))
+        // The try in the list of runs went through to its end and changed nothing.
+        named(WorkflowFixtures.answer("workflow-try-worked-response"), (runs["runs"] as JsonArray).map { it.jsonObject }.first { it["simulated"] == JsonPrimitive(true) }["run"]!!)
         put("workflow_questions", WorkflowFixtures.answer("workflow-questions-response"))
         for (row in (WorkflowFixtures.answer("workflow-questions-response")["questions"] as JsonArray).map { it.jsonObject }) {
             // The list leaves these out of a question that is not whole. Read by itself it has them.
@@ -98,6 +104,10 @@ class WorkflowsComputer(private val desktop: FakeDesktop, private val nowMs: Lon
             put("workflow_question", JsonObject(mapOf("question" to WorkflowFixtures.edit(read, "whole" to JsonPrimitive(true)), "gone" to JsonNull)))
         }
         put("workflow_question", question)
+        // The run that is going asks about a step that did not work.
+        val trouble = (WorkflowFixtures.answer("workflow-questions-response")["questions"] as JsonArray).map { it.jsonObject }.first { it["trouble"] != JsonNull }
+        val run = going["run"]!!.jsonObject
+        put("workflow_question", JsonObject(mapOf("question" to WorkflowFixtures.edit(trouble, "question" to (run["questions"] as JsonArray).single(), "run" to run["run"]), "gone" to JsonNull)))
         desktop.features = setOf(WORKFLOWS_FEATURE)
         desktop.onWorkflow = ::press
     }
@@ -107,13 +117,22 @@ class WorkflowsComputer(private val desktop: FakeDesktop, private val nowMs: Lon
     /** Turning this workflow on has a question first, in the words of the example that has one. */
     fun asksBeforeTurningOn(id: String) = editWorkflow(id, "turn_on" to WorkflowFixtures.answer("workflow-turn-on-response")["workflow"]!!.jsonObject["turn_on"]!!)
 
-    /** The version last turned on can no longer be read, which the computer says in these words. */
+    /** The version last turned on can no longer be read, as the example says it, whether the workflow is on or off. */
     fun cannotReadTheVersionInUse(id: String) {
-        val used = held["workflow:$id"]!!["workflow"]!!.jsonObject["in_use"]!!.jsonObject
-        editWorkflow(
-            id, "in_use" to WorkflowFixtures.edit(used, "lines" to JsonNull, "not_read" to JsonPrimitive(NOT_READ)), "can_now_do_more" to JsonArray(emptyList()),
-            "turn_on" to JsonObject(mapOf("can" to JsonPrimitive(true), "reasons" to JsonArray(emptyList()), "ask" to JsonPrimitive(ASK_NOT_KNOWN))),
-        )
+        val example = WorkflowFixtures.answer("workflow-not-read-response")["workflow"]!!.jsonObject
+        editWorkflow(id, *listOf("in_use", "can_now_do_more", "turn_on").map { it to example[it] }.toTypedArray())
+    }
+
+    /** One of the examples in place of this workflow, which keeps its own id and name. */
+    fun holds(id: String, example: String) {
+        val own = held["workflow:$id"]!!["workflow"]!!.jsonObject
+        val answer = WorkflowFixtures.answer(example)
+        put("workflow", WorkflowFixtures.edit(answer, "workflow" to WorkflowFixtures.edit(answer["workflow"]!!.jsonObject, "id" to own["id"], "name" to own["name"])))
+    }
+
+    /** A part of what this question is about cannot be read by this version of the app. */
+    fun describesWhatCannotBeRead(question: String) = editQuestion(question) { row ->
+        arrayOf("about" to WorkflowFixtures.edit(row["about"]!!.jsonObject, "places" to JsonArray(listOf(JsonPrimitive(7)))))
     }
 
     /** What this question is about names so many places that no phone shows them all at once. */
@@ -139,15 +158,18 @@ class WorkflowsComputer(private val desktop: FakeDesktop, private val nowMs: Lon
 
     /** One of the workflow files as the workflow a row of the list is about. */
     private fun workflowOf(row: JsonObject, question: JsonElement): JsonObject {
-        val unfinished = (row["next"] as? JsonObject)?.get("kind") == JsonPrimitive("finish")
-        val changed = row["on"] == JsonPrimitive(true) && row["changes_not_in_use"] == JsonPrimitive(true)
-        val answer = WorkflowFixtures.answer(if (unfinished) "workflow-response" else if (changed) "workflow-changed-response" else "workflow-turn-on-response")
-        val inUse = row["on"] == JsonPrimitive(true) && row["next"] == JsonNull
+        val answer = WorkflowFixtures.answer(
+            when ((row["next"] as? JsonObject)?.textField("kind")) {
+                "finish" -> "workflow-response"
+                "turn_on" -> "workflow-changed-response"
+                // It has to be tried again: the last try did not show the whole of it.
+                "try" -> "workflow-tried-early-response"
+                else -> "workflow-on-response"
+            },
+        )
         val changes = listOfNotNull(
             "id" to row["id"], "name" to row["name"], "on" to row["on"], "changes_not_in_use" to row["changes_not_in_use"], "suggestions" to row["suggestions"],
             ("questions" to JsonArray(listOf(question))).takeIf { row["questions"] != JsonPrimitive(0) },
-            ("run" to json.parseToJsonElement("""{"can":true,"reason":null,"to_fix":[],"ask":null}""")).takeIf { inUse },
-            ("turn_on" to json.parseToJsonElement("""{"can":false,"ask":null,"reasons":[{"kind":"already_on","text":"It is on already."}]}""")).takeIf { inUse },
         )
         return WorkflowFixtures.edit(answer, "workflow" to WorkflowFixtures.edit(answer["workflow"]!!.jsonObject, *changes.toTypedArray()))
     }
@@ -218,10 +240,8 @@ class WorkflowsComputer(private val desktop: FakeDesktop, private val nowMs: Lon
         /** The name given to the run that has one step in every state. */
         const val EVERY_STATE = "run-every-state"
 
-        /** The computer's own sentences for a version it cannot read, which no example holds. */
-        const val NOT_READ = "The version of this workflow that was turned on cannot be read, so Sovra will not run it. Turn it on again."
+        /** The computer's own label for this decision, which no example holds. */
         const val CARRY_ON = "It did happen: carry on"
-        const val ASK_NOT_KNOWN = "Sovra cannot read the version last turned on, so it cannot say what is new here. Read all of what this can do before you turn it on."
 
         /** About when the times in the files are from. */
         private const val WRITTEN_MS = 1_765_350_010_000L

@@ -111,8 +111,18 @@ data class WorkflowLine(val number: String?, val depth: Int, val text: String, v
  */
 data class WorkflowInUse(val hash: String, val words: String, val atMs: Long?, val lines: Rows<WorkflowLine>?, val notRead: String?)
 
-/** How the last try of the workflow exactly as it is here ended. */
-data class WorkflowTried(val worked: Boolean, val problem: String?, val atMs: Long?)
+/**
+ * How a try ended. Only [DidNotWork] is a failure. One that [EndedEarly] did what the workflow
+ * says and has nothing to fix, but did not show the whole of it. [Unknown]: it cannot be read.
+ */
+enum class TryEnd { Worked, DidNotWork, EndedEarly, Unknown }
+
+/**
+ * The last try of the workflow exactly as it is here.
+ *
+ * @property words why it ended early, and what to do. @property problem the first thing that is wrong.
+ */
+data class WorkflowTried(val end: TryEnd, val words: String?, val problem: String?, val atMs: Long?)
 
 /** Whether a button may be pressed now, and what to say or ask when it is. */
 data class MayPress(val can: Boolean, val reasons: List<KindOfWords>, val toFix: List<String>, val ask: String?)
@@ -131,6 +141,8 @@ data class Workflow(
     val start: WorkflowStart,
     val steps: Rows<WorkflowStep>,
     val notes: Rows<KindOfWords>,
+    /** Notes the computer left out, of the steps and of the whole. */
+    val moreNotes: Long,
     /** Null when it cannot be read: then nothing may be turned on or run from here. */
     val canDo: WorkflowCanDo?,
     val canNowDoMore: Rows<String>,
@@ -159,7 +171,8 @@ data class WorkflowRuns(
     val next: String?, val older: Long, val notStarted: Rows<NotStarted>,
 )
 
-data class WouldGive(val name: String, val value: Quoted?, val comesFrom: String?)
+/** [value] is Sovra's text. A word in it that is somebody else's stands in quotes already. */
+data class WouldGive(val name: String, val value: String?, val comesFrom: String?)
 
 /** What a try shows of a step it did not do. */
 data class Would(
@@ -175,7 +188,8 @@ data class RunStep(
     val startedAtMs: Long?, val endedAtMs: Long?, val would: Would?,
 )
 
-data class TryResult(val worked: Boolean, val problems: Rows<String>, val notChecked: Rows<KindOfWords>)
+/** @property words that it ended early, why, and what to do. It stands nowhere else in the answer. */
+data class TryResult(val end: TryEnd, val words: String?, val problems: Rows<String>, val notChecked: Rows<KindOfWords>)
 
 /** [name] can be empty when Sovra no longer has the version, and [workflow] and [started] are null when it can no longer read how it began. */
 data class WorkflowRun(
@@ -227,7 +241,7 @@ data class WorkflowQuestion(
     /** Exactly one of the two: the workflow's own question, or what went wrong in Sovra's words. */
     val asks: Quoted?, val trouble: String?,
     val about: QuestionAbout?,
-    /** There is a description of what it does, and this version cannot show all of it. */
+    /** There is a description of what it does, and this version cannot show all of it. Then it can only be stopped from here. */
     val aboutUnreadable: Boolean,
     val answer: AnswerShape?,
     val youMayAnswer: Boolean, val whoMayAnswer: String,
@@ -235,9 +249,9 @@ data class WorkflowQuestion(
     /** What happens when it runs out of time, and who is asked next. */
     val then: KindOfWords?,
 ) {
-    /** All of it is here and can be drawn, so its buttons may be shown to whoever may answer. */
+    /** Its buttons can be drawn, all of them, and may be shown to whoever may answer. */
     val answerable: Boolean
-        get() = whole && content != null && answer != null && answer != AnswerShape.OnTheComputer && !aboutUnreadable
+        get() = whole && content != null && answer != null && answer != AnswerShape.OnTheComputer
 }
 
 data class QuestionList(val questions: Rows<WorkflowQuestion>, val more: Long)
@@ -401,6 +415,22 @@ private fun inUse(row: JsonObject) = WorkflowInUse(
     notRead = if (row.has("not_read")) row.textField("not_read") ?: "Look at that version on your computer." else null,
 )
 
+/** @param faults something is said to be wrong, which decides for a kind this version does not know. */
+private fun tryEnd(row: JsonObject, faults: Boolean): TryEnd {
+    val worked = row.truth("worked")
+    return when (row.textField("kind")) {
+        "worked" -> if (worked) TryEnd.Worked else TryEnd.Unknown
+        "did_not_work" -> TryEnd.DidNotWork
+        "nobody_answered", "said_no", "stopped" -> TryEnd.EndedEarly
+        else -> if (faults) TryEnd.DidNotWork else TryEnd.EndedEarly
+    }
+}
+
+/** One that cannot be read is said to be there: it is never taken for a workflow nobody tried. */
+private fun tried(row: JsonObject): WorkflowTried? = if (!row.has("tried")) null else readable {
+    row.inner("tried").let { WorkflowTried(tryEnd(it, it.has("problem")), it.wordsOrNull("words"), it.wordsOrNull("problem"), it.timeOrNull("at_ms")) }
+} ?: WorkflowTried(TryEnd.Unknown, null, null, null)
+
 private fun workflow(row: JsonObject) = Workflow(
     id = row.thing("id"), name = quoted(row["name"]), description = row.quotedOrNull("description"), hash = row.hash("hash"),
     on = row.truth("on"),
@@ -413,9 +443,9 @@ private fun workflow(row: JsonObject) = Workflow(
             step.rows("marks", ::mark), step.rows("notes", ::kindOfWords),
         )
     }.named { it.step },
-    notes = row.rows("notes", ::kindOfWords),
+    notes = row.rows("notes", ::kindOfWords), moreNotes = row.count("more_notes"),
     canDo = canDo(row), canNowDoMore = row.sentences("can_now_do_more"),
-    tried = readable { row.inner("tried").let { WorkflowTried(it.truth("worked"), it.wordsOrNull("problem"), it.timeOrNull("at_ms")) } },
+    tried = tried(row),
     tryIt = mayPress(row, "try"), run = mayPress(row, "run"), turnOn = mayPress(row, "turn_on"),
     questions = row.texts("questions").filter(::isOpaqueName),
 )
@@ -446,7 +476,7 @@ fun parseWorkflowRuns(root: JsonObject): Found<WorkflowRuns>? = found(root, "run
 private fun would(row: JsonObject) = Would(
     kind = row.textField("kind").orEmpty(), text = row.words("text"), because = row.wordsOrNull("because"),
     assuming = row.sentences("assuming"),
-    given = row.rows("given") { WouldGive(it.words("name"), it.quotedOrNull("value"), it.wordsOrNull("comes_from")) },
+    given = row.rows("given") { WouldGive(it.words("name"), it.wordsOrNull("value"), it.wordsOrNull("comes_from")) },
     wayBack = row.wordsOrNull("put_back"), covers = row.wordsOrNull("covers"),
     marks = row.rows("marks", ::mark), cut = row.flag("cut") == true,
 )
@@ -458,12 +488,10 @@ private fun runStep(row: JsonObject) = RunStep(
     would = if (row.has("would")) would(row.inner("would")) else null,
 )
 
-private fun tryResult(row: JsonObject) = TryResult(
-    row.truth("worked"),
-    // The contract shows this list only empty. A sentence, and a sentence with a kind, are both read.
-    rows(row["problems"]) { if (it is JsonObject) it.words("text") else sentence(it) },
-    row.rows("not_checked", ::kindOfWords),
-)
+private fun tryResult(row: JsonObject): TryResult {
+    val problems = row.sentences("problems")
+    return TryResult(tryEnd(row, !problems.isEmpty), row.wordsOrNull("words"), problems, row.rows("not_checked", ::kindOfWords))
+}
 
 fun parseWorkflowRun(root: JsonObject): Found<WorkflowRun>? = found(root, "run") {
     val row = root.inner("run")
@@ -565,8 +593,10 @@ sealed interface WorkflowOutcome {
     /** It is the first answer to this press, which was sent before. */
     val again: Boolean
 
-    /** @property run the run or try it started. @property notStopped what a stop could not reach. */
-    data class Done(override val again: Boolean, val words: String, val run: String?, val notStopped: Rows<RunNotStopped>) : WorkflowOutcome
+    /** @property run the run or try it started. @property notStopped what a stop could not reach, and [moreNotStopped] how many more. */
+    data class Done(
+        override val again: Boolean, val words: String, val run: String?, val notStopped: Rows<RunNotStopped>, val moreNotStopped: Long,
+    ) : WorkflowOutcome
     data class Refused(override val again: Boolean, val kind: String, val reason: String, val toFix: List<String>) : WorkflowOutcome
 }
 
@@ -581,6 +611,7 @@ fun parseWorkflowOutcome(value: JsonElement, press: String): WorkflowOutcome? = 
         "done" -> WorkflowOutcome.Done(
             again, row.words("words"), row.thingOrNull("run"),
             if (row.has("not_stopped")) row.rows("not_stopped") { RunNotStopped(it.thing("run"), it.words("why")) } else Rows(emptyList()),
+            if (row.has("more_not_stopped")) row.count("more_not_stopped") else 0,
         )
         "refused" -> WorkflowOutcome.Refused(again, row.textField("kind").orEmpty(), row.words("reason"), row.texts("to_fix"))
         else -> throw Unreadable()

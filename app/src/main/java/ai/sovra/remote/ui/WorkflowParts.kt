@@ -69,7 +69,10 @@ internal fun WorkflowSign.icon(): ImageVector? = when (this) {
     WorkflowSign.Wrong -> SovraIcons.Close
     WorkflowSign.Unsure -> SovraIcons.Question
     WorkflowSign.Waiting -> SovraIcons.Hourglass
+    WorkflowSign.Ahead -> SovraIcons.Ahead
     WorkflowSign.Passed -> SovraIcons.Minus
+    WorkflowSign.SaidNo -> SovraIcons.ThumbDown
+    WorkflowSign.NoReply -> SovraIcons.NoReply
     WorkflowSign.Back -> SovraIcons.Undo
     WorkflowSign.Computer -> SovraIcons.Computer
     WorkflowSign.Edit -> SovraIcons.Compose
@@ -95,7 +98,7 @@ internal fun QuotedWords(words: Quoted, whose: String, modifier: Modifier = Modi
             // Said on the text itself and not on a group around it: a group would be read apart
             // from the card or the choice it names, which would then have no name.
             SText(words.text, Modifier.semantics { contentDescription = "$whose. ${words.text}"; if (heading) heading() }, style = style)
-            if (words.cut) SText("Shortened here. All of it is on your computer.", style = Type.caption, tone = TextTone.Secondary)
+            if (words.cut) SText("This is shortened here. All of it is on your computer.", style = Type.caption, tone = TextTone.Secondary)
         }
     }
 }
@@ -111,7 +114,7 @@ internal fun WorkflowName(name: Quoted, style: TextStyle = Type.label, heading: 
 @Composable
 internal fun StateWordView(word: StateWord, modifier: Modifier = Modifier, style: TextStyle = Type.caption) {
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(Space.compact)) {
-        word.sign.icon()?.let { FirstLineIcon(it, toneColor(word.tone), 14, style) }
+        word.sign.icon()?.let { FirstLineIcon(it, toneColor(word.tone), if (style == Type.sectionTitle) 18 else 14, style) }
         SText(word.words, style = style, tone = word.tone)
     }
 }
@@ -144,10 +147,10 @@ internal fun Marks(marks: Rows<WorkflowMark>) {
     MoreOnComputer(marks.unreadable)
 }
 
-/** Rows this version could not read: counted, never passed over in silence. */
+/** Rows the computer left out or this version could not read: counted, never passed over in silence. */
 @Composable
-internal fun MoreOnComputer(count: Int) {
-    if (count > 0) SText(moreOnComputer(count), style = Type.caption, tone = TextTone.Secondary)
+internal fun MoreOnComputer(count: Number, of: String? = null) {
+    if (count.toLong() > 0) SText(moreOnComputer(count, of), style = Type.caption, tone = TextTone.Secondary)
 }
 
 /** Whole sentences of Sovra's, one under the other. None is cut. */
@@ -169,7 +172,7 @@ internal fun Sentences(lines: Rows<String>, none: String? = null) {
 @Composable
 internal fun CanDo(can: WorkflowCanDo?) {
     if (can == null) {
-        SText("What this can do can’t be shown here. Look at it on your computer.", tone = TextTone.Warning)
+        SText(CANNOT_SHOW_PART, tone = TextTone.Warning)
         return
     }
     canDoLists(can).forEach { list ->
@@ -277,15 +280,16 @@ internal fun PressNote(pressed: Pressed?, live: Boolean, onAgain: () -> Unit, on
             }
             is PressState.Done -> Note(Tone.Success, state.outcome.words, onDismiss) {
                 state.outcome.notStopped.items.forEach { SText("Not stopped: ${it.why}", tone = TextTone.Warning) }
-                MoreOnComputer(state.outcome.notStopped.unreadable)
+                MoreOnComputer(state.outcome.notStopped.unreadable + state.outcome.moreNotStopped, "Not stopped")
             }
             is PressState.Refused -> Note(Tone.Warning, state.outcome.reason, onDismiss) {
                 state.outcome.toFix.forEach { SText("• $it", style = Type.caption) }
-                if (afterRefusal(state.outcome.kind) == AfterRefusal.OnTheComputer) SText(ON_YOUR_COMPUTER, style = Type.caption, tone = TextTone.Secondary)
+                refusalHelp(state.outcome.kind)?.let { SText(it, style = Type.caption, tone = TextTone.Secondary) }
                 offer?.let { (label, act) -> SButton(label, act, Modifier.fillMaxWidth().heightIn(min = Layout.touch), enabled = live) }
             }
             is PressState.NothingDone -> Note(Tone.Warning, nothingDoneWords(state), onDismiss) {}
             is PressState.NoAnswer -> Note(Tone.Warning, NOT_HEARD, null) {
+                SText(pressedWords(pressed.request), style = Type.caption, tone = TextTone.Secondary)
                 SText(notHeardWords(state.lookedAgain))
                 SameSize(
                     { SButton("Try again", onAgain, it, enabled = live && state.lookedAgain, whyNot = "Sovra is reading how things are now") },

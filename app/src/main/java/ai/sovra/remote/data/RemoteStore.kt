@@ -31,6 +31,8 @@ import ai.sovra.remote.protocol.fail
 import ai.sovra.remote.protocol.findStop
 import ai.sovra.remote.protocol.loadSkills
 import ai.sovra.remote.protocol.sendChatMessage
+import ai.sovra.remote.protocol.sendWorkflowTask
+import ai.sovra.remote.protocol.workflowTask
 import ai.sovra.remote.protocol.sendCodeRequest
 import ai.sovra.remote.protocol.stopWork
 import kotlin.random.Random
@@ -821,16 +823,17 @@ class RemoteStore internal constructor(
 
     private var projectSendWarning: Notice? = null
 
-    suspend fun send(text: String, attachmentChat: String? = null, projectDraftKey: String? = null): Boolean =
-        scope.async { sendHere(text, attachmentChat, projectDraftKey) }.await()
+    suspend fun send(text: String, attachmentChat: String? = null, projectDraftKey: String? = null, inChat: String? = null): Boolean =
+        scope.async { sendHere(text, attachmentChat, projectDraftKey, inChat) }.await()
 
-    private suspend fun sendHere(text: String, attachmentChat: String?, projectDraftKey: String?): Boolean {
+    private suspend fun sendHere(text: String, attachmentChat: String?, projectDraftKey: String?, inChat: String?): Boolean {
         fetchingSkills?.await()
         val remote = runCatching { ensureClient() }.getOrNull() ?: return false
         cancelTimer()
         _state.update { it.copy(working = true) }
+        val task = if (_state.value.offersWorkflows == true) workflowTask(text, _state.value.skills.orEmpty()) else null
         val (result, partial) = try {
-            sendChatMessage(remote, text, attachmentChat)
+            if (task != null) sendWorkflowTask(remote, text, task, attachmentChat) else sendChatMessage(remote, text, attachmentChat, inChat)
         } finally {
             _state.update { it.copy(working = false) }
         }
@@ -841,6 +844,8 @@ class RemoteStore internal constructor(
         } else if (result is Outcome.Ok) {
             burstUntilMs = System.currentTimeMillis() + BURST_DURATION_MS
             forceNextMessagesPoll = true
+            // It was sent, and to a new chat for instance, which is not what the person expects.
+            (result.value as? String)?.let { setNotice(Notice(Tone.Info, it)) }
             if (projectDraftKey != null) {
                 // The person may have switched tabs or continued editing while we checked.
                 drafts.remove(projectDraftKey, text)
