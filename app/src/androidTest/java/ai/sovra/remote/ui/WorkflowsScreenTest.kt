@@ -213,6 +213,8 @@ class WorkflowsScreenTest {
         yes.assertIsNotEnabled()
         assertTrue(shown("$READ_FIRST."))
         for (line in listOf(question.about!!.text) + question.about.places) compose.onNodeWithText(line).performScrollTo().assertIsDisplayed()
+        // By when to answer, and what happens then, are a part of it too.
+        compose.onNodeWithText(question.then!!.text).performScrollTo().assertIsDisplayed()
         enabled("Yes")
         intoView(yes)
         val (first, second) = listOf(yes, compose.onNode(hasText("No") and hasClickAction())).map { it.fetchSemanticsNode().size }
@@ -301,7 +303,7 @@ class WorkflowsScreenTest {
     }
 
     @Test
-    fun whatLetsTheWorkflowGoOnWaitsForTheEndOfTheDescription() {
+    fun whatLetsTheWorkflowGoOnWaitsForTheEndOfTheQuestion() {
         // Picked before it was read: only sending it waits.
         openLong(questionAt(0))
         button("Paid").performSemanticsAction(SemanticsActions.OnClick)
@@ -312,7 +314,7 @@ class WorkflowsScreenTest {
     }
 
     @Test
-    fun aDecisionThatGoesOnWaitsForTheEndOfTheDescription() {
+    fun aDecisionThatGoesOnWaitsForTheEndOfTheQuestion() {
         computer.offersToCarryOn(questionAt(5))
         openLong(questionAt(5))
         readToTheEnd(listOf("Try again from here", WorkflowsComputer.CARRY_ON))
@@ -542,6 +544,135 @@ class WorkflowsScreenTest {
         assertEquals("try_again", request()["answer"]!!.jsonObject.textField("choice"))
     }
 
+    /** Nobody can say whether it was done, so nothing says that it did not work, and all of the advice is there. */
+    @Test
+    fun whereNobodyKnowsWhetherItHappenedThePersonDecides() {
+        val question = WorkflowFixtures.question("workflow-question-nobody-knows-response")
+        computer.put("workflow_question", WorkflowFixtures.answer("workflow-question-nobody-knows-response"))
+        host.show(over = null, notice = NoticeLink("workflow-question:${question.question}", null, question.question))
+        appears(question.trouble!!)
+        compose.onNodeWithText(question.trouble).performScrollTo().assertIsDisplayed()
+        appears("A question for you")
+        assertFalse(compose.onAllNodes(hasText("did not work", substring = true)).fetchSemanticsNodes().isNotEmpty())
+        assertFalse(shown("Yes") || shown("No"))
+        for (label in listOf("Try again. If it did happen, it may happen twice", "It did happen: carry on", "Leave it")) button(label).assertExists()
+        scrollBy(100_000f)
+        enabled("It did happen: carry on")
+        press("It did happen: carry on")
+        pressed(1)
+        assertEquals("carry_on", request()["answer"]!!.jsonObject.textField("choice"))
+        assertEquals(question.content, request().textField("content"))
+    }
+
+    @Test
+    fun whereNobodyKnowsLeavingItNeverWaitsForReading() {
+        val question = WorkflowFixtures.question("workflow-question-nobody-knows-response").question
+        computer.put("workflow_question", WorkflowFixtures.answer("workflow-question-nobody-knows-response"))
+        refusingNeverWaits(
+            question, "Leave it", listOf("Try again. If it did happen, it may happen twice", "It did happen: carry on"),
+            JsonObject(mapOf("kind" to JsonPrimitive("decision"), "choice" to JsonPrimitive("leave_it"))),
+        )
+    }
+
+    private fun scrollBy(pixels: Float) =
+        compose.onNode(hasScrollAction() and SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange)).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, pixels) }
+
+    /** What was in sight stays read, wherever the person goes. Another question under the same name starts anew. */
+    @Test
+    fun whatWasReadStaysReadUntilTheQuestionChanges() {
+        val question = questionAt(2)
+        openLong(question)
+        waitsForReading("Yes")
+        scrollBy(100_000f)
+        enabled("Yes")
+        scrollBy(-100_000f)
+        enabled("Yes")
+        pressBack()
+        appears("See the question")
+        fun again() {
+            compose.onNodeWithText("See the question").performScrollTo().performClick()
+            appears("Questions for you")
+            compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasTestTag("question:$question"))
+            compose.onNodeWithTag("question:$question").performClick()
+            appears("If you say yes")
+        }
+        again()
+        enabled("Yes")
+        pressBack()
+        // It changes while nobody looks at it.
+        computer.change("workflow_question", question) {
+            WorkflowFixtures.edit(it, "question" to WorkflowFixtures.edit(it["question"]!!.jsonObject, "content" to JsonPrimitive("ab".repeat(32))))
+        }
+        pressBack()
+        again()
+        compose.waitUntil(15_000) { host.workflows.state.value.question[question]?.value?.content == "ab".repeat(32) }
+        compose.waitForIdle()
+        waitsForReading("Yes")
+        scrollBy(100_000f)
+        enabled("Yes")
+    }
+
+    /** Android puts the app away, and it is opened again with nothing but what was saved. */
+    private fun readThenPutAway(changed: Boolean) {
+        val question = questionAt(2)
+        var kept: Map<String, List<Any?>> = emptyMap()
+        lateinit var registry: SaveableStateRegistry
+        fun openSaved() {
+            computer.describesAtLength(question)
+            host.show(over = null, notice = NoticeLink("workflow-question:$question", null, question).takeIf { kept.isEmpty() }) { content ->
+                val outer = LocalSaveableStateRegistry.current
+                val restored = remember { SaveableStateRegistry(kept) { outer?.canBeSaved(it) ?: true }.also { registry = it } }
+                CompositionLocalProvider(LocalSaveableStateRegistry provides restored) { AsWideAs(320, 2f, content) }
+            }
+            compose.waitUntil("the question is there", 15_000) { host.workflows.state.value.question[question]?.value != null }
+            compose.waitForIdle()
+        }
+        openSaved()
+        waitsForReading("Yes")
+        scrollBy(100_000f)
+        enabled("Yes")
+        compose.runOnIdle { kept = registry.performSave() }
+        host.close()
+        compose.waitForIdle()
+        host = WorkflowsHost(compose.activity)
+        if (changed) computer.change("workflow_question", question) {
+            WorkflowFixtures.edit(it, "question" to WorkflowFixtures.edit(it["question"]!!.jsonObject, "content" to JsonPrimitive("ab".repeat(32))))
+        }
+        openSaved()
+    }
+
+    @Test
+    fun whatWasReadStaysReadWhenAndroidPutsTheAppAway() {
+        readThenPutAway(changed = false)
+        enabled("Yes")
+    }
+
+    @Test
+    fun aQuestionThatChangedWhileTheAppWasAwayIsReadAgain() {
+        readThenPutAway(changed = true)
+        waitsForReading("Yes")
+        scrollBy(-100_000f)
+        scrollBy(100_000f)
+        enabled("Yes")
+    }
+
+    /** Without a description of an action it is the question itself that has to be read. */
+    @Test
+    fun aQuestionWithoutADescriptionIsReadToItsEndToo() {
+        val question = questionAt(0)
+        computer.change("workflow_question", question) {
+            val asked = WorkflowFixtures.edit(it["question"]!!.jsonObject, "asks" to JsonObject(mapOf("quoted" to JsonPrimitive("Is this invoice paid? ".repeat(60)))))
+            WorkflowFixtures.edit(it, "question" to asked)
+        }
+        host.show(over = null, notice = NoticeLink("workflow-question:$question", null, question)) { AsWideAs(320, 2f, it) }
+        appears("$READ_FIRST.")
+        button("Paid").performSemanticsAction(SemanticsActions.OnClick)
+        waitsForReading("Send this answer")
+        scrollBy(100_000f)
+        enabled("Send this answer")
+        assertFalse(shown("$READ_FIRST."))
+    }
+
     @Test
     fun aQuestionForSomeoneElseHasNoButtons() {
         host.show()
@@ -725,6 +856,99 @@ class WorkflowsScreenTest {
     @Test
     fun aTryThatWasStoppedEndsEarlyAndCalmly() = endsEarly("workflow-try-stopped-response", "Not reached")
 
+    /** Whoever wants to stop something has no time for a question. The computer asks nothing either. */
+    @Test
+    fun aRunIsStoppedAtOnce() {
+        open("File my invoices")
+        reach("Watch").performClick()
+        appears("A run")
+        enabled("Stop")
+        reach("Stop").performClick()
+        pressed(1)
+        assertTrue("nothing is asked first", compose.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty())
+        assertEquals("stop_run", request().textField("act"))
+        assertEquals("run-7c21", request().textField("run"))
+        appears("It has started.")
+        assertEquals(1, computer.presses.size)
+    }
+
+    @Test
+    fun aRunIsStoppedAtOnceFromItsWorkflowToo() {
+        open("File my invoices")
+        reach("Watch")
+        compose.onNode(hasContentDescription("Stop this run") and hasClickAction()).performClick()
+        pressed(1)
+        assertEquals("stop_run", request().textField("act"))
+        assertTrue(compose.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty())
+    }
+
+    /** One with a set time says when it starts next, under its name, also to a screen reader, and is run beside that. */
+    @Test
+    fun aWorkflowWithASetTimeSaysWhenItStartsNext() {
+        val list = WorkflowFixtures.list("workflows-set-time-response")
+        val row = list.workflows.items.single { it.nextStart != null }
+        val seen = WorkflowFixtures.workflow("workflow-set-time-response")
+        computer.put("workflows", WorkflowFixtures.answer("workflows-set-time-response"))
+        computer.holds(row.id, "workflow-set-time-response")
+        computer.onPress = { WorkflowsComputer.done(it) }
+        host.show()
+        reach(row.nextStart!!)
+        compose.waitUntil(15_000) { stops().any { stop -> row.name.text in stop.says() && row.nextStart in stop.says() } }
+        reach(row.name.text).performClick()
+        appears("Workflow")
+        reach(seen.nextStart!!).assertIsDisplayed()
+        reach(seen.start.text)
+        reach("Run now")
+        enabled("Run now")
+        button("Run now").performScrollTo().performClick()
+        appears(seen.run.ask!!)
+        assertTrue(computer.presses.isEmpty())
+        compose.onNode(hasText("Run now") and hasClickAction() and hasAnyAncestor(isDialog())).performClick()
+        pressed(1)
+        assertEquals("run", request().textField("act"))
+        assertEquals(JsonPrimitive(true), request()["confirmed"])
+    }
+
+    @Test
+    fun runsThatStartedByThemselvesAndStartsThatDidNotHappenSayWhen() {
+        val runs = WorkflowFixtures.runs("workflow-runs-set-time-response")
+        computer.put("workflow_runs", WorkflowFixtures.answer("workflow-runs-set-time-response"))
+        open(runs.name!!.text)
+        reach("Runs and tries").performClick()
+        for (run in runs.runs.items) reach(run.started!!)
+        reach("Did not start")
+        for (missed in runs.notStarted.items) {
+            reach(missed.why).assertIsDisplayed()
+            // Its words speak of "this time".
+            reach(dueWords(missed.atMs)).assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun aRunThatStartedLateSaysWhenItWasDue() {
+        val late = WorkflowFixtures.run("workflow-run-late-response")
+        computer.put("workflow_run", WorkflowFixtures.answer("workflow-run-late-response"), "run-7c21")
+        open("File my invoices")
+        reach("Watch").performClick()
+        appears(late.words)
+        compose.onNode(hasText(late.started!!, substring = true)).assertIsDisplayed()
+        reach("See the question")
+    }
+
+    @Test
+    fun aStepThatAPersonSaidWasDoneSaysWhoSaidSo() {
+        val run = WorkflowFixtures.run("workflow-run-said-done-response")
+        computer.put("workflow_run", WorkflowFixtures.answer("workflow-run-said-done-response"))
+        open("File my invoices")
+        reach("Watch").performClick()
+        appears(run.words)
+        val step = run.steps.items.single { it.why != null }
+        reach(step.why!!).assertIsDisplayed()
+        compose.onNode(hasText(step.why) and hasText("Done") and hasClickAction()).performClick()
+        appears("Step ${step.number}")
+        assertTrue("also on the sheet of the step", compose.onAllNodesWithText(step.why).fetchSemanticsNodes().size > 1)
+    }
+
     @Test
     fun aRunLeadsToTheQuestionOfTheStepThatDidNotWork() {
         val run = WorkflowFixtures.run()
@@ -735,7 +959,7 @@ class WorkflowsScreenTest {
         compose.onNode(hasText(run.steps.items.last().text) and hasText("Not yet") and hasClickAction()).assertExists()
         reach("See the question").performClick()
         appears("What this step does")
-        compose.onNodeWithText("There was no file of that name", substring = true).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("there was no file of that name", substring = true).performScrollTo().assertIsDisplayed()
         enabled("Leave it")
         assertFalse(shown("Yes"))
     }
@@ -958,6 +1182,63 @@ class WorkflowsScreenTest {
         assertEquals("it is not sent again by itself", 1, host.desktop.delivered.size)
     }
 
+    /** An ordinary message, to a computer that answers as this example does. */
+    private fun says(example: String): SemanticsNodeInteraction {
+        host.showChat("plan-waiting")
+        host.answersWhatIsSent(example)
+        host.show(over = null)
+        compose.waitUntil(15_000) { host.store.state.value.skills != null }
+        compose.onNode(hasSetTextAction()).performTextInput("Water the plants")
+        compose.waitUntil(15_000) { compose.onAllNodes(hasContentDescription("Send") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription("Send").performClick()
+        appears(WorkflowFixtures.notice(example))
+        compose.waitUntil(15_000) { !host.store.state.value.working }
+        compose.waitForIdle()
+        assertEquals("it is not sent again by itself", 1, host.desktop.delivered.size)
+        return compose.onNode(hasSetTextAction())
+    }
+
+    /** It would be answered twice, so nothing asks for it to be sent again. */
+    @Test
+    fun aMessageThatWaitsForTheReplyIsSaidAndNotLeftToSendAgain() {
+        says(WorkflowFixtures.WAITS_FOR_THE_REPLY).assert(!hasText("Water the plants", substring = true))
+        assertFalse(shown("Try again"))
+        // It is nowhere in the chat yet: these words stay, and a screen reader says them by itself.
+        compose.mainClock.advanceTimeBy(10_000)
+        compose.onNodeWithText(WorkflowFixtures.notice(WorkflowFixtures.WAITS_FOR_THE_REPLY))
+            .assertIsDisplayed().assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion))
+    }
+
+    @Test
+    fun aMessageThatWaitsForAnAiIsSaidAndNotLeftToSendAgain() {
+        says(WorkflowFixtures.WAITS_FOR_AN_AI).assert(!hasText("Water the plants", substring = true))
+        assertFalse(shown("Try again"))
+    }
+
+    @Test
+    fun aMessageThatWasNotSentIsSaidAndItsWordsAreKept() {
+        says(WorkflowFixtures.NOT_SENT).assert(hasText("Water the plants", substring = true))
+    }
+
+    /** The name of a workflow is not among the skills. The computer runs it, and the phone shows its own pages. */
+    @Test
+    fun aWorkflowIsRunByItsNameInTheChat() {
+        host.desktop.onSendChat = {
+            // The window opens the workflow in place of the chat.
+            host.change { host.desktop.elements.clear(); host.desktop.activeTab = "Workflows" }
+            null
+        }
+        host.show(over = null)
+        compose.waitUntil(15_000) { host.store.state.value.skills != null }
+        compose.onNode(hasSetTextAction()).performTextInput("/file-my-invoices")
+        appears("No skill matches “/file-my-invoices”. If one of your workflows has this name, press Send to run it.")
+        compose.waitUntil(15_000) { compose.onAllNodes(hasContentDescription("Send") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription("Send").performClick()
+        appears("See the question")
+        assertEquals(listOf("/file-my-invoices"), host.desktop.delivered.map { it.text })
+        assertTrue("it was one press there, and none here", computer.presses.isEmpty())
+    }
+
     @Test
     fun aTaskThatIsInTheChatIsSent() {
         host.keepsWhatIsSent()
@@ -1091,6 +1372,44 @@ class WorkflowsScreenTest {
             pressBack()
             appears("Workflows")
         }
+    }
+
+    /** What the last round of examples brought, each from its first line to its last. */
+    @Test
+    fun atTheLargestTextNothingIsCutOfASetTimeAndWhatCameOfIt() {
+        computer.put("workflows", WorkflowFixtures.answer("workflows-set-time-response"))
+        computer.holds("c", "workflow-set-time-response")
+        computer.put("workflow_runs", WorkflowFixtures.answer("workflow-runs-set-time-response"))
+        for ((row, run) in WorkflowFixtures.runs("workflow-runs-set-time-response").runs.items.zip(listOf("workflow-run-late-response", "workflow-run-said-done-response"))) {
+            computer.put("workflow_run", WorkflowFixtures.answer(run), row.run)
+        }
+        host.show { AsWideAs(320, 2f, it) }
+        reach("Water the plants")
+        compose.onNode(hasScrollToNodeAction()).performScrollToIndex(0)
+        nothingIsCut("the list with a set time")
+        reach("Water the plants").performClick()
+        appears("Workflow")
+        nothingIsCut("a workflow with a set time")
+        reach("Runs and tries").performClick()
+        compose.waitUntil(15_000) { host.workflows.state.value.runs["c"]?.value != null }
+        nothingIsCut("the runs of a set time")
+        for (run in listOf("workflow-run-late-response", "workflow-run-said-done-response")) {
+            val at = WorkflowFixtures.runs("workflow-runs-set-time-response").runs.items[if ("late" in run) 0 else 1]
+            reach(at.started!!).performClick()
+            appears("A run")
+            reach(WorkflowFixtures.run(run).words)
+            nothingIsCut(run)
+            pressBack()
+        }
+    }
+
+    @Test
+    fun atTheLargestTextNothingIsCutWhereNobodyKnows() {
+        val question = WorkflowFixtures.question("workflow-question-nobody-knows-response")
+        computer.put("workflow_question", WorkflowFixtures.answer("workflow-question-nobody-knows-response"))
+        host.show(over = null, notice = NoticeLink("workflow-question:${question.question}", null, question.question)) { AsWideAs(320, 2f, it) }
+        appears(question.trouble!!)
+        nothingIsCut("nobody knows")
     }
 
     @Test

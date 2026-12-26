@@ -319,7 +319,7 @@ private fun Note(tone: Tone, title: String, onDismiss: (() -> Unit)?, content: @
 
 /** One short question before a press. The name of the workflow stands in a line of its own. */
 @Composable
-internal fun AskFirst(title: String, about: Quoted?, words: String, yes: String, danger: Boolean, onYes: () -> Unit, onNo: () -> Unit, no: String = "Not now") {
+internal fun AskFirst(title: String, about: Quoted?, words: String, yes: String, danger: Boolean, onYes: () -> Unit, onNo: () -> Unit) {
     AlertDialog(
         onDismissRequest = onNo, containerColor = LocalPalette.current.surface,
         title = { SText(title, style = Type.sectionTitle) },
@@ -330,7 +330,7 @@ internal fun AskFirst(title: String, about: Quoted?, words: String, yes: String,
             }
         },
         confirmButton = { SButton(yes, onYes, Modifier.heightIn(min = Layout.touch), variant = if (danger) ButtonVariant.Danger else ButtonVariant.Primary) },
-        dismissButton = { SButton(no, onNo, Modifier.heightIn(min = Layout.touch), variant = ButtonVariant.Ghost) },
+        dismissButton = { SButton("Not now", onNo, Modifier.heightIn(min = Layout.touch), variant = ButtonVariant.Ghost) },
     )
 }
 

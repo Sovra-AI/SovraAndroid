@@ -241,6 +241,46 @@ class WorkflowWordsTest {
     }
 
     @Test
+    fun aStepIsSaidNotToHaveWorkedOnlyWhereThatIsKnown() {
+        val wrong = WorkflowFixtures.questions().questions.items.single { it.trouble != null }
+        assertEquals("Step 2.1 did not work", troubleHeading(wrong, "2.1"))
+        assertEquals("A step did not work", troubleHeading(wrong, null))
+        val nobodyKnows = WorkflowFixtures.question("workflow-question-nobody-knows-response")
+        assertEquals("Step 2.2 needs you", troubleHeading(nobodyKnows, "2.2"))
+        assertEquals("A step needs you", troubleHeading(nobodyKnows, null))
+        assertEquals("What this step does", aboutHeading(nobodyKnows))
+    }
+
+    /** The start and the end, each once, and nothing that was in sight is taken away again. */
+    @Test
+    fun aQuestionIsReadWhenItsStartAndItsEndHaveBeenInSight() {
+        fun InSight.at(from: Float, page: Float = 500f) = and(from, page, first = 100f, line = 40f, last = 1_000f)
+        val top = InSight().at(0f)
+        assertEquals(InSight(start = true), top)
+        assertEquals(READ_FIRST, readHint(top))
+        assertEquals("in the middle nothing is added and nothing is lost", top, top.at(300f))
+        assertNull("the two need not be there together", readHint(top.at(500f)))
+        assertTrue(top.at(500f).at(0f).whole)
+
+        val end = InSight().at(500f)
+        assertEquals(InSight(end = true), end)
+        assertEquals("only its end was", READ_FROM_THE_START, readHint(end))
+        assertNull(readHint(end.at(100f)))
+
+        assertEquals("a first line that is cut at either edge was not in sight", InSight(), InSight().at(110f))
+        assertEquals(InSight(), InSight().at(0f, page = 120f))
+        assertNull("what fits on the screen is read at once", readHint(InSight().at(0f, page = 1_000f)))
+        assertEquals(READ_FIRST, readHint(InSight()))
+        assertEquals("before it is laid out nothing is in sight", InSight(), InSight().and(0f, 500f, Float.MAX_VALUE, 40f, Float.MAX_VALUE))
+    }
+
+    @Test
+    fun oneThatStartsByItselfIsRunBesideItsTime() {
+        assertEquals("Run now", runLabel(WorkflowFixtures.workflow("workflow-set-time-response")))
+        assertEquals("Run", runLabel(WorkflowFixtures.workflow()))
+    }
+
+    @Test
     fun buttonsAreShownOnlyForAWholeQuestionToWhomeverMayAnswer() {
         val questions = WorkflowFixtures.questions().questions.items
         assertTrue(questions.any { answering(it) == Answering.SomeoneElse })
@@ -303,6 +343,8 @@ class WorkflowWordsTest {
         val words = answerBy(at)
         assertTrue(words, words.startsWith("Answer by ") && words.contains("25") && words.contains("30"))
         assertFalse(words.contains("left"))
+        val due = dueWords(at)
+        assertTrue(due, due.contains("25") && due.contains("30") && due.contains("2026"))
     }
 
     @Test

@@ -104,7 +104,7 @@ internal fun WorkflowPage(
         workflow, askWords, acts.live, onYes = { close(); acts.press(WorkflowRequest.TurnOn(id, workflow.hash, confirmed = true)) }, onNo = close,
     )
     if (asking == "run" && !changedWhileAsking) AskFirst(
-        "Run this workflow?", workflow.name, askWords.orEmpty(), yes = "Run", danger = false,
+        "Run this workflow now?", workflow.name, askWords.orEmpty(), yes = runLabel(workflow), danger = false,
         onYes = { close(); acts.press(WorkflowRequest.Run(id, workflow.hash, confirmed = true)) }, onNo = close,
     )
     if (turningOff) TurnOffQuestion(workflow.name, onYes = { turningOff = false; acts.press(WorkflowRequest.TurnOff(id)) }, onNo = { turningOff = false })
@@ -179,6 +179,7 @@ internal fun Notes(notes: Rows<KindOfWords>) {
 @Composable
 private fun About(workflow: Workflow, now: Long) = Card(Modifier.fillMaxWidth()) {
     WorkflowName(workflow.name, Type.sectionTitle, heading = true)
+    workflow.nextStart?.let { SText(it) }
     workflow.description?.let { QuotedWords(it, "What its maker says about it") }
     StateWords(listOfNotNull(onOrOff(workflow.on), StateWord("Changes not in use yet", TextTone.Secondary, WorkflowSign.Edit).takeIf { workflow.changesNotInUse }))
     workflow.inUse?.let { used ->
@@ -213,14 +214,11 @@ private fun Going(row: WorkflowRunRow, state: WorkflowsState, acts: WorkflowActs
     StopNote(row.run, state, acts)
 }
 
-/** Stopping a real run asks first. A try changes nothing, so it stops at once. */
+/** Stops at once, a real run too, as on the computer: whoever wants to stop something has no time for a question. */
 @Composable
 internal fun StopButton(run: String, simulated: Boolean, acts: WorkflowActs, state: WorkflowsState, modifier: Modifier = Modifier) {
-    var asking by rememberSaveable(run) { mutableStateOf(false) }
-    val stop: () -> Unit = { asking = false; acts.press(WorkflowRequest.StopRun(run)) }
-    if (asking) AskFirst("Stop this run?", null, "It stops where it is. What it has already done stays done.", yes = "Stop", danger = true, onYes = stop, onNo = { asking = false }, no = "Keep going")
     SButton(
-        "Stop", { if (simulated) stop() else asking = true }, modifier, variant = ButtonVariant.Danger, says = if (simulated) "Stop this try" else "Stop this run",
+        "Stop", { acts.press(WorkflowRequest.StopRun(run)) }, modifier, variant = ButtonVariant.Danger, says = if (simulated) "Stop this try" else "Stop this run",
         enabled = acts.live && state.presses[WorkflowRequest.stopSubject(run)]?.state != PressState.Sending,
     )
 }
@@ -240,7 +238,7 @@ private fun Buttons(workflow: Workflow, reaches: Boolean, unheard: Boolean, tryI
     fun look(which: String) = if (which == first) ButtonVariant.Primary else ButtonVariant.Secondary
     if (unheard) SText(LAST_PRESS_OPEN)
     ActButton("Try it", tryIt, look("try"), live && trying.can, trying.reasons.ifEmpty { listOf("Goes through every step. Nothing is changed or sent.") })
-    ActButton("Run", run, look("run"), live && running.can, running.reasons)
+    ActButton(runLabel(workflow), run, look("run"), live && running.can, running.reasons)
     ActButton("Turn on", turnOn, look("on"), live && turning.can, turning.reasons.ifEmpty { if (workflow.on) listOf("Puts the changes in use. Until then it runs as it was.") else emptyList() })
     // Stopping is never held back by a start that nobody answered for.
     if (workflow.on) ActButton("Turn off", turnOff, enabled = reaches)
@@ -365,8 +363,8 @@ internal fun WorkflowRunsPage(id: String, state: WorkflowsState, live: Boolean, 
             Part("Did not start") {
                 runs.notStarted.items.forEach {
                     Column {
+                        SText(dueWords(it.atMs), style = Type.label)
                         SText(it.why)
-                        SText(agoWords(it.atMs, now).replaceFirstChar(Char::uppercase), style = Type.caption, tone = TextTone.Secondary)
                     }
                 }
                 MoreOnComputer(runs.notStarted.unreadable)

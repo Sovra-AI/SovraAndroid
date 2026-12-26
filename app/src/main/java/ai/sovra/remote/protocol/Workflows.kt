@@ -61,6 +61,8 @@ data class WorkflowRow(
     val lastRun: WorkflowLastRun?,
     /** Why it cannot be opened. Then only turning it off is offered. */
     val problem: String?,
+    /** When it starts by itself next, in Sovra's words; null when there is nothing to say about that. */
+    val nextStart: String?,
 )
 
 /** @property stop what `let_run_again` names; null when it cannot be read, and then only the computer can. */
@@ -151,6 +153,8 @@ data class Workflow(
     val run: MayPress,
     val turnOn: MayPress,
     val questions: List<String>,
+    /** When it starts by itself next, in Sovra's words; null when there is nothing to say about that. */
+    val nextStart: String?,
 )
 
 // ---------------------------------------------------------------------------------------
@@ -163,6 +167,7 @@ data class WorkflowRunRow(
     val inProgress: Boolean, val waitingItsTurn: Boolean, val questions: Long, val simulated: Boolean,
 )
 
+/** @property atMs when it was due. [why] can speak of it as "this time", so it is always shown with it. */
 data class NotStarted(val atMs: Long, val why: String)
 
 data class WorkflowRuns(
@@ -252,6 +257,10 @@ data class WorkflowQuestion(
     /** Its buttons can be drawn, all of them, and may be shown to whoever may answer. */
     val answerable: Boolean
         get() = whole && content != null && answer != null && answer != AnswerShape.OnTheComputer
+
+    /** The step went wrong, and it is known that it did. Where going on as if it was done is offered too, nobody knows. */
+    val didNotWork: Boolean
+        get() = trouble != null && answer is AnswerShape.Decision && answer.choices.none { it.choice == "carry_on" }
 }
 
 data class QuestionList(val questions: Rows<WorkflowQuestion>, val more: Long)
@@ -371,6 +380,7 @@ private fun workflowRow(row: JsonObject) = WorkflowRow(
     next = if (row.has("next")) standing(row.inner("next")) else null,
     changesNotInUse = row.truth("changes_not_in_use"), suggestionWaiting = row.count("suggestions") > 0,
     questions = row.count("questions"), running = row.count("running"), lastRun = lastRun(row), problem = row.wordsOrNull("problem"),
+    nextStart = row.wordsOrNull("next_start"),
 )
 
 fun parseWorkflowList(root: JsonObject): WorkflowList? = readable {
@@ -447,7 +457,7 @@ private fun workflow(row: JsonObject) = Workflow(
     canDo = canDo(row), canNowDoMore = row.sentences("can_now_do_more"),
     tried = tried(row),
     tryIt = mayPress(row, "try"), run = mayPress(row, "run"), turnOn = mayPress(row, "turn_on"),
-    questions = row.texts("questions").filter(::isOpaqueName),
+    questions = row.texts("questions").filter(::isOpaqueName), nextStart = row.wordsOrNull("next_start"),
 )
 
 /** What was read, or the sentence that says why it is not there any more. Never both. */

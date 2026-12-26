@@ -14,7 +14,9 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onLast
@@ -22,6 +24,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
@@ -153,6 +156,38 @@ class WorkflowsGalleryTest {
         }
         val question = WorkflowFixtures.question().question
         with({ it.computer.describesWhatCannotBeRead(question) }, at(question)) { appears(CANNOT_SHOW_ABOUT); pages("question-not-shown") }
+    }
+
+    /** A set time, the runs and the missed starts that came of it, and a step whose end nobody saw. */
+    @Test
+    fun capturesASetTimeAndWhatNobodySaw() {
+        assumeWanted()
+        with({
+            it.computer.put("workflows", WorkflowFixtures.answer("workflows-set-time-response"))
+            it.computer.holds("c", "workflow-set-time-response")
+            it.computer.put("workflow_runs", WorkflowFixtures.answer("workflow-runs-set-time-response"))
+        }) {
+            reach("Water the plants"); pages("set-time-list")
+            tap("Water the plants"); appears("Workflow"); pages("set-time", most = 2)
+            tap("Run now"); appears("Run this workflow now?"); picture("set-time-run"); tap("Not now")
+            tap("Runs and tries"); appears("Runs and tries"); Thread.sleep(500); pages("set-time-runs")
+        }
+        for (name in listOf("late", "said-done")) with({ it.computer.put("workflow_run", WorkflowFixtures.answer("workflow-run-$name-response"), "run-7c21") }) {
+            workflow("File my invoices"); tap("Watch"); appears("A run"); Thread.sleep(500); pages("run-$name")
+        }
+        val question = WorkflowFixtures.question("workflow-question-nobody-knows-response")
+        with({ it.computer.put("workflow_question", WorkflowFixtures.answer("workflow-question-nobody-knows-response")) }, at(question.question)) {
+            appears(question.trouble!!); pages("nobody-knows")
+        }
+        for (example in listOf(WorkflowFixtures.WAITS_FOR_THE_REPLY, WorkflowFixtures.WAITS_FOR_AN_AI, WorkflowFixtures.NOT_SENT)) {
+            with({ it.showChat("plan-waiting"); it.answersWhatIsSent(example) }, { it.show(look, over = null) }) {
+                compose.waitUntil(20_000) { host.store.state.value.skills != null }
+                compose.onNode(hasSetTextAction()).performTextInput("Water the plants")
+                compose.waitUntil(20_000) { compose.onAllNodes(hasContentDescription("Send") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+                compose.onNode(hasContentDescription("Send")).performClick()
+                appears(WorkflowFixtures.notice(example)); compose.waitForIdle(); picture(example)
+            }
+        }
     }
 
     @Test

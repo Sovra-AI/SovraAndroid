@@ -59,7 +59,8 @@ enum class Phase { Loading, Unpaired, Connecting, Connected, WindowClosed, Unrea
 
 enum class Tone { Info, Success, Warning, Danger }
 
-data class Notice(val tone: Tone, val text: String)
+/** @property stays until the person hides it, also when it is no problem: nothing else on screen says it. */
+data class Notice(val tone: Tone, val text: String, val stays: Boolean = tone == Tone.Warning || tone == Tone.Danger)
 
 data class RemoteState(
     val phase: Phase = Phase.Loading,
@@ -821,7 +822,8 @@ class RemoteStore internal constructor(
 
     suspend fun perform(task: suspend (RemoteClient) -> Outcome<*>): Boolean = run { task(it) } is Outcome.Ok
 
-    private var projectSendWarning: Notice? = null
+    /** What was last said about a message. The next one that is sent ends it. */
+    private var saidOfMessage: Notice? = null
 
     suspend fun send(text: String, attachmentChat: String? = null, projectDraftKey: String? = null, inChat: String? = null): Boolean =
         scope.async { sendHere(text, attachmentChat, projectDraftKey, inChat) }.await()
@@ -838,20 +840,18 @@ class RemoteStore internal constructor(
             _state.update { it.copy(working = false) }
         }
         if (result is Outcome.Failed && phaseFor(result.code) == Phase.Connected) {
-            val warning = Notice(if (partial) Tone.Warning else Tone.Danger, result.message)
-            if (projectDraftKey != null) projectSendWarning = warning
-            setNotice(warning)
+            saidOfMessage = Notice(if (partial) Tone.Warning else Tone.Danger, result.message)
+            setNotice(saidOfMessage)
         } else if (result is Outcome.Ok) {
             burstUntilMs = System.currentTimeMillis() + BURST_DURATION_MS
             forceNextMessagesPoll = true
-            // It was sent, and to a new chat for instance, which is not what the person expects.
-            (result.value as? String)?.let { setNotice(Notice(Tone.Info, it)) }
-            if (projectDraftKey != null) {
-                // The person may have switched tabs or continued editing while we checked.
-                drafts.remove(projectDraftKey, text)
-                projectSendWarning?.let { if (_state.value.notice == it) setNotice(null) }
-                projectSendWarning = null
-            }
+            // The person may have switched tabs or continued editing while we checked.
+            if (projectDraftKey != null) drafts.remove(projectDraftKey, text)
+            val before = saidOfMessage
+            // It was taken, and what became of it is not what the person expects. One that waits for
+            // the answer being written is not in the chat yet, so these words do not fade.
+            saidOfMessage = result.value?.let { Notice(Tone.Info, it, stays = true) }
+            if (saidOfMessage != null || (before != null && _state.value.notice == before)) setNotice(saidOfMessage)
         }
         refreshAfterAction()
         return result is Outcome.Ok

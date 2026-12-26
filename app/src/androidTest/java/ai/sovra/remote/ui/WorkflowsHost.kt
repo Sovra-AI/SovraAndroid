@@ -96,6 +96,13 @@ internal class WorkflowsHost(private val activity: ComponentActivity, nowMs: Lon
         }
     }
 
+    /** The computer answers what is sent as this example does. What it did not carry out stays in its message box. */
+    fun answersWhatIsSent(example: String) {
+        val left = example == WorkflowFixtures.NOT_SENT
+        desktop.messageBox(holdsWords = false)
+        desktop.onSendChat = { change { desktop.messageBox(holdsWords = left) }; WorkflowFixtures.notice(example) }
+    }
+
     /** Something changed on the computer: its next view has another name. */
     fun change(what: () -> Unit) {
         what()

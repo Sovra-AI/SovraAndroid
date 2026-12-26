@@ -206,7 +206,15 @@ class WorkflowStoreTest {
     fun aTaskThatWentToANewChatWasSentAndThePersonIsToldWhere() {
         val moved = "Started a new chat for this, because a workflow is planned in a chat without files."
         desktop.chatSession = "chat-new"
-        desktop.onSendChat = { moved }
+        desktop.onSendChat = {
+            // It is said in the new chat, and nothing is left in the message box.
+            val log = desktop.element("log", "Conversation", "Log", 80.0)
+            desktop.replace(log, log.copy(bounds = Bounds(200.0, 80.0, 800.0, 560.0)))
+            val words = desktop.element("said", "/workflows File each invoice", "Comment", 100.0)
+            desktop.replace(words, words.copy(bounds = Bounds(250.0, 100.0, 600.0, 50.0), chatMessageIndex = 0))
+            desktop.messageBox(holdsWords = false)
+            moved
+        }
         val said = JsonObject(mapOf("id" to JsonPrimitive("m1"), "from" to JsonPrimitive("you"), "text" to JsonPrimitive("/workflows File each invoice")))
         alsoAnswers = { query ->
             if (query.textField("kind") != "messages") null
@@ -214,8 +222,34 @@ class WorkflowStoreTest {
         }
         with { store ->
             assertTrue(store.send("/workflows File each invoice"))
-            assertEquals(Notice(Tone.Info, moved), store.state.value.notice)
+            assertEquals(Notice(Tone.Info, moved, stays = true), store.state.value.notice)
             assertEquals(1, desktop.delivered.size)
+        }
+    }
+
+    /** One that waits can be missing in the chat, so what is said about it stays until the next one was sent. */
+    @Test
+    fun whatBecameOfAMessageIsSaidUntilTheNextOneWasSent() {
+        val waits = WorkflowFixtures.notice(WorkflowFixtures.WAITS_FOR_THE_REPLY)
+        desktop.chatSession = "chat-1"
+        val log = desktop.element("log", "Conversation", "Log", 80.0)
+        desktop.replace(log, log.copy(bounds = Bounds(200.0, 80.0, 800.0, 560.0)))
+        val said = desktop.element("said", "What is on the list today?", "Comment", 100.0)
+        desktop.replace(said, said.copy(bounds = Bounds(250.0, 100.0, 600.0, 50.0), chatMessageIndex = 0))
+        desktop.messageBox(holdsWords = false)
+        var answer: String? = waits
+        desktop.onSendChat = { answer }
+        with { store ->
+            assertTrue(store.send("Water the plants"))
+            assertEquals(Notice(Tone.Info, waits, stays = true), store.state.value.notice)
+            answer = null
+            assertTrue(store.send("And the roses"))
+            assertNull(store.state.value.notice)
+            // What is said about something else is left alone.
+            val other = Notice(Tone.Warning, "Something else.")
+            store.setNotice(other)
+            assertTrue(store.send("And the lawn"))
+            assertEquals(other, store.state.value.notice)
         }
     }
 

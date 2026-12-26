@@ -92,13 +92,16 @@ their open questions. It can also try, run, stop, turn on and turn off a workflo
 question, and build a workflow from a plan in Chat. This works while Sovra’s window is closed,
 except for building, which waits until it is open. The computer decides what each of these may
 do and carries it out. The phone sends one only when the person presses its button, once, and
-never from a notification: tapping one only opens the question. Before a yes can be pressed,
-everything the computer says it would do has to have been on screen. If the app cannot show a
-part of it, only an answer that ends the run can be pressed. Words that a workflow or somebody
-else wrote are set apart from Sovra’s own, or stand in the quotation marks the computer put
-around them. What the phone read stays in memory. What was typed into an answer, and a press
-that nobody answered for, are also in the state Android keeps for the screen while the app is
-put away.
+never from a notification: tapping one only opens the question. Everything the computer says a
+yes would do stands above the buttons as one text. A yes can be pressed once the start and the
+end of that text have each been on screen, which is the computer’s own rule. It does not prove
+that the person read it. A question that changed has to be read again. If the app cannot show a
+part of it, only an answer that ends the run can be pressed. **Stop** acts at once, without a
+question. Sending `/` and the name of a workflow in Chat counts as a press of **Run** from this
+phone. Words that a workflow or somebody else wrote are set apart from Sovra’s own, or stand in
+the quotation marks the computer put around them. What the phone read stays in memory. What was
+typed into an answer, and a press that nobody answered for, are also in the state Android keeps
+for the screen while the app is put away.
 
 Opening Meetings or typing a leading `@` in Chat requests project names from
 the paired computer. Opening a project requests its meeting summaries. Opening

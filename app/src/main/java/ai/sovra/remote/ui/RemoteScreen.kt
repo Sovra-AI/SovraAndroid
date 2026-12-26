@@ -270,7 +270,7 @@ fun RemoteScreen(
     // Good news and tips fade on their own; problems stay until dismissed.
     LaunchedEffect(state.notice) {
         val notice = state.notice ?: return@LaunchedEffect
-        if (notice.tone == Tone.Danger || notice.tone == Tone.Warning) return@LaunchedEffect
+        if (notice.stays) return@LaunchedEffect
         delay(QUIET_NOTICE_MS)
         store.setNotice(null)
     }

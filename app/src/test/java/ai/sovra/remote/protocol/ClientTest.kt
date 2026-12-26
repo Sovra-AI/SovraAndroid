@@ -371,9 +371,81 @@ class ClientTest {
     @Test
     fun whatTheComputerSaysAboutATaskIsToldForWhatItIs() = runTest {
         val moved = "Started a new chat for this, because a workflow is planned in a chat without files."
-        assertEquals("it was sent", Outcome.Ok<String?>(moved) to false, describe(takesTasks("chat-2", keepsAfter = 0, notice = moved)))
-        val choose = "Choose an AI first. Your words are kept in the message box, ready to send after that."
-        assertEquals("it was not", choose, (describe(takesTasks("chat-1", keepsAfter = null, notice = choose)).first as Outcome.Failed).message)
+        val sent = takesTasks("chat-2", keepsAfter = null, notice = moved).apply { says("/workflows File each invoice"); messageBox(holdsWords = false) }
+        assertEquals("it was sent", Outcome.Ok<String?>(moved) to false, describe(sent))
+        assertEquals("what the computer says needs no look for it in the chat", 0, sent.requests.count { it == "data:messages" })
+        val choose = WorkflowFixtures.notice(WorkflowFixtures.NOT_SENT)
+        val (kept, unsure) = describe(takesTasks("chat-1", keepsAfter = null, notice = choose).apply { messageBox(holdsWords = true) })
+        assertEquals("it was not", choose, (kept as Outcome.Failed).message)
+        assertTrue(unsure)
+    }
+
+    /** Something is written in the open chat. */
+    private fun FakeDesktop.says(text: String) {
+        val log = element("log", "Conversation", "Log", 80.0)
+        replace(log, log.copy(bounds = Bounds(200.0, 80.0, 800.0, 560.0)))
+        val said = element("said", text, "Comment", 100.0)
+        replace(said, said.copy(bounds = Bounds(250.0, 100.0, 600.0, 50.0), chatMessageIndex = 0))
+    }
+
+    /** The computer answers [example] to whatever is sent, and its message box is then empty or not. */
+    private fun answers(example: String, holdsWords: Boolean) = FakeDesktop().apply {
+        val answer = WorkflowFixtures.sent(example)
+        assertEquals(JsonPrimitive(true), answer["delivered"])
+        chatSession = answer.textField("chat_session")
+        says("What is on the list today?")
+        onSendChat = { messageBox(holdsWords); answer.textField("notice") }
+    }
+
+    /** Sent again, it would be answered twice. So it counts as sent, and the computer's words say the rest. */
+    @Test
+    fun aMessageThatWaitsIsNotThePersonsToSendAgain() = runTest {
+        for (example in listOf(WorkflowFixtures.WAITS_FOR_THE_REPLY, WorkflowFixtures.WAITS_FOR_AN_AI)) {
+            val desktop = answers(example, holdsWords = false)
+            assertEquals(example, Outcome.Ok<String?>(WorkflowFixtures.notice(example)) to false, sendChatMessage(desktop.client(), "Water the plants"))
+            assertEquals(1, desktop.delivered.size)
+            val task = answers(example, holdsWords = false)
+            assertEquals(example, Outcome.Ok<String?>(WorkflowFixtures.notice(example)) to false, describe(task))
+            assertEquals("the computer says it, so nothing is looked for in the chat", 0, task.requests.count { it == "data:messages" })
+        }
+    }
+
+    @Test
+    fun aMessageThatWasNotCarriedOutStaysThePersonsToSend() = runTest {
+        val desktop = answers(WorkflowFixtures.NOT_SENT, holdsWords = true)
+        val (result, unsure) = sendChatMessage(desktop.client(), "Water the plants")
+        assertEquals(WorkflowFixtures.notice(WorkflowFixtures.NOT_SENT), (result as Outcome.Failed).message)
+        assertTrue(unsure)
+        assertEquals(1, desktop.delivered.size)
+    }
+
+    /** Which of the two it is shows in the message box there and never in the words. */
+    @Test
+    fun whereNobodyCanSayTheWordsAreKept() = runTest {
+        val waits = WorkflowFixtures.WAITS_FOR_THE_REPLY
+        suspend fun kept(desktop: FakeDesktop) = sendChatMessage(desktop.client(), "Water the plants").first is Outcome.Failed
+        assertFalse(kept(answers(waits, holdsWords = false)))
+        assertTrue("words are left in the box", kept(answers(waits, holdsWords = true)))
+        assertTrue("there is no box on screen", kept(answers(waits, false).apply { onSendChat = { WorkflowFixtures.notice(waits) } }))
+        assertTrue("nothing was said in the chat it names, so the words can be in the box of another one", kept(answers(waits, false).apply { elements.clear() }))
+        assertTrue("another chat is open there by now", kept(answers(waits, false).apply { onInspect = { if (delivered.isNotEmpty()) chatSession = "chat-9" } }))
+    }
+
+    @Test
+    fun theBoxIsLookedAtOnceMoreBeforeTheWordsAreCalledUnsent() = runTest {
+        val desktop = answers(WorkflowFixtures.WAITS_FOR_THE_REPLY, holdsWords = true)
+        var looks = 0
+        desktop.onInspect = { if (desktop.delivered.isNotEmpty() && ++looks == 2) desktop.messageBox(holdsWords = false) }
+        assertTrue(sendChatMessage(desktop.client(), "Water the plants").first is Outcome.Ok)
+        assertEquals(2, looks)
+        assertEquals(1, desktop.delivered.size)
+    }
+
+    /** What an older computer leaves out is said in the words that the computer has for it now. */
+    @Test
+    fun theAppHasNoWordsOfItsOwnForWhatBecameOfAMessage() {
+        assertEquals(WorkflowFixtures.notice(WorkflowFixtures.WAITS_FOR_THE_REPLY), TASK_WAITS)
+        assertEquals(WorkflowFixtures.notice(WorkflowFixtures.NOT_SENT), TASK_NOT_SENT)
     }
 
     /** The computer keeps it until the answer that is being written is finished. Sent again, it would be asked for twice. */
@@ -421,14 +493,14 @@ class ClientTest {
         assertEquals(ErrorCode.InvalidRequest, noticeResult.code())
         assertTrue(noticePartial)
         assertEquals("I couldn't find that project. Type @ and choose a project.", (noticeResult as Outcome.Failed).message)
-        assertEquals(listOf("control:send_chat"), desktop.requests.drop(beforeSecond))
+        assertEquals("one send, and one look at the message box", listOf("control:send_chat", "control:inspect"), desktop.requests.drop(beforeSecond))
 
         // Code send uses atomic send_code in <= 2 requests.
         val beforeCode = desktop.requests.size
         val (codeResult, codePartial) = sendCodeRequest(client, "Run tests\nand lint", session = "code-1")
         assertTrue(codeResult is Outcome.Ok)
         assertFalse(codePartial)
-        assertEquals(listOf("control:inspect", "control:send_code"), desktop.requests.drop(beforeCode))
+        assertEquals("the window was just looked at", listOf("control:send_code"), desktop.requests.drop(beforeCode))
     }
 
     @Test

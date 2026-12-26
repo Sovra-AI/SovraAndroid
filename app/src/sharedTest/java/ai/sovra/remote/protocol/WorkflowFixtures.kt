@@ -2,8 +2,10 @@
  * What the computer sends about workflows, written by SovraHarness's own tests from its code
  * (`crates/sovra-core/src/remote_control/fixtures/`) and copied here unchanged into
  * `src/sharedTest/resources/fixtures/workflows/`. SovraHarness `docs/remote-control.md`,
- * "Fixtures", says what each file holds. The tests read their expected words from the files,
- * so a sentence that changes there needs new copies here and nothing else.
+ * "Fixtures", says what each file holds. What `send_chat` answers is written by the window's own
+ * tests (`crates/sovra-ui/tests/fixtures/phone/chat-message-*.json`) and is in `fixtures/chat/`.
+ * The tests read their expected words from the files, so a sentence that changes there needs new
+ * copies here and nothing else.
  */
 package ai.sovra.remote.protocol
 
@@ -27,6 +29,16 @@ object WorkflowFixtures {
     /** The tries that ended before they had shown the whole workflow, one of each kind. */
     val ENDED_EARLY = listOf("workflow-try-nobody-answered-response", "workflow-try-said-no-response", "workflow-try-stopped-response")
 
+    /** What the computer says became of a message, one of each kind. */
+    const val WAITS_FOR_THE_REPLY = "chat-message-waits-for-the-reply"
+    const val WAITS_FOR_AN_AI = "chat-message-waits-for-an-ai"
+    const val NOT_SENT = "chat-message-not-sent"
+
+    fun sent(name: String): JsonObject =
+        Json.parseToJsonElement(checkNotNull(WorkflowFixtures::class.java.getResource("/fixtures/chat/$name.json")) { "$name.json is missing" }.readText()).jsonObject
+
+    fun notice(name: String): String = checkNotNull(sent(name).textField("notice"))
+
     fun text(name: String): String =
         checkNotNull(WorkflowFixtures::class.java.getResource("/fixtures/$FOLDER/$name.json")) { "$name.json is missing from $FOLDER" }.readText()
 
@@ -40,12 +52,12 @@ object WorkflowFixtures {
     /** What the phone asked or did, without the envelope around it. */
     fun operation(name: String): JsonObject = file("$name-request")["operation"]!!.jsonObject
 
-    fun list() = checkNotNull(parseWorkflowList(answer("workflows-response")))
+    fun list(name: String = "workflows-response") = checkNotNull(parseWorkflowList(answer(name)))
     fun workflow(name: String = "workflow-response") = checkNotNull(parseWorkflow(answer(name))?.value)
-    fun runs() = checkNotNull(parseWorkflowRuns(answer("workflow-runs-response"))?.value)
+    fun runs(name: String = "workflow-runs-response") = checkNotNull(parseWorkflowRuns(answer(name))?.value)
     fun run(name: String = "workflow-run-response") = checkNotNull(parseWorkflowRun(answer(name))?.value)
     fun questions() = checkNotNull(parseWorkflowQuestions(answer("workflow-questions-response")))
-    fun question() = checkNotNull(parseWorkflowQuestion(answer("workflow-question-response"))?.value)
+    fun question(name: String = "workflow-question-response") = checkNotNull(parseWorkflowQuestion(answer(name))?.value)
 
     /** The same object with some of it changed: `edit(row, "on" to JsonPrimitive(false))`. */
     fun edit(row: JsonObject, vararg changes: Pair<String, JsonElement?>): JsonObject =

@@ -122,6 +122,27 @@ class WorkflowsTest {
         assertNull(parseWorkflowList(edit(file, "overall" to edit(overall, "stopped" to JsonNull)))!!.stopped)
     }
 
+    /** Left out where there is nothing to say, so a list without any is as good as one with. */
+    @Test
+    fun readsWhenAWorkflowStartsByItselfNext() {
+        val file = answer("workflows-set-time-response")
+        val rows = WorkflowFixtures.list("workflows-set-time-response").workflows
+        assertEquals(0, rows.unreadable)
+        val set = rows.items.single { it.nextStart != null }
+        assertEquals(file.getValue("workflows").jsonArray.map { it.jsonObject }.single { "next_start" in it }.textField("next_start"), set.nextStart)
+        assertTrue(set.on)
+        assertTrue(WorkflowFixtures.list().workflows.items.all { it.nextStart == null })
+
+        val one = WorkflowFixtures.workflow("workflow-set-time-response")
+        assertTrue(one.start.byItself && one.on && one.run.can)
+        assertEquals(set.nextStart, one.nextStart)
+        assertFalse("it asks before it runs once more beside its time", one.run.ask.isNullOrBlank())
+        assertNull(WorkflowFixtures.workflow().nextStart)
+        // Somebody else's words are never shown as Sovra's.
+        val row = answer("workflow-set-time-response").getValue("workflow").jsonObject
+        assertNull(parseWorkflow(edit(answer("workflow-set-time-response"), "workflow" to edit(row, "next_start" to quote("Never.")))))
+    }
+
     // ---- One workflow ----
 
     @Test
@@ -476,7 +497,49 @@ class WorkflowsTest {
         assertEquals(would.getValue("given").jsonArray.map { it.jsonObject.textField("value") }, read.items.map { it.value })
     }
 
+    @Test
+    fun readsRunsThatStartedByThemselvesAndStartsThatDidNotHappen() {
+        val runs = WorkflowFixtures.runs("workflow-runs-set-time-response")
+        assertEquals(0, runs.runs.unreadable + runs.notStarted.unreadable)
+        assertEquals(4, runs.runs.items.size)
+        assertTrue(runs.runs.items.all { it.started!!.startsWith("Started by itself at ") && !it.simulated })
+        assertEquals("three were late, and say when they were due", 3, runs.runs.items.count { "It was due " in it.started!! })
+        assertTrue(runs.next != null && runs.older == 14L)
+        assertEquals(2, runs.notStarted.items.size)
+        assertTrue("the words lean on the time that is shown with them", runs.notStarted.items.any { "at this time" in it.why && it.atMs > 0 })
+    }
+
+    @Test
+    fun readsARunThatStartedLateAndWaitsForAnAnswer() {
+        val late = WorkflowFixtures.run("workflow-run-late-response")
+        assertTrue(late.inProgress && !late.simulated)
+        assertTrue(late.started, "It was due at 2:00." in late.started!! && late.started.length > 80)
+        assertEquals(late.steps.items.single { it.state == "needs_you" }.step, late.questions.single().substringAfter(':').substringBefore('/'))
+    }
+
+    @Test
+    fun readsAStepThatAPersonSaidWasDone() {
+        val run = WorkflowFixtures.run("workflow-run-said-done-response")
+        val said = run.steps.items.single { it.why != null }
+        assertEquals("done", said.state)
+        assertTrue(said.why, said.why!!.startsWith("You said from ") && said.why.endsWith("Sovra did not see it happen itself."))
+        assertFalse(run.inProgress)
+    }
+
     // ---- Questions ----
+
+    /** Nobody knows whether it was done, so it is not said that it did not work, and every way on is there. */
+    @Test
+    fun readsAQuestionWhereNobodyKnowsWhetherItHappened() {
+        val question = WorkflowFixtures.question("workflow-question-nobody-knows-response")
+        assertFalse(question.didNotWork)
+        assertTrue(question.answerable && question.trouble!!.endsWith("If it was, choose “It did happen: carry on”."))
+        val choices = (question.answer as AnswerShape.Decision).choices
+        assertEquals(listOf("try_again", "carry_on", "leave_it"), choices.map { it.choice })
+        assertEquals("only one of them ends the run", listOf("leave_it"), choices.filter { it.stops }.map { it.choice })
+        assertNull(question.expiresAtMs)
+        assertFalse("the start of a question does not say which of the two it is", question.copy(whole = false, answer = null).didNotWork)
+    }
 
     @Test
     fun readsOneQuestionOfEachKindOneFromATryAndOneThatIsNotWhole() {
@@ -499,7 +562,8 @@ class WorkflowsTest {
     @Test
     fun readsWhatSovraAddsAboutAFileItDidNotFind() {
         val wrong = WorkflowFixtures.questions().questions.items.single { it.trouble != null }
-        assertTrue(wrong.about!!.text, wrong.about.text.contains("There was no file of that name in the folder"))
+        assertTrue(wrong.about!!.text, wrong.about.text.contains("there was no file of that name in the folder"))
+        assertTrue("it is known that it did not work", wrong.didNotWork)
         assertTrue(wrong.answerable && !wrong.aboutUnreadable)
     }
 

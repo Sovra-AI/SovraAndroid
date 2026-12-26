@@ -247,7 +247,8 @@ fun ChatPanel(
         helpRequest != null -> true
         skillName != null && current == null -> false
         current != null -> !current.needsText() || draft.isNotBlank()
-        query != null -> typedSkill != null || (skills == null && query.isNotEmpty())
+        // It can be the name of a workflow, which is not among the skills. The computer knows, and says so if not.
+        query != null -> typedSkill != null || (query.isNotEmpty() && (skills == null || onWorkflows != null))
         else -> draft.isNotBlank() || (hasFiles && sendControl != null)
     }
     val available = live && !state.working && pending == null && !attaching && snapshot.attachmentNotice == null
@@ -263,6 +264,14 @@ fun ChatPanel(
         focusManager.clearFocus()
         show()
         return true
+    }
+
+    /** A `/` command took the computer to one of its pages. For a workflow that was run by its name the phone has its own. */
+    fun showedPage(command: String) {
+        val name = command.removePrefix("/").substringBefore(' ').lowercase()
+        val skill = state.skills?.firstOrNull { it.name == name }
+        if (skill == null && onWorkflows != null && store.state.value.snapshot?.activeTab == "Workflows") onWorkflows()
+        else onOpenedPage(skill?.title ?: name.replaceFirstChar { it.uppercase() })
     }
 
     fun runCommand(command: String, inChat: String? = null) {
@@ -285,8 +294,7 @@ fun ChatPanel(
                     val after = store.state.value.snapshot
                     if (after != null && findComposer(after) == null) {
                         pending = null
-                        val opened = text.removePrefix("/").substringBefore(' ').lowercase()
-                        onOpenedPage(state.skills?.firstOrNull { it.name == opened }?.title ?: opened.replaceFirstChar { it.uppercase() })
+                        showedPage(text)
                     }
                 }
             } else {
@@ -346,8 +354,7 @@ fun ChatPanel(
                     val after = store.state.value.snapshot
                     if (after != null && findComposer(after) == null) {
                         pending = null
-                        val name = text.removePrefix("/").substringBefore(' ').lowercase()
-                        onOpenedPage(state.skills?.firstOrNull { it.name == name }?.title ?: name.replaceFirstChar { it.uppercase() })
+                        showedPage(text)
                     }
                 }
             } else {
@@ -501,7 +508,10 @@ fun ChatPanel(
                         if (skillsFailed) SButton("Refresh skills", { store.launch { skillsFailed = !store.fetchSkills(force = true) } })
                         if (query.length >= 4 && "find-and-open".startsWith(query, ignoreCase = true) && skills.none { it.name == "find-and-open" }) {
                             SText("This computer doesn’t offer /find-and-open. Update Sovra on the computer or enable the skill there.", tone = TextTone.Warning)
-                        } else if (suggestions.isEmpty()) SText("No skill matches “/$query”.", tone = TextTone.Secondary)
+                        } else if (suggestions.isEmpty()) SText(
+                            "No skill matches “/$query”." + if (onWorkflows != null) " If one of your workflows has this name, press Send to run it." else "",
+                            tone = TextTone.Secondary,
+                        )
                         suggestions.forEach { entry ->
                             Column(
                                 Modifier

@@ -190,6 +190,7 @@ private fun WorkflowCard(row: WorkflowRow, state: WorkflowsState, acts: Workflow
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.small)) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.snug)) {
                 WorkflowName(row.name)
+                row.nextStart?.let { SText(it, style = Type.caption) }
                 if (broken == null) StateWords(rowWords(row))
                 else {
                     StateWordView(onOrOff(row.on))
@@ -252,7 +253,7 @@ private fun QuestionCard(question: WorkflowQuestion, onOpen: (String) -> Unit) {
         WorkflowName(question.name)
         question.asks?.let { QuotedWords(it, "The workflow asks") }
         question.trouble?.let {
-            StateWordView(StateWord("A step did not work", TextTone.Warning, WorkflowSign.NeedsYou))
+            StateWordView(StateWord(troubleHeading(question, null), TextTone.Warning, WorkflowSign.NeedsYou))
             SText(it)
         }
         if (!question.youMayAnswer) SText(question.whoMayAnswer, style = Type.caption, tone = TextTone.Secondary)

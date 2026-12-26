@@ -159,6 +159,9 @@ private fun button(may: MayPress): WorkflowButton {
 fun tryButton(workflow: Workflow) = button(workflow.tryIt)
 fun runButton(workflow: Workflow) = shown(workflow, button(workflow.run))
 
+/** One that starts by itself at a time is run beside that, and not instead of it. */
+fun runLabel(workflow: Workflow) = if (workflow.start.byItself) "Run now" else "Run"
+
 /** A change that waits is answered on the computer first, whatever else the button says. */
 fun turnOnButton(workflow: Workflow) = shown(workflow, button(workflow.turnOn)).let {
     if (it.can && workflow.suggestions > 0) WorkflowButton(false, listOf(CHANGE_FIRST, ON_YOUR_COMPUTER)) else it
@@ -231,6 +234,33 @@ fun notHeardWords(lookedAgain: Boolean): String =
 // Questions
 // ---------------------------------------------------------------------------------------
 
+/**
+ * What of a question has been in sight so far, of all that stands above its buttons as one text.
+ * It is read when its [start] and its [end] have been, not necessarily together. What was in
+ * sight stays so.
+ */
+data class InSight(val start: Boolean = false, val end: Boolean = false) {
+    val whole: Boolean get() = start && end
+
+    /** With what is on screen now: [page] of it from [from] on, where the first line stands at [first] and the last one ends at [last]. */
+    fun and(from: Float, page: Float, first: Float, line: Float, last: Float) = InSight(
+        start || (from <= first + 1 && first + line <= from + page + 1),
+        end || last <= from + page + 1,
+    )
+}
+
+/** Beside a button that lets the workflow go on, until what stands above it was read. */
+const val READ_FIRST = "Read to the end first"
+const val READ_FROM_THE_START = "Read it from the start first"
+
+fun readHint(sight: InSight): String? = if (sight.whole) null else if (sight.end) READ_FROM_THE_START else READ_FIRST
+
+/** Over Sovra's words about a step that did not go as it should. Nobody can say that it did not work while nobody knows. */
+fun troubleHeading(question: WorkflowQuestion, number: String?): String {
+    val step = if (number == null) "A step" else "Step $number"
+    return if (question.didNotWork) "$step did not work" else "$step needs you"
+}
+
 /** Over Sovra's description of the action. A step that went wrong is never headed as a yes. */
 fun aboutHeading(question: WorkflowQuestion) = if (question.trouble != null) "What this step does" else "If you say yes"
 
@@ -301,6 +331,9 @@ fun assumptionsProblem(assumptions: List<AssumptionAs>): String? =
 
 /** The day and the time, by the computer's clock. Nothing is counted down: this phone's clock may differ. */
 fun answerBy(expiresAtMs: Long): String = "Answer by ${DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(expiresAtMs))}."
+
+/** When something was due that did not happen. The day and the time, because Sovra's words beside it say "at this time". */
+fun dueWords(atMs: Long): String = DateFormat.getDateTimeInstance(DateFormat.FULL, DateFormat.SHORT).format(Date(atMs))
 
 /** "just now", "5 min ago", "3 days ago". */
 fun agoWords(thenMs: Long, nowMs: Long): String = ago(thenMs, nowMs).let { if (it == "just now") it else "$it ago" }

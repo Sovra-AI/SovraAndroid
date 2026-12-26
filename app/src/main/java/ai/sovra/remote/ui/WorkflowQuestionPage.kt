@@ -1,8 +1,8 @@
 /*
  * One open question. Sovra's own description of what a yes does, and every place it can reach,
  * stands above the buttons, and nothing that lets the workflow go on can be pressed before the
- * end of it was on screen. A no never waits for that: the answers stay on screen under the
- * question, so refusing is one press from the moment the question is there.
+ * start and the end of all that were on screen. A no never waits for that: the answers stay on
+ * screen under the question, so refusing is one press from the moment the question is there.
  * The workflow's own question can say anything, so it is set apart as somebody else's words.
  *
  * An answer is always a press on this page: never from the notification, never by itself.
@@ -48,11 +48,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -96,18 +98,20 @@ internal fun WorkflowQuestionPage(id: String, state: WorkflowsState, acts: Workf
     val question = seen!!.value!!
     val scroll = rememberScrollState()
 
-    // How far down the page has been on screen, and where the description ends. Kept for this
-    // exact question: when its content changes, it has to be read again from the top.
-    var aboutEnd by remember(question.content) { mutableFloatStateOf(if (question.about == null) 0f else Float.MAX_VALUE) }
-    var read by rememberSaveable(id, question.content) { mutableStateOf(question.about == null) }
+    // What was in sight, and where the first line stands and the last one ends. Kept for this exact
+    // question, also while its page is closed: with another content it is read again from nothing.
+    var sight by key(question.content) { rememberSaveable(stateSaver = inSightSaver) { mutableStateOf(InSight()) } }
+    var first by remember(question.content) { mutableFloatStateOf(Float.MAX_VALUE) }
+    var last by remember(question.content) { mutableFloatStateOf(Float.MAX_VALUE) }
+    val hint = readHint(sight)
     var shown by rememberSaveable(id) { mutableStateOf<String?>(null) }
     var changed by rememberSaveable(id) { mutableStateOf(false) }
     val reply = replyTo(question)
     val can = acts.live && pressed?.state != PressState.Sending && pressed?.state !is PressState.NoAnswer
-    val answers: @Composable (Modifier) -> Unit = { AnswerButtons(question, reply, can, read, it) { answer -> acts.press(WorkflowRequest.Answer(question.question, question.content!!, answer)) } }
+    val answers: @Composable (Modifier) -> Unit = { AnswerButtons(question, reply, can, hint, it) { answer -> acts.press(WorkflowRequest.Answer(question.question, question.content!!, answer)) } }
     // What came of a press stands where it can be seen without moving on in a question that is
     // not read yet: going to the end by itself would count as having read it.
-    val noteOnTop = remember(pressed?.state) { !read }
+    val noteOnTop = remember(pressed?.state) { hint != null }
     val noteInView = remember { BringIntoViewRequester() }
     LaunchedEffect(pressed?.state) { if (pressed != null) noteInView.bringIntoView() }
     val note: @Composable () -> Unit = {
@@ -126,33 +130,33 @@ internal fun WorkflowQuestionPage(id: String, state: WorkflowsState, acts: Workf
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
             if (question.simulated) Box(Modifier.onSizeChanged { above = it.height; if (it.height > room * MOST_ON_TOP) tall = true }) { SimulatedBanner(TRY_MEANS.takeIf { !tall }) }
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-                val page by rememberUpdatedState(with(LocalDensity.current) { maxHeight.toPx() })
-                LaunchedEffect(question.content) {
+                val density = LocalDensity.current
+                val page by rememberUpdatedState(with(density) { maxHeight.toPx() })
+                val line = with(density) { Type.body.lineHeight.toPx() }
+                LaunchedEffect(question.content, line) {
                     // Back to the top first: how far the earlier content was read says nothing about this one.
                     if (shown != null && shown != question.content) {
                         changed = true
                         scroll.scrollTo(0)
                     }
                     shown = question.content
-                    snapshotFlow { scroll.value + page + 1 >= aboutEnd }.collect { if (it) read = true }
+                    snapshotFlow { sight.and(scroll.value.toFloat(), page, first, line, last) }.collect { sight = it }
                 }
                 Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(bottom = Space.large), verticalArrangement = Arrangement.spacedBy(Space.small)) {
                     if (question.simulated && tall) SText(TRY_MEANS, Modifier.padding(horizontal = Space.compact), style = Type.caption)
                     seen.problem?.let { NoticeBanner(Tone.Warning, it) }
                     if (changed) NoticeBanner(Tone.Warning, "This question changed. Read it again before you answer.") { changed = false }
                     if (pressed != null && noteOnTop) note()
-                    WhoAsks(question, state)
-                    question.about?.let { about ->
-                        // The last line of it counts, not the edge of the card below that line:
-                        // TalkBack brings no more than the line into view.
-                        val edge = with(LocalDensity.current) { Space.medium.toPx() }
-                        Part(
-                            aboutHeading(question),
-                            Modifier.onGloballyPositioned { aboutEnd = it.positionInParent().y + it.size.height - edge },
-                        ) { WhatItDoes(about) }
+                    // Drawn anew for another content, so where it stands is never that of the one before.
+                    key(question.content) {
+                        // The lines count, not the edges of the cards around them: TalkBack brings
+                        // no more than a line into view.
+                        val edge = with(density) { Space.medium.toPx() }
+                        WhoAsks(question, state, Modifier.onGloballyPositioned { first = it.positionInParent().y + edge })
+                        question.about?.let { Part(aboutHeading(question)) { WhatItDoes(it) } }
+                        if (question.aboutUnreadable) Part(aboutHeading(question)) { SText(CANNOT_SHOW_ABOUT) }
+                        WhenItEnds(question, Modifier.onGloballyPositioned { last = it.positionInParent().y + it.size.height })
                     }
-                    if (question.aboutUnreadable) Part(aboutHeading(question)) { SText(CANNOT_SHOW_ABOUT) }
-                    WhenItEnds(question)
                     when (answering(question)) {
                         Answering.SomeoneElse -> SText(question.whoMayAnswer, style = Type.label)
                         Answering.OnTheComputer, Answering.ReadItAll -> SText(ANSWER_ON_COMPUTER, style = Type.label)
@@ -161,8 +165,8 @@ internal fun WorkflowQuestionPage(id: String, state: WorkflowsState, acts: Workf
                             if (pressed != null && !noteOnTop) note()
                             if (!pinned) answers(Modifier.onSizeChanged { below = it.height })
                             if (showsSilence(question)) ActButton(
-                                "See what happens if nobody answers", { acts.press(WorkflowRequest.MoveOn(question.question, question.content!!)) }, ButtonVariant.Ghost, enabled = can && read && !question.aboutUnreadable,
-                                reasons = listOf(if (question.aboutUnreadable) ON_THE_COMPUTER_ONLY else if (read) "Goes on now as if nobody had answered." else "$READ_FIRST."),
+                                "See what happens if nobody answers", { acts.press(WorkflowRequest.MoveOn(question.question, question.content!!)) }, ButtonVariant.Ghost, enabled = can && hint == null && !question.aboutUnreadable,
+                                reasons = listOf(if (question.aboutUnreadable) ON_THE_COMPUTER_ONLY else hint?.let { "$it." } ?: "Goes on now as if nobody had answered."),
                             )
                         }
                     }
@@ -181,15 +185,14 @@ private const val MOST_ON_TOP = 0.2f
 
 private const val TRY_MEANS = "This is a try. Your answer counts only for the try and changes nothing."
 
-/** Beside a button that lets the workflow go on, until all of what it does was on screen. */
-internal const val READ_FIRST = "Read to the end first"
+private val inSightSaver = listSaver<InSight, Boolean>(save = { listOf(it.start, it.end) }, restore = { InSight(it[0], it[1]) })
 
-/** The same, where a part of what it does cannot be shown here at all. */
+/** Beside a button that lets the workflow go on, where a part of what it does cannot be shown here at all. */
 internal const val ON_THE_COMPUTER_ONLY = "Only on your computer."
 
 /** Which workflow and step, then its own question, or what went wrong in Sovra's words. */
 @Composable
-private fun WhoAsks(question: WorkflowQuestion, state: WorkflowsState) = Card(Modifier.fillMaxWidth()) {
+private fun WhoAsks(question: WorkflowQuestion, state: WorkflowsState, modifier: Modifier) = Card(modifier.fillMaxWidth()) {
     val number = state.run[question.run]?.value?.steps?.items?.firstOrNull { it.step == question.step }?.number
     WorkflowName(question.name)
     question.asks?.let {
@@ -197,7 +200,7 @@ private fun WhoAsks(question: WorkflowQuestion, state: WorkflowsState) = Card(Mo
         QuotedWords(it, "The workflow asks", style = Type.sectionTitle)
     }
     question.trouble?.let {
-        StateWordView(StateWord(if (number == null) "A step did not work" else "Step $number did not work", TextTone.Warning, WorkflowSign.NeedsYou), style = Type.label)
+        StateWordView(StateWord(troubleHeading(question, number), TextTone.Warning, WorkflowSign.NeedsYou), style = Type.label)
         SText(it)
     }
 }
@@ -217,9 +220,9 @@ private fun WhatItDoes(about: QuestionAbout) {
 }
 
 @Composable
-private fun WhenItEnds(question: WorkflowQuestion) {
+private fun WhenItEnds(question: WorkflowQuestion, modifier: Modifier) {
     val ends = question.expiresAtMs
-    Column(Modifier.padding(horizontal = Space.compact), verticalArrangement = Arrangement.spacedBy(Space.compact)) {
+    Column(modifier.padding(horizontal = Space.compact), verticalArrangement = Arrangement.spacedBy(Space.compact)) {
         if (ends == null && question.then == null) SText("This waits as long as it takes.", style = Type.caption, tone = TextTone.Secondary)
         ends?.let { SText(answerBy(it), style = Type.caption) }
         question.then?.let { SText(it.text, style = Type.caption, tone = TextTone.Secondary) }
@@ -233,7 +236,7 @@ private class Reply(val label: String, val answer: QuestionAnswer?, val missing:
 @Composable
 private fun replyTo(question: WorkflowQuestion): Reply = when (val shape = question.answer) {
     is AnswerShape.Choice -> {
-        var picked by rememberSaveable(question.question, question.content) { mutableStateOf<Long?>(null) }
+        var picked by key(question.content) { rememberSaveable(question.question) { mutableStateOf<Long?>(null) } }
         Reply("Send this answer", picked?.let { QuestionAnswer.Choice(it) }, "Choose one first, or say No.".takeIf { picked == null }) { enabled ->
             Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
                 shape.options.items.forEach { option -> Option(option.label, picked == option.option, enabled) { picked = option.option } }
@@ -250,11 +253,11 @@ private fun replyTo(question: WorkflowQuestion): Reply = when (val shape = quest
     else -> Reply("Yes", QuestionAnswer.Yes, null)
 }
 
-/** The answers themselves. Only what ends the run can be pressed before [read], or while part of what it does cannot be shown. */
+/** The answers themselves. Only what ends the run can be pressed while there is a [hint] to read first, or while part of what it does cannot be shown. */
 @Composable
-private fun AnswerButtons(question: WorkflowQuestion, reply: Reply, can: Boolean, read: Boolean, modifier: Modifier, send: (QuestionAnswer) -> Unit) = Column(modifier, verticalArrangement = Arrangement.spacedBy(Space.small)) {
+private fun AnswerButtons(question: WorkflowQuestion, reply: Reply, can: Boolean, hint: String?, modifier: Modifier, send: (QuestionAnswer) -> Unit) = Column(modifier, verticalArrangement = Arrangement.spacedBy(Space.small)) {
     val shape = question.answer
-    val waits = if (question.aboutUnreadable) ON_THE_COMPUTER_ONLY else if (!read) "$READ_FIRST." else reply.missing
+    val waits = if (question.aboutUnreadable) ON_THE_COMPUTER_ONLY else hint?.let { "$it." } ?: reply.missing
     waits?.let { SText(it, style = Type.caption, tone = TextTone.Secondary) }
     val whyNot = if (can) waits?.removeSuffix(".") else "Not available right now"
     if (shape is AnswerShape.Decision) shape.choices.forEach { choice ->

@@ -138,7 +138,7 @@ private fun titleOf(place: WorkflowPlace, state: WorkflowsState): String = when 
     is WorkflowPlace.One -> "Workflow"
     is WorkflowPlace.Runs -> "Runs and tries"
     is WorkflowPlace.Run -> if (state.run[place.run]?.value?.simulated == true) "A try" else "A run"
-    is WorkflowPlace.Question -> if (state.question[place.question]?.value?.trouble != null) "A step did not work" else "A question for you"
+    is WorkflowPlace.Question -> if (state.question[place.question]?.value?.didNotWork == true) "A step did not work" else "A question for you"
 }
 
 /**

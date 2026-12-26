@@ -91,8 +91,10 @@ class FakeDesktop {
     /** The desktop closes idle connections; the phone must Hello again. */
     fun closeConnections() = connections.forEach { it.close() }
     var onRead: ((JsonObject) -> JsonObject?)? = null
+    /** Before the window is looked at, for something that changes there meanwhile. */
+    var onInspect: (() -> Unit)? = null
     var onDeliver: ((Input) -> Unit)? = null
-    /** Optional refusal notice returned from atomic `send_chat` / `send_code`. */
+    /** What atomic `send_chat` / `send_code` says became of the message, or null when it was simply sent. */
     var onSendChat: ((JsonObject) -> String?)? = null
     var onSendCode: ((JsonObject) -> String?)? = null
     /** Optional error code returned from atomic `send_chat` / `send_code` instead of delivering. */
@@ -107,6 +109,13 @@ class FakeDesktop {
         val element = UiElement(target, label, role, visible, false, null, null, null, Bounds(0.0, y, 100.0, 20.0))
         elements += element
         return element
+    }
+
+    /** The Send button of Sovra's own message box. It can be pressed only while words are left in the box. */
+    fun messageBox(holdsWords: Boolean) {
+        elements.removeAll { it.composerAction == "send" }
+        val send = element("composer-send", "Send", "Button", 700.0)
+        replace(send, send.copy(disabled = !holdsWords, composerAction = "send"))
     }
 
     fun replace(old: UiElement, new: UiElement) {
@@ -276,6 +285,7 @@ class FakeDesktop {
             val action = op["request"]!!.jsonObject
             return when (action["action"]!!.jsonPrimitive.content) {
                 "inspect" -> buildJsonObject {
+                    onInspect?.invoke()
                     put("status", "result")
                     val held = (op["revision"] as? JsonPrimitive)?.takeIf { it.isString }?.content
                     if (namesViews && held == "v$revision") {

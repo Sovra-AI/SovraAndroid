@@ -67,11 +67,13 @@ same Wi-Fi or over mobile data, end-to-end encrypted.
 
 - **Follow your workflows.** Open **More → Workflows** to see which ones are on, running or
   waiting for you. Tap one to read its steps and what it can do, then **Try it** to go through
-  it without changing anything, or **Run** it. When a workflow has a question, tap its
-  notification or **See the question**. Read what a yes would do, then answer. This also works
-  while Sovra’s window is closed on the computer. To make a new one, tap **Describe a task in
-  chat**, read the plan and tap **Build it**. Sending `/workflows` alone in Chat opens this
-  list too. If your computer’s Sovra is too old for this, the page asks you to update it.
+  it without changing anything, or **Run** it. **Stop** ends a run at once. One with a set time
+  says when it starts next. When a workflow has a question, tap its notification or **See the
+  question**. Read what a yes would do, then answer. This also works while Sovra’s window is
+  closed on the computer. To make a new one, tap **Describe a task in chat**, read the plan and
+  tap **Build it**. In Chat, `/workflows` alone opens this list too, and `/` with the name of a
+  workflow that is on runs it. If your computer’s Sovra is too old for this, the page asks you
+  to update it.
 - **Chat:** tap the bubble to start a fresh conversation. Read the conversation as bubbles with Sovra's formatting, write a message that
   is typed through Sovra's real chat box, pick `/` skills, and tap **Stop**. Tap **+** to take a photo, choose from your photo library, or open the computer’s files, helpers and thinking controls. Tap the microphone to dictate into your draft, then review it and tap **Send**.
   Tap **Change** beside the current model to scroll through your choices. Type a model
