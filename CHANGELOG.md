@@ -37,6 +37,7 @@ Add entries under **Unreleased** as part of the change that introduces them.
   reads when the screen has not changed.
 - Android PRs reuse one debug build for small, medium and large emulator checks through MCP.
 - The three checks use 320, 600 and 840 dp widths to match the Android PR watcher.
+- Your chat AI is now at the top of **More → Models**, as on the computer, which no longer has a **My AIs** page. Open **Models** to go to the chat, change your chat AI, set how long it thinks and choose an AI for each kind of question. An older computer that still lists **My AIs** keeps working. The app itself is unchanged; its tests now check both.
 
 ### Fixed
 
@@ -56,7 +57,7 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ### Added
 
-- **Every option under More works like on your computer.** Tap the bottom-right **More** button to open **Meetings**, **Projects**, **Code**, **Skills**, **Plugins**, **Team**, **Artifacts** (both **Saved work** and **Records**), **Schedules**, **Groups**, **Models**, **Training**, **My AIs**, **Knowledge**, **Connections**, and **Settings** with live badges and active-page highlighting.
+- **Every option under More works like on your computer.** Tap the bottom-right **More** button to open **Meetings**, **Projects**, **Code**, **Skills**, **Plugins**, **Team**, **Artifacts** (both **Saved work** and **Records**), **Schedules**, **Groups**, **Models**, **Training**, **Knowledge**, **Connections**, and **Settings** with live badges and active-page highlighting.
 - **Adaptive layouts across compact phones, foldables, and tablets.** Wide displays (`>= 560 dp`) show a two-column split with the directory rail beside the open page and preserve unsent field drafts across resizes and rotations. Controls read alerts, sliders, card-scoped actions, nested scroll views, and multi-line/password typing bars without truncation.
 - **Sessions** lists coding conversations. **New session** starts one with your chosen helper.
   The same names appear in project counts, Git, notifications and TalkBack. The phone can

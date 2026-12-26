@@ -445,11 +445,15 @@ including each element's label, role, state and bounds.
     too, and `pressOnPage` / `fillField` (`protocol/Navigate.kt`) scroll outer and nested
     scrollers before acting. `openSidebarPage` exits full-window overlays and scrolls
     `Sidebar navigation` bidirectionally.
-  - A press on the page that takes the computer to Chat or Code (My AIs' **Chat**) takes the
-    phone to that tab within ten seconds; the phone's own Back does not.
-  - My AIs is tested against real observations copied from the harness into `app/src/sharedTest/resources/fixtures/my-ais/`
-    (SovraHarness `docs/remote-control.md`, "My AIs on a phone"). All `More` pages are tested
-    against real observations in `app/src/sharedTest/resources/fixtures/more/` (`MorePagesTest.kt`).
+  - A press on the page that takes the computer to Chat or Code (Models' **Go to chat**) takes
+    the phone to that tab within ten seconds; the phone's own Back does not.
+  - **Your chat AI**, the first part of **Models**, is tested against real observations copied
+    from the harness into `app/src/sharedTest/resources/fixtures/my-ais/` (`ChatAiTest.kt`;
+    SovraHarness `docs/remote-control.md`, "Your chat AI on a phone"). The harness kept those
+    file names from when this was a page of its own. `my-ais-older.json` is that page as an
+    older computer still sends it; the harness does not rewrite it, and it is read like any
+    other page that computer lists. All `More` pages are tested against real observations in
+    `app/src/sharedTest/resources/fixtures/more/` (`MorePagesTest.kt`).
 
 ### Code
 

@@ -269,6 +269,7 @@ private fun directorySubtitle(key: String): String? = when (key.trim().lowercase
     "groups" -> "Start or join a Sovra group, invite people and share notes."
     "models" -> "Download local models and pick your active AI."
     "training" -> "Review training runs and fine-tuned models."
+    // Only an older computer lists this page; its content is now the top of Models.
     "my ai's", "my ais" -> "Configure question sorting, tiers and thinking."
     "knowledge" -> "Manage indexed folders, documents and memories."
     "connections" -> "Connect email, calendars, online AIs and apps."
@@ -410,7 +411,7 @@ private fun sidebarEnd(snapshot: InspectResult): Double {
 }
 
 /**
- * The part of the open page that scrolls, when the page names it (My AIs does). Such a
+ * The part of the open page that scrolls, when the page names it (Models does). Such a
  * page is read whole: what is under the window's edge is listed too, and scrolled into
  * the window before it is pressed.
  */
