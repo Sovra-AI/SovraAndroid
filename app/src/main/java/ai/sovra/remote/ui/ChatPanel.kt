@@ -6,6 +6,7 @@
 package ai.sovra.remote.ui
 
 import ai.sovra.remote.data.RemoteStore
+import ai.sovra.remote.protocol.asksForWorkflows
 import ai.sovra.remote.protocol.CANCEL_MODEL_CHANGE
 import ai.sovra.remote.protocol.CHAT_MODELS
 import ai.sovra.remote.protocol.ModelChoices
@@ -94,9 +95,11 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
@@ -115,6 +118,10 @@ fun ChatPanel(
     /** A `/` command opened one of Sovra's pages; the skill's title names it. */
     onOpenedPage: (title: String?) -> Unit,
     onScroll: (UiElement, Int) -> Unit,
+    /** Opens a workflow that was built from a plan in this chat. */
+    onOpenWorkflow: (String) -> Unit = {},
+    /** Opens the phone's own list of workflows. Null when the computer does not offer them. */
+    onWorkflows: (() -> Unit)? = null,
 ) {
     val p = LocalPalette.current
     val state by store.state.collectAsState()
@@ -242,7 +249,8 @@ fun ChatPanel(
         helpRequest != null -> true
         skillName != null && current == null -> false
         current != null -> !current.needsText() || draft.isNotBlank()
-        query != null -> typedSkill != null || (skills == null && query.isNotEmpty())
+        // It can be the name of a workflow, which is not among the skills. The computer knows, and says so if not.
+        query != null -> typedSkill != null || (query.isNotEmpty() && (skills == null || onWorkflows != null))
         else -> draft.isNotBlank() || (hasFiles && sendControl != null)
     }
     val available = live && !state.working && pending == null && !attaching && snapshot.attachmentNotice == null
@@ -250,10 +258,28 @@ fun ChatPanel(
     // Page shortcuts use the desktop chat box. Only Send may include the pending files.
     val canRunCommand = available && !hasFiles
 
-    fun runCommand(command: String) {
+    /** `/workflows` alone opens the phone's own list, not the page on the computer. */
+    fun showedWorkflows(text: String): Boolean {
+        val show = onWorkflows?.takeIf { asksForWorkflows(text, skills.orEmpty()) } ?: return false
+        skillName = null
+        helpName = null
+        focusManager.clearFocus()
+        show()
+        return true
+    }
+
+    /** A `/` command took the computer to one of its pages. For a workflow that was run by its name the phone has its own. */
+    fun showedPage(command: String) {
+        val name = command.removePrefix("/").substringBefore(' ').lowercase()
+        val skill = state.skills?.firstOrNull { it.name == name }
+        if (skill == null && onWorkflows != null && store.state.value.snapshot?.activeTab == "Workflows") onWorkflows()
+        else onOpenedPage(skill?.title ?: name.replaceFirstChar { it.uppercase() })
+    }
+
+    fun runCommand(command: String, inChat: String? = null) {
         if (!canRunCommand) return
         val text = command.trim()
-        if (text.isEmpty()) return
+        if (text.isEmpty() || showedWorkflows(text)) return
         val previousHelp = helpName
         val previousSkill = skillName
         pending = Pending(text, null)
@@ -263,15 +289,14 @@ fun ChatPanel(
         if (previousSkill == previousHelp) skillName = null
         helpName = null
         store.launch {
-            if (store.send(text, attachmentChat = null)) {
+            if (store.send(text, attachmentChat = null, inChat = inChat)) {
                 pending = Pending(text, System.currentTimeMillis())
                 if (text.startsWith("/")) {
                     store.refresh()
                     val after = store.state.value.snapshot
                     if (after != null && findComposer(after) == null) {
                         pending = null
-                        val opened = text.removePrefix("/").substringBefore(' ').lowercase()
-                        onOpenedPage(state.skills?.firstOrNull { it.name == opened }?.title ?: opened.replaceFirstChar { it.uppercase() })
+                        showedPage(text)
                     }
                 }
             } else {
@@ -284,6 +309,10 @@ fun ChatPanel(
 
     fun send() {
         if (!canSend) return
+        if (!hasFiles && showedWorkflows(message)) {
+            draft = ""
+            return
+        }
         if (helpRequest != null) {
             // Discovery is read-only. Only a deliberate choice arms a skill for Send.
             draft = ""
@@ -317,7 +346,9 @@ fun ChatPanel(
         skillName = null
         helpName = null
         store.launch {
-            if (store.send(outgoing, attachmentChat, projectDraftKey = draftKey.takeIf { project })) {
+            // What is to change about a plan is meant for the chat that has the plan, and for no other.
+            val inChat = snapshot.chatSession.takeIf { outgoing.startsWith(CHANGE_THE_PLAN) }
+            if (store.send(outgoing, attachmentChat, projectDraftKey = draftKey.takeIf { project }, inChat = inChat)) {
                 if (project && draft == outgoing) draft = ""
                 pending = Pending(text, System.currentTimeMillis())
                 if (text.startsWith("/")) {
@@ -325,8 +356,7 @@ fun ChatPanel(
                     val after = store.state.value.snapshot
                     if (after != null && findComposer(after) == null) {
                         pending = null
-                        val name = text.removePrefix("/").substringBefore(' ').lowercase()
-                        onOpenedPage(state.skills?.firstOrNull { it.name == name }?.title ?: name.replaceFirstChar { it.uppercase() })
+                        showedPage(text)
                     }
                 }
             } else {
@@ -429,12 +459,37 @@ fun ChatPanel(
                             if (entry.text.isNotBlank()) {
                                 AssistantReply(entry.text, entry.speaker?.name ?: "Sovra")
                             }
+                            entry.plans?.let { plans ->
+                                PlanCards(store, state.chatUpdateOf, plans, live, windowClosed = false, onOpenWorkflow, quiet = state.quiet != null && state.quiet == state.chatUpdateOf, onSay = { say: String -> runCommand(say, state.chatUpdateOf) }.takeIf { canRunCommand }, onChange = {
+                                    // Begun for the person, who finishes it and sends it. What was typed before stays after it.
+                                    if (!draft.startsWith(CHANGE_THE_PLAN)) draft = CHANGE_THE_PLAN + draft
+                                    skillName = null
+                                    helpName = null
+                                    runCatching { focus.requestFocus() }
+                                })
+                            }
                         }
                     }
                     pending?.let { item { Bubble(it.text, sending = true) } }
                     if (expired > 0) item {
                         SButton(if (showExpired) "Hide expired drafts" else "Expired drafts ($expired)",
                             { showExpired = !showExpired }, Modifier.fillMaxWidth(), variant = ButtonVariant.Ghost)
+                    }
+                    state.wordsLeft?.takeIf { it.chat == snapshot.chatSession }?.let { left ->
+                        item("words-left") {
+                            WordsLeftCard(
+                                boxIsFree = draft.isBlank() && current == null,
+                                onPutBack = {
+                                    val written = skillDraft(left.text, skills.orEmpty())
+                                    skillName = written.skill?.name
+                                    helpName = null
+                                    draft = written.text
+                                    store.endWordsLeft()
+                                    runCatching { focus.requestFocus() }
+                                },
+                                onLeave = store::endWordsLeft,
+                            )
+                        }
                     }
                     items(cards.filter { showExpired || !it.id.startsWith("renew:") }, key = { "approval-" + it.id }) { card ->
                         ApprovalCard(card, live && !state.working, snapshot.chatSession, store)
@@ -471,7 +526,10 @@ fun ChatPanel(
                         if (skillsFailed) SButton("Refresh skills", { store.launch { skillsFailed = !store.fetchSkills(force = true) } })
                         if (query.length >= 4 && "find-and-open".startsWith(query, ignoreCase = true) && skills.none { it.name == "find-and-open" }) {
                             SText("This computer doesn’t offer /find-and-open. Update Sovra on the computer or enable the skill there.", tone = TextTone.Warning)
-                        } else if (suggestions.isEmpty()) SText("No skill matches “/$query”.", tone = TextTone.Secondary)
+                        } else if (suggestions.isEmpty()) SText(
+                            "No skill matches “/$query”." + if (onWorkflows != null) " If one of your workflows has this name, press Send to run it." else "",
+                            tone = TextTone.Secondary,
+                        )
                         suggestions.forEach { entry ->
                             Column(
                                 Modifier
@@ -692,6 +750,19 @@ private fun ApprovalCard(card: ChatApproval, live: Boolean, chat: String?, store
             )
         }
     }
+}
+
+internal const val WORDS_LEFT = "Your message is not in this chat. Its words are kept here."
+
+/** Where a message would stand that the computer took and did not send. Its words never take the place of others. */
+@Composable
+private fun WordsLeftCard(boxIsFree: Boolean, onPutBack: () -> Unit, onLeave: () -> Unit) = Card(Modifier.fillMaxWidth()) {
+    SText(WORDS_LEFT, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+    ActButton(
+        "Put them back in the message box", onPutBack, ButtonVariant.Primary, enabled = boxIsFree,
+        reasons = listOf(if (boxIsFree) "Sends nothing. You can look at them first." else "Send or delete what is in the message box first."),
+    )
+    ActButton("I do not need them", onLeave, ButtonVariant.Ghost)
 }
 
 @Composable

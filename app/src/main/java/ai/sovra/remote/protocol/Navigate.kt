@@ -5,6 +5,7 @@
  */
 package ai.sovra.remote.protocol
 
+
 private fun overlaps(a: UiElement, b: UiElement): Boolean {
     val p = a.bounds
     val q = b.bounds
@@ -256,17 +257,17 @@ internal fun isProjectChatRequest(text: String): Boolean {
  * (held under User priority so background polls cannot interleave) when paired with an
  * older computer. `partial` on failure says the message may already be in the box or
  * waiting for review on the computer.
+ *
+ * @param inChat the only chat it is meant for: the computer refuses it while another one is open.
+ * @param seen the last look before it, which tells what the person had said until then.
+ * @return what the computer says became of a message that it took, or null when it was simply sent.
  */
-suspend fun sendChatMessage(client: RemoteClient, text: String, attachmentChat: String? = null): Pair<Outcome<Unit>, Boolean> {
+suspend fun sendChatMessage(client: RemoteClient, text: String, attachmentChat: String? = null, inChat: String? = null, seen: InspectResult? = null): Pair<Outcome<SaidOfMessage?>, Boolean> {
     val message = text.replace("\u0000", "")
     if (message.isBlank()) return fail(ErrorCode.InvalidRequest, "Write a message first.") to false
     if (client.supportsAtomicSend != false) {
-        when (val atomic = client.sendChat(message, attachmentChat, expectAttachments = attachmentChat != null)) {
-            is Outcome.Ok -> {
-                val notice = atomic.value.notice
-                return if (notice != null) fail(ErrorCode.InvalidRequest, explainNotice(notice)) to true
-                else ok(Unit) to false
-            }
+        when (val atomic = client.sendChat(message, attachmentChat ?: inChat, expectAttachments = attachmentChat != null)) {
+            is Outcome.Ok -> return client.whatBecameOf(atomic.value, message, seen)
             is Outcome.Failed -> {
                 if (atomic.code != ErrorCode.InvalidRequest || client.supportsAtomicSend != false) {
                     return atomic to (atomic.code == ErrorCode.OutcomeUnknown)
@@ -277,11 +278,114 @@ suspend fun sendChatMessage(client: RemoteClient, text: String, attachmentChat: 
     return client.withUserPriority { sendChatMessageLegacy(client, message, attachmentChat) }
 }
 
+/**
+ * What the computer says of a message, in its own words.
+ *
+ * - [SendResult.notice]: it was not sent, or nothing was started. The words stay the person's to
+ *   send.
+ * - [SendResult.told]: it was taken. Sent again it would be answered twice.
+ * - Neither: it went out, and there is nothing to say.
+ *
+ * A computer from before `told` says nothing of a message that it took, so the same holds there.
+ */
+private suspend fun RemoteClient.whatBecameOf(sent: SendResult, message: String, seen: InspectResult?): Pair<Outcome<SaidOfMessage?>, Boolean> {
+    if (sent.notice != null) return fail(ErrorCode.InvalidRequest, explainNotice(sent.notice)) to true
+    val told = sent.told ?: return ok(null) to false
+    return ok(SaidOfMessage(told, sent.session?.let { stillToCome(message, it, seen) })) to false
+}
+
+/**
+ * A message that was taken and is not in the [chat] yet, to be looked for there. One that waits for
+ * an AI stands in the chat from the start, and nothing is being answered there.
+ */
+private suspend fun RemoteClient.stillToCome(message: String, chat: String, seen: InspectResult?): WaitingMessage? {
+    val now = (inspect() as? Outcome.Ok)?.value?.takeIf { it.chatSession == chat }
+    if (now != null && isQuiet(now)) return null
+    val before = seen?.takeIf { it.chatSession == chat }?.let { view -> transcript(view).messages.lastOrNull(Message::fromYou)?.id }
+    val sent = WaitingMessage(chat, message.withoutCommand(), message.trim(), before)
+    val newest = (newestSaid(chat) as? Outcome.Ok)?.value ?: return sent
+    return if (sent.cameInto(newest) == true) null else sent.copy(after = newest.said.lastOrNull()?.id)
+}
+
+/** A command can stand in the chat without its name. */
+private fun String.withoutCommand() = trim().let { if (it.startsWith("/")) it.dropWhile { char -> !char.isWhitespace() }.trim().ifEmpty { it } else it }
+
+/**
+ * Whether one look shows that nothing is being answered in the open chat. The computer names its open
+ * chat on every page, but only where the chat's own message box is in sight would **Stop** stand
+ * there as well.
+ */
+internal fun isQuiet(view: InspectResult) =
+    view.elements.any { it.visible && it.composerAction == "send" } && findStop(view) == null && transcript(view).working == null
+
+/**
+ * In which chat it is certain that nothing is being answered. One look can fall between the end of
+ * an answer and the message that waited for it, so it takes two, one after the other. Another page,
+ * another chat, an answer, and whatever the person sends in between start the count anew.
+ */
+internal class QuietLooks {
+    private var chat: String? = null
+    private var sure: String? = null
+    private var counted: Any? = null
+    private var turn = 0
+
+    /** Before a look, to be given to [after]: what it sees may be older than what happens meanwhile. */
+    fun begin(): Int = turn
+
+    fun anew() {
+        chat = null
+        sure = null
+        turn += 1
+    }
+
+    /** @param look [RemoteClient.lastLook]. Two parts of the app can have waited for the same one, and it counts once. */
+    fun after(view: InspectResult, begun: Int, look: Any): String? {
+        if (begun != turn) return null
+        if (look === counted) return sure
+        counted = look
+        val before = chat
+        chat = view.chatSession?.takeIf { isQuiet(view) }
+        sure = chat?.takeIf { it == before }
+        return sure
+    }
+}
+
+/** @property waits the message, when it is not in the chat yet and is sent by itself later. */
+data class SaidOfMessage(val words: String, val waits: WaitingMessage? = null)
+
+/** @property said the person's own, oldest first. @property fromTheStart nothing was said before them. */
+internal data class NewestSaid(val said: List<Said>, val fromTheStart: Boolean)
+
+/** One message of the person in a chat, by the computer's records. */
+internal data class Said(val id: String, val text: String) {
+    fun has(words: String) = flat(words) in flat(text)
+
+    private fun flat(text: String) = text.split(Regex("\\s+")).filter(String::isNotEmpty).joinToString(" ")
+}
+
+/**
+ * A message that the computer keeps until it is done answering.
+ *
+ * @property words as they will stand in the chat.
+ * @property text all that was sent, to give it back.
+ * @property after what the person had said last in that chat, by its name. Null when that is not known.
+ */
+data class WaitingMessage(val chat: String, val words: String, val text: String = words, val after: String? = null) {
+    /**
+     * Whether it is in the chat by now, wherever it stands among what was said since. Null when nobody
+     * can say: more was said there since than was read.
+     */
+    internal fun cameInto(newest: NewestSaid): Boolean? {
+        val last = newest.said.indexOfFirst { it.id == after }
+        return if (newest.said.drop(last + 1).any { it.has(words) }) true else if (last < 0 && !newest.fromTheStart) null else false
+    }
+}
+
 private suspend fun sendChatMessageLegacy(
     client: RemoteClient,
     message: String,
     attachmentChat: String?,
-): Pair<Outcome<Unit>, Boolean> {
+): Pair<Outcome<SaidOfMessage?>, Boolean> {
     val page = if (attachmentChat == null) openChatPage(client) else client.inspect()
     if (page is Outcome.Failed) return page to false
     val composer = findComposer((page as Outcome.Ok).value)
@@ -313,7 +417,7 @@ private suspend fun sendChatMessageLegacy(
             ?: if (findComposer(after) != null) skillNotice(after, before) else null
         if (notice != null) return fail(ErrorCode.InvalidRequest, explainNotice(notice)) to true
     }
-    return ok(Unit) to false
+    return ok(null) to false
 }
 
 /** Type into one particular field on the computer (a form box, a search box), without pressing Enter. */

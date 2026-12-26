@@ -6,34 +6,27 @@ import ai.sovra.remote.protocol.desktopAddress
 import ai.sovra.remote.protocol.textField
 import android.content.ContextWrapper
 import android.content.SharedPreferences
-import java.util.concurrent.Executors
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
-import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 
 private fun fixture(name: String) = Json.parseToJsonElement(checkNotNull(WindowClosedStoreTest::class.java.getResource("/fixtures/$name")).readText()).jsonObject
 
 /** The phone's settings file, kept in memory. */
-private class MemoryPreferences : SharedPreferences {
+internal class MemoryPreferences : SharedPreferences {
     private val values = mutableMapOf<String, Any?>()
     var failWrite = false
 
@@ -78,21 +71,7 @@ private class MemoryPreferences : SharedPreferences {
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class WindowClosedStoreTest {
-    // The app's own arrangement: everything the store does happens on one thread.
-    private val main = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
-
-    private val lifetime = SupervisorJob()
-
-    @Before
-    fun setUp() = Dispatchers.setMain(main)
-
-    @After
-    fun tearDown() {
-        // No late refresh may dispatch after the test main thread is gone.
-        runBlocking { lifetime.cancelAndJoin() }
-        Dispatchers.resetMain()
-        main.close()
-    }
+    @get:Rule internal val main = StoreThread()
 
     private fun desktop(agents: Boolean = true) = FakeDesktop().also {
         it.paired = true
@@ -117,7 +96,7 @@ class WindowClosedStoreTest {
 
     private fun store(desktop: FakeDesktop, storage: Storage = memoryStorage()): RemoteStore {
         check(storage.saveDesktop(SavedDesktop(desktopAddress, "Work", 1)))
-        return RemoteStore(storage, { desktop.transport() }, CoroutineScope(lifetime + Dispatchers.Main.immediate))
+        return RemoteStore(storage, { desktop.transport() }, main.scope)
     }
 
     /** Wait for the computer to be asked once more, and for the answer to be taken in. */

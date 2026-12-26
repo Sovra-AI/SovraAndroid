@@ -73,10 +73,12 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import kotlinx.coroutines.launch
 import androidx.compose.ui.semantics.selected
@@ -211,7 +213,9 @@ fun NoticeBanner(tone: Tone, text: String, onDismiss: (() -> Unit)? = null) {
             .then(if (onDismiss != null) Modifier.clickable(onClickLabel = "Dismiss", onClick = onDismiss) else Modifier),
     ) {
         Box(Modifier.width(3.dp).heightIn(min = 44.dp).background(accent))
-        SText(text, Modifier.padding(12.dp).weight(1f), style = Type.caption)
+        // One that can be hidden came up by itself: a screen reader says it without being led to it.
+        val said = if (onDismiss != null) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier
+        SText(text, Modifier.padding(12.dp).weight(1f).then(said), style = Type.caption)
     }
 }
 

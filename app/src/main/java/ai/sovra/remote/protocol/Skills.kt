@@ -116,6 +116,29 @@ private val ENTRY = Regex("^/([a-z0-9][a-z0-9-]*)\\.\\s?([\\s\\S]*)$")
 private val HINT = Regex("\\s*((?:[<\\[][^<>\\[\\]]*[>\\]]\\s*)+)$")
 private val SPECIALIST = Regex("^Consult this specialist when you need help with:\\s*", RegexOption.IGNORE_CASE)
 
+/** The skill that turns a task into a plan for a workflow. */
+const val WORKFLOWS_SKILL = "workflows"
+
+private fun namesWorkflows(command: String, skills: List<Skill>): Boolean {
+    val name = command.lowercase()
+    return name == WORKFLOWS_SKILL || skills.any { it.name == WORKFLOWS_SKILL && name in it.aliases }
+}
+
+/** `/workflows` with nothing after it. Sent, it would open the page on the computer: the phone shows its own list. */
+fun asksForWorkflows(message: String, skills: List<Skill>): Boolean =
+    message.trim().let { it.startsWith("/") && namesWorkflows(it.drop(1), skills) }
+
+/**
+ * Whether the message itself is said in the chat. `/find-patterns` and its like only do something on
+ * the computer and never stand there. The task in `/workflows <task>` does.
+ */
+fun isSaidInTheChat(message: String, skills: List<Skill>): Boolean {
+    val words = message.trim()
+    if (!words.startsWith("/")) return true
+    val command = words.drop(1).takeWhile { !it.isWhitespace() }.lowercase()
+    return namesWorkflows(command, skills) || skills.none { it.desktopAction && (it.name == command || command in it.aliases) }
+}
+
 fun titleOf(name: String): String = name.split('-').filter { it.isNotEmpty() }.joinToString(" ").replaceFirstChar { it.uppercase() }
 
 /** Every skill in the desktop's open `/` menu, in its order. */

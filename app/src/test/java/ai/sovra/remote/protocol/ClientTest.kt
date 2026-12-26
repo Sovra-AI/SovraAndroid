@@ -1,10 +1,14 @@
 package ai.sovra.remote.protocol
 
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.yield
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -301,6 +305,209 @@ class ClientTest {
         assertEquals(listOf("holder", "user-1", "bg-inspect-1", "bg-agents"), order)
     }
 
+    /** What the plan card sends belongs to the chat with the plan. The computer turns it away while another one is open. */
+    @Test
+    fun aMessageMeantForOneChatNamesItAndTakesNoFilesAlong() = runTest {
+        val desktop = FakeDesktop().apply { chatSession = "chat-1" }
+        val requests = mutableListOf<JsonObject>()
+        desktop.onSendChat = { request -> requests += request; null }
+        assertTrue(sendChatMessage(desktop.client(), "Build it", inChat = "chat-1").first is Outcome.Ok)
+        assertEquals("chat-1", requests.single().textField("chat"))
+        assertEquals(JsonPrimitive(false), requests.single()["expect_attachments"])
+        assertTrue(sendChatMessage(desktop.client(), "Hello").first is Outcome.Ok)
+        assertNull("an ordinary message goes to the chat that is open", requests.last()["chat"])
+    }
+
+    private val skills = listOf(Skill("workflows", "Automate a task", "", "", aliases = listOf("workflow", "automate")), Skill("web-search", "Web search", "", "<question>"))
+
+    @Test
+    fun knowsATaskForAWorkflowFromTheListAndFromAnythingElse() {
+        for (alone in listOf("/workflows", " /Workflows ", "/automate")) {
+            assertTrue(alone, asksForWorkflows(alone, skills))
+        }
+        for (other in listOf("workflows", "/web-search workflows", "/workflowsx", "/", "", "what are /workflows", "/workflows File each invoice")) {
+            assertFalse(other, asksForWorkflows(other, skills))
+        }
+        assertTrue("before the skills are read", asksForWorkflows("/workflows", emptyList()))
+    }
+
+    @Test
+    fun knowsWhatNeverStandsInTheChat() {
+        val known = skills.map { it.copy(desktopAction = it.name == "workflows") } + Skill("find-patterns", "Find patterns", "", "", aliases = listOf("patterns"), desktopAction = true)
+        for (done in listOf("/find-patterns", " /Patterns invoices ")) assertFalse(done, isSaidInTheChat(done, known))
+        for (said in listOf("find-patterns", "/workflows File each invoice", "/automate tidy up", "/web-search news", "/file-my-invoices", "Yes")) assertTrue(said, isSaidInTheChat(said, known))
+        assertTrue("before the skills are read", isSaidInTheChat("/find-patterns", emptyList()))
+    }
+
+    /** Something is written in the open chat. */
+    private fun FakeDesktop.says(text: String) {
+        val log = element("log", "Conversation", "Log", 80.0)
+        replace(log, log.copy(bounds = Bounds(200.0, 80.0, 800.0, 560.0)))
+        val said = element("said", text, "Comment", 100.0)
+        replace(said, said.copy(bounds = Bounds(250.0, 100.0, 600.0, 50.0), chatMessageIndex = 0))
+    }
+
+    /** The computer answers [example] to whatever is sent. */
+    private fun answers(example: String) = FakeDesktop().apply {
+        val answer = WorkflowFixtures.sent(example)
+        assertEquals(JsonPrimitive(true), answer["delivered"])
+        chatSession = answer.textField("chat_session")
+        says("What is on the list today?")
+        messageBox(holdsWords = false)
+        onSendChat = { answer }
+    }
+
+    /** The person's own messages in every chat, and whether something was said before them. */
+    private fun FakeDesktop.records(vararg said: String, fromTheStart: Boolean = true) {
+        onRead = { query ->
+            val rows = said.mapIndexed { at, text -> JsonObject(mapOf("id" to JsonPrimitive("m${at + 1}"), "from" to JsonPrimitive("you"), "text" to JsonPrimitive(text))) }
+            val before = if (fromTheStart) kotlinx.serialization.json.JsonNull else JsonPrimitive(40)
+            if (query.textField("kind") != "messages") null
+            else JsonObject(mapOf("chat" to query["chat"]!!, "messages" to kotlinx.serialization.json.JsonArray(rows), "before" to before))
+        }
+    }
+
+    /** Sent again, it would be answered twice. So it counts as sent, and the computer's words say the rest. */
+    @Test
+    fun aMessageThatWasTakenIsNotThePersonsToSendAgain() = runTest {
+        for (example in listOf(WorkflowFixtures.WAITS_FOR_THE_REPLY, WorkflowFixtures.WAITS_FOR_AN_AI)) {
+            val desktop = answers(example)
+            assertEquals(example, Outcome.Ok(SaidOfMessage(WorkflowFixtures.words(example))) to false, sendChatMessage(desktop.client(), "Water the plants"))
+            assertEquals(1, desktop.delivered.size)
+            // Also where nobody can see its message box: the field says it, and no look at the screen.
+            val elsewhere = answers(example).apply { elements.clear(); element("heading", "Projects", "Heading", 40.0) }
+            val (sent, _) = sendChatMessage(elsewhere.client(), "Water the plants")
+            assertEquals(example, WorkflowFixtures.words(example), ((sent as Outcome.Ok).value as SaidOfMessage).words)
+        }
+    }
+
+    @Test
+    fun aMessageThatSimplyWentOutHasNothingToTell() = runTest {
+        val desktop = answers(WorkflowFixtures.WAITS_FOR_THE_REPLY).apply { onSendChat = null }
+        assertEquals(Outcome.Ok<SaidOfMessage?>(null) to false, sendChatMessage(desktop.client(), "Water the plants"))
+        assertEquals("nothing is looked for", "control:send_chat", desktop.requests.last())
+    }
+
+    /** It is named when it is still to come into the chat, so that the app sees when it no longer waits. */
+    @Test
+    fun aMessageThatIsStillToComeIntoTheChatIsNamed() = runTest {
+        val example = WorkflowFixtures.WAITS_FOR_THE_REPLY
+        suspend fun waits(text: String, vararg inTheChat: String, answering: Boolean = true, seen: InspectResult? = null): WaitingMessage? {
+            val desktop = answers(example)
+            if (answering) desktop.element("stop", "Stop generating", "Button", 700.0)
+            desktop.records(*inTheChat)
+            return ((sendChatMessage(desktop.client(), text, seen = seen).first as Outcome.Ok).value as SaidOfMessage).waits
+        }
+        val chat = WorkflowFixtures.sent(example).textField("chat_session")!!
+        assertEquals(WaitingMessage(chat, "Water the plants", after = "m1"), waits("Water the plants", "What is on the list today?"))
+        assertEquals("a command can stand there without its name", WaitingMessage(chat, "three plants", text = "/table three plants"), waits("/table three plants"))
+        assertNull("it is there already", waits("Water the plants", "Water the plants"))
+        assertNull("one that waits for an AI stands in the chat, now or in a moment", waits("Water the plants", answering = false))
+        // The phone had seen the first of them before, so only the second can be this one.
+        val seen = answers(example).apply { elements.replaceAll { if (it.target == "said") it.copy(messageId = "m1") else it } }.snapshot().copy(chatSession = chat)
+        assertEquals("said long ago in the same words", WaitingMessage(chat, "Yes", after = "m1"), waits("Yes", "Yes", seen = seen))
+        assertNull(waits("Yes", "Yes", "Yes", seen = seen))
+        assertEquals("what was seen in another chat says nothing", null, waits("Yes", "Yes", seen = seen.copy(chatSession = "chat-9")))
+    }
+
+    /** Another page is open there, so nobody can see whether it is being answered. */
+    @Test
+    fun aMessageIsLookedForAlsoWhereItsChatIsOutOfSight() = runTest {
+        val example = WorkflowFixtures.WAITS_FOR_THE_REPLY
+        val desktop = answers(example).apply { elements.clear(); element("heading", "Projects", "Heading", 40.0); records("What is on the list today?") }
+        val (sent, _) = sendChatMessage(desktop.client(), "Water the plants")
+        assertEquals(WaitingMessage(desktop.chatSession!!, "Water the plants", after = "m1"), ((sent as Outcome.Ok).value as SaidOfMessage).waits)
+        desktop.onRead = { throw FakeDesktop.Refusal("busy") }
+        val (unread, _) = sendChatMessage(desktop.client(), "Water the plants")
+        assertEquals("what it stands behind is not known", WaitingMessage(desktop.chatSession!!, "Water the plants"), ((unread as Outcome.Ok).value as SaidOfMessage).waits)
+    }
+
+    /** Said before in the same words is not this one, and a chat that went on further than is read says nothing. */
+    @Test
+    fun aMessageCameInOnlyAfterWhatWasSaidLast() {
+        val message = WaitingMessage("chat-1", "Yes", after = "m2")
+        fun came(vararg said: Pair<String, String>) = message.cameInto(NewestSaid(said.map { (id, text) -> Said(id, text) }, fromTheStart = false))
+        assertEquals(false, came("m1" to "Yes", "m2" to "And now?"))
+        assertEquals(true, came("m1" to "Yes", "m2" to "And now?", "m3" to "Yes"))
+        assertEquals(false, came("m2" to "And now?", "m3" to "Something else"))
+        assertEquals("more was said after it", true, came("m2" to "And now?", "m3" to "Yes", "m4" to "Something else"))
+        assertNull(came("m8" to "Something else", "m9" to "And more"))
+        assertEquals("it is there, whatever came before", true, came("m8" to "Something else", "m9" to " Yes\n"))
+        val unknown = message.copy(after = null)
+        assertNull("what was said last is not known", unknown.cameInto(NewestSaid(listOf(Said("m1", "And now?")), fromTheStart = false)))
+        assertEquals("all of the chat was read", false, unknown.cameInto(NewestSaid(listOf(Said("m1", "And now?")), fromTheStart = true)))
+    }
+
+    /** What the message box there shows by then decides nothing any more. */
+    @Test
+    fun aMessageThatWasNotSentStaysThePersonsToSend() = runTest {
+        for (left in listOf(true, false)) {
+            val desktop = answers(WorkflowFixtures.NOT_SENT).apply { messageBox(holdsWords = left) }
+            val (result, unsure) = sendChatMessage(desktop.client(), "Water the plants")
+            assertEquals(WorkflowFixtures.words(WorkflowFixtures.NOT_SENT), (result as Outcome.Failed).message)
+            assertTrue(unsure)
+            assertEquals("it is neither looked for nor sent again", "control:send_chat", desktop.requests.last())
+            assertEquals(1, desktop.delivered.size)
+        }
+    }
+
+    /** The computer never says both. If it did, losing the words would be worse than keeping them. */
+    @Test
+    fun codeIsAnsweredByTheSameTwoFields() = runTest {
+        val desktop = FakeDesktop().apply { codeSession = "code-1" }
+        val client = desktop.client()
+        suspend fun answer(fields: JsonObject?) = sendCodeRequest(client.also { desktop.onSendCode = { fields } }, "Fix the header", "code-1")
+        assertEquals(Outcome.Ok<String?>(null) to false, answer(null))
+        assertEquals(Outcome.Ok<String?>("It starts after this one.") to false, answer(told("It starts after this one.")))
+        val (kept, unsure) = answer(notice("Nothing was sent."))
+        assertEquals("Nothing was sent.", (kept as Outcome.Failed).message)
+        assertTrue(unsure)
+        assertTrue(answer(JsonObject(told("a") + notice("b"))).first is Outcome.Failed)
+    }
+
+    /** What is seen of it may be older than what the person did meanwhile. */
+    @Test
+    fun aLookThatBeganBeforeCountsForNothing() {
+        val quiet = answers(WorkflowFixtures.WAITS_FOR_THE_REPLY).snapshot().copy(chatSession = "chat-1")
+        val looks = QuietLooks()
+        fun look(view: InspectResult = quiet, made: Any = Any()) = looks.after(view, looks.begin(), made)
+        assertNull(look())
+        assertEquals("chat-1", look())
+        assertEquals("chat-1", look())
+        assertNull("another chat", look(quiet.copy(chatSession = "chat-2")))
+        assertNull(look())
+        val begun = looks.begin()
+        looks.anew()
+        assertNull(looks.after(quiet, begun, Any()))
+        assertNull("the first one since", look())
+        assertEquals("chat-1", look())
+        assertNull("another page", look(quiet.copy(elements = emptyList())))
+        val shared = Any()
+        assertNull(look(made = shared))
+        assertNull("the same look", look(made = shared))
+        assertEquals("chat-1", look())
+    }
+
+    /**
+     * Pressing Send ends the look that is under way. When that was still being written the computer
+     * never heard of it and counted nothing, and whether it was is chance: hence so often.
+     */
+    @Test
+    fun aLookThatGivesWayDoesNotCostTheNextPress() = runTest {
+        val desktop = FakeDesktop().apply {
+            paired = true
+            element("composer", "Message Sovra", "MultilineTextInput")
+        }
+        val client = desktop.client()
+        repeat(200) { round ->
+            assertTrue(client.inspect() is Outcome.Ok)
+            launch(start = CoroutineStart.UNDISPATCHED) { client.inspect() }.cancelAndJoin()
+            val (sent, _) = sendChatMessage(client, "Water the plants")
+            assertTrue("time ${round + 1}: $sent", sent is Outcome.Ok)
+        }
+        assertEquals(200, desktop.delivered.size)
+    }
+
     @Test
     fun atomicSendChatAndSendCodeCompleteInAtMostTwoRequestsAndSurfaceNotice() = runTest {
         val desktop = FakeDesktop().apply {
@@ -319,7 +526,7 @@ class ClientTest {
         // Second send while held snapshot is valid takes only 1 request (after an inspect).
         assertTrue(client.inspect() is Outcome.Ok)
         val beforeSecond = desktop.requests.size
-        desktop.onSendChat = { "I couldn't find that project. Type @ and choose a project." }
+        desktop.onSendChat = { notice("I couldn't find that project. Type @ and choose a project.") }
         val (noticeResult, noticePartial) = sendChatMessage(client, "@missing add todo")
         assertEquals(ErrorCode.InvalidRequest, noticeResult.code())
         assertTrue(noticePartial)

@@ -26,6 +26,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 
@@ -178,7 +179,13 @@ private class HoldingLock(val owner: Any) : AbstractCoroutineContextElement(Hold
     companion object Key : CoroutineContext.Key<HoldingLock>
 }
 
-data class SendResult(val session: String?, val notice: String?)
+/**
+ * What the computer says of a message, never both.
+ *
+ * @property notice it was not sent, or nothing was started.
+ * @property told it was taken, and this is what comes of it.
+ */
+data class SendResult(val session: String?, val notice: String? = null, val told: String? = null)
 
 /** Identifies a control across inspections. The target is opaque and session-scoped. */
 data class ElementRef(val target: String, val label: String?, val role: String?)
@@ -212,7 +219,7 @@ fun sanitizePhoneName(name: String): String {
     return clean.ifEmpty { "My phone" }
 }
 
-private class Session(val connection: DesktopConnection, val generation: String, val nonce: String, var next: Int)
+private class Session(val connection: DesktopConnection, val generation: String, val nonce: String, var next: Int, val features: Set<String>)
 
 /**
  * The address to dial next time, given the one just dialled and the one the computer
@@ -246,6 +253,10 @@ class RemoteClient(
 
     @Volatile
     var lastInspectUnchanged: Boolean = false
+        private set
+
+    /** Stands for the last look at the computer. Two that waited for the same look find the same one here. */
+    var lastLook = Any()
         private set
 
     private suspend fun <T> withClientLock(
@@ -289,6 +300,11 @@ class RemoteClient(
     }
 
     val connected: Boolean get() = session?.connection?.isClosed() == false
+
+    /** What the computer said at the last Hello that it answers; null before the first one. */
+    @Volatile
+    var features: Set<String>? = null
+        private set
 
     /** Where the computer was at the last Hello. Save it: the next dial starts from here. */
     val address: PeerAddress? get() = desktop
@@ -502,15 +518,78 @@ class RemoteClient(
         }
     }
 
+    /**
+     * One question about workflows. It changes nothing, so it may be asked again at any time.
+     *
+     * @param view the view held of the same thing; the answer is then only "unchanged" when nothing moved.
+     */
+    suspend fun <T : Any> workflowRead(query: WorkflowQuery<T>, view: String? = null): Outcome<WorkflowRead<T>> =
+        withClientLock(Priority.Background, "workflow:${query.key}:${view.orEmpty()}") {
+            val result = sendLocked(true, WORKFLOWS_FEATURE) { RemoteOperation.Data(it.generation, it.nonce, it.next, query.toJson(view)) }
+            when (result) {
+                is Outcome.Failed -> result
+                is Outcome.Ok -> withContext(Dispatchers.Default) { readWorkflowAnswer(result.value, view, query.parse) }?.let(::ok)
+                    ?: fail(ErrorCode.InvalidRequest, "Your computer sent something this app can’t show. Update Sovra on your computer and on this phone.")
+            }
+        }
+
+    /**
+     * Send one press about workflows. It is sent once: what comes back says whether it was
+     * answered, whether nothing was done, or whether nobody can say. Only then may the person
+     * send the same press again. Like an agent request it names what it is about and not a
+     * place on screen, so a fresh connection may be made first.
+     */
+    suspend fun workflow(press: String, request: WorkflowRequest): PressResult = withClientLock(Priority.User) {
+        validateWorkflowRequest(request)?.let { return@withClientLock PressResult.NothingDone(ErrorCode.InvalidRequest, it) }
+        if (utf8Length(request.toJson().toString()) > MAX_REQUEST_BYTES - 1024) {
+            return@withClientLock PressResult.NothingDone(ErrorCode.InvalidRequest, "That is too long to send in one go.")
+        }
+        if (session?.let { it.next > MAX_SESSION_REQUESTS || it.connection.isClosed() } == true) disconnect()
+        if (session == null) {
+            // Until the computer says Hello nothing of the press has left the phone.
+            val hello = hello()
+            if (hello is Outcome.Failed) return@withClientLock PressResult.NothingDone(hello.code, hello.message)
+        }
+        when (val result = sendLocked(false, WORKFLOWS_FEATURE) { RemoteOperation.Workflow(it.generation, it.nonce, it.next, press, request) }) {
+            is Outcome.Failed -> pressFailed(result)
+            is Outcome.Ok -> parseWorkflowOutcome(result.value, press)?.let(PressResult::Answered)
+                ?: PressResult.NoAnswer("Your computer sent an answer this app can’t read.")
+        }
+    }
+
     /** Every page includes approvals, so the same read can recover clipped replies. */
-    suspend fun messages(chat: String, view: InspectResult? = null): Outcome<ChatUpdate> {
+    suspend fun messages(chat: String, view: InspectResult? = null, held: ChatUpdate? = null): Outcome<ChatUpdate> {
         if (!isValidId(chat)) return fail(ErrorCode.InvalidRequest, "Pick a chat from the list first.")
-        val query = chatUpdateQuery(chat, view)
+        val query = chatUpdateQuery(chat, view, held.takeIf { features?.contains(WORKFLOWS_FEATURE) == true })
         val key = "messages:${query.before}:${query.limit}:$chat"
         return when (val result = readRecord(query.toJson(), Priority.Background, key)) {
             is Outcome.Failed -> result
-            is Outcome.Ok -> parseChatUpdate(chat, result.value)?.let(::ok)
+            is Outcome.Ok -> parseChatUpdate(chat, result.value)?.keeping(held)?.let(::ok)
                 ?: fail(ErrorCode.InvalidRequest, "Your computer sent an unreadable chat.")
+        }
+    }
+
+    /** The newest messages of a chat while its window is closed: only for a plan that waits in it. */
+    suspend fun plansIn(chat: String): Outcome<ChatUpdate> {
+        if (!isValidId(chat)) return fail(ErrorCode.InvalidRequest, "Pick a chat from the list first.")
+        return when (val result = readRecord(DataQuery.Messages(chat, limit = PLAN_PAGE).toJson(), Priority.Background, "plans:$chat")) {
+            is Outcome.Failed -> result
+            is Outcome.Ok -> parseChatUpdate(chat, result.value)?.let(::ok) ?: fail(ErrorCode.InvalidRequest, "Your computer sent an unreadable chat.")
+        }
+    }
+
+    /** What the person said among the newest messages of a chat, oldest first. */
+    internal suspend fun newestSaid(chat: String, priority: Priority = Priority.User): Outcome<NewestSaid> {
+        if (!isValidId(chat)) return fail(ErrorCode.InvalidRequest, "Pick a chat from the list first.")
+        return when (val result = readRecord(DataQuery.Messages(chat, limit = PLAN_PAGE).toJson(), priority, "said:$chat")) {
+            is Outcome.Failed -> result
+            is Outcome.Ok -> {
+                val page = result.value as? JsonObject
+                val rows = page?.get("messages") as? JsonArray
+                    ?: return fail(ErrorCode.InvalidRequest, "Your computer sent an unreadable chat.")
+                val said = rows.filterIsInstance<JsonObject>().filter { it.textField("from") == "you" }.map { Said(it.textField("id").orEmpty(), it.textField("text").orEmpty()) }
+                ok(NewestSaid(said, fromTheStart = page["before"] == kotlinx.serialization.json.JsonNull))
+            }
         }
     }
 
@@ -740,7 +819,7 @@ class RemoteClient(
                     }
                     val returnedSession = obj.textField(sessionKey)
                     val notice = obj.textField("notice")?.takeIf(String::isNotBlank)
-                    return ok(SendResult(returnedSession, notice))
+                    return ok(SendResult(returnedSession, notice, obj.textField("told")?.takeIf(String::isNotBlank)))
                 }
             }
         }
@@ -836,6 +915,7 @@ class RemoteClient(
             response
         }
         is Outcome.Ok -> {
+            lastLook = Any()
             val kept = held?.takeIf { isUnchanged(response.value, it) }
             if (kept != null) {
                 lastInspectUnchanged = true
@@ -857,7 +937,11 @@ class RemoteClient(
         }
     }
 
-    private suspend fun sendLocked(read: Boolean, operation: (Session) -> RemoteOperation): Outcome<JsonElement> {
+    /**
+     * @param needs a feature the computer must have listed at Hello. Without it nothing is sent:
+     * an older computer cannot read the request and would end the connection.
+     */
+    private suspend fun sendLocked(read: Boolean, needs: String? = null, operation: (Session) -> RemoteOperation): Outcome<JsonElement> {
         for (attempt in 0 until 2) {
             if (session?.connection?.wasRevoked() == true) {
                 return fail(ErrorCode.NotPaired, "Your computer disconnected this phone.")
@@ -869,10 +953,11 @@ class RemoteClient(
                 if (hello is Outcome.Failed) return hello
             }
             val current = session!!
+            if (needs != null && needs !in current.features) return fail(ErrorCode.InvalidRequest, UPDATE_FOR_WORKFLOWS)
             val request = operation(current)
-            // Consumed before sending, exactly like the desktop's SessionGuard.
-            current.next += 1
-            val response = exchange(current.connection, request)
+            // Counted when it is handed over, as the desktop's SessionGuard counts what reaches it. A look
+            // that gives way to the person's press before that must not leave the press a number too high.
+            val response = exchange(current.connection, request) { current.next += 1 }
             if (response == null) {
                 if (current.connection.wasRevoked()) {
                     return fail(ErrorCode.NotPaired, "Your computer disconnected this phone.")
@@ -920,7 +1005,8 @@ class RemoteClient(
             return fail(ErrorCode.Unreachable, "Remote control is paused.")
         }
         if (response is RemoteResponse.Ready && response.version == PROTOCOL_VERSION) {
-            session = Session(connection, response.generation, response.session, 1)
+            session = Session(connection, response.generation, response.session, 1, response.features)
+            features = response.features
             desktop = followed(address, response.address)
             val reported = response.address
             val name = response.computerName.takeIf { reported == null || reported.device == address.device }
@@ -951,7 +1037,7 @@ class RemoteClient(
     }
 
     /** null means "no usable reply": transport failure, timeout or malformed message. */
-    private suspend fun exchange(connection: DesktopConnection, operation: RemoteOperation): RemoteResponse? {
+    private suspend fun exchange(connection: DesktopConnection, operation: RemoteOperation, onSend: () -> Unit = {}): RemoteResponse? {
         // Building and reading the messages happens off the screen's thread: a whole
         // screen or a 20 MB attachment would otherwise freeze typing and scrolling.
         val request = withContext(Dispatchers.Default) { encodeRequest(operation) }
@@ -961,10 +1047,11 @@ class RemoteClient(
             // the wait on each reply chunk and still caps the whole exchange at 180 s.
             val waitSeconds = when (operation) {
                 is RemoteOperation.Workspace -> 70u
-                is RemoteOperation.Agent, is RemoteOperation.Data -> 30u
+                is RemoteOperation.Agent, is RemoteOperation.Workflow, is RemoteOperation.Data -> 30u
                 is RemoteOperation.Control -> 20u
                 RemoteOperation.Hello, RemoteOperation.Disconnect, is RemoteOperation.Pair -> 8u
             }
+            onSend()
             val reply = connection.request(request, waitSeconds)
             withContext(Dispatchers.Default) { decodeResponse(reply) }
         } catch (error: CancellationException) {

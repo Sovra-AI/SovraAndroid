@@ -24,6 +24,8 @@ data class DesktopNotice(
     val count: Long,
     /** The coding agent this is about, if it is about one. */
     val agent: String?,
+    /** The open question of a workflow this is about, if it is about one. Pressing it reads the question. */
+    val question: String? = null,
 )
 
 data class DesktopInbox(
@@ -56,6 +58,7 @@ fun parseNotifications(value: JsonElement): DesktopInbox? {
                 read = row.flag("read") ?: return null,
                 count = row.numberField("count") ?: 1,
                 agent = detail?.takeIf { it.textField("type") == "open_agent" }?.textField("session_id")?.takeIf { it.isNotEmpty() },
+                question = row.textField("question")?.takeIf { row.textField("kind") == "workflow" && isOpaqueName(it) },
             )
         },
         unread = root.numberField("unread") ?: return null,

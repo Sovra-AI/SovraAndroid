@@ -25,6 +25,12 @@ private fun nonce() = (++nonceCounter).toString(16).padStart(64, '0')
 /** One input the desktop received: click/scroll target, typed text or key. */
 data class Input(val action: String, val target: String? = null, val text: String? = null, val key: String? = null, val lines: Int? = null)
 
+/** It was taken, and this is what the computer says of it. */
+fun told(words: String) = JsonObject(mapOf("told" to JsonPrimitive(words)))
+
+/** It was not sent, or nothing was started. */
+fun notice(words: String) = JsonObject(mapOf("notice" to JsonPrimitive(words)))
+
 class FakeDesktop {
     var enabled = true
     var paired = false
@@ -32,6 +38,14 @@ class FakeDesktop {
     /** What Hello reports as the computer's current address; null is an older computer. */
     var address: PeerAddress? = null
     var computerName: String? = null
+    /** What Hello says it answers; null leaves the field out, as an older computer does. */
+    var features: Set<String>? = null
+    /** Answers one press about workflows with its result. Unset is an older computer. */
+    var onWorkflow: ((JsonObject) -> JsonObject)? = null
+
+    /** Thrown by a scripted answer to refuse the request with an error code instead. */
+    class Refusal(val code: String, val words: String = code, val windowClosed: Boolean = false) : Exception(words)
+
     /** A computer that names each view and answers "unchanged"; false is an older one. */
     var namesViews = false
     /** Supports atomic `send_chat` / `send_code`; false mimics older desktops (`invalid_request`, no sequence consumed). */
@@ -58,6 +72,8 @@ class FakeDesktop {
     /** Change the window between inspect and the next mutation this many times. */
     var churn = 0
     var unreachable = false
+    /** How often a phone tried to reach it, whether or not it could. */
+    var tries = 0
     /** Sovra runs but its window is closed: looks at the window are refused, everything else answers. */
     var windowClosed = false
     /** A computer that says its window is closed; false is an older one, which only answers `disabled`. */
@@ -81,10 +97,12 @@ class FakeDesktop {
     /** The desktop closes idle connections; the phone must Hello again. */
     fun closeConnections() = connections.forEach { it.close() }
     var onRead: ((JsonObject) -> JsonObject?)? = null
+    /** Before the window is looked at, for something that changes there meanwhile. */
+    var onInspect: (() -> Unit)? = null
     var onDeliver: ((Input) -> Unit)? = null
-    /** Optional refusal notice returned from atomic `send_chat` / `send_code`. */
-    var onSendChat: ((JsonObject) -> String?)? = null
-    var onSendCode: ((JsonObject) -> String?)? = null
+    /** What atomic `send_chat` / `send_code` adds to its answer, such as [told] or [notice]. Null when the message simply went out. */
+    var onSendChat: ((JsonObject) -> JsonObject?)? = null
+    var onSendCode: ((JsonObject) -> JsonObject?)? = null
     /** Optional error code returned from atomic `send_chat` / `send_code` instead of delivering. */
     var atomicSendError: String? = null
     var confirmDelivery = true
@@ -97,6 +115,13 @@ class FakeDesktop {
         val element = UiElement(target, label, role, visible, false, null, null, null, Bounds(0.0, y, 100.0, 20.0))
         elements += element
         return element
+    }
+
+    /** The Send button of Sovra's own message box. It can be pressed only while words are left in the box. */
+    fun messageBox(holdsWords: Boolean) {
+        elements.removeAll { it.composerAction == "send" }
+        val send = element("composer-send", "Send", "Button", 700.0)
+        replace(send, send.copy(disabled = !holdsWords, composerAction = "send"))
     }
 
     fun replace(old: UiElement, new: UiElement) {
@@ -122,6 +147,7 @@ class FakeDesktop {
     fun transport(): PhoneTransport = object : PhoneTransport {
         override fun deviceId() = "ab".repeat(32)
         override suspend fun connect(address: PeerAddress): DesktopConnection {
+            tries += 1
             if (unreachable || address.device != DESKTOP) throw TransportFailure(TransportFailureKind.Unreachable, "offline")
             return Connection().also { connections += it }
         }
@@ -169,6 +195,7 @@ class FakeDesktop {
             val op = operation["op"]!!.jsonPrimitive.content
             val action = (operation["request"] as? JsonObject)?.get("action")?.jsonPrimitive?.content
                 ?: (operation["query"] as? JsonObject)?.get("kind")?.jsonPrimitive?.content
+                ?: (operation["request"] as? JsonObject)?.takeIf { op == "workflow" }?.get("act")?.jsonPrimitive?.content
             requests += if (action != null) "$op:$action" else op
             if (action != null) sequences += operation["sequence"]!!.jsonPrimitive.int
             if (operation["op"]!!.jsonPrimitive.content == "disconnect" && paired) {
@@ -177,7 +204,12 @@ class FakeDesktop {
                 closed = true
                 throw TransportFailure(TransportFailureKind.Closed, "revoked")
             }
-            val reply = handle(request)
+            val reply = try {
+                handle(request)
+            } catch (refusal: Refusal) {
+                val closed = refusal.windowClosed || refusal.code == "disabled" && windowClosed
+                JsonObject(error(refusal.code, refusal.words) + if (closed) mapOf("detail" to buildJsonObject { put("window_closed", true) }) else emptyMap())
+            }
             val waitMs = replyWaitSeconds.toLong() * 1000L
             val latency = replyDelayMs(op)
             kotlinx.coroutines.delay(minOf(latency, waitMs))
@@ -215,6 +247,7 @@ class FakeDesktop {
                     put("max_request_bytes", 32768); put("max_response_bytes", 8388608)
                     address?.let { put("address", it.toJson()) }
                     computerName?.let { put("computer_name", it) }
+                    features?.let { put("features", JsonArray(it.map(::JsonPrimitive))) }
                 }
             }
             // A server predating `data` cannot decode it and never consumes a sequence.
@@ -240,6 +273,10 @@ class FakeDesktop {
                 answer(op["request"]!!.jsonObject)?.let { return error(agentRefusal, it) }
                 return buildJsonObject { put("status", "result"); put("value", buildJsonObject { put("accepted", true) }) }
             }
+            if (op["op"]!!.jsonPrimitive.content == "workflow") {
+                val answer = onWorkflow ?: return error("invalid_request")
+                return buildJsonObject { put("status", "result"); put("value", answer(op)) }
+            }
             // Everything from here on needs the window. The request was counted.
             if (refuseScreenOnce) {
                 refuseScreenOnce = false
@@ -254,6 +291,7 @@ class FakeDesktop {
             val action = op["request"]!!.jsonObject
             return when (action["action"]!!.jsonPrimitive.content) {
                 "inspect" -> buildJsonObject {
+                    onInspect?.invoke()
                     put("status", "result")
                     val held = (op["revision"] as? JsonPrimitive)?.takeIf { it.isString }?.content
                     if (namesViews && held == "v$revision") {
@@ -310,7 +348,7 @@ class FakeDesktop {
                     val input = Input(kind, targetId, text)
                     delivered += input
                     onDeliver?.invoke(input)
-                    val notice = if (kind == "send_chat") onSendChat?.invoke(action) else onSendCode?.invoke(action)
+                    val said = if (kind == "send_chat") onSendChat?.invoke(action) else onSendCode?.invoke(action)
                     revision += 1
                     buildJsonObject {
                         put("status", "result")
@@ -318,7 +356,7 @@ class FakeDesktop {
                             if (confirmDelivery) put("delivered", true)
                             if (kind == "send_chat") chatSession?.let { put("chat_session", it) }
                             else codeSession?.let { put("code_session", it) }
-                            notice?.let { put("notice", it) }
+                            said?.forEach { (field, value) -> put(field, value) }
                         })
                     }
                 }
