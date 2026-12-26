@@ -8,6 +8,7 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ## [Unreleased]
 
+- A message or another press is no longer refused as “stale” because it ended the phone’s own look at the computer a moment before that look was sent.
 - Android PRs check the pinned transport, JDK, NDK and emulator architecture before queueing, then package only that architecture. The PR runner also supports Git for Windows.
 
 - The shared create-pr instructions catch desktop merge conflicts before the owner starts expensive checks.

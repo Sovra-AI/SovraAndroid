@@ -870,9 +870,9 @@ class RemoteClient(
             }
             val current = session!!
             val request = operation(current)
-            // Consumed before sending, exactly like the desktop's SessionGuard.
-            current.next += 1
-            val response = exchange(current.connection, request)
+            // Counted when it is handed over, as the desktop's SessionGuard counts what reaches it. A look
+            // that gives way to the person's press before that must not leave the press a number too high.
+            val response = exchange(current.connection, request) { current.next += 1 }
             if (response == null) {
                 if (current.connection.wasRevoked()) {
                     return fail(ErrorCode.NotPaired, "Your computer disconnected this phone.")
@@ -951,7 +951,7 @@ class RemoteClient(
     }
 
     /** null means "no usable reply": transport failure, timeout or malformed message. */
-    private suspend fun exchange(connection: DesktopConnection, operation: RemoteOperation): RemoteResponse? {
+    private suspend fun exchange(connection: DesktopConnection, operation: RemoteOperation, onSend: () -> Unit = {}): RemoteResponse? {
         // Building and reading the messages happens off the screen's thread: a whole
         // screen or a 20 MB attachment would otherwise freeze typing and scrolling.
         val request = withContext(Dispatchers.Default) { encodeRequest(operation) }
@@ -965,6 +965,7 @@ class RemoteClient(
                 is RemoteOperation.Control -> 20u
                 RemoteOperation.Hello, RemoteOperation.Disconnect, is RemoteOperation.Pair -> 8u
             }
+            onSend()
             val reply = connection.request(request, waitSeconds)
             withContext(Dispatchers.Default) { decodeResponse(reply) }
         } catch (error: CancellationException) {
