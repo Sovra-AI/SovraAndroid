@@ -33,8 +33,12 @@ class LibraryTest {
         assertEquals(Json.parseToJsonElement("""{"kind":"library_item","item_kind":"note","id":"a","updated_at_ms":12,"project":"p","offset":777}"""),
             work.copy(kind = LibraryKind.Note).reader(777))
         assertFalse(checkNotNull(work.reader(0)).containsKey("project"))
+        assertEquals("p", checkNotNull(work.reader(0, scope = "p")).textField("project"))
         assertNull(libraryText(Json.parseToJsonElement("""{"text":"hello","next_offset":7}"""), 7))
         assertEquals(LibraryText("hello", 9), libraryText(Json.parseToJsonElement("""{"text":"hello","next_offset":9}"""), 4))
+        assertEquals(LibraryText("", 9), libraryText(Json.parseToJsonElement("""{"text":"","next_offset":9}"""), 0))
+        assertEquals(LibraryText("ok", null), libraryText(Json.parseToJsonElement("""{"text":"ok"}"""), 0))
+        assertEquals("Some recordings unavailable.", libraryPage(Json.parseToJsonElement(response.replace("\"next_offset\":null", "\"next_offset\":null,\"notice\":\"Some recordings unavailable.\"")), query)?.notice)
     }
 
     @Test fun staleLinkAndLostAcknowledgementNeverReplay() = runTest {

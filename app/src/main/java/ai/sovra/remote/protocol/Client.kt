@@ -439,8 +439,8 @@ class RemoteClient(
         }
     }
 
-    internal suspend fun libraryItem(item: LibraryItem, offset: Long): Outcome<LibraryText> {
-        val query = item.reader(offset) ?: return fail(ErrorCode.InvalidRequest, "Open this item on your computer.")
+    internal suspend fun libraryItem(item: LibraryItem, offset: Long, scope: String? = null): Outcome<LibraryText> {
+        val query = item.reader(offset, scope) ?: return fail(ErrorCode.InvalidRequest, "Open this item on your computer.")
         return when (val result = readRecord(query)) {
             is Outcome.Ok -> libraryText(result.value, offset)?.let(::ok) ?: unreadableLibrary()
             is Outcome.Failed -> result
@@ -483,20 +483,33 @@ class RemoteClient(
     }
 
     internal suspend fun openProjectChat(project: String, chat: String?): Outcome<String> = withClientLock(Priority.User) {
-        val view = when (val read = inspectLocked()) {
-            is Outcome.Failed -> return@withClientLock read
-            is Outcome.Ok -> read.value
-        }
-        when (val result = controlLocked(UiRequest.OpenProjectChat(project, chat), view.revision)) {
-            is Outcome.Failed -> result
-            is Outcome.Ok -> {
-                heldInSession = false
-                val row = result.value as? JsonObject
-                val id = row?.textField("chat_session")?.takeIf(::isValidId)
-                if (id != null && (chat == null || id == chat) && row.textField("project") == project) ok(id)
-                else fail(ErrorCode.OutcomeUnknown, "Check your project chats before opening another one.")
+        var lastError: Outcome.Failed? = null
+        repeat(MAX_STALE_RETRIES) {
+            val view = when (val read = inspectLocked()) {
+                is Outcome.Failed -> return@withClientLock read
+                is Outcome.Ok -> read.value
+            }
+            when (val result = controlLocked(UiRequest.OpenProjectChat(project, chat), view.revision)) {
+                is Outcome.Failed -> {
+                    if (result.code == ErrorCode.StaleObservation) {
+                        lastError = result
+                        return@repeat
+                    }
+                    return@withClientLock result
+                }
+                is Outcome.Ok -> {
+                    heldInSession = false
+                    val row = result.value as? JsonObject
+                    val id = row?.textField("chat_session")?.takeIf(::isValidId)
+                    return@withClientLock if (id != null && (chat == null || id == chat) && row.textField("project") == project) {
+                        ok(id)
+                    } else {
+                        fail(ErrorCode.OutcomeUnknown, "Check your project chats before opening another one.")
+                    }
+                }
             }
         }
+        lastError ?: fail(ErrorCode.StaleObservation, "The window kept changing. Try again.")
     }
 
     internal suspend fun meetingProjects(): Outcome<List<MeetingProject>> =

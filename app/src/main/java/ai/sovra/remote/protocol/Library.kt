@@ -33,11 +33,12 @@ internal data class LibraryItem(
 ) {
     val key get() = Triple(kind, id, origin)
 
-    fun reader(offset: Long): JsonObject? {
+    fun reader(offset: Long, scope: String? = null): JsonObject? {
         if (kind == LibraryKind.Recording || offset < 0) return null
         return buildJsonObject {
             put("kind", "library_item")
             if (kind != LibraryKind.Saved) put("project", projects.singleOrNull() ?: return null)
+            else scope?.let { put("project", it) }
             put("item_kind", kind.wire)
             put("id", id)
             put("updated_at_ms", updated)
@@ -58,7 +59,12 @@ internal data class LibraryItem(
     }
 }
 
-internal data class LibraryPage(val projects: List<LibraryProject>, val items: List<LibraryItem>, val next: Long?)
+internal data class LibraryPage(
+    val projects: List<LibraryProject>,
+    val items: List<LibraryItem>,
+    val next: Long?,
+    val notice: String? = null,
+)
 internal data class LibraryText(val text: String, val next: Long?)
 
 private fun JsonObject.id() = textField("id")?.takeIf(::isValidId)
@@ -95,14 +101,15 @@ internal fun libraryPage(value: JsonElement, request: LibraryQuery): LibraryPage
             row.numberField("updated_at_ms") ?: return null, memberships, origin, row.textField("detail") ?: return null)
     }
     if (items.distinctBy { it.key }.size != items.size) return null
-    val next = if (root["next_offset"] == JsonNull) null else root.next(request.offset) ?: return null
-    return LibraryPage(projects, items, next)
+    val next = if (root["next_offset"] == null || root["next_offset"] == JsonNull) null else root.next(request.offset) ?: return null
+    val notice = root.textField("notice")?.takeIf(String::isNotBlank)
+    return LibraryPage(projects, items, next, notice)
 }
 
 internal fun libraryText(value: JsonElement, offset: Long): LibraryText? {
     val root = value as? JsonObject ?: return null
     val text = root.textField("text")?.takeIf { utf8Length(it) <= 32 * 1024 } ?: return null
-    val next = if (root["next_offset"] == JsonNull) null else root.next(offset) ?: return null
+    val next = if (root["next_offset"] == null || root["next_offset"] == JsonNull) null else root.next(offset) ?: return null
     return LibraryText(text, next)
 }
 

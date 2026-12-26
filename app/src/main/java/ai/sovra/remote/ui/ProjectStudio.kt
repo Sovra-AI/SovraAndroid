@@ -32,7 +32,7 @@ internal fun ProjectStudio(
     var project by remember(route) { mutableStateOf(route.id) }
     var name by remember(route) { mutableStateOf(route.name) }
     var artifacts by remember(route) { mutableStateOf(route.artifacts) }
-    val scope = rememberCoroutineScope()
+    var opening by remember { mutableStateOf(false) }
     val listing = route.projects && project == null
     val history = route.projects && !listing && !artifacts
     val title = if (!route.projects) "Artifacts" else name ?: "Projects"
@@ -56,8 +56,17 @@ internal fun ProjectStudio(
         }
         val current = project
         if (history && current != null) {
-            ProjectHistory(store, current, disabled) { id ->
-                scope.launch { if (store.openProjectChat(current, id)) chat() }
+            ProjectHistory(store, current, disabled || opening) { id ->
+                if (!opening) {
+                    opening = true
+                    store.launch {
+                        try {
+                            if (store.openProjectChat(current, id)) chat()
+                        } finally {
+                            opening = false
+                        }
+                    }
+                }
             }
         } else key(current, listing) {
             LibraryBrowser(store, current, listing, disabled, computer) { selected ->
@@ -72,7 +81,7 @@ internal fun ProjectStudio(
 private fun ProjectHistory(store: RemoteStore, project: String, disabled: Boolean, open: (String?) -> Unit) {
     var records by remember(project) { mutableStateOf<Outcome<ChatList>?>(null) }
     var refresh by remember { mutableIntStateOf(0) }
-    var query by remember { mutableStateOf("") }
+    var query by remember(project) { mutableStateOf("") }
     LaunchedEffect(project, refresh) {
         records = null
         records = store.projectChats(project)
@@ -124,7 +133,7 @@ private fun LibraryBrowser(
     var detail by remember { mutableStateOf<SelectedWork?>(null) }
     var refresh by remember { mutableIntStateOf(0) }
     var confirmation by remember { mutableStateOf<String?>(null) }
-    val request = LibraryQuery(project ?: selectedProject?.id, filter, if (listing) "" else search.trim())
+    val request = LibraryQuery(project ?: selectedProject?.id, if (listing) LibraryKind.Saved else filter, if (listing) "" else search.trim())
     var offset by remember(request, refresh) { mutableLongStateOf(0L) }
     var locations by remember(request, refresh) { mutableStateOf(emptyList<SelectedWork>()) }
     var page by remember(request, refresh) { mutableStateOf<LibraryPage?>(null) }
@@ -138,6 +147,9 @@ private fun LibraryBrowser(
         when (val reply = store.library(next)) {
             is Outcome.Ok -> {
                 page = reply.value
+                selectedProject = selectedProject?.let { current ->
+                    reply.value.projects.firstOrNull { it.id == current.id } ?: current
+                }
                 locations = (locations + reply.value.items.map { SelectedWork(it, next) }).distinctBy { it.item.key }
             }
             is Outcome.Failed -> problem = reply.message
@@ -184,6 +196,7 @@ private fun LibraryBrowser(
             }
         }
         confirmation?.let { item { NoticeBanner(Tone.Info, it) { confirmation = null } } }
+        page?.notice?.let { item { NoticeBanner(Tone.Warning, it) } }
         if (listing) {
             val choices = projects.filter { it.name.contains(search.trim(), true) }
             items(choices, key = { it.id }) { row ->
@@ -193,7 +206,7 @@ private fun LibraryBrowser(
                 SText(if (projects.isEmpty()) "Create a project on your computer, then refresh here." else "No matching projects.")
             }
         } else {
-            items(locations) { work ->
+            items(locations, key = { it.item.key }) { work ->
                 val row = work.item
                 val hint = if (row.kind == LibraryKind.Recording) "Recording · Play on computer" else row.detail
                 val subtitle = (listOf(hint) + row.projects.mapNotNull { names[it] }).joinToString(" · ")
@@ -235,7 +248,6 @@ private fun WorkReader(
     close: () -> Unit, changed: (String) -> Unit,
 ) {
     val work = selected.item
-    val scope = rememberCoroutineScope()
     var offsets by remember { mutableStateOf(listOf(0L)) }
     val offset = offsets.last()
     var retry by remember { mutableIntStateOf(0) }
@@ -243,9 +255,10 @@ private fun WorkReader(
     var managing by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf<LibraryProject?>(null) }
     var changing by remember { mutableStateOf(false) }
+    var linkError by remember { mutableStateOf<String?>(null) }
     val recording = work.kind == LibraryKind.Recording
     LaunchedEffect(offset, retry) {
-        if (!recording) content = store.libraryItem(work, offset)
+        if (!recording) content = store.libraryItem(work, offset, selected.page.project)
     }
     BackHandler { if (!changing) close() }
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -264,6 +277,10 @@ private fun WorkReader(
             if (work.kind == LibraryKind.Saved && projects.isNotEmpty()) {
                 SButton(if (changing) "Updating…" else if (work.projects.isEmpty()) "Add to project" else "Manage projects",
                     { managing = true }, enabled = !disabled && !changing)
+            }
+            linkError?.let { message ->
+                NoticeBanner(Tone.Warning, message) { linkError = null }
+                SButton("Refresh library", { changed("Refreshed library.") }, enabled = !disabled && !changing)
             }
             when (val result = content) {
                 null -> SText("Opening…", tone = TextTone.Secondary)
@@ -307,14 +324,15 @@ private fun WorkReader(
             confirmButton = {
                 SButton(if (add) "Add to project" else "Remove link", {
                     confirm = null
+                    linkError = null
                     changing = true
-                    scope.launch {
+                    store.launch {
                         val result = store.linkWork(selected.page, work, project, add)
                         changing = false
-                        changed(when (result) {
-                            is Outcome.Ok -> if (add) "Added to ${project.name}." else "Removed from ${project.name}."
-                            is Outcome.Failed -> "Check the refreshed library before changing the link again."
-                        })
+                        when (result) {
+                            is Outcome.Ok -> changed(if (add) "Added to ${project.name}." else "Removed from ${project.name}.")
+                            is Outcome.Failed -> linkError = result.message
+                        }
                     }
                 }, variant = ButtonVariant.Primary, enabled = !disabled && !changing)
             },

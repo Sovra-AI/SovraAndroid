@@ -719,21 +719,40 @@ class RemoteStore internal constructor(
     }.await()
 
     private fun offlineLibrary() = fail(ErrorCode.Unreachable, "Reconnect to your computer and try again.")
-    internal suspend fun library(query: LibraryQuery) = client?.library(query) ?: offlineLibrary()
-    internal suspend fun libraryItem(item: LibraryItem, offset: Long) = client?.libraryItem(item, offset) ?: offlineLibrary()
-    internal suspend fun projectChats(project: String) = client?.projectChats(project) ?: offlineLibrary()
+    internal suspend fun library(query: LibraryQuery) =
+        runCatching { ensureClient() }.getOrNull()?.library(query) ?: offlineLibrary()
+    internal suspend fun libraryItem(item: LibraryItem, offset: Long, scope: String? = null) =
+        runCatching { ensureClient() }.getOrNull()?.libraryItem(item, offset, scope) ?: offlineLibrary()
+    internal suspend fun projectChats(project: String) =
+        runCatching { ensureClient() }.getOrNull()?.projectChats(project) ?: offlineLibrary()
 
     internal suspend fun linkWork(query: LibraryQuery, item: LibraryItem, project: LibraryProject, linked: Boolean) =
         run { it.linkWork(query, item, project, linked) } ?: offlineLibrary()
 
     internal suspend fun openProjectChat(project: String, chat: String?): Boolean {
-        val result = run { it.openProjectChat(project, chat) } as? Outcome.Ok ?: return false
-        // run() starts a refresh. Don't switch tabs until the computer shows that exact chat.
-        val opened = kotlinx.coroutines.withTimeoutOrNull(8_000) {
+        val result = run { remote ->
+            val opened = remote.openProjectChat(project, chat)
+            if (opened is Outcome.Ok) {
+                for (attempt in 0 until 4) {
+                    val snap = (remote.inspect() as? Outcome.Ok)?.value
+                    if (snap != null) {
+                        _state.update { it.copy(snapshot = snap) }
+                        if (snap.chatSession == opened.value && snap.chatProject == project) {
+                            return@run opened
+                        }
+                    }
+                    if (attempt < 3) kotlinx.coroutines.delay(250)
+                }
+            }
+            opened
+        } as? Outcome.Ok ?: return false
+        val confirmed = _state.value.snapshot?.let {
+            it.chatSession == result.value && it.chatProject == project
+        } == true || kotlinx.coroutines.withTimeoutOrNull(4_000) {
             state.first { it.snapshot?.chatSession == result.value && it.snapshot.chatProject == project }
-        }
-        if (opened == null) setNotice(Notice(Tone.Warning, "Couldn’t confirm which chat opened. Check the project on your computer."))
-        return opened != null
+        } != null
+        if (!confirmed) setNotice(Notice(Tone.Warning, "Couldn’t confirm which chat opened. Check the project on your computer."))
+        return confirmed
     }
 
     internal suspend fun projectNames() = (client?.meetingProjects() as? Outcome.Ok)?.value.orEmpty()
