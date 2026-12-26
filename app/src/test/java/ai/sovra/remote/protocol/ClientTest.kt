@@ -372,7 +372,7 @@ class ClientTest {
     fun whatTheComputerSaysAboutATaskIsToldForWhatItIs() = runTest {
         val moved = "Started a new chat for this, because a workflow is planned in a chat without files."
         val sent = takesTasks("chat-2", keepsAfter = null, notice = moved).apply { says("/workflows File each invoice"); messageBox(holdsWords = false) }
-        assertEquals("it was sent", Outcome.Ok<String?>(moved) to false, describe(sent))
+        assertEquals("it was sent", Outcome.Ok(SaidOfMessage(moved)) to false, describe(sent))
         assertEquals("what the computer says needs no look for it in the chat", 0, sent.requests.count { it == "data:messages" })
         val choose = WorkflowFixtures.notice(WorkflowFixtures.NOT_SENT)
         val (kept, unsure) = describe(takesTasks("chat-1", keepsAfter = null, notice = choose).apply { messageBox(holdsWords = true) })
@@ -402,12 +402,32 @@ class ClientTest {
     fun aMessageThatWaitsIsNotThePersonsToSendAgain() = runTest {
         for (example in listOf(WorkflowFixtures.WAITS_FOR_THE_REPLY, WorkflowFixtures.WAITS_FOR_AN_AI)) {
             val desktop = answers(example, holdsWords = false)
-            assertEquals(example, Outcome.Ok<String?>(WorkflowFixtures.notice(example)) to false, sendChatMessage(desktop.client(), "Water the plants"))
+            assertEquals(example, Outcome.Ok(SaidOfMessage(WorkflowFixtures.notice(example))) to false, sendChatMessage(desktop.client(), "Water the plants"))
             assertEquals(1, desktop.delivered.size)
             val task = answers(example, holdsWords = false)
-            assertEquals(example, Outcome.Ok<String?>(WorkflowFixtures.notice(example)) to false, describe(task))
+            assertEquals(example, Outcome.Ok(SaidOfMessage(WorkflowFixtures.notice(example))) to false, describe(task))
             assertEquals("the computer says it, so nothing is looked for in the chat", 0, task.requests.count { it == "data:messages" })
         }
+    }
+
+    /** It is named when it is still to come into the chat, so that the app sees when it no longer waits. */
+    @Test
+    fun aMessageThatIsStillToComeIntoTheChatIsNamed() = runTest {
+        suspend fun waits(text: String, answering: Boolean, inTheChat: String?): WaitingMessage? {
+            val desktop = answers(WorkflowFixtures.WAITS_FOR_THE_REPLY, holdsWords = false)
+            if (answering) desktop.element("stop", "Stop generating", "Button", 700.0)
+            desktop.onRead = { query ->
+                val said = inTheChat?.let { JsonObject(mapOf("id" to JsonPrimitive("m1"), "from" to JsonPrimitive("you"), "text" to JsonPrimitive(it))) }
+                if (query.textField("kind") != "messages") null
+                else JsonObject(mapOf("chat" to query["chat"]!!, "messages" to kotlinx.serialization.json.JsonArray(listOfNotNull(said))))
+            }
+            return ((sendChatMessage(desktop.client(), text).first as Outcome.Ok).value as SaidOfMessage).waits
+        }
+        val chat = WorkflowFixtures.sent(WorkflowFixtures.WAITS_FOR_THE_REPLY).textField("chat_session")!!
+        assertEquals(WaitingMessage(chat, "Water the plants"), waits("Water the plants", answering = true, inTheChat = "What is on the list today?"))
+        assertEquals("a command can stand there without its name", WaitingMessage(chat, "three plants"), waits("/table three plants", answering = true, inTheChat = null))
+        assertNull("it is there already", waits("Water the plants", answering = true, inTheChat = "Water the plants"))
+        assertNull("one that waits for an AI stands in the chat, now or in a moment", waits("Water the plants", answering = false, inTheChat = null))
     }
 
     @Test
@@ -452,7 +472,7 @@ class ClientTest {
     @Test
     fun aTaskThatWaitsBehindAnAnswerIsNotCalledUnsent() = runTest {
         val busy = takesTasks("chat-1", keepsAfter = null).apply { element("stop", "Stop generating", "Button", 700.0) }
-        assertEquals(Outcome.Ok<String?>(TASK_WAITS) to false, describe(busy))
+        assertEquals(Outcome.Ok(SaidOfMessage(TASK_WAITS, WaitingMessage("chat-1", "File each invoice"))) to false, describe(busy))
         assertEquals(1, busy.delivered.size)
         // Another chat is open there by now, so its Stop says nothing about this one.
         val elsewhere = takesTasks("chat-1", keepsAfter = null)

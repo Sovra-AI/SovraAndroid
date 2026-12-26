@@ -262,12 +262,12 @@ internal fun isProjectChatRequest(text: String): Boolean {
  * @param inChat the only chat it is meant for: the computer refuses it while another one is open.
  * @return what the computer says became of a message that it took, or null when it was simply sent.
  */
-suspend fun sendChatMessage(client: RemoteClient, text: String, attachmentChat: String? = null, inChat: String? = null): Pair<Outcome<String?>, Boolean> {
+suspend fun sendChatMessage(client: RemoteClient, text: String, attachmentChat: String? = null, inChat: String? = null): Pair<Outcome<SaidOfMessage?>, Boolean> {
     val message = text.replace("\u0000", "")
     if (message.isBlank()) return fail(ErrorCode.InvalidRequest, "Write a message first.") to false
     if (client.supportsAtomicSend != false) {
         when (val atomic = client.sendChat(message, attachmentChat ?: inChat, expectAttachments = attachmentChat != null)) {
-            is Outcome.Ok -> return client.whatBecameOf(atomic.value) ?: (ok(null) to false)
+            is Outcome.Ok -> return client.whatBecameOf(atomic.value, message) ?: (ok(null) to false)
             is Outcome.Failed -> {
                 if (atomic.code != ErrorCode.InvalidRequest || client.supportsAtomicSend != false) {
                     return atomic to (atomic.code == ErrorCode.OutcomeUnknown)
@@ -287,28 +287,45 @@ private const val LOOK_MS = 400L
  * words are shown as they are and nothing is worked out from them. Whether the message is still
  * the person's to send shows in the message box there: what was not carried out was left in it.
  */
-private suspend fun RemoteClient.whatBecameOf(sent: SendResult): Pair<Outcome<String?>, Boolean>? {
+private suspend fun RemoteClient.whatBecameOf(sent: SendResult, message: String): Pair<Outcome<SaidOfMessage?>, Boolean>? {
     val notice = explainNotice(sent.notice ?: return null)
-    return if (isLeftInTheBox(sent.session)) fail(ErrorCode.InvalidRequest, notice) to true else ok(notice) to false
+    val chat = sent.session
+    val view = chat?.let { takenIn(it) } ?: return fail(ErrorCode.InvalidRequest, notice) to true
+    val said = message.withoutCommand()
+    // One that waits for an AI is in the chat already, and nothing is being answered there.
+    val comesLater = isAnswering(view) && (saidIn(chat, said) as? Outcome.Ok)?.value == false
+    return ok(SaidOfMessage(notice, WaitingMessage(chat, said).takeIf { comesLater })) to false
 }
 
-/** Also when nobody can say: the words then stay on this phone as well, and nothing is lost. */
-private suspend fun RemoteClient.isLeftInTheBox(chat: String?): Boolean {
+/** A command can stand in the chat without its name. */
+private fun String.withoutCommand() = trim().let { if (it.startsWith("/")) it.dropWhile { char -> !char.isWhitespace() }.trim().ifEmpty { it } else it }
+
+private fun isAnswering(view: InspectResult) = findStop(view) != null || transcript(view).working != null
+
+/**
+ * The chat once the message box there let go of the message. Null when it was left in the box, and
+ * when nobody can say: the words then stay on this phone as well, and nothing is lost.
+ */
+private suspend fun RemoteClient.takenIn(chat: String): InspectResult? {
     for (look in 1..BOX_LOOKS) {
         // The box is emptied a moment after the answer.
         if (look > 1) delay(LOOK_MS)
-        val view = (inspect() as? Outcome.Ok)?.value?.takeIf { chat != null && it.chatSession == chat } ?: return true
-        val send = view.elements.firstOrNull { it.visible && it.composerAction == "send" } ?: return true
+        val view = (inspect() as? Outcome.Ok)?.value?.takeIf { it.chatSession == chat } ?: return null
+        val send = view.elements.firstOrNull { it.visible && it.composerAction == "send" } ?: return null
         // A new chat that nothing was said in says nothing about the message: it can be in the box of the other.
-        val said = transcript(view)
-        if (send.disabled == true) return said.messages.isEmpty() && said.working == null && findStop(view) == null
+        if (send.disabled == true) return view.takeIf { isAnswering(it) || transcript(it).messages.isNotEmpty() }
     }
-    return true
+    return null
 }
 
 /** What a computer that says nothing about it did with a task, in the words that it has for it now. */
 const val TASK_NOT_SENT = "Nothing was sent, because Sovra has no AI to answer it yet. Choose one in Sovra on your computer. Your words are kept in the message box there, ready to send."
 const val TASK_WAITS = "Your message is waiting, because Sovra is still answering in this chat. It is sent by itself after that. There is nothing you have to do."
+
+/** @property waits the message, when it is not in the chat yet and is sent by itself later. */
+data class SaidOfMessage(val words: String, val waits: WaitingMessage? = null)
+
+data class WaitingMessage(val chat: String, val words: String)
 
 private enum class TaskIs { InTheChat, WaitingItsTurn, NotSent, Unknown }
 
@@ -319,13 +336,14 @@ private enum class TaskIs { InTheChat, WaitingItsTurn, NotSent, Unknown }
  *
  * @return what there is to tell the person although it was taken, or null.
  */
-suspend fun sendWorkflowTask(client: RemoteClient, text: String, task: String, attachmentChat: String? = null): Pair<Outcome<String?>, Boolean> {
+suspend fun sendWorkflowTask(client: RemoteClient, text: String, task: String, attachmentChat: String? = null): Pair<Outcome<SaidOfMessage?>, Boolean> {
     val sent = when (val answer = client.sendChat(text.replace("\u0000", ""), attachmentChat, expectAttachments = attachmentChat != null)) {
         is Outcome.Failed -> return answer to (answer.code == ErrorCode.OutcomeUnknown)
         is Outcome.Ok -> answer.value
     }
-    return client.whatBecameOf(sent) ?: when (sent.session?.let { client.whereIs(task, it) } ?: TaskIs.Unknown) {
-        TaskIs.WaitingItsTurn -> ok(TASK_WAITS) to false
+    val chat = sent.session
+    return client.whatBecameOf(sent, text) ?: when (chat?.let { client.whereIs(task, it) } ?: TaskIs.Unknown) {
+        TaskIs.WaitingItsTurn -> ok(SaidOfMessage(TASK_WAITS, chat?.let { WaitingMessage(it, task) })) to false
         TaskIs.NotSent -> fail(ErrorCode.InvalidRequest, TASK_NOT_SENT) to true
         // When nobody can say, the computer did take it, and the chat shows what became of it.
         TaskIs.InTheChat, TaskIs.Unknown -> ok(null) to false
@@ -346,14 +364,14 @@ private suspend fun RemoteClient.whereIs(words: String, chat: String): TaskIs {
     if (!read) return TaskIs.Unknown
     // Not in the chat is not yet "not sent": telling the person to send it again would ask for it twice.
     val view = (inspect() as? Outcome.Ok)?.value?.takeIf { it.chatSession == chat } ?: return TaskIs.Unknown
-    return if (findStop(view) != null || transcript(view).working != null) TaskIs.WaitingItsTurn else TaskIs.NotSent
+    return if (isAnswering(view)) TaskIs.WaitingItsTurn else TaskIs.NotSent
 }
 
 private suspend fun sendChatMessageLegacy(
     client: RemoteClient,
     message: String,
     attachmentChat: String?,
-): Pair<Outcome<String?>, Boolean> {
+): Pair<Outcome<SaidOfMessage?>, Boolean> {
     val page = if (attachmentChat == null) openChatPage(client) else client.inspect()
     if (page is Outcome.Failed) return page to false
     val composer = findComposer((page as Outcome.Ok).value)

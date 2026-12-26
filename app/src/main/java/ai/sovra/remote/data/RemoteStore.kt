@@ -30,11 +30,13 @@ import ai.sovra.remote.protocol.decodeTicket
 import ai.sovra.remote.protocol.fail
 import ai.sovra.remote.protocol.findStop
 import ai.sovra.remote.protocol.loadSkills
+import ai.sovra.remote.protocol.Priority
 import ai.sovra.remote.protocol.sendChatMessage
 import ai.sovra.remote.protocol.sendWorkflowTask
 import ai.sovra.remote.protocol.workflowTask
 import ai.sovra.remote.protocol.sendCodeRequest
 import ai.sovra.remote.protocol.stopWork
+import ai.sovra.remote.protocol.WaitingMessage
 import kotlin.random.Random
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -493,6 +495,7 @@ class RemoteStore internal constructor(
                         detail = null, progress = null, route = route, chatUpdate = update, chatUpdateOf = session,
                     )
                 }
+                if (session != null && needMessages) endWaiting(remote, session)
                 scope.launch { agents.poll(remote) }
                 // What is built is still being filled in for as long as the helper writes in its chat.
                 workflows.fillingIn(if (generating) update.plans.values.flatMap { it.plans.items }.mapNotNull { it.workflow }.toSet() else emptySet())
@@ -825,6 +828,9 @@ class RemoteStore internal constructor(
     /** What was last said about a message. The next one that is sent ends it. */
     private var saidOfMessage: Notice? = null
 
+    /** The message it was said of, while that waits on the computer. */
+    private var waitingMessage: WaitingMessage? = null
+
     suspend fun send(text: String, attachmentChat: String? = null, projectDraftKey: String? = null, inChat: String? = null): Boolean =
         scope.async { sendHere(text, attachmentChat, projectDraftKey, inChat) }.await()
 
@@ -841,6 +847,7 @@ class RemoteStore internal constructor(
         }
         if (result is Outcome.Failed && phaseFor(result.code) == Phase.Connected) {
             saidOfMessage = Notice(if (partial) Tone.Warning else Tone.Danger, result.message)
+            waitingMessage = null
             setNotice(saidOfMessage)
         } else if (result is Outcome.Ok) {
             burstUntilMs = System.currentTimeMillis() + BURST_DURATION_MS
@@ -850,11 +857,23 @@ class RemoteStore internal constructor(
             val before = saidOfMessage
             // It was taken, and what became of it is not what the person expects. One that waits for
             // the answer being written is not in the chat yet, so these words do not fade.
-            saidOfMessage = result.value?.let { Notice(Tone.Info, it, stays = true) }
+            saidOfMessage = result.value?.let { Notice(Tone.Info, it.words, stays = true) }
+            waitingMessage = result.value?.waits
             if (saidOfMessage != null || (before != null && _state.value.notice == before)) setNotice(saidOfMessage)
         }
         refreshAfterAction()
         return result is Outcome.Ok
+    }
+
+    /** Once the message that waited is in the chat, "it is waiting" is no longer true. */
+    private suspend fun endWaiting(remote: RemoteClient, chat: String) {
+        val message = waitingMessage?.takeIf { it.chat == chat } ?: return
+        val said = saidOfMessage
+        if (_state.value.notice == said && (remote.saidIn(chat, message.words, Priority.Background) as? Outcome.Ok)?.value != true) return
+        // Another message can have been sent meanwhile: what was said of that one is not over.
+        if (waitingMessage != message) return
+        waitingMessage = null
+        _state.update { if (it.notice == said) it.copy(notice = null) else it }
     }
 
     suspend fun stop(): Boolean = run { stopWork(it) } is Outcome.Ok

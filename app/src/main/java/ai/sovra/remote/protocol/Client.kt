@@ -569,10 +569,10 @@ class RemoteClient(
     }
 
     /** Whether the person's [words] are among the newest messages of a chat. */
-    suspend fun saidIn(chat: String, words: String): Outcome<Boolean> {
+    internal suspend fun saidIn(chat: String, words: String, priority: Priority = Priority.User): Outcome<Boolean> {
         if (!isValidId(chat)) return fail(ErrorCode.InvalidRequest, "Pick a chat from the list first.")
         fun flat(text: String) = text.split(Regex("\\s+")).filter(String::isNotEmpty).joinToString(" ")
-        return when (val result = readRecord(DataQuery.Messages(chat, limit = PLAN_PAGE).toJson(), Priority.User, "said:$chat")) {
+        return when (val result = readRecord(DataQuery.Messages(chat, limit = PLAN_PAGE).toJson(), priority, "said:$chat")) {
             is Outcome.Failed -> result
             is Outcome.Ok -> {
                 val rows = (result.value as? JsonObject)?.get("messages") as? JsonArray

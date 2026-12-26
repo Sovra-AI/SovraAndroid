@@ -181,13 +181,14 @@ a workflow can stand and a try can end, and writes every request exactly as they
 again only by the person. `WorkflowStoreTest` checks the same through the store, with the
 window closed, after a reconnect and after switching computers. `ClientTest` checks what
 becomes of a message, with the window's own answers in `fixtures/chat/`: one that waits is not
-offered to be sent again, one that was not carried out keeps its words, and a task that an older
-computer says nothing about is looked for in the chat. `WorkflowWordsTest` checks what the pages
-say and when a question counts as read. On a phone, `WorkflowsScreenTest` goes through the pages
-themselves: reading before a yes, a no that never waits, a stop that asks nothing, how each try
-ends, a set time and the starts that did not happen, a step whose end nobody knows, the largest
-text, a tablet, what a screen reader hears and what is left after Android puts the app away. To take pictures or walk
-through them with Development MCP, see [Native development](development.md).
+offered to be sent again nor said to wait once it is in the chat, one that was not carried out
+keeps its words, and a task that an older computer says nothing about is looked for in the
+chat. `WorkflowWordsTest` checks what the pages say and when a question counts as read. On a
+phone, `WorkflowsScreenTest` goes through the pages themselves: reading before a yes, a no that
+never waits, a stop that asks nothing, how each try ends, a set time and the starts that did
+not happen, a step whose end nobody knows, the largest text, a tablet, what a screen reader
+hears and what is left after Android puts the app away. To take pictures or walk through them
+with Development MCP, see [Native development](development.md).
 
 ## More directory and desktop pages
 

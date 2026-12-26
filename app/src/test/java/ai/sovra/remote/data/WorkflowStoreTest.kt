@@ -227,16 +227,65 @@ class WorkflowStoreTest {
         }
     }
 
-    /** One that waits can be missing in the chat, so what is said about it stays until the next one was sent. */
-    @Test
-    fun whatBecameOfAMessageIsSaidUntilTheNextOneWasSent() {
-        val waits = WorkflowFixtures.notice(WorkflowFixtures.WAITS_FOR_THE_REPLY)
+    /** A chat in which something was said, and a message box that lets go of what is sent. */
+    private fun chatWithAnEmptyBox() {
         desktop.chatSession = "chat-1"
         val log = desktop.element("log", "Conversation", "Log", 80.0)
         desktop.replace(log, log.copy(bounds = Bounds(200.0, 80.0, 800.0, 560.0)))
         val said = desktop.element("said", "What is on the list today?", "Comment", 100.0)
         desktop.replace(said, said.copy(bounds = Bounds(250.0, 100.0, 600.0, 50.0), chatMessageIndex = 0))
         desktop.messageBox(holdsWords = false)
+    }
+
+    /** What the person said in the chat, by its records. */
+    private fun recordsSay(words: () -> List<String>) {
+        alsoAnswers = { query ->
+            val said = words().mapIndexed { at, text -> JsonObject(mapOf("id" to JsonPrimitive("m$at"), "from" to JsonPrimitive("you"), "text" to JsonPrimitive(text))) }
+            if (query.textField("kind") != "messages") null
+            else JsonObject(mapOf("chat" to JsonPrimitive("chat-1"), "messages" to kotlinx.serialization.json.JsonArray(said), "approvals" to kotlinx.serialization.json.JsonArray(emptyList())))
+        }
+    }
+
+    /** "It is waiting" would be wrong from then on. */
+    @Test
+    fun aMessageThatNoLongerWaitsIsNotSaidToWait() {
+        val waits = Notice(Tone.Info, WorkflowFixtures.notice(WorkflowFixtures.WAITS_FOR_THE_REPLY), stays = true)
+        chatWithAnEmptyBox()
+        desktop.element("stop", "Stop generating", "Button", 700.0)
+        val said = java.util.concurrent.CopyOnWriteArrayList(listOf("What is on the list today?"))
+        recordsSay { said }
+        desktop.onSendChat = { waits.text }
+        with { store ->
+            assertTrue(store.send("Water the plants"))
+            repeat(3) { store.refresh() }
+            assertEquals("it still waits", waits, store.state.value.notice)
+            said += "Water the plants"
+            until { store.state.value.notice == null }
+            assertEquals(1, desktop.delivered.size)
+        }
+    }
+
+    /** It stands in the chat from the start, and still waits there. */
+    @Test
+    fun aMessageThatWaitsForAnAiIsSaidToWaitAlthoughItIsInTheChat() {
+        val waits = Notice(Tone.Info, WorkflowFixtures.notice(WorkflowFixtures.WAITS_FOR_AN_AI), stays = true)
+        chatWithAnEmptyBox()
+        val said = java.util.concurrent.CopyOnWriteArrayList(listOf("What is on the list today?"))
+        recordsSay { said }
+        desktop.onSendChat = { waits.text }
+        with { store ->
+            assertTrue(store.send("Water the plants"))
+            said += "Water the plants"
+            repeat(3) { store.refresh() }
+            assertEquals(waits, store.state.value.notice)
+        }
+    }
+
+    /** What is said about a message stays until the next one was sent. */
+    @Test
+    fun whatBecameOfAMessageIsSaidUntilTheNextOneWasSent() {
+        val waits = WorkflowFixtures.notice(WorkflowFixtures.WAITS_FOR_THE_REPLY)
+        chatWithAnEmptyBox()
         var answer: String? = waits
         desktop.onSendChat = { answer }
         with { store ->
