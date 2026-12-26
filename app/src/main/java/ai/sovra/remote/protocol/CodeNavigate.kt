@@ -248,8 +248,10 @@ suspend fun openCodeFolder(client: RemoteClient, path: String): Outcome<Unit> {
  * `send_code` action first, and falls back transparently to the multi-step typing flow
  * (held under User priority so background polls cannot interleave) on older computers.
  * `partial` on failure says some text may already be in the box on the computer.
+ *
+ * @return what the computer says of a request that it took, or null when there is nothing to say.
  */
-suspend fun sendCodeRequest(client: RemoteClient, text: String, session: String? = null): Pair<Outcome<Unit>, Boolean> {
+suspend fun sendCodeRequest(client: RemoteClient, text: String, session: String? = null): Pair<Outcome<String?>, Boolean> {
     val message = text.replace("\u0000", "")
     if (message.isBlank()) return fail(ErrorCode.InvalidRequest, "Write what you want first.") to false
     if (client.supportsAtomicSend != false) {
@@ -257,7 +259,7 @@ suspend fun sendCodeRequest(client: RemoteClient, text: String, session: String?
             is Outcome.Ok -> {
                 val notice = atomic.value.notice
                 return if (notice != null) fail(ErrorCode.InvalidRequest, explainNotice(notice)) to true
-                else ok(Unit) to false
+                else ok(atomic.value.told) to false
             }
             is Outcome.Failed -> {
                 if (atomic.code != ErrorCode.InvalidRequest || client.supportsAtomicSend != false) {
@@ -269,7 +271,7 @@ suspend fun sendCodeRequest(client: RemoteClient, text: String, session: String?
     return client.withUserPriority { sendCodeRequestLegacy(client, message) }
 }
 
-private suspend fun sendCodeRequestLegacy(client: RemoteClient, message: String): Pair<Outcome<Unit>, Boolean> {
+private suspend fun sendCodeRequestLegacy(client: RemoteClient, message: String): Pair<Outcome<String?>, Boolean> {
     val page = showCodeConversation(client)
     if (page is Outcome.Failed) return page to false
     val box = codeScreen((page as Outcome.Ok).value)?.composer?.box
@@ -289,7 +291,7 @@ private suspend fun sendCodeRequestLegacy(client: RemoteClient, message: String)
     if (sent is Outcome.Failed) {
         return fail(sent.code, "Your text is in the message box on your computer but may not be sent: ${sent.message}") to true
     }
-    return ok(Unit) to false
+    return ok(null) to false
 }
 
 /** Only offer names people can tell apart, even though the request uses the helper’s id. */

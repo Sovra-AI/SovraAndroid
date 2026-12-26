@@ -25,6 +25,12 @@ private fun nonce() = (++nonceCounter).toString(16).padStart(64, '0')
 /** One input the desktop received: click/scroll target, typed text or key. */
 data class Input(val action: String, val target: String? = null, val text: String? = null, val key: String? = null, val lines: Int? = null)
 
+/** It was taken, and this is what the computer says of it. */
+fun told(words: String) = JsonObject(mapOf("told" to JsonPrimitive(words)))
+
+/** It was not sent, or nothing was started. */
+fun notice(words: String) = JsonObject(mapOf("notice" to JsonPrimitive(words)))
+
 class FakeDesktop {
     var enabled = true
     var paired = false
@@ -94,9 +100,9 @@ class FakeDesktop {
     /** Before the window is looked at, for something that changes there meanwhile. */
     var onInspect: (() -> Unit)? = null
     var onDeliver: ((Input) -> Unit)? = null
-    /** What atomic `send_chat` / `send_code` says became of the message, or null when it was simply sent. */
-    var onSendChat: ((JsonObject) -> String?)? = null
-    var onSendCode: ((JsonObject) -> String?)? = null
+    /** What atomic `send_chat` / `send_code` adds to its answer, such as [told] or [notice]. Null when the message simply went out. */
+    var onSendChat: ((JsonObject) -> JsonObject?)? = null
+    var onSendCode: ((JsonObject) -> JsonObject?)? = null
     /** Optional error code returned from atomic `send_chat` / `send_code` instead of delivering. */
     var atomicSendError: String? = null
     var confirmDelivery = true
@@ -342,7 +348,7 @@ class FakeDesktop {
                     val input = Input(kind, targetId, text)
                     delivered += input
                     onDeliver?.invoke(input)
-                    val notice = if (kind == "send_chat") onSendChat?.invoke(action) else onSendCode?.invoke(action)
+                    val said = if (kind == "send_chat") onSendChat?.invoke(action) else onSendCode?.invoke(action)
                     revision += 1
                     buildJsonObject {
                         put("status", "result")
@@ -350,7 +356,7 @@ class FakeDesktop {
                             if (confirmDelivery) put("delivered", true)
                             if (kind == "send_chat") chatSession?.let { put("chat_session", it) }
                             else codeSession?.let { put("code_session", it) }
-                            notice?.let { put("notice", it) }
+                            said?.forEach { (field, value) -> put(field, value) }
                         })
                     }
                 }

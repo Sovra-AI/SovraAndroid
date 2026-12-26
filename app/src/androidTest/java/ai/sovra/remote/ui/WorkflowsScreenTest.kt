@@ -3,7 +3,6 @@ package ai.sovra.remote.ui
 import ai.sovra.remote.MainActivity
 import ai.sovra.remote.data.PressState
 import ai.sovra.remote.notify.NoticeLink
-import ai.sovra.remote.protocol.TASK_NOT_SENT
 import ai.sovra.remote.protocol.UPDATE_FOR_WORKFLOWS
 import ai.sovra.remote.protocol.WorkflowFixtures
 import ai.sovra.remote.protocol.WorkflowRun
@@ -43,7 +42,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isHeading
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -54,6 +53,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
@@ -94,6 +94,7 @@ internal fun AsWideAs(dp: Int, text: Float = 1f, content: @Composable () -> Unit
 /** Workflows through the app's real screen, with the desktop's own fixtures behind it. */
 @RunWith(AndroidJUnit4::class)
 class WorkflowsScreenTest {
+    /** The rule that queues what the app starts, as Android does. The older one ran it at once, even in the middle of a layout. */
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
     private lateinit var host: WorkflowsHost
     private val computer get() = host.computer
@@ -553,6 +554,7 @@ class WorkflowsScreenTest {
         appears(question.trouble!!)
         compose.onNodeWithText(question.trouble).performScrollTo().assertIsDisplayed()
         appears("A question for you")
+        assertTrue("in the computer's own words", shown("Sovra cannot tell whether a step happened"))
         assertFalse(compose.onAllNodes(hasText("did not work", substring = true)).fetchSemanticsNodes().isNotEmpty())
         assertFalse(shown("Yes") || shown("No"))
         for (label in listOf("Try again. If it did happen, it may happen twice", "It did happen: carry on", "Leave it")) button(label).assertExists()
@@ -572,6 +574,21 @@ class WorkflowsScreenTest {
             question, "Leave it", listOf("Try again. If it did happen, it may happen twice", "It did happen: carry on"),
             JsonObject(mapOf("kind" to JsonPrimitive("decision"), "choice" to JsonPrimitive("leave_it"))),
         )
+    }
+
+    /** From its run the app knows which step it was, and says so beside the computer's words. */
+    @Test
+    fun whichStepNobodyKnowsAboutStandsBesideTheWords() {
+        val question = WorkflowFixtures.question("workflow-question-nobody-knows-response")
+        computer.put("workflow_question", WorkflowFixtures.answer("workflow-question-nobody-knows-response"))
+        open("File my invoices")
+        reach("Watch").performClick()
+        appears("A run")
+        val step = WorkflowFixtures.run().steps.items.first { it.step == question.step }
+        reach("See the question").performClick()
+        appears(question.trouble!!)
+        assertTrue(shown("Sovra cannot tell whether a step happened"))
+        compose.onNodeWithText("Step ${step.number}").performScrollTo().assertIsDisplayed()
     }
 
     private fun scrollBy(pixels: Float) =
@@ -910,6 +927,62 @@ class WorkflowsScreenTest {
     }
 
     @Test
+    fun aLostAnswerToRunNowNamesThatButton() {
+        val row = WorkflowFixtures.list("workflows-set-time-response").workflows.items.first { it.nextStart != null }
+        computer.put("workflows", WorkflowFixtures.answer("workflows-set-time-response"))
+        computer.holds(row.id, "workflow-set-time-response")
+        host.show()
+        host.desktop.dropReplyFor = "run"
+        reach(row.name.text).performClick()
+        reach("Run now")
+        enabled("Run now")
+        button("Run now").performScrollTo().performClick()
+        appears("Run this workflow now?")
+        compose.onNode(hasText("Run now") and hasClickAction() and hasAnyAncestor(isDialog())).performClick()
+        appears(NOT_HEARD)
+        compose.onNodeWithText("You pressed: Run now").assertExists()
+    }
+
+    /**
+     * For a workflow whose folder Sovra chose, the first try is made on the computer. No example
+     * holds that sentence yet, so this one only stands for it.
+     */
+    @Test
+    fun aTryThatBelongsToTheComputerSaysSoInFullAndIsNeverTakenForARun() {
+        val why = "Sovra's helper chose a folder this reads: \"/home/sam/Invoices\". Try it on your computer first."
+        val id = WorkflowFixtures.list().workflows.items.first { it.name.text == "Water the plants" }.id
+        computer.onPress = {
+            // It became so after this phone last read it.
+            computer.cannotBeTried(id, why)
+            WorkflowsComputer.refused(it, "confirm", why)
+        }
+        host.show { AsWideAs(320, 2f, it) }
+        reach("Water the plants").performClick()
+        reach("Try it")
+        enabled("Try it")
+        button("Try it").performScrollTo().performClick()
+        pressed(1)
+        // Once as what came of the press, and once under the button that cannot be pressed now.
+        compose.waitUntil(15_000) { compose.onAllNodesWithText(why).fetchSemanticsNodes().size == 2 }
+        button("Try it").assertIsNotEnabled()
+        nothingIsCut("a try that belongs to the computer")
+        assertFalse(shown("Answer Sovra’s question") || shown("Run this workflow now?"))
+        assertEquals(listOf("try"), computer.presses.map { it["request"]!!.jsonObject.textField("act") })
+    }
+
+    @Test
+    fun whatThereIsToFixIsListedOnceAndTheNextButtonPointsToIt() {
+        val id = WorkflowFixtures.list().workflows.items.first { it.name.text == "Water the plants" }.id
+        val workflow = WorkflowFixtures.workflow("workflow-many-notes-response")
+        computer.holds(id, "workflow-many-notes-response")
+        open("Water the plants")
+        reach(HELD_BACK_TOO)
+        for (fix in workflow.tryIt.toFix) assertEquals(fix, 1, compose.onAllNodesWithText(fix).fetchSemanticsNodes().size)
+        button("Turn on").assertIsNotEnabled()
+            .assert(SemanticsMatcher("says why") { node -> node.config.getOrNull(SemanticsProperties.StateDescription).orEmpty().contains(HELD_BACK_TOO) })
+    }
+
+    @Test
     fun runsThatStartedByThemselvesAndStartsThatDidNotHappenSayWhen() {
         val runs = WorkflowFixtures.runs("workflow-runs-set-time-response")
         computer.put("workflow_runs", WorkflowFixtures.answer("workflow-runs-set-time-response"))
@@ -1144,6 +1217,16 @@ class WorkflowsScreenTest {
         host.show(over = null)
         appears("Carry on")
         enabled("Carry on")
+        host.startsAnswering()
+        leaves("Carry on")
+        // With another page open there the phone still shows this chat, and nobody can say whether it is answered.
+        val chat = host.desktop.elements.toList()
+        host.change { host.desktop.elements.clear(); host.desktop.element("heading", "Projects", "Heading", 40.0) }
+        host.looks(3)
+        assertFalse(shown("Carry on"))
+        host.change { host.desktop.elements.clear(); host.desktop.elements += chat.filter { it.target != "stop" } }
+        appears("Carry on")
+        enabled("Carry on")
         compose.onNodeWithText("Carry on").performScrollTo().performClick()
         compose.waitUntil(15_000) { host.desktop.delivered.isNotEmpty() }
         assertEquals(listOf("Build it" to WorkflowsHost.CHAT), host.desktop.delivered.map { it.text to it.target })
@@ -1165,23 +1248,6 @@ class WorkflowsScreenTest {
         assertFalse("the message box is empty again", compose.onAllNodes(hasSetTextAction() and hasText("/workflows")).fetchSemanticsNodes().isNotEmpty())
     }
 
-    private fun describesATask() {
-        host.show(over = null)
-        compose.waitUntil(15_000) { host.store.state.value.skills != null }
-        compose.onNode(hasSetTextAction()).performTextInput("/workflows File each invoice")
-        compose.waitUntil(15_000) { compose.onAllNodes(hasContentDescription("Send") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithContentDescription("Send").performClick()
-        compose.waitUntil(15_000) { host.desktop.delivered.isNotEmpty() }
-    }
-
-    @Test
-    fun aTaskThatTheComputerDidNotSendOnIsSaidAndItsWordsAreKept() {
-        describesATask()
-        appears(TASK_NOT_SENT)
-        compose.onNode(hasSetTextAction()).assert(hasText("/workflows File each invoice", substring = true))
-        assertEquals("it is not sent again by itself", 1, host.desktop.delivered.size)
-    }
-
     /** An ordinary message, to a computer that answers as this example does. */
     private fun says(example: String): SemanticsNodeInteraction {
         host.showChat("plan-waiting")
@@ -1191,7 +1257,7 @@ class WorkflowsScreenTest {
         compose.onNode(hasSetTextAction()).performTextInput("Water the plants")
         compose.waitUntil(15_000) { compose.onAllNodes(hasContentDescription("Send") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithContentDescription("Send").performClick()
-        appears(WorkflowFixtures.notice(example))
+        appears(WorkflowFixtures.words(example))
         compose.waitUntil(15_000) { !host.store.state.value.working }
         compose.waitForIdle()
         assertEquals("it is not sent again by itself", 1, host.desktop.delivered.size)
@@ -1205,7 +1271,7 @@ class WorkflowsScreenTest {
         assertFalse(shown("Try again"))
         // It is nowhere in the chat yet: these words stay, and a screen reader says them by itself.
         compose.mainClock.advanceTimeBy(10_000)
-        compose.onNodeWithText(WorkflowFixtures.notice(WorkflowFixtures.WAITS_FOR_THE_REPLY))
+        compose.onNodeWithText(WorkflowFixtures.words(WorkflowFixtures.WAITS_FOR_THE_REPLY))
             .assertIsDisplayed().assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion))
     }
 
@@ -1218,6 +1284,39 @@ class WorkflowsScreenTest {
     @Test
     fun aMessageThatWasNotSentIsSaidAndItsWordsAreKept() {
         says(WorkflowFixtures.NOT_SENT).assert(hasText("Water the plants", substring = true))
+    }
+
+    /** The words are the person's again, and nothing takes the place of what they are writing. */
+    @Test
+    fun aMessageThatIsNotSentAnyMoreGivesItsWordsBack() {
+        says(WorkflowFixtures.WAITS_FOR_THE_REPLY)
+        assertFalse(shown(WORDS_LEFT))
+        host.stopsAnswering()
+        appears(WORDS_LEFT)
+        assertFalse("it does not wait any more", shown(WorkflowFixtures.words(WorkflowFixtures.WAITS_FOR_THE_REPLY)))
+        compose.onNodeWithText(WORDS_LEFT).assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion))
+        val box = compose.onNode(hasSetTextAction())
+        box.performTextInput("And the roses")
+        appears("Send or delete what is in the message box first.")
+        button("Put them back in the message box").assertIsNotEnabled()
+        box.assert(hasText("And the roses", substring = true))
+        box.performTextClearance()
+        enabled("Put them back in the message box")
+        button("Put them back in the message box").performScrollTo().performClick()
+        leaves(WORDS_LEFT)
+        box.assert(hasText("Water the plants", substring = true))
+        assertEquals("putting them back sends nothing", 1, host.desktop.delivered.size)
+    }
+
+    @Test
+    fun wordsThatAreNotNeededAnyMoreAreLeft() {
+        says(WorkflowFixtures.WAITS_FOR_THE_REPLY)
+        host.stopsAnswering()
+        appears(WORDS_LEFT)
+        button("I do not need them").performScrollTo().performClick()
+        leaves(WORDS_LEFT)
+        compose.onNode(hasSetTextAction()).assert(!hasText("Water the plants", substring = true))
+        assertEquals(1, host.desktop.delivered.size)
     }
 
     /** The name of a workflow is not among the skills. The computer runs it, and the phone shows its own pages. */
@@ -1239,13 +1338,18 @@ class WorkflowsScreenTest {
         assertTrue("it was one press there, and none here", computer.presses.isEmpty())
     }
 
+    /** Nothing is said of a message that simply went out, and it leaves the message box. */
     @Test
-    fun aTaskThatIsInTheChatIsSent() {
+    fun aTaskThatWentOutLeavesTheMessageBox() {
         host.keepsWhatIsSent()
-        describesATask()
+        host.show(over = null)
+        compose.waitUntil(15_000) { host.store.state.value.skills != null }
+        compose.onNode(hasSetTextAction()).performTextInput("/workflows File each invoice")
+        compose.waitUntil(15_000) { compose.onAllNodes(hasContentDescription("Send") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription("Send").performClick()
+        compose.waitUntil(15_000) { host.desktop.delivered.isNotEmpty() && !host.store.state.value.working }
         compose.waitUntil(15_000) { compose.onAllNodes(hasSetTextAction() and hasText("File each invoice", substring = true)).fetchSemanticsNodes().isEmpty() }
-        compose.waitUntil(15_000) { !host.store.state.value.working }
-        assertFalse(shown(TASK_NOT_SENT))
+        assertEquals(null, host.store.state.value.notice)
         assertEquals(1, host.desktop.delivered.size)
     }
 

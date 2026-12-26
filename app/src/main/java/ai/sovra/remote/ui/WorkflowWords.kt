@@ -167,6 +167,29 @@ fun turnOnButton(workflow: Workflow) = shown(workflow, button(workflow.turnOn)).
     if (it.can && workflow.suggestions > 0) WorkflowButton(false, listOf(CHANGE_FIRST, ON_YOUR_COMPUTER)) else it
 }
 
+/** Under a button that is held back by what already stands under one above it. */
+const val HELD_BACK_TOO = "What is to fix above holds this back too."
+
+/**
+ * The buttons as they stand under each other, with what there is to fix listed once. One that is
+ * held back by the same as one above it says so, and then only what is its own.
+ */
+fun eachReasonOnce(buttons: List<WorkflowButton>): List<WorkflowButton> {
+    val said = mutableSetOf<String>()
+    return buttons.map { button ->
+        // Where to do something about it is no reason: it belongs to the ones it stands with.
+        val reasons = button.reasons - ON_YOUR_COMPUTER
+        val own = reasons.filter { it !in said }
+        said += reasons
+        when {
+            // Without anything to fix, "what is to fix above" would send the person looking for it.
+            own.size == reasons.size || ON_YOUR_COMPUTER !in button.reasons -> button
+            own.isEmpty() -> button.copy(reasons = listOf(HELD_BACK_TOO))
+            else -> button.copy(reasons = listOf(HELD_BACK_TOO) + button.reasons.filter { it in own || it == ON_YOUR_COMPUTER })
+        }
+    }
+}
+
 /** What the person did not see is not theirs to start. */
 private fun shown(workflow: Workflow, button: WorkflowButton) =
     if (button.can && (workflow.canDo?.whole != true || workflow.canNowDoMore.unreadable > 0 || workflow.steps.unreadable > 0)) WorkflowButton(false, listOf(CANNOT_SHOW)) else button
@@ -180,10 +203,12 @@ const val CANNOT_TELL_WHAT_IS_NEW = "Sovra cannot tell. Read all of what this ca
 /** What a refusal leads to, beside its reason. */
 enum class AfterRefusal { Nothing, TryIt, TurnOn, Ask, LetRunAgain, BackToTheList }
 
-fun afterRefusal(kind: String): AfterRefusal = when (kind) {
+fun afterRefusal(kind: String, request: WorkflowRequest): AfterRefusal = when (kind) {
     "not_tried" -> AfterRefusal.TryIt
     "off" -> AfterRefusal.TurnOn
-    "confirm" -> AfterRefusal.Ask
+    // A try has nothing to say yes to, and a yes would run it. What the computer says is all there is:
+    // for a folder that Sovra chose, the first try is made there.
+    "confirm" -> if (request is WorkflowRequest.Run || request is WorkflowRequest.TurnOn) AfterRefusal.Ask else AfterRefusal.Nothing
     "stopped" -> AfterRefusal.LetRunAgain
     "gone" -> AfterRefusal.BackToTheList
     // Rather than an offer, the rest have words under them or are said by the reason alone.
@@ -210,10 +235,14 @@ fun nothingDoneWords(state: PressState.NothingDone): String = when {
     else -> "Nothing was done. ${state.message}"
 }
 
-/** The words on the button that was pressed, to say which press no answer came to. */
-fun pressedWords(request: WorkflowRequest): String = "You pressed: " + when (request) {
+/**
+ * The words on the button that was pressed, to say which press no answer came to.
+ *
+ * @param workflow the one it was about: its button for running it is not named alike everywhere.
+ */
+fun pressedWords(request: WorkflowRequest, workflow: Workflow? = null): String = "You pressed: " + when (request) {
     is WorkflowRequest.Try -> "Try it"
-    is WorkflowRequest.Run -> "Run"
+    is WorkflowRequest.Run -> workflow?.let(::runLabel) ?: "Run"
     is WorkflowRequest.StopRun -> "Stop"
     is WorkflowRequest.TurnOn -> "Turn on"
     is WorkflowRequest.TurnOff -> "Turn off"
@@ -255,11 +284,18 @@ const val READ_FROM_THE_START = "Read it from the start first"
 
 fun readHint(sight: InSight): String? = if (sight.whole) null else if (sight.end) READ_FROM_THE_START else READ_FIRST
 
+/** The computer's own words for a step of which nobody knows. */
+const val CANNOT_TELL_WHETHER = "Sovra cannot tell whether a step happened"
+
 /** Over Sovra's words about a step that did not go as it should. Nobody can say that it did not work while nobody knows. */
-fun troubleHeading(question: WorkflowQuestion, number: String?): String {
-    val step = if (number == null) "A step" else "Step $number"
-    return if (question.didNotWork) "$step did not work" else "$step needs you"
+fun troubleHeading(question: WorkflowQuestion, number: String?): String = when {
+    !question.didNotWork -> CANNOT_TELL_WHETHER
+    number == null -> "A step did not work"
+    else -> "Step $number did not work"
 }
+
+/** Beside [troubleHeading], where it does not name the step itself. */
+fun troubleStep(question: WorkflowQuestion, number: String?): String? = number?.takeIf { !question.didNotWork }?.let { "Step $it" }
 
 /** Over Sovra's description of the action. A step that went wrong is never headed as a yes. */
 fun aboutHeading(question: WorkflowQuestion) = if (question.trouble != null) "What this step does" else "If you say yes"
@@ -304,10 +340,11 @@ fun offersNo(shape: AnswerShape?) = shape is AnswerShape.YesOrNo || shape is Ans
  * chat: an approved plan whose reply ended before the workflow was made, and one that Sovra no
  * longer keeps. Without it a person would have no way on.
  *
- * @param writing Sovra's helper is writing in the chat.
+ * @param quiet it is certain that Sovra's helper is not writing in the chat. While it is, the
+ *   message would make it build a second time.
  */
-fun planMessage(plan: WorkflowPlan, writing: Boolean): Pair<String, String>? = when {
-    plan.approved && !writing -> "Carry on" to "Build it"
+fun planMessage(plan: WorkflowPlan, quiet: Boolean): Pair<String, String>? = when {
+    plan.approved && quiet -> "Carry on" to "Build it"
     plan.forgotten -> "Ask for it again" to "Show me the plan for this again."
     else -> null
 }

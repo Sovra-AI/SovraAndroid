@@ -131,8 +131,8 @@ data class WorkflowsState(
     val endedThere: Set<String> = emptySet(),
     /** Workflows whose older runs are being read. */
     val readingOlder: Set<String> = emptySet(),
-    /** Workflows that were built from a plan in the open chat while Sovra's helper is still writing there. */
-    val fillingIn: Set<String> = emptySet(),
+    /** Workflows made from a plan in the open chat while Sovra's helper is writing there. */
+    val mayChange: Set<String> = emptySet(),
 )
 
 /** How many things of one kind are kept, so going back shows them at once. */
@@ -190,7 +190,7 @@ class WorkflowCenter(private val now: () -> Long = System::currentTimeMillis, pr
         read(client, workflowQuestionsQuery(), _state.value.questions) { seen -> _state.update { it.copy(questions = seen) } }
     }
 
-    private fun workflow(id: String) = Part("workflow:$id", { it.workflows[id]?.busy == true || id in it.fillingIn || it.isGoing(id) }) { client ->
+    private fun workflow(id: String) = Part("workflow:$id", { it.workflows[id]?.busy == true || id in it.mayChange || it.isGoing(id) }) { client ->
         readFound(client, workflowQuery(id), _state.value.workflows[id]) { seen -> _state.update { it.copy(workflows = it.workflows.with(id, seen)) } }
     }
 
@@ -294,9 +294,9 @@ class WorkflowCenter(private val now: () -> Long = System::currentTimeMillis, pr
         nudge.update { it + 1 }
     }
 
-    /** Sovra's helper is, or is no longer, filling in the steps of these. */
-    fun fillingIn(workflows: Set<String>) {
-        if (_state.value.fillingIn != workflows) _state.update { it.copy(fillingIn = workflows) }
+    /** Sovra's helper can change these now, so they are read as often as one that runs. */
+    fun mayChange(workflows: Set<String>) {
+        if (_state.value.mayChange != workflows) _state.update { it.copy(mayChange = workflows) }
     }
 
     /** The page of runs after the ones that are shown. */

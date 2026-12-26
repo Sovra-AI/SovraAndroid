@@ -10,6 +10,7 @@ import ai.sovra.remote.data.Pressed
 import ai.sovra.remote.data.Tone
 import ai.sovra.remote.protocol.Quoted
 import ai.sovra.remote.protocol.Rows
+import ai.sovra.remote.protocol.Workflow
 import ai.sovra.remote.protocol.WorkflowCanDo
 import ai.sovra.remote.protocol.WorkflowMark
 import androidx.compose.foundation.background
@@ -255,9 +256,12 @@ internal fun SameSize(first: @Composable (Modifier) -> Unit, second: @Composable
  * which is the person's to press: nothing here is sent by itself.
  *
  * @param offer what a refusal leads to: a label and what pressing it does.
+ * @param workflow the one that was pressed, where it is one.
  */
 @Composable
-internal fun PressNote(pressed: Pressed?, live: Boolean, onAgain: () -> Unit, onDismiss: () -> Unit, offer: Pair<String, () -> Unit>? = null) {
+internal fun PressNote(
+    pressed: Pressed?, live: Boolean, onAgain: () -> Unit, onDismiss: () -> Unit, offer: Pair<String, () -> Unit>? = null, workflow: Workflow? = null,
+) {
     // The button can be at the end of a page whose top says what came of it. News comes into
     // view by itself. A page that only opens again stays where it was.
     val place = remember { BringIntoViewRequester() }
@@ -289,7 +293,7 @@ internal fun PressNote(pressed: Pressed?, live: Boolean, onAgain: () -> Unit, on
             }
             is PressState.NothingDone -> Note(Tone.Warning, nothingDoneWords(state), onDismiss) {}
             is PressState.NoAnswer -> Note(Tone.Warning, NOT_HEARD, null) {
-                SText(pressedWords(pressed.request), style = Type.caption, tone = TextTone.Secondary)
+                SText(pressedWords(pressed.request, workflow), style = Type.caption, tone = TextTone.Secondary)
                 SText(notHeardWords(state.lookedAgain))
                 SameSize(
                     { SButton("Try again", onAgain, it, enabled = live && state.lookedAgain, whyNot = "Sovra is reading how things are now") },

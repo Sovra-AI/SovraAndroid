@@ -118,13 +118,12 @@ internal fun WorkflowPage(
                 seen.problem?.let { NoticeBanner(Tone.Warning, it) }
                 if (changedWhileAsking) NoticeBanner(Tone.Warning, "This workflow changed. Look at it again before you decide.", onDismiss = close)
                 About(workflow, now)
-                if (id in state.fillingIn) NoticeBanner(Tone.Info, "Sovra’s helper is still filling in the steps.")
                 workflow.questions.forEachIndexed { at, question -> WaitingForYou(if (workflow.questions.size > 1) at + 1 else null) { onQuestion(question) } }
                 // Beside the list, the list already says this and has the button.
                 if (alone) state.list.value?.stopped?.let { StoppedCard(it, state, acts) }
                 PressNote(
                     pressed, acts.live, onAgain = { acts.again(subject) }, onDismiss = { acts.dismiss(subject) },
-                    offer = when ((pressed?.state as? PressState.Refused)?.outcome?.kind?.let(::afterRefusal)) {
+                    offer = when ((pressed?.state as? PressState.Refused)?.let { afterRefusal(it.outcome.kind, pressed.request) }) {
                         AfterRefusal.TryIt -> ("Try it" to tryIt).takeIf { tryButton(workflow).can }
                         AfterRefusal.TurnOn -> ("Turn on" to turnOn).takeIf { turnOnButton(workflow).can }
                         AfterRefusal.Ask -> "Answer Sovra’s question" to {
@@ -132,6 +131,7 @@ internal fun WorkflowPage(
                         }
                         else -> null
                     },
+                    workflow = workflow,
                 )
                 going.forEach { Going(it, state, acts, now) { onRun(it.run) } }
                 Buttons(workflow, acts.live && !sending, pressed?.state is PressState.NoAnswer, tryIt, run, turnOn) { turningOff = true }
@@ -228,9 +228,7 @@ internal fun StopNote(run: String, state: WorkflowsState, acts: WorkflowActs) = 
 
 @Composable
 private fun Buttons(workflow: Workflow, reaches: Boolean, unheard: Boolean, tryIt: () -> Unit, run: () -> Unit, turnOn: () -> Unit, turnOff: () -> Unit) = Card(Modifier.fillMaxWidth()) {
-    val trying = tryButton(workflow)
-    val running = runButton(workflow)
-    val turning = turnOnButton(workflow)
+    val (trying, running, turning) = eachReasonOnce(listOf(tryButton(workflow), runButton(workflow), turnOnButton(workflow)))
     // One button leads: the next thing to do. The others are there, and quieter. None leads
     // when nothing can be pressed: the reasons under them do.
     val live = reaches && !unheard

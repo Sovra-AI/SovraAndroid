@@ -128,12 +128,15 @@ private fun namesWorkflows(command: String, skills: List<Skill>): Boolean {
 fun asksForWorkflows(message: String, skills: List<Skill>): Boolean =
     message.trim().let { it.startsWith("/") && namesWorkflows(it.drop(1), skills) }
 
-/** The task in `/workflows <task>`, or null when the message is something else. */
-fun workflowTask(message: String, skills: List<Skill>): String? {
+/**
+ * Whether the message itself is said in the chat. `/find-patterns` and its like only do something on
+ * the computer and never stand there. The task in `/workflows <task>` does.
+ */
+fun isSaidInTheChat(message: String, skills: List<Skill>): Boolean {
     val words = message.trim()
-    val end = words.indexOfFirst(Char::isWhitespace)
-    if (!words.startsWith("/") || end < 0 || !namesWorkflows(words.substring(1, end), skills)) return null
-    return words.substring(end).trim().ifEmpty { null }
+    if (!words.startsWith("/")) return true
+    val command = words.drop(1).takeWhile { !it.isWhitespace() }.lowercase()
+    return namesWorkflows(command, skills) || skills.none { it.desktopAction && (it.name == command || command in it.aliases) }
 }
 
 fun titleOf(name: String): String = name.split('-').filter { it.isNotEmpty() }.joinToString(" ").replaceFirstChar { it.uppercase() }

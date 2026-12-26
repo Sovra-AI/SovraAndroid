@@ -69,7 +69,7 @@ class WorkflowCenterTest {
     }
 
     @Test
-    fun aWorkflowTheHelperIsStillFillingInIsReadAsOftenAsOneThatRuns() = runTest {
+    fun aWorkflowTheHelperMayChangeIsReadAsOftenAsOneThatRuns() = runTest {
         val quiet = "a"
         computer.change("workflow_runs", quiet) { edit(it, "runs" to JsonArray(emptyList())) }
         center.tick(client, listOf(WorkflowPlace.One(quiet)))
@@ -77,10 +77,10 @@ class WorkflowCenterTest {
         now += WorkflowCenter.GOING_MS
         center.tick(client, listOf(WorkflowPlace.One(quiet)))
         assertEquals(1, reads())
-        center.fillingIn(setOf(quiet))
+        center.mayChange(setOf(quiet))
         center.tick(client, listOf(WorkflowPlace.One(quiet)))
         assertEquals(2, reads())
-        center.fillingIn(emptySet())
+        center.mayChange(emptySet())
         now += WorkflowCenter.GOING_MS
         center.tick(client, listOf(WorkflowPlace.One(quiet)))
         assertEquals(2, reads())

@@ -95,9 +95,11 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
@@ -458,7 +460,7 @@ fun ChatPanel(
                                 AssistantReply(entry.text, entry.speaker?.name ?: "Sovra")
                             }
                             entry.plans?.let { plans ->
-                                PlanCards(store, state.chatUpdateOf, plans, live, windowClosed = false, onOpenWorkflow, writing = stop != null || chat.working != null, onSay = { say: String -> runCommand(say, state.chatUpdateOf) }.takeIf { canRunCommand }, onChange = {
+                                PlanCards(store, state.chatUpdateOf, plans, live, windowClosed = false, onOpenWorkflow, quiet = state.quiet != null && state.quiet == state.chatUpdateOf, onSay = { say: String -> runCommand(say, state.chatUpdateOf) }.takeIf { canRunCommand }, onChange = {
                                     // Begun for the person, who finishes it and sends it. What was typed before stays after it.
                                     if (!draft.startsWith(CHANGE_THE_PLAN)) draft = CHANGE_THE_PLAN + draft
                                     skillName = null
@@ -472,6 +474,22 @@ fun ChatPanel(
                     if (expired > 0) item {
                         SButton(if (showExpired) "Hide expired drafts" else "Expired drafts ($expired)",
                             { showExpired = !showExpired }, Modifier.fillMaxWidth(), variant = ButtonVariant.Ghost)
+                    }
+                    state.wordsLeft?.takeIf { it.chat == snapshot.chatSession }?.let { left ->
+                        item("words-left") {
+                            WordsLeftCard(
+                                boxIsFree = draft.isBlank() && current == null,
+                                onPutBack = {
+                                    val written = skillDraft(left.text, skills.orEmpty())
+                                    skillName = written.skill?.name
+                                    helpName = null
+                                    draft = written.text
+                                    store.endWordsLeft()
+                                    runCatching { focus.requestFocus() }
+                                },
+                                onLeave = store::endWordsLeft,
+                            )
+                        }
                     }
                     items(cards.filter { showExpired || !it.id.startsWith("renew:") }, key = { "approval-" + it.id }) { card ->
                         ApprovalCard(card, live && !state.working, snapshot.chatSession, store)
@@ -732,6 +750,19 @@ private fun ApprovalCard(card: ChatApproval, live: Boolean, chat: String?, store
             )
         }
     }
+}
+
+internal const val WORDS_LEFT = "Your message is not in this chat. Its words are kept here."
+
+/** Where a message would stand that the computer took and did not send. Its words never take the place of others. */
+@Composable
+private fun WordsLeftCard(boxIsFree: Boolean, onPutBack: () -> Unit, onLeave: () -> Unit) = Card(Modifier.fillMaxWidth()) {
+    SText(WORDS_LEFT, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+    ActButton(
+        "Put them back in the message box", onPutBack, ButtonVariant.Primary, enabled = boxIsFree,
+        reasons = listOf(if (boxIsFree) "Sends nothing. You can look at them first." else "Send or delete what is in the message box first."),
+    )
+    ActButton("I do not need them", onLeave, ButtonVariant.Ghost)
 }
 
 @Composable

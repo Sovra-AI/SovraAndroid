@@ -29,11 +29,11 @@ import ai.sovra.remote.protocol.WorkflowRequest
 import ai.sovra.remote.protocol.decodeTicket
 import ai.sovra.remote.protocol.fail
 import ai.sovra.remote.protocol.findStop
+import ai.sovra.remote.protocol.QuietLooks
+import ai.sovra.remote.protocol.isSaidInTheChat
 import ai.sovra.remote.protocol.loadSkills
 import ai.sovra.remote.protocol.Priority
 import ai.sovra.remote.protocol.sendChatMessage
-import ai.sovra.remote.protocol.sendWorkflowTask
-import ai.sovra.remote.protocol.workflowTask
 import ai.sovra.remote.protocol.sendCodeRequest
 import ai.sovra.remote.protocol.stopWork
 import ai.sovra.remote.protocol.WaitingMessage
@@ -89,12 +89,19 @@ data class RemoteState(
     val chatUpdate: ChatUpdate = ChatUpdate(),
     /** The chat [chatUpdate] was read from. Kept while Sovra's window is closed, when no chat is shown. */
     val chatUpdateOf: String? = null,
+    /** Words of the person that the computer took and will not send any more. */
+    val wordsLeft: WordsLeft? = null,
+    /** The open chat while it is certain that nothing is being answered there, by [QuietLooks]. */
+    val quiet: String? = null,
     /** What the computer said it answers; null until it has said Hello. */
     val features: Set<String>? = null,
 ) {
     /** The computer answers about its workflows. Null while that is not known yet. */
     val offersWorkflows: Boolean? get() = features?.contains(WORKFLOWS_FEATURE)
 }
+
+/** @property text what the person wrote, more than one message with an empty line between them. */
+data class WordsLeft(val chat: String, val text: String)
 
 /** Bounded exponential backoff with full jitter, 1 s to 30 s, as the desktop contract asks. */
 class Backoff(private val minMs: Long = 1000, private val maxMs: Long = 30_000) {
@@ -438,6 +445,7 @@ class RemoteStore internal constructor(
             return
         }
         if (reconnecting) reaching(ConnectionProgress.Step.Reaching)
+        val begun = quietLooks.begin()
         val first = remote.inspect()
         if (retired || pairing || client !== remote || _state.value.desktop == null || _state.value.disconnecting) return
         // A refusal that does not say why may be about that one request only: it waited too
@@ -462,6 +470,7 @@ class RemoteStore internal constructor(
                 val generating = findStop(view.value) != null
                 val inBurst = System.currentTimeMillis() < burstUntilMs
                 val unchanged = remote.lastInspectUnchanged
+                val look = remote.lastLook
                 val needMessages = session != null && (
                     !unchanged ||
                     session != lastChatSessionForUpdate ||
@@ -471,6 +480,7 @@ class RemoteStore internal constructor(
                     // An approved plan is made into a workflow in a while, or its reply ends first.
                     _state.value.chatUpdate.plans.values.any { message -> message.plans.items.any { it.approved } }
                 )
+                var unread = false
                 val update = when {
                     session == null -> ChatUpdate()
                     needMessages -> {
@@ -481,7 +491,10 @@ class RemoteStore internal constructor(
                                 planSubjects(page.value)
                                 page.value
                             }
-                            is Outcome.Failed -> if (session == lastChatSessionForUpdate) _state.value.chatUpdate else ChatUpdate()
+                            is Outcome.Failed -> {
+                                unread = true
+                                if (session == lastChatSessionForUpdate) _state.value.chatUpdate else ChatUpdate()
+                            }
                         }
                     }
                     else -> _state.value.chatUpdate
@@ -489,16 +502,25 @@ class RemoteStore internal constructor(
                 lastChatSessionForUpdate = session
                 if (retired || pairing || client !== remote || _state.value.desktop == null || _state.value.disconnecting) return
                 val route = remote.route
+                val plans = update.plans.values.flatMap { it.plans.items }
+                // The helper may only be starting on a plan that was approved a moment ago, here or at the computer.
+                val approved = plans.filter { it.approved }.map { it.plan }.toSet()
+                if (!approvedSeen.containsAll(approved)) quietLooks.anew()
+                approvedSeen = approved
+                // What is held of a chat that could not be read now may be older than this look.
+                val quiet = quietLooks.after(view.value, begun, look).takeUnless { unread }
                 _state.update {
                     it.copy(
                         phase = Phase.Connected, snapshot = view.value, updatedAt = System.currentTimeMillis(),
                         detail = null, progress = null, route = route, chatUpdate = update, chatUpdateOf = session,
+                        quiet = quiet, wordsLeft = it.wordsLeft?.takeIf { left -> left.chat == quiet },
                     )
                 }
-                if (session != null && needMessages) endWaiting(remote, session)
+                // Also where the screen is the same as before: it takes two such looks.
+                if (session != null && (needMessages || _state.value.wordsLeft == null)) lookAfterWaiting(remote, session)
                 scope.launch { agents.poll(remote) }
-                // What is built is still being filled in for as long as the helper writes in its chat.
-                workflows.fillingIn(if (generating) update.plans.values.flatMap { it.plans.items }.mapNotNull { it.workflow }.toSet() else emptySet())
+                // While the helper writes in the chat a workflow was made in, it can still change its steps.
+                workflows.mayChange(if (generating) plans.mapNotNull { it.workflow }.toSet() else emptySet())
                 schedule(nextRefreshDelayMs(_state.value.preferences.refreshMs, route, generating, inBurst))
             }
             is Outcome.Failed -> {
@@ -778,6 +800,8 @@ class RemoteStore internal constructor(
     private fun sendPress(pressed: Pressed) {
         scope.launch {
             workflows.send(runCatching { ensureClient() }.getOrNull(), pressed)
+            // The helper starts on it now.
+            if (pressed.request is WorkflowRequest.ApprovePlan) lookAnew()
             if (pressed.request is WorkflowRequest.ApprovePlan || pressed.request is WorkflowRequest.DeclinePlan) {
                 forceNextMessagesPoll = true
                 closedPlansRead = false
@@ -828,8 +852,20 @@ class RemoteStore internal constructor(
     /** What was last said about a message. The next one that is sent ends it. */
     private var saidOfMessage: Notice? = null
 
-    /** The message it was said of, while that waits on the computer. */
-    private var waitingMessage: WaitingMessage? = null
+    /** Messages that were taken and did not come into their chat yet, oldest first, and what was said of the last one. */
+    private var waiting = emptyList<WaitingMessage>()
+    private var saidToWait: Notice? = null
+
+    private val quietLooks = QuietLooks()
+
+    /** The approved plans at the last look at their chat. */
+    private var approvedSeen = emptySet<String>()
+
+    /** Something began that the looks so far know nothing of. What was offered because of them goes too. */
+    private fun lookAnew() {
+        quietLooks.anew()
+        _state.update { it.copy(quiet = null, wordsLeft = null) }
+    }
 
     suspend fun send(text: String, attachmentChat: String? = null, projectDraftKey: String? = null, inChat: String? = null): Boolean =
         scope.async { sendHere(text, attachmentChat, projectDraftKey, inChat) }.await()
@@ -838,42 +874,66 @@ class RemoteStore internal constructor(
         fetchingSkills?.await()
         val remote = runCatching { ensureClient() }.getOrNull() ?: return false
         cancelTimer()
+        lookAnew()
         _state.update { it.copy(working = true) }
-        val task = if (_state.value.offersWorkflows == true) workflowTask(text, _state.value.skills.orEmpty()) else null
         val (result, partial) = try {
-            if (task != null) sendWorkflowTask(remote, text, task, attachmentChat) else sendChatMessage(remote, text, attachmentChat, inChat)
+            sendChatMessage(remote, text, attachmentChat, inChat, seen = _state.value.snapshot)
         } finally {
             _state.update { it.copy(working = false) }
         }
         if (result is Outcome.Failed && phaseFor(result.code) == Phase.Connected) {
             saidOfMessage = Notice(if (partial) Tone.Warning else Tone.Danger, result.message)
-            waitingMessage = null
             setNotice(saidOfMessage)
         } else if (result is Outcome.Ok) {
             burstUntilMs = System.currentTimeMillis() + BURST_DURATION_MS
             forceNextMessagesPoll = true
             // The person may have switched tabs or continued editing while we checked.
             if (projectDraftKey != null) drafts.remove(projectDraftKey, text)
-            val before = saidOfMessage
-            // It was taken, and what became of it is not what the person expects. One that waits for
-            // the answer being written is not in the chat yet, so these words do not fade.
-            saidOfMessage = result.value?.let { Notice(Tone.Info, it.words, stays = true) }
-            waitingMessage = result.value?.waits
-            if (saidOfMessage != null || (before != null && _state.value.notice == before)) setNotice(saidOfMessage)
+            itWasTaken(result.value?.words)
+            result.value?.waits?.takeIf { isSaidInTheChat(text, _state.value.skills.orEmpty()) }?.let {
+                waiting = waiting + it
+                saidToWait = saidOfMessage
+            }
         }
         refreshAfterAction()
         return result is Outcome.Ok
     }
 
-    /** Once the message that waited is in the chat, "it is waiting" is no longer true. */
-    private suspend fun endWaiting(remote: RemoteClient, chat: String) {
-        val message = waitingMessage?.takeIf { it.chat == chat } ?: return
-        val said = saidOfMessage
-        if (_state.value.notice == said && (remote.saidIn(chat, message.words, Priority.Background) as? Outcome.Ok)?.value != true) return
-        // Another message can have been sent meanwhile: what was said of that one is not over.
-        if (waitingMessage != message) return
-        waitingMessage = null
-        _state.update { if (it.notice == said) it.copy(notice = null) else it }
+    /** What the computer says of a message that it took. It may not be in the chat yet, so these words do not fade. */
+    private fun itWasTaken(words: String?) {
+        val before = saidOfMessage
+        saidOfMessage = words?.let { Notice(Tone.Info, it, stays = true) }
+        if (saidOfMessage != null || (before != null && _state.value.notice == before)) setNotice(saidOfMessage)
+    }
+
+    /**
+     * What became of the messages that waited in the open [chat]. The computer sends the next one in
+     * the moment it is done answering. So one that is not among what was said since, while it is
+     * certain that nothing is being answered there, does not wait any more, for example because the
+     * answer was stopped. "It is waiting" is over then, as it is once all of them are in the chat.
+     */
+    private suspend fun lookAfterWaiting(remote: RemoteClient, chat: String) {
+        val here = waiting.filter { it.chat == chat }
+        if (here.isEmpty()) return
+        val newest = (remote.newestSaid(chat, Priority.Background) as? Outcome.Ok)?.value ?: return
+        val came = here.filter { it.cameInto(newest) == true }
+        // Only what was looked at: another one can have been sent meanwhile.
+        waiting = waiting.filter { it !in came }
+        val left = if (_state.value.quiet == chat) here.filter { it.cameInto(newest) == false } else emptyList()
+        val over = here.size == came.size + left.size
+        _state.update { now ->
+            now.copy(
+                wordsLeft = if (left.isEmpty()) null else WordsLeft(chat, left.joinToString("\n\n") { it.text }),
+                notice = now.notice.takeIf { !over || it != saidToWait },
+            )
+        }
+    }
+
+    /** The person has them back in the message box, or does not need them. Nothing is sent. */
+    fun endWordsLeft() {
+        val chat = _state.value.wordsLeft?.chat ?: return
+        waiting = waiting.filter { it.chat != chat }
+        _state.update { it.copy(wordsLeft = null) }
     }
 
     suspend fun stop(): Boolean = run { stopWork(it) } is Outcome.Ok
@@ -892,6 +952,7 @@ class RemoteStore internal constructor(
         if (result is Outcome.Ok) {
             burstUntilMs = System.currentTimeMillis() + BURST_DURATION_MS
             forceNextMessagesPoll = true
+            itWasTaken(result.value)
         } else if (result is Outcome.Failed && phaseFor(result.code) == Phase.Connected) {
             _state.update { it.copy(notice = Notice(if (partial) Tone.Warning else Tone.Danger, result.message)) }
         }
@@ -1024,6 +1085,8 @@ class RemoteStore internal constructor(
         consecutiveUnreachable = 0
         lastChatSessionForUpdate = null
         forceNextMessagesPoll = false
+        waiting = emptyList()
+        quietLooks.anew()
         shut(releaseHost = !storage.hasPairings())
         if (retired) return
         if (!storage.deleteDesktop()) {

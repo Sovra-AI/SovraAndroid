@@ -201,6 +201,7 @@ private fun WhoAsks(question: WorkflowQuestion, state: WorkflowsState, modifier:
     }
     question.trouble?.let {
         StateWordView(StateWord(troubleHeading(question, number), TextTone.Warning, WorkflowSign.NeedsYou), style = Type.label)
+        troubleStep(question, number)?.let { step -> SText(step, style = Type.caption, tone = TextTone.Secondary) }
         SText(it)
     }
 }

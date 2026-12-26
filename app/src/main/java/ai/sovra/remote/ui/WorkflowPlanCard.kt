@@ -33,14 +33,14 @@ import androidx.compose.ui.unit.dp
 /**
  * The plans on one message.
  *
- * @param writing Sovra's helper is writing in this chat.
+ * @param quiet it is certain that Sovra's helper is not writing in this chat. Nobody knows while Sovra's window is closed.
  * @param onChange begins a message to change the plan; null where no message can be sent.
  * @param onSay sends an ordinary message in this chat; null where none can be sent.
  */
 @Composable
 internal fun PlanCards(
     store: RemoteStore, chat: String?, plans: ai.sovra.remote.protocol.Rows<WorkflowPlan>, live: Boolean, windowClosed: Boolean,
-    onOpenWorkflow: (String) -> Unit, writing: Boolean = false, onChange: (() -> Unit)? = null, onSay: ((String) -> Unit)? = null,
+    onOpenWorkflow: (String) -> Unit, quiet: Boolean = false, onChange: (() -> Unit)? = null, onSay: ((String) -> Unit)? = null,
 ) {
     val state by store.workflows.state.collectAsState()
     plans.items.forEach { plan ->
@@ -49,7 +49,7 @@ internal fun PlanCards(
             plan, state.presses[subject], live && chat != null, windowClosed,
             onBuild = { store.pressWorkflow(WorkflowRequest.ApprovePlan(chat!!, plan.plan, it)) },
             onNotNow = { store.pressWorkflow(WorkflowRequest.DeclinePlan(chat!!, plan.plan)) },
-            onChange = onChange, onOpenWorkflow = onOpenWorkflow, onward = planMessage(plan, writing), onSay = onSay,
+            onChange = onChange, onOpenWorkflow = onOpenWorkflow, onward = planMessage(plan, quiet), onSay = onSay,
             onAgain = { store.tryWorkflowAgain(subject) }, onDismiss = { store.workflows.dismiss(subject) },
         )
     }
@@ -92,7 +92,7 @@ internal fun PlanCard(
     }
     // It stopped on its way. An ordinary message in this chat brings it on, so it needs the window.
     onward?.let { (label, message) ->
-        ActButton(label, { onSay?.invoke(message) }, ButtonVariant.Primary, enabled = live && onSay != null, reasons = if (windowClosed) listOf("Open Sovra on your computer for this.") else emptyList())
+        ActButton(label, { onSay?.invoke(message) }, ButtonVariant.Primary, enabled = live && onSay != null)
     }
     plan.workflow?.let { workflow ->
         SButton("Open the workflow", { onOpenWorkflow(workflow) }, Modifier.fillMaxWidth().heightIn(min = Layout.touch), variant = ButtonVariant.Primary)

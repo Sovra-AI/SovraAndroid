@@ -179,7 +179,13 @@ private class HoldingLock(val owner: Any) : AbstractCoroutineContextElement(Hold
     companion object Key : CoroutineContext.Key<HoldingLock>
 }
 
-data class SendResult(val session: String?, val notice: String?)
+/**
+ * What the computer says of a message, never both.
+ *
+ * @property notice it was not sent, or nothing was started.
+ * @property told it was taken, and this is what comes of it.
+ */
+data class SendResult(val session: String?, val notice: String? = null, val told: String? = null)
 
 /** Identifies a control across inspections. The target is opaque and session-scoped. */
 data class ElementRef(val target: String, val label: String?, val role: String?)
@@ -247,6 +253,10 @@ class RemoteClient(
 
     @Volatile
     var lastInspectUnchanged: Boolean = false
+        private set
+
+    /** Stands for the last look at the computer. Two that waited for the same look find the same one here. */
+    var lastLook = Any()
         private set
 
     private suspend fun <T> withClientLock(
@@ -568,16 +578,17 @@ class RemoteClient(
         }
     }
 
-    /** Whether the person's [words] are among the newest messages of a chat. */
-    internal suspend fun saidIn(chat: String, words: String, priority: Priority = Priority.User): Outcome<Boolean> {
+    /** What the person said among the newest messages of a chat, oldest first. */
+    internal suspend fun newestSaid(chat: String, priority: Priority = Priority.User): Outcome<NewestSaid> {
         if (!isValidId(chat)) return fail(ErrorCode.InvalidRequest, "Pick a chat from the list first.")
-        fun flat(text: String) = text.split(Regex("\\s+")).filter(String::isNotEmpty).joinToString(" ")
         return when (val result = readRecord(DataQuery.Messages(chat, limit = PLAN_PAGE).toJson(), priority, "said:$chat")) {
             is Outcome.Failed -> result
             is Outcome.Ok -> {
-                val rows = (result.value as? JsonObject)?.get("messages") as? JsonArray
+                val page = result.value as? JsonObject
+                val rows = page?.get("messages") as? JsonArray
                     ?: return fail(ErrorCode.InvalidRequest, "Your computer sent an unreadable chat.")
-                ok(rows.any { row -> (row as? JsonObject)?.let { it.textField("from") == "you" && flat(words) in flat(it.textField("text").orEmpty()) } == true })
+                val said = rows.filterIsInstance<JsonObject>().filter { it.textField("from") == "you" }.map { Said(it.textField("id").orEmpty(), it.textField("text").orEmpty()) }
+                ok(NewestSaid(said, fromTheStart = page["before"] == kotlinx.serialization.json.JsonNull))
             }
         }
     }
@@ -808,7 +819,7 @@ class RemoteClient(
                     }
                     val returnedSession = obj.textField(sessionKey)
                     val notice = obj.textField("notice")?.takeIf(String::isNotBlank)
-                    return ok(SendResult(returnedSession, notice))
+                    return ok(SendResult(returnedSession, notice, obj.textField("told")?.takeIf(String::isNotBlank)))
                 }
             }
         }
@@ -904,6 +915,7 @@ class RemoteClient(
             response
         }
         is Outcome.Ok -> {
+            lastLook = Any()
             val kept = held?.takeIf { isUnchanged(response.value, it) }
             if (kept != null) {
                 lastInspectUnchanged = true

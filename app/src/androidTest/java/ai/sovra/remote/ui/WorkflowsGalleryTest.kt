@@ -17,8 +17,9 @@ import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -185,8 +186,37 @@ class WorkflowsGalleryTest {
                 compose.onNode(hasSetTextAction()).performTextInput("Water the plants")
                 compose.waitUntil(20_000) { compose.onAllNodes(hasContentDescription("Send") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
                 compose.onNode(hasContentDescription("Send")).performClick()
-                appears(WorkflowFixtures.notice(example)); compose.waitForIdle(); picture(example)
+                appears(WorkflowFixtures.words(example)); compose.waitForIdle(); picture(example)
             }
+        }
+    }
+
+    /** Words that come back, a step nobody knows about with its number, and a try that is left to the computer. */
+    @Test
+    fun capturesWhatIsLeftToThePerson() {
+        assumeWanted()
+        with({ it.showChat("plan-waiting"); it.answersWhatIsSent(WorkflowFixtures.WAITS_FOR_THE_REPLY) }, { it.show(look, over = null) }) {
+            compose.waitUntil(20_000) { host.store.state.value.skills != null }
+            compose.onNode(hasSetTextAction()).performTextInput("Water the plants")
+            compose.waitUntil(20_000) { compose.onAllNodes(hasContentDescription("Send") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+            compose.onNode(hasContentDescription("Send")).performClick()
+            appears(WorkflowFixtures.words(WorkflowFixtures.WAITS_FOR_THE_REPLY))
+            host.stopsAnswering()
+            appears(WORDS_LEFT); pages("words-left")
+            compose.onNode(hasSetTextAction()).performTextInput("And the roses")
+            appears("Send or delete what is in the message box first."); pages("words-left-full-box")
+        }
+        with({ it.computer.put("workflow_question", WorkflowFixtures.answer("workflow-question-nobody-knows-response")) }) {
+            workflow("File my invoices"); tap("Watch"); appears("A run"); tap("See the question"); appears(CANNOT_TELL_WHETHER); pages("nobody-knows-step", most = 2)
+        }
+        val why = "Sovra's helper chose a folder this reads: \"/home/sam/Invoices\". Try it on your computer first."
+        with({ it.computer.onPress = { press -> it.computer.cannotBeTried("c", why); WorkflowsComputer.refused(press, "confirm", why) } }) {
+            workflow("Water the plants"); tap("Try it"); appears(why); pages("try-on-the-computer", most = 3)
+        }
+        with({ it.computer.holds("a", "workflow-many-notes-response") }) { workflow("Morning summary"); reach(HELD_BACK_TOO); compose.onAllNodes(hasText(HELD_BACK_TOO)).onFirst().performScrollTo(); picture("held-back-too") }
+        with({ it.computer.put("workflows", WorkflowFixtures.answer("workflows-set-time-response")); it.computer.holds("c", "workflow-set-time-response") }) {
+            workflow("Water the plants"); host.desktop.dropReplyFor = "run"; tap("Run now"); appears("Run this workflow now?")
+            compose.onAllNodes(hasText("Run now") and hasClickAction()).onLast().performClick(); appears(NOT_HEARD); picture("not-heard-run-now")
         }
     }
 
@@ -205,8 +235,8 @@ class WorkflowsGalleryTest {
 
         with { workflow("Tell me about the washing"); pages("unfinished"); tap(WorkflowFixtures.workflow().steps.items.first { it.number == "2.3" }.text); appears("Step 2.3"); picture("step-half") }
         with { workflow("File my invoices"); picture("on"); host.desktop.dropReplyFor = "run"; tap("Run"); appears(NOT_HEARD); picture("not-heard") }
-        with({ it.computer.onPress = { press -> WorkflowsComputer.refused(press, "limit", "This workflow has reached its limit on runs for today.") } }) {
-            workflow("File my invoices"); tap("Run"); appears("This workflow has reached its limit on runs for today."); picture("refused")
+        with({ it.computer.onPress = { press -> WorkflowsComputer.refused(press, "limit", "The workflow had reached its limit on runs for that day.") } }) {
+            workflow("File my invoices"); tap("Run"); appears("The workflow had reached its limit on runs for that day."); picture("refused")
         }
         with { workflow("File my invoices"); tap("Runs and tries"); appears("Did not start".takeIf { shown(it) } ?: "Runs and tries"); Thread.sleep(500); pages("runs") }
         with { workflow("File my invoices"); tap("Watch"); appears("A run"); Thread.sleep(500); pages("run") }

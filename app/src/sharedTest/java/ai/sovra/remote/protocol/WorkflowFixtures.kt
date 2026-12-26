@@ -37,7 +37,8 @@ object WorkflowFixtures {
     fun sent(name: String): JsonObject =
         Json.parseToJsonElement(checkNotNull(WorkflowFixtures::class.java.getResource("/fixtures/chat/$name.json")) { "$name.json is missing" }.readText()).jsonObject
 
-    fun notice(name: String): String = checkNotNull(sent(name).textField("notice"))
+    /** The words of such an example, whichever of the two fields they are in. */
+    fun words(name: String): String = sent(name).let { checkNotNull(it.textField("told") ?: it.textField("notice")) }
 
     fun text(name: String): String =
         checkNotNull(WorkflowFixtures::class.java.getResource("/fixtures/$FOLDER/$name.json")) { "$name.json is missing from $FOLDER" }.readText()
@@ -128,6 +129,11 @@ class WorkflowsComputer(private val desktop: FakeDesktop, private val nowMs: Lon
 
     /** Turning this workflow on has a question first, in the words of the example that has one. */
     fun asksBeforeTurningOn(id: String) = editWorkflow(id, "turn_on" to WorkflowFixtures.answer("workflow-turn-on-response")["workflow"]!!.jsonObject["turn_on"]!!)
+
+    /** This workflow cannot be tried from here, for this reason. */
+    fun cannotBeTried(id: String, reason: String) = editWorkflow(
+        id, "try" to JsonObject(mapOf("can" to JsonPrimitive(false), "reason" to JsonPrimitive(reason), "to_fix" to JsonArray(emptyList()))),
+    )
 
     /** The version last turned on can no longer be read, as the example says it, whether the workflow is on or off. */
     fun cannotReadTheVersionInUse(id: String) {

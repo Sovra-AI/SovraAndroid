@@ -175,20 +175,28 @@ with `--meetings` to exercise the native controls.
 ## Workflows
 
 The example messages in `app/src/sharedTest/resources/fixtures/workflows/` are the desktop's
-own, copied unchanged. `WorkflowsTest` reads every answer among them, with a test for each way
-a workflow can stand and a try can end, and writes every request exactly as they do.
+own, copied unchanged from SovraHarness `8aa7bb33851337605ebdf4789f44b86d9b452f03`, and
+`messages-plan-response.json` from `276fd1530c2dde7588a6ba6e3b0b51bb33972f0d`. The merge of
+the two, `d9593f22dad28aa6b55826eafc475443300cbfc4`, has all of them as they are here.
+`WorkflowsTest` reads every answer among them, with a test for each way a workflow can stand
+and a try can end, and writes every request exactly as they do.
 `WorkflowCenterTest` checks how often a page is read, and that a press is made once and tried
 again only by the person. `WorkflowStoreTest` checks the same through the store, with the
 window closed, after a reconnect and after switching computers. `ClientTest` checks what
-becomes of a message, with the window's own answers in `fixtures/chat/`: one that waits is not
-offered to be sent again nor said to wait once it is in the chat, one that was not carried out
-keeps its words, and a task that an older computer says nothing about is looked for in the
-chat. `WorkflowWordsTest` checks what the pages say and when a question counts as read. On a
+becomes of a message, with the window's own answers in `fixtures/chat/`: one that was taken
+(`told`) is not offered to be sent again nor said to wait once it is in the chat, and one that
+was not sent (`notice`) keeps its words. `WorkflowStoreTest` also checks when a chat counts as
+quiet: after two looks at its own message box one after the other, never with another page open
+there, and anew after a plan was approved. On that depends when the words of a message that
+waited are given back. `WorkflowWordsTest` checks what the pages say, that a reason stands
+there once, and when a question counts as read. On a
 phone, `WorkflowsScreenTest` goes through the pages themselves: reading before a yes, a no that
 never waits, a stop that asks nothing, how each try ends, a set time and the starts that did
 not happen, a step whose end nobody knows, the largest text, a tablet, what a screen reader
-hears and what is left after Android puts the app away. To take pictures or walk through them
-with Development MCP, see [Native development](development.md).
+hears and what is left after Android puts the app away. It uses the test rule from
+`junit4.v2`, which queues what the app starts as Android does. The older rule can run it in the
+middle of a layout, where the chat then fails to scroll to its end. To take pictures or walk
+through them with Development MCP, see [Native development](development.md).
 
 ## More directory and desktop pages
 

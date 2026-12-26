@@ -86,6 +86,7 @@ internal class WorkflowsHost(private val activity: ComponentActivity, nowMs: Lon
             desktop.replace(said, said.copy(bounds = Bounds(250.0, 100.0 + at * 60, 600.0, 50.0), messageId = row.jsonObject.textField("id"), chatMessageIndex = at))
         }
         desktop.element("composer", "Message Sovra", "MultilineTextInput", 700.0)
+        desktop.messageBox(holdsWords = false)
     }
 
     /** What is sent stands in the chat from then on, as when an AI is ready to answer there. */
@@ -99,15 +100,30 @@ internal class WorkflowsHost(private val activity: ComponentActivity, nowMs: Lon
     /** The computer answers what is sent as this example does. What it did not carry out stays in its message box. */
     fun answersWhatIsSent(example: String) {
         val left = example == WorkflowFixtures.NOT_SENT
-        desktop.messageBox(holdsWords = false)
-        desktop.onSendChat = { change { desktop.messageBox(holdsWords = left) }; WorkflowFixtures.notice(example) }
+        desktop.onSendChat = {
+            change {
+                desktop.messageBox(holdsWords = left)
+                // An answer began there a moment before, which this phone had not seen yet.
+                if (example == WorkflowFixtures.WAITS_FOR_THE_REPLY) desktop.element("stop", "Stop generating", "Button", 700.0)
+            }
+            WorkflowFixtures.sent(example)
+        }
     }
+
+    /** As while Sovra's helper writes in the chat. */
+    fun startsAnswering() = change { desktop.element("stop", "Stop generating", "Button", 700.0) }
+
+    /** As when somebody presses **Stop** there: nothing that waited is sent any more. */
+    fun stopsAnswering() = change { desktop.elements.removeAll { it.target == "stop" } }
 
     /** Something changed on the computer: its next view has another name. */
     fun change(what: () -> Unit) {
         what()
         desktop.revision += 1
     }
+
+    /** The app looks at the computer so often, one look after the other. */
+    fun looks(times: Int) = runBlocking(Dispatchers.Main) { repeat(times) { store.refresh() } }
 
     /** @param frame what the screen is put in, such as a narrower box or larger text. */
     fun show(look: Appearance = Appearance.Light, over: Over? = Over.Workflows, tab: Tab = if (over == Over.Workflows) Tab.More else Tab.Chat, notice: NoticeLink? = null, frame: @Composable (@Composable () -> Unit) -> Unit = { it() }) =

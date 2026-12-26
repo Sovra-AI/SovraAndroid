@@ -15,6 +15,7 @@ import ai.sovra.remote.protocol.Rows
 import ai.sovra.remote.protocol.StepUnder
 import ai.sovra.remote.protocol.TryEnd
 import ai.sovra.remote.protocol.WorkflowFixtures
+import ai.sovra.remote.protocol.WorkflowRequest
 import ai.sovra.remote.protocol.WorkflowTried
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -167,6 +168,51 @@ class WorkflowWordsTest {
     }
 
     @Test
+    fun aReasonThatStandsAboveIsNotRepeatedUnderTheNextButton() {
+        fun no(vararg reasons: String) = WorkflowButton(false, reasons.toList())
+        val can = WorkflowButton(true, emptyList())
+        assertEquals("the same, and no more", listOf(no("A", "B", ON_YOUR_COMPUTER), no(HELD_BACK_TOO)), eachReasonOnce(listOf(no("A", "B", ON_YOUR_COMPUTER), no("B", "A", ON_YOUR_COMPUTER))))
+        assertEquals("then what is its own", listOf(no("A"), can, no(HELD_BACK_TOO, "C", ON_YOUR_COMPUTER)), eachReasonOnce(listOf(no("A"), can, no("A", "C", ON_YOUR_COMPUTER))))
+        // Only where to do it is the same, and that is no reason.
+        val apart = listOf(no("A", ON_YOUR_COMPUTER), no("C", ON_YOUR_COMPUTER))
+        assertEquals(apart, eachReasonOnce(apart))
+        assertEquals(listOf(can, can), eachReasonOnce(listOf(can, can)))
+        // Nothing is to fix where this phone cannot show all of it, so that is said under both.
+        val unseen = WorkflowFixtures.workflow("workflow-turn-on-response").copy(run = MayPress(true, emptyList(), emptyList(), null), canDo = null)
+        val both = listOf(runButton(unseen), turnOnButton(unseen))
+        assertEquals(both[0], both[1])
+        assertEquals(both, eachReasonOnce(both))
+    }
+
+    /** Six things to fix stand under **Try it**, and the same six hold back **Turn on**. */
+    @Test
+    fun whatThereIsToFixIsListedOnceOnThePage() {
+        val workflow = WorkflowFixtures.workflow("workflow-many-notes-response")
+        val each = listOf(tryButton(workflow), runButton(workflow), turnOnButton(workflow))
+        val (trying, running, turning) = eachReasonOnce(each)
+        assertEquals(each.take(2), listOf(trying, running))
+        assertTrue(trying.reasons.containsAll(workflow.turnOn.reasons.map { it.text }))
+        assertEquals(WorkflowButton(false, listOf(HELD_BACK_TOO)), turning)
+    }
+
+    @Test
+    fun thePressIsNamedAsItsButtonIs() {
+        val daily = WorkflowFixtures.workflow("workflow-set-time-response")
+        assertEquals("You pressed: Run now", pressedWords(WorkflowRequest.Run(daily.id, daily.hash), daily))
+        val other = WorkflowFixtures.workflow("workflow-on-response")
+        assertEquals("You pressed: Run", pressedWords(WorkflowRequest.Run(other.id, other.hash), other))
+        assertEquals("You pressed: Try it", pressedWords(WorkflowRequest.Try(daily.id, daily.hash), daily))
+    }
+
+    /** A yes to that question would run the workflow, which nobody asked for. */
+    @Test
+    fun aTryThatIsTurnedAwayIsNeverAskedAboutAsARun() {
+        assertEquals(AfterRefusal.Ask, afterRefusal("confirm", WorkflowRequest.Run("w", "h")))
+        assertEquals(AfterRefusal.Ask, afterRefusal("confirm", WorkflowRequest.TurnOn("w", "h")))
+        assertEquals(AfterRefusal.Nothing, afterRefusal("confirm", WorkflowRequest.Try("w", "h")))
+    }
+
+    @Test
     fun nothingIsTurnedOnOrRunWhoseEffectsCannotAllBeShown() {
         val ready = WorkflowFixtures.workflow("workflow-turn-on-response").copy(run = MayPress(true, emptyList(), emptyList(), null))
         assertTrue(turnOnButton(ready).can && runButton(ready).can)
@@ -193,17 +239,17 @@ class WorkflowWordsTest {
 
     @Test
     fun eachRefusalLeadsSomewhereOrSaysItsReasonAlone() {
-        assertEquals(AfterRefusal.TryIt, afterRefusal("not_tried"))
-        assertEquals(AfterRefusal.TurnOn, afterRefusal("off"))
-        assertEquals(AfterRefusal.Ask, afterRefusal("confirm"))
-        assertEquals(AfterRefusal.LetRunAgain, afterRefusal("stopped"))
-        assertEquals(AfterRefusal.BackToTheList, afterRefusal("gone"))
+        assertEquals(AfterRefusal.TryIt, afterRefusal("not_tried", WorkflowRequest.Run("w", "h")))
+        assertEquals(AfterRefusal.TurnOn, afterRefusal("off", WorkflowRequest.Run("w", "h")))
+        assertEquals(AfterRefusal.Ask, afterRefusal("confirm", WorkflowRequest.Run("w", "h")))
+        assertEquals(AfterRefusal.LetRunAgain, afterRefusal("stopped", WorkflowRequest.Run("w", "h")))
+        assertEquals(AfterRefusal.BackToTheList, afterRefusal("gone", WorkflowRequest.Run("w", "h")))
         for (kind in listOf("not_ready", "suggestion_waiting")) assertEquals(ON_YOUR_COMPUTER, refusalHelp(kind))
         for (kind in listOf("changed", "already_on")) assertEquals("This is how it is now. Look at it before you decide.", refusalHelp(kind))
         assertEquals("What you wrote is kept. Put it right and send it again.", refusalHelp("not_fitting"))
         assertEquals("Press it again in a moment.", refusalHelp("not_now"))
         for (kind in listOf("not_tried", "off", "confirm", "stopped", "gone", "limit", "not_yours", "press_used", "something_later")) assertNull(kind, refusalHelp(kind))
-        for (alone in listOf("not_ready", "suggestion_waiting", "changed", "already_on", "limit", "not_yours", "not_fitting", "press_used", "not_now", "something_later")) assertEquals(alone, AfterRefusal.Nothing, afterRefusal(alone))
+        for (alone in listOf("not_ready", "suggestion_waiting", "changed", "already_on", "limit", "not_yours", "not_fitting", "press_used", "not_now", "something_later")) assertEquals(alone, AfterRefusal.Nothing, afterRefusal(alone, WorkflowRequest.Run("w", "h")))
     }
 
     @Test
@@ -246,8 +292,11 @@ class WorkflowWordsTest {
         assertEquals("Step 2.1 did not work", troubleHeading(wrong, "2.1"))
         assertEquals("A step did not work", troubleHeading(wrong, null))
         val nobodyKnows = WorkflowFixtures.question("workflow-question-nobody-knows-response")
-        assertEquals("Step 2.2 needs you", troubleHeading(nobodyKnows, "2.2"))
-        assertEquals("A step needs you", troubleHeading(nobodyKnows, null))
+        // In the computer's own words. The number stands beside them where it is known.
+        for (number in listOf("2.2", null)) assertEquals("Sovra cannot tell whether a step happened", troubleHeading(nobodyKnows, number))
+        assertEquals("Step 2.2", troubleStep(nobodyKnows, "2.2"))
+        assertNull(troubleStep(nobodyKnows, null))
+        assertNull("its heading names the step", troubleStep(wrong, "2.1"))
         assertEquals("What this step does", aboutHeading(nobodyKnows))
     }
 
@@ -331,10 +380,10 @@ class WorkflowWordsTest {
     fun aPlanThatStoppedOnItsWayAlwaysHasAWayOn() {
         val plans = WorkflowFixtures.answer("messages-plan-response").getValue("messages").jsonArray
             .mapNotNull { ai.sovra.remote.protocol.parseMessagePlans(it.jsonObject) }.flatMap { it.plans.items }.associateBy { it.standing.kind }
-        assertEquals("Carry on" to "Build it", planMessage(plans.getValue("approved"), writing = false))
-        assertNull("the helper is still writing", planMessage(plans.getValue("approved"), writing = true))
-        assertEquals("Ask for it again" to "Show me the plan for this again.", planMessage(plans.getValue("forgotten"), writing = false))
-        for (kind in listOf("waiting", "built", "declined", "replaced")) assertNull(kind, planMessage(plans.getValue(kind), writing = false))
+        assertEquals("Carry on" to "Build it", planMessage(plans.getValue("approved"), quiet = true))
+        assertNull("the helper is still writing", planMessage(plans.getValue("approved"), quiet = false))
+        assertEquals("Ask for it again" to "Show me the plan for this again.", planMessage(plans.getValue("forgotten"), quiet = true))
+        for (kind in listOf("waiting", "built", "declined", "replaced")) assertNull(kind, planMessage(plans.getValue(kind), quiet = true))
     }
 
     @Test
