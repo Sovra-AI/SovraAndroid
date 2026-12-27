@@ -56,6 +56,7 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ### Added
 
+- **Places maps in Chat.** Assistant replies that include `places` now render a clipped, zoomable OpenStreetMap card with numbered pins, dark/light styling, OSM attribution, a 7-day disk tile cache, **Ask** buttons, and **Open in Maps** links (`geo:` with OpenStreetMap web fallback). Unlocated places show cleanly in the list without an empty map box.
 - **Every option under More works like on your computer.** Tap the bottom-right **More** button to open **Meetings**, **Projects**, **Code**, **Skills**, **Plugins**, **Team**, **Artifacts** (both **Saved work** and **Records**), **Schedules**, **Groups**, **Models**, **Training**, **My AIs**, **Knowledge**, **Connections**, and **Settings** with live badges and active-page highlighting.
 - **Adaptive layouts across compact phones, foldables, and tablets.** Wide displays (`>= 560 dp`) show a two-column split with the directory rail beside the open page and preserve unsent field drafts across resizes and rotations. Controls read alerts, sliders, card-scoped actions, nested scroll views, and multi-line/password typing bars without truncation.
 - **Sessions** lists coding conversations. **New session** starts one with your chosen helper.

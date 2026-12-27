@@ -284,6 +284,7 @@ data class UiElement(
     val chatMessageIndex: Int? = null,
     val activityCards: List<ActivityCard> = emptyList(),
     val speaker: ChatSpeaker? = null,
+    val places: List<ChatPlace> = emptyList(),
 )
 
 /** One sidebar navigation entry reported by newer desktops. */
@@ -337,6 +338,7 @@ fun parseInspect(value: JsonElement): InspectResult? {
             chatMessageIndex = element.int("chat_message_index")?.takeIf { it in 0 until Int.MAX_VALUE },
             activityCards = chatActivityCards(element["activity_cards"]),
             speaker = chatSpeaker(element["speaker"]),
+            places = chatPlaces(element["places"]),
             composerAction = element.string("composer_action"),
             target = element.string("target") ?: return@mapNotNull null,
             label = element.string("label"),

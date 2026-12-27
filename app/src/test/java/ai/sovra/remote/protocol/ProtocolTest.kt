@@ -348,6 +348,18 @@ class ProtocolTest {
     }
 
     @Test
+    fun placesFixtureParsesThroughInspectAndTranscript() {
+        val snapshot = checkNotNull(parseInspect(Json.parseToJsonElement(fixture("chat-places-inspect.json"))))
+        val message = transcript(snapshot).messages.single()
+        assertEquals("places-msg-1", message.id)
+        assertEquals(3, message.places.size)
+        assertEquals("The Warehouse Gym – Jumeirah Park", message.places[0].name)
+        assertTrue(message.places[0].hasCoordinates)
+        assertTrue(message.places[1].hasCoordinates)
+        assertFalse(message.places[2].hasCoordinates)
+    }
+
+    @Test
     fun onlyTheNewFileInThisChatOpens() {
         val file = ChatAttachment("found-file-2", "Notes.odt", "application/octet-stream")
         val messages = listOf(Message("1", true, "Open Notes.odt", listOf(file)))

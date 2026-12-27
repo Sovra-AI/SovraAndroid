@@ -89,20 +89,25 @@ data class ChatUpdate(
     val approvals: List<ChatApproval> = emptyList(),
     val report: Message? = null,
     val documentAnswers: Map<String, String> = emptyMap(),
+    val placesByMessageId: Map<String, List<ChatPlace>> = emptyMap(),
 ) {
     fun complete(seen: Transcript): Transcript {
-        if (report == null && documentAnswers.isEmpty()) return seen
+        if (report == null && documentAnswers.isEmpty() && placesByMessageId.isEmpty()) return seen
         val messages = seen.messages.map { message ->
+            if (message.fromYou) return@map message
             val body = documentAnswers[message.id]
-            when {
-                message.fromYou -> message
-                message.id == report?.id -> message.copy(text = report.text)
-                body != null && body.startsWith(message.text.removeSuffix("…")) -> message.copy(text = body)
-                else -> message
+            val nextText = when {
+                message.id == report?.id -> report.text
+                body != null && body.startsWith(message.text.removeSuffix("…")) -> body
+                else -> message.text
             }
+            val nextPlaces = placesByMessageId[message.id]?.takeIf { it.isNotEmpty() } ?: message.places
+            if (nextText == message.text && nextPlaces == message.places) message
+            else message.copy(text = nextText, places = nextPlaces)
         }
         if (report != null && seen.working == null && messages.none { it.fromYou || it.id == report.id }) {
-            return seen.copy(messages = messages + report)
+            val reportPlaces = placesByMessageId[report.id]?.takeIf { it.isNotEmpty() } ?: report.places
+            return seen.copy(messages = messages + report.copy(places = reportPlaces))
         }
         return seen.copy(messages = messages)
     }
@@ -117,7 +122,9 @@ fun parseChatUpdate(chat: String, value: JsonElement): ChatUpdate? {
     val id = last?.textField("id")
     val body = last?.textField("text")
     val report = if (id != null && id.startsWith("research-") && id.endsWith("-closing") &&
-        last.textField("from") == "sovra" && !body.isNullOrBlank()) Message(id, false, body) else null
+        last.textField("from") == "sovra" && !body.isNullOrBlank()) {
+        Message(id, false, body, places = chatPlaces(last["places"]))
+    } else null
     val answers = buildMap {
         for (value in rows.orEmpty()) {
             val row = value as? JsonObject ?: continue
@@ -127,5 +134,14 @@ fun parseChatUpdate(chat: String, value: JsonElement): ChatUpdate? {
             if (documentAnswer(text) != null) put(key, text)
         }
     }
-    return ChatUpdate(approvals, report, answers)
+    val places = buildMap {
+        for (value in rows.orEmpty()) {
+            val row = value as? JsonObject ?: continue
+            if (row.textField("from") != "sovra") continue
+            val key = row.textField("id")?.takeIf { it.isNotBlank() } ?: continue
+            val parsed = chatPlaces(row["places"])
+            if (parsed.isNotEmpty()) put(key, parsed)
+        }
+    }
+    return ChatUpdate(approvals, report, answers, places)
 }

@@ -282,6 +282,21 @@ fun ChatPanel(
         }
     }
 
+    fun askPlace(placeName: String) {
+        if (!canRunCommand) return
+        val text = placeName.trim()
+        if (text.isEmpty()) return
+        pending = Pending(text, null)
+        follow.resume()
+        store.launch {
+            if (store.send(text, attachmentChat = null)) {
+                pending = Pending(text, System.currentTimeMillis())
+            } else {
+                pending = null
+            }
+        }
+    }
+
     fun send() {
         if (!canSend) return
         if (helpRequest != null) {
@@ -426,6 +441,13 @@ fun ChatPanel(
                                 SText(label, style = Type.caption, tone = TextTone.Secondary)
                             }
                             entry.activityCards.forEach { activity -> ChatActivityCard(activity) }
+                            if (entry.places.isNotEmpty()) {
+                                PlacesMapCard(
+                                    places = entry.places,
+                                    canSend = canRunCommand,
+                                    onAskPlace = ::askPlace,
+                                )
+                            }
                             if (entry.text.isNotBlank()) {
                                 AssistantReply(entry.text, entry.speaker?.name ?: "Sovra")
                             }
