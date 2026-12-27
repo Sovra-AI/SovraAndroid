@@ -136,9 +136,15 @@ fun MorePanel(
     twoPane: Boolean = false,
     directoryWidth: Dp = 260.dp,
     tightKeyboard: Boolean = false,
+    /** Native Sovra Groups screen. */
+    onOpenGroups: () -> Unit = {},
 ) {
     val p = LocalPalette.current
     val notebook by store.meetings.state.collectAsState()
+    val groupsState by store.groups.state.collectAsState()
+    LaunchedEffect(disabled) {
+        if (!disabled) store.groups.refreshUnreadSilently()
+    }
     val read = remember(snapshot) { openPage(snapshot) }
     val backButton = remember(read) { pageBackButton(read) }
     // Chat and Code have screens of their own: guard against activeTab != "Chat" so a
@@ -189,6 +195,11 @@ fun MorePanel(
                 store.meetings.reset()
                 onActiveFieldChange(null)
                 onCode()
+            }
+            "groups" -> {
+                store.meetings.reset()
+                onActiveFieldChange(null)
+                onOpenGroups()
             }
             else -> {
                 store.meetings.reset()
@@ -300,6 +311,7 @@ fun MorePanel(
                         onOpen = openEntry,
                         tightKeyboard = tightKeyboard,
                         compact = listWidth < directoryWidth,
+                        groupsUnread = groupsState.totalUnread,
                     )
                 }
                 Box(Modifier.width(divider).fillMaxHeight().background(p.border))
@@ -322,6 +334,7 @@ fun MorePanel(
                     meetings = openMeetings,
                     onOpen = openEntry,
                     tightKeyboard = tightKeyboard,
+                    groupsUnread = groupsState.totalUnread,
                 )
             } else {
                 detailPane()
@@ -340,10 +353,27 @@ internal fun MoreDirectory(
     onOpen: (DirectoryEntry) -> Unit,
     tightKeyboard: Boolean = false,
     compact: Boolean = false,
+    groupsUnread: Int = 0,
 ) {
-    val entries = remember(snapshot) {
+    val entries = remember(snapshot, groupsUnread) {
         val notebook = DirectoryEntry("meetings", "Meetings", "Take project notes and turn actions into board cards.")
-        listOf(notebook) + directoryEntries(snapshot).filterNot { it.id.trim().equals(notebook.id, ignoreCase = true) }
+        val raw = directoryEntries(snapshot)
+        val existingGroups = raw.firstOrNull {
+            it.id.trim().equals("groups", ignoreCase = true) || it.label.trim().equals("groups", ignoreCase = true)
+        }
+        val groupsBadge = groupsUnread.takeIf { it > 0 }?.toString() ?: existingGroups?.badge
+        val groups = DirectoryEntry(
+            id = "groups",
+            label = "Groups",
+            subtitle = "Start or join a Sovra group, invite people and share notes.",
+            badge = groupsBadge,
+            active = existingGroups?.active == true,
+        )
+        listOf(groups, notebook) + raw.filterNot {
+            it.id.trim().equals("meetings", ignoreCase = true) ||
+                it.id.trim().equals("groups", ignoreCase = true) ||
+                it.label.trim().equals("groups", ignoreCase = true)
+        }
     }
     val showDescriptions = !tightKeyboard && !compact
     LazyColumn(verticalArrangement = Arrangement.spacedBy(Space.small), modifier = Modifier.fillMaxSize()) {
@@ -383,7 +413,7 @@ internal fun MoreDirectory(
                 )
             }
         }
-        if (entries.size == 1) {
+        if (entries.size <= 2) {
             item {
                 Card(subtle = true) {
                     SText("Open Sovra’s main window on your computer to see more pages here.", tone = TextTone.Secondary)

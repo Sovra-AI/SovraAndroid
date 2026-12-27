@@ -119,8 +119,8 @@ enum class Tab(val label: String, val icon: ImageVector) {
     More("More", SovraIcons.More),
 }
 
-/** A page that covers the tabs until Back: every agent, or the computer's bell. */
-enum class Over { Agents, Bell }
+/** A page that covers the tabs until Back: every agent, the computer's bell, or native Groups. */
+enum class Over { Agents, Bell, Groups }
 
 private const val QUIET_NOTICE_MS = 5000L
 
@@ -142,6 +142,9 @@ fun RemoteScreen(
     onNoticeUsed: () -> Unit = {},
     startOver: Over? = null,
     onAdd: () -> Unit = onUnpaired,
+    onScanInvite: () -> Unit = {},
+    pendingGroupInvite: String? = null,
+    onGroupInviteUsed: () -> Unit = {},
 ) {
     val state by store.state.collectAsState()
     val agents by store.agents.state.collectAsState()
@@ -172,6 +175,18 @@ fun RemoteScreen(
             agentsWanted = true
             if (over == Over.Bell) over = null
         } else over = Over.Agents
+    }
+    val showGroups: () -> Unit = {
+        forgetAgents()
+        over = Over.Groups
+        store.groups.open()
+    }
+    LaunchedEffect(pendingGroupInvite) {
+        val link = pendingGroupInvite ?: return@LaunchedEffect
+        forgetAgents()
+        over = Over.Groups
+        store.groups.open(joinLink = link)
+        onGroupInviteUsed()
     }
     LaunchedEffect(notice) {
         val link = notice ?: return@LaunchedEffect
@@ -257,6 +272,7 @@ fun RemoteScreen(
                 when (over) {
                     Over.Bell -> true
                     Over.Agents -> item.agent != null
+                    Over.Groups -> false
                     null -> item.agent != null && item.agent == codeSession
                 }
             }
@@ -501,8 +517,14 @@ fun RemoteScreen(
                             // the window closing or opening while one is in use must not start it afresh and lose
                             // an open New session form, a folder being chosen or an answer being picked.
                             // The agents page says in words why its buttons wait, so it is not dimmed as well.
-                            Box(Modifier.weight(1f).alpha(if (live || windowClosed || over == Over.Agents) 1f else 0.5f)) {
+                            Box(Modifier.weight(1f).alpha(if (live || windowClosed || over == Over.Agents || over == Over.Groups) 1f else 0.5f)) {
                                 when {
+                                    over == Over.Groups -> GroupsScreen(
+                                        book = store.groups,
+                                        connected = live || windowClosed,
+                                        onClose = close,
+                                        onScanInvite = onScanInvite,
+                                    )
                                     over == Over.Agents -> agentsPage.SaveableStateProvider(AGENTS_PAGE) {
                                         // A reconnect is not mentioned in its first moment, as on the tabs.
                                         val awayNow = if (state.reachesAgents) 0L else rememberNow()
@@ -527,7 +549,7 @@ fun RemoteScreen(
                                     // The last view, if one is held, is not shown: it is not what the computer shows now.
                                     // Pulling down looks at the computer now, ahead of the usual wait.
                                     windowClosed || snapshot == null -> PullToUpdate({ store.pullConnection() }, Modifier.fillMaxSize()) {
-                                        WindowClosedPage(agents.board, showAgents)
+                                        WindowClosedPage(agents.board, showAgents, showGroups)
                                     }
                                     else -> when (tab) {
                                         Tab.Chat -> Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(Space.medium)) {
@@ -555,6 +577,7 @@ fun RemoteScreen(
                                                             chosen = chosen,
                                                             onChosenUsed = { chosen = null },
                                                             onBrowseSkills = { tab = Tab.Skills },
+                                                            onOpenGroups = showGroups,
                                                             onSkillSent = { skillSentAt = System.currentTimeMillis() },
                                                             onOpenedPage = { title ->
                                                                 // A `/` command (like /help) opened one of Sovra's pages: show it.
@@ -626,6 +649,7 @@ fun RemoteScreen(
                                             twoPane = moreSplit,
                                             directoryWidth = directoryWidth,
                                             tightKeyboard = tightKeyboard,
+                                            onOpenGroups = showGroups,
                                         )
                                     }
                                 }
@@ -699,7 +723,7 @@ private fun TopBar(
  * what is going on, what still works, and the way to it.
  */
 @Composable
-private fun WindowClosedPage(board: AgentBoard?, onAgents: () -> Unit) {
+private fun WindowClosedPage(board: AgentBoard?, onAgents: () -> Unit, onGroups: () -> Unit) {
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Space.large),
         verticalArrangement = Arrangement.spacedBy(Space.medium, Alignment.CenterVertically),
@@ -710,6 +734,7 @@ private fun WindowClosedPage(board: AgentBoard?, onAgents: () -> Unit) {
         SText(WINDOW_CLOSED_HELP, style = Type.body.copy(textAlign = TextAlign.Center), tone = TextTone.Secondary)
         board?.let { SText(agentsSummary(it), style = Type.caption.copy(textAlign = TextAlign.Center), tone = TextTone.Secondary) }
         SButton("See your sessions", onAgents, variant = ButtonVariant.Primary, hint = "Answer questions, send messages, stop or start sessions")
+        SButton("Open Groups", onGroups, variant = ButtonVariant.Secondary, hint = "View and manage your Sovra groups")
     }
 }
 

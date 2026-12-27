@@ -111,6 +111,7 @@ fun ChatPanel(
     chosen: Skill?,
     onChosenUsed: () -> Unit,
     onBrowseSkills: () -> Unit,
+    onOpenGroups: () -> Unit = {},
     onSkillSent: () -> Unit,
     /** A `/` command opened one of Sovra's pages; the skill's title names it. */
     onOpenedPage: (title: String?) -> Unit,
@@ -141,6 +142,7 @@ fun ChatPanel(
     val chat = remember(snapshot, state.chatUpdate) { state.chatUpdate.complete(transcript(snapshot)) }
     var request by remember(snapshot.chatSession) { mutableStateOf<FileRequest?>(null) }
     var found by remember(snapshot.chatSession) { mutableStateOf<ChatAttachment?>(null) }
+    var shareTarget by remember(snapshot.chatSession) { mutableStateOf<ai.sovra.remote.protocol.Message?>(null) }
     LaunchedEffect(chat.messages, request) {
         request?.result(chat.messages, snapshot.chatSession)?.let {
             found = it
@@ -149,6 +151,20 @@ fun ChatPanel(
     }
     snapshot.chatSession?.let { session ->
         found?.let { file -> FileArtifact(store, session, file) { found = null } }
+    }
+    shareTarget?.let { target ->
+        GroupShareSheet(
+            book = store.groups,
+            chatSession = snapshot.chatSession,
+            messageId = target.id,
+            initialText = target.text,
+            connected = live,
+            onDismiss = { shareTarget = null },
+            onShared = { msg ->
+                shareTarget = null
+                store.setNotice(ai.sovra.remote.data.Notice(ai.sovra.remote.data.Tone.Success, msg))
+            },
+        )
     }
     val cards = approvalCards(state.chatUpdate.approvals)
     var showExpired by remember(snapshot.chatSession) { mutableStateOf(false) }
@@ -363,6 +379,10 @@ fun ChatPanel(
                     canFill = draft.isBlank(),
                     onClose = { helpName = null; if (current == null) skillName = null },
                     onRetry = { store.launch { skillsFailed = !store.refreshSkillMenu(recordsOnly = true) } },
+                    onOpenGroups = {
+                        helpName = null
+                        onOpenGroups()
+                    },
                     onUseSkill = { selectedSkill ->
                         skillName = selectedSkill.name
                         if (draft.isBlank()) draft = ""
@@ -415,10 +435,22 @@ fun ChatPanel(
                         }
                     }
                     items(chat.messages, key = { it.id }) { entry ->
+                        val canShareWithGroup = entry.text.isNotBlank() &&
+                            !entry.text.contains("sovra://remote-control?", ignoreCase = true)
                         if (entry.fromYou) Column(horizontalAlignment = Alignment.End, modifier = Modifier.fillMaxWidth()) {
                             if (entry.text.isNotEmpty()) Bubble(entry.text)
                             snapshot.chatSession?.let { session ->
                                 entry.attachments.forEach { file -> AttachmentButton(store, session, file) }
+                            }
+                            if (canShareWithGroup) {
+                                SButton(
+                                    "Share with Group…",
+                                    { shareTarget = entry },
+                                    variant = ButtonVariant.Ghost,
+                                    compact = true,
+                                    enabled = live,
+                                    hint = "Share this message with a Sovra group",
+                                )
                             }
                         } else Column(verticalArrangement = Arrangement.spacedBy(Space.small)) {
                             entry.speaker?.let { speaker ->
@@ -428,6 +460,16 @@ fun ChatPanel(
                             entry.activityCards.forEach { activity -> ChatActivityCard(activity) }
                             if (entry.text.isNotBlank()) {
                                 AssistantReply(entry.text, entry.speaker?.name ?: "Sovra")
+                            }
+                            if (canShareWithGroup) {
+                                SButton(
+                                    "Share with Group…",
+                                    { shareTarget = entry },
+                                    variant = ButtonVariant.Ghost,
+                                    compact = true,
+                                    enabled = live,
+                                    hint = "Share this reply with a Sovra group",
+                                )
                             }
                         }
                     }
