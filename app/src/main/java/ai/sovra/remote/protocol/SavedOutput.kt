@@ -18,6 +18,15 @@ internal fun chatAttachments(value: JsonElement?): List<ChatAttachment> =
 data class SavedOutput(val id: String, val title: String, val kind: String, val fileName: String, val version: Long) {
     val isProgressPreview get() = kind == "preview_png" || kind == "preview_html" || kind == "preview_website"
     val isWebsite get() = kind == "webpage" || kind == "static_website"
+    val mime: String
+        get() = when (kind) {
+            "webpage", "static_website", "preview_html", "preview_website" -> "text/html"
+            "preview_png" -> "image/png"
+            "picture" -> inferMimeFromName(fileName, "image/svg+xml")
+            "document", "note", "checklist" -> inferMimeFromName(fileName, "text/markdown")
+            "table" -> inferMimeFromName(fileName, "text/csv")
+            else -> inferMimeFromName(fileName)
+        }
 }
 
 internal fun JsonObject.textField(key: String) = (get(key) as? JsonPrimitive)?.takeIf { it.isString }?.content

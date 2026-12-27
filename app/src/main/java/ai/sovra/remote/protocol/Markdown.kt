@@ -9,7 +9,7 @@ sealed interface Block {
     data class Heading(val level: Int, val text: String) : Block
     data class Paragraph(val text: String) : Block
     data class Bullets(val ordered: Boolean, val items: List<String>) : Block
-    data class Code(val text: String) : Block
+    data class Code(val language: String?, val text: String) : Block
     data class Table(val header: List<String>, val rows: List<List<String>>) : Block
     data class Quote(val text: String) : Block
 }
@@ -44,10 +44,12 @@ fun parseBlocks(markdown: String): List<Block> {
         val line = lines[i]
         if (line.trim().startsWith("```")) {
             flush()
+            val fenceInfo = line.trim().removePrefix("```").trim()
+            val language = fenceInfo.substringBefore(' ').substringBefore('\t').takeIf { it.isNotEmpty() }
             val code = mutableListOf<String>()
             i++
             while (i < lines.size && !lines[i].trim().startsWith("```")) code += lines[i++]
-            blocks += Block.Code(code.joinToString("\n"))
+            blocks += Block.Code(language, code.joinToString("\n"))
             i++
             continue
         }

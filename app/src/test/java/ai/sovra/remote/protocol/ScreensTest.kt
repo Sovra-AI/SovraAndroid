@@ -106,7 +106,7 @@ class ScreensTest {
         assertEquals(
             listOf(
                 Block.Heading(2, "Plants"), Block.Paragraph("Here are **three**."), Block.Bullets(false, listOf("Snake", "Pothos")),
-                Block.Code("code"), Block.Table(listOf("A", "B"), listOf(listOf("1", "2"))),
+                Block.Code(null, "code"), Block.Table(listOf("A", "B"), listOf(listOf("1", "2"))),
             ),
             blocks,
         )

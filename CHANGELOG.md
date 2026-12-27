@@ -56,6 +56,7 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ### Added
 
+- **Inline chat media cards, full-screen viewer, and phone-local audio playback.** Chat messages on both sides render rich inline cards for audio, video, images, PDFs, documents, tables, code, webpages, diagrams, screen summaries, and files, backed by chunked `DataQuery::Media` streaming into an LRU disk cache (`chat-media/`). Recordings play strictly on the phone via Android `MediaPlayer` with audio focus, headphone-unplug pause, scrubbing, ±15 s skip, and speed controls (`0.75x`–`2x`), including when tapped in **More** pages carrying recording metadata.
 - **Every option under More works like on your computer.** Tap the bottom-right **More** button to open **Meetings**, **Projects**, **Code**, **Skills**, **Plugins**, **Team**, **Artifacts** (both **Saved work** and **Records**), **Schedules**, **Groups**, **Models**, **Training**, **My AIs**, **Knowledge**, **Connections**, and **Settings** with live badges and active-page highlighting.
 - **Adaptive layouts across compact phones, foldables, and tablets.** Wide displays (`>= 560 dp`) show a two-column split with the directory rail beside the open page and preserve unsent field drafts across resizes and rotations. Controls read alerts, sliders, card-scoped actions, nested scroll views, and multi-line/password typing bars without truncation.
 - **Sessions** lists coding conversations. **New session** starts one with your chosen helper.

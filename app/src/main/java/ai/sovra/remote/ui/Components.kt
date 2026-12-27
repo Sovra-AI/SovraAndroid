@@ -403,10 +403,21 @@ fun Markdown(text: String) {
                     )
                     androidx.compose.material3.Text(inline(block.text), Modifier.weight(1f), color = p.text, style = Type.body)
                 }
-                is Block.Code -> Box(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.card)).background(p.codeBackground).horizontalScroll(rememberScrollState()),
+                is Block.Code -> Column(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.card)).background(p.codeBackground),
                 ) {
-                    androidx.compose.material3.Text(block.text, Modifier.padding(Space.small), color = p.text, style = Type.body.copy(fontFamily = FontFamily.Monospace))
+                    block.language?.let { lang ->
+                        SText(
+                            lang,
+                            Modifier.padding(start = Space.small, top = Space.compact, end = Space.small),
+                            style = Type.caption,
+                            tone = TextTone.Muted,
+                            maxLines = 1,
+                        )
+                    }
+                    Box(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+                        androidx.compose.material3.Text(block.text, Modifier.padding(Space.small), color = p.text, style = Type.body.copy(fontFamily = FontFamily.Monospace))
+                    }
                 }
                 is Block.Table -> Box(Modifier.horizontalScroll(rememberScrollState())) {
                     Column(Modifier.border(1.dp, p.border, RoundedCornerShape(Radius.card)).clip(RoundedCornerShape(Radius.card))) {

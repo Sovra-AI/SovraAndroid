@@ -14,8 +14,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import ai.sovra.remote.data.RemoteStore
 import ai.sovra.remote.protocol.ChatAttachment
+import ai.sovra.remote.protocol.ChatMediaKind
 import ai.sovra.remote.protocol.Outcome
 import ai.sovra.remote.protocol.SavedOutput
+import ai.sovra.remote.protocol.toMediaItem
+import ai.sovra.remote.protocol.transcript
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -50,7 +53,16 @@ internal fun ProjectOutputs(
             kotlinx.coroutines.delay(5000)
         } while (true)
     }
-    val files = items.filterNot { it.isProgressPreview }
+    val storeState by store.state.collectAsState()
+    val inlineArtifactIds = remember(storeState.snapshot, storeState.chatUpdate, session) {
+        if (session == null || storeState.snapshot?.chatSession != session) emptySet()
+        else {
+            val fromInspect = transcript(storeState.snapshot!!).messages.flatMap { it.mediaItems }.map { it.id }
+            val fromMessages = storeState.chatUpdate.mediaItemsByMessage.values.flatten().map { it.id }
+            (fromInspect + fromMessages).toSet()
+        }
+    }
+    val files = items.filterNot { it.isProgressPreview || it.id in inlineArtifactIds }
     val latest = files.firstOrNull()?.takeIf { settled }
     var preview by remember(latest) { mutableStateOf<String?>(null) }
     CompositionLocalProvider(LocalReloadOutputs provides { reload += 1 }) {
@@ -58,10 +70,14 @@ internal fun ProjectOutputs(
         val split = latest != null && maxWidth >= 740.dp * androidx.compose.ui.platform.LocalDensity.current.fontScale
         LaunchedEffect(split, latest, session) {
             if (split && latest != null && latest.kind != "file" && session != null) {
-                val result = store.fetchOutput(session, latest)
-                if (result is Outcome.Ok) {
-                    val text = result.value.toString(Charsets.UTF_8)
-                    preview = text
+                val mediaKind = latest.toMediaItem(session).mediaKind
+                if (mediaKind in setOf(ChatMediaKind.Document, ChatMediaKind.Code, ChatMediaKind.Table, ChatMediaKind.Webpage, ChatMediaKind.Diagram, ChatMediaKind.Screen)) {
+                    val result = store.fetchOutput(session, latest)
+                    if (result is Outcome.Ok) {
+                        preview = result.value.toString(Charsets.UTF_8)
+                    }
+                } else {
+                    preview = null
                 }
             }
         }
@@ -97,7 +113,7 @@ internal fun ProjectOutputs(
     )
     selected?.let { item -> key(item) {
         if (item.kind == "file") {
-            FileArtifact(store, session, ChatAttachment(item.id, item.fileName, "application/octet-stream")) { selected = null }
+            FileArtifact(store, session, ChatAttachment(item.id, item.fileName, item.mime)) { selected = null }
         } else ResultDetail(store, session, item) { selected = null }
     } }
 }
@@ -137,12 +153,16 @@ internal fun CodePanes(
 
 @Composable
 private fun ResultDetail(store: RemoteStore, session: String, item: SavedOutput, close: () -> Unit) {
+    val storeState by store.state.collectAsState()
+    val mediaItem = remember(session, item) { item.toMediaItem(session) }
     var data by remember { mutableStateOf<ByteArray?>(null) }
     var problem by remember { mutableStateOf<String?>(null) }
     var retry by remember { mutableIntStateOf(0) }
     val resolver = LocalContext.current.contentResolver
     val scope = rememberCoroutineScope()
-    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+    val save = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument(if (item.kind == "static_website") "application/zip" else item.mime),
+    ) { uri ->
         val bytes = data
         if (uri != null && bytes != null) scope.launch {
             try {
@@ -165,32 +185,35 @@ private fun ResultDetail(store: RemoteStore, session: String, item: SavedOutput,
         }
     }
     LaunchedEffect(item, retry) {
-        when (val result = store.fetchOutput(session, item)) {
-            is Outcome.Ok -> data = result.value
-            is Outcome.Failed -> problem = result.message
+        if (mediaItem.mediaKind in setOf(ChatMediaKind.Document, ChatMediaKind.Code, ChatMediaKind.Table, ChatMediaKind.Webpage, ChatMediaKind.Diagram, ChatMediaKind.Screen)) {
+            when (val result = store.fetchOutput(session, item)) {
+                is Outcome.Ok -> data = result.value
+                is Outcome.Failed -> problem = result.message
+            }
         }
     }
-    AlertDialog(
-        onDismissRequest = close, title = { SText(item.title) },
-        text = { Column(Modifier.verticalScroll(rememberScrollState())) {
-            problem?.let { SText(it, tone = TextTone.Danger) }
-            val bytes = data
-            if (bytes == null) {
-                if (problem == null) SText("Opening…") else SButton("Try again", { problem = null; retry++ })
-            } else {
-                val text = remember(bytes) { bytes.toString(Charsets.UTF_8) }
-                if (item.isWebsite) OpenWebsite(text, openImmediately = true, bundled = item.kind == "static_website")
-                else if (item.kind == "picture") WebsiteThumbnail(text, Modifier.fillMaxWidth().height(280.dp))
-                else if (item.kind in listOf("document", "note", "checklist")) Markdown(text)
-                else SText(text)
-                SButton("Save a copy", {
-                    val name = item.fileName.substringAfterLast('/')
-                    save.launch(if (item.kind == "static_website") name.substringBeforeLast('.') + ".zip" else name)
-                })
+    FullScreenMediaViewer(
+        store = store,
+        deviceId = storeState.desktop?.address?.device,
+        item = mediaItem,
+        initialBytes = data,
+        onClose = close,
+        onSaveCustom = if (item.kind == "static_website" && data != null) {
+            {
+                val name = item.fileName.substringAfterLast('/')
+                save.launch(name.substringBeforeLast('.') + ".zip")
             }
-        } },
-        confirmButton = { SButton("Done", close) },
+        } else null,
     )
+    problem?.let { msg ->
+        AlertDialog(
+            onDismissRequest = { problem = null },
+            title = { SText(item.title) },
+            text = { SText(msg, tone = TextTone.Danger) },
+            confirmButton = { SButton("Try again", { problem = null; retry++ }) },
+            dismissButton = { SButton("Close", { problem = null; close() }) },
+        )
+    }
 }
 
 @Composable

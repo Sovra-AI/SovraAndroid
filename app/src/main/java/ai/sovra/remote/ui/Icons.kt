@@ -74,6 +74,16 @@ object SovraIcons {
     val Heart = icon("Heart", "M12 20s-7-4.6-7-10a4 4 0 0 1 7-2.5A4 4 0 0 1 19 10c0 5.4-7 10-7 10z")
     val Minus = icon("Minus", "M5 12h14")
     val Document = icon("Document", "M7 3h7l5 5v12a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM14 3v5h5M9 13h6M9 17h6")
+    val Pause = icon("Pause", "M8 6h2.5v12H8zM13.5 6H16v12h-2.5z", fill = "M8 6h2.5v12H8zM13.5 6H16v12h-2.5z")
+    val Expand = icon("Expand", "M15 4h5v5M20 4l-6 6M9 20H4v-5M4 20l6-6")
+    val Share = icon("Share", "M12 15V4M7 9l5-5 5 5M5 14v5a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-5")
+    val Download = icon("Download", "M12 4v11M7 10l5 5 5-5M5 19h14")
+    val Volume = icon("Volume", "M5 9v6h4l5 4V5l-5 4H5zM17.5 9.5a3.5 3.5 0 0 1 0 5M19.8 7.2a7 7 0 0 1 0 9.6")
+    val Rewind15 = icon("Rewind15", "M12 5a7 7 0 1 1-6.5 4.4M12 5L9 2.5M12 5L9 7.5M10 12.5l1.5-1v4M14 11.5h2v2h-2v2h2")
+    val Forward15 = icon("Forward15", "M12 5a7 7 0 1 0 6.5 4.4M12 5l3-2.5M12 5l3 2.5M8.5 12.5l1.5-1v4M12.5 11.5h2v2h-2v2h2")
+    val Video = icon("Video", "M4 7a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7zM17 10l4-2.5v9L17 14")
+    val Pdf = icon("Pdf", "M7 3h7l5 5v12a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM14 3v5h5M8 16v-4h1.5a1.2 1.2 0 0 1 0 2.4H8M13.5 12h1.2a1.8 1.8 0 0 1 0 3.6h-1.2V12z")
+    val Table = icon("Table", "M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6zM4 10h16M4 15h16M10 10v10M15 10v10")
 }
 
 @Composable

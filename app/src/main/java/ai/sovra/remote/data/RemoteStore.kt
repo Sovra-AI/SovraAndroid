@@ -13,7 +13,10 @@ import ai.sovra.remote.protocol.AgentRequest
 import ai.sovra.remote.protocol.ChatUpdate
 import ai.sovra.remote.protocol.ErrorCode
 import ai.sovra.remote.protocol.ChatList
+import ai.sovra.remote.protocol.ChatMediaSource
+import ai.sovra.remote.protocol.LibraryItem
 import ai.sovra.remote.protocol.MAX_DATA_PAGE
+import ai.sovra.remote.protocol.MediaMeta
 import ai.sovra.remote.protocol.FolderListing
 import ai.sovra.remote.protocol.InspectResult
 import ai.sovra.remote.protocol.Intent
@@ -679,6 +682,25 @@ class RemoteStore internal constructor(
 
     suspend fun fetchOutput(chat: String, item: SavedOutput): Outcome<ByteArray> =
         client?.fetchOutput(chat, item) ?: fail(ErrorCode.Unreachable, "Reconnect to open your result.")
+
+    suspend fun fetchMedia(
+        source: ChatMediaSource,
+        thumbnail: Boolean = false,
+        onProgress: (downloaded: Long, total: Long) -> Unit = { _, _ -> },
+        writeChunk: (ByteArray) -> Unit,
+    ): Outcome<MediaMeta> {
+        val remote = try {
+            ensureClient()
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            return fail(ErrorCode.Unreachable, "Reconnect to open this media.")
+        }
+        return remote.fetchMedia(source, thumbnail = thumbnail, onProgress = onProgress, writeChunk = writeChunk)
+    }
+
+    suspend fun library(project: String? = null, query: String? = null, offset: Int = 0): Outcome<List<LibraryItem>> =
+        client?.library(project, query, offset) ?: fail(ErrorCode.Unreachable, "Reconnect to open your library.")
 
     /**
      * Ask one coding agent for something. Refusals ("That was already answered.") show as a
