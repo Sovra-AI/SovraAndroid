@@ -3,6 +3,7 @@ package ai.sovra.remote.protocol
 import java.net.URLEncoder
 import java.util.Locale
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.atan
 import kotlin.math.cos
 import kotlin.math.floor
@@ -32,10 +33,50 @@ data class ViewportTile(val coord: TileCoord, val dx: Int, val dy: Int)
 
 data class ProjectedPin(val index: Int, val xRatio: Float, val yRatio: Float, val inView: Boolean)
 
+data class MapCamera(
+    val zoomDelta: Int = 0,
+    val panX: Double = 0.0,
+    val panY: Double = 0.0,
+) {
+    val isDefault: Boolean
+        get() = zoomDelta == 0 && abs(panX) <= 1e-12 && abs(panY) <= 1e-12
+
+    fun panByPixels(dxPx: Double, dyPx: Double, zoom: Int): MapCamera {
+        val worldPx = (1 shl zoom.coerceIn(MAP_MIN_ZOOM, MAP_MAX_ZOOM)).toDouble() * MAP_TILE_SIZE
+        val nextPanX = ((panX - dxPx / worldPx + 0.5).mod(1.0)) - 0.5
+        val nextPanY = (panY - dyPx / worldPx).coerceIn(-1.0, 1.0)
+        return copy(panX = nextPanX, panY = nextPanY)
+    }
+
+    fun zoomAround(
+        delta: Int,
+        baseZoom: Int,
+        cursorXRatio: Double,
+        cursorYRatio: Double,
+        widthPx: Int,
+        heightPx: Int,
+    ): MapCamera {
+        val oldZoom = (baseZoom + zoomDelta).coerceIn(MAP_MIN_ZOOM, MAP_MAX_ZOOM)
+        val newZoom = (oldZoom + delta).coerceIn(MAP_MIN_ZOOM, MAP_MAX_ZOOM)
+        if (newZoom == oldZoom) return this
+        val oldWorldPx = worldSize(oldZoom)
+        val newWorldPx = worldSize(newZoom)
+        val offsetX = (cursorXRatio.coerceIn(0.0, 1.0) - 0.5) * widthPx
+        val offsetY = (cursorYRatio.coerceIn(0.0, 1.0) - 0.5) * heightPx
+        val scaleDiff = 1.0 / oldWorldPx - 1.0 / newWorldPx
+        return MapCamera(
+            zoomDelta = newZoom - baseZoom,
+            panX = ((panX + offsetX * scaleDiff + 0.5).mod(1.0)) - 0.5,
+            panY = (panY + offsetY * scaleDiff).coerceIn(-1.0, 1.0),
+        )
+    }
+}
+
 data class MapViewport(
     val centerLat: Double,
     val centerLon: Double,
     val zoom: Int,
+    val baseZoom: Int,
     val widthPx: Int,
     val heightPx: Int,
     val tiles: List<ViewportTile>,
@@ -67,6 +108,19 @@ fun computeMapViewport(
     widthPx: Int,
     heightPx: Int,
     zoomDelta: Int = 0,
+): MapViewport? = computeMapViewport(places, widthPx, heightPx, MapCamera(zoomDelta = zoomDelta))
+
+/**
+ * Computes a Web Mercator slippy-map viewport covering the located items in [places]
+ * with the interactive [camera] offset applied.
+ * Returns `null` when there are no places with valid coordinates or dimensions are non-positive.
+ * [ProjectedPin.index] always refers to the original index in [places].
+ */
+fun computeMapViewport(
+    places: List<ChatPlace>,
+    widthPx: Int,
+    heightPx: Int,
+    camera: MapCamera,
 ): MapViewport? {
     if (widthPx <= 0 || heightPx <= 0) return null
     val located = places.mapIndexedNotNull { index, place ->
@@ -76,7 +130,7 @@ fun computeMapViewport(
     }
     if (located.isEmpty()) return null
 
-    val (centerLat, centerLon, baseZoom) = if (located.size == 1) {
+    val (baseCenterLat, baseCenterLon, baseZoom) = if (located.size == 1) {
         val (_, lat, lon) = located.first()
         Triple(lat.coerceIn(-MAX_MERCATOR_LAT, MAX_MERCATOR_LAT), normalizeLon(lon), MAP_DEFAULT_SINGLE_ZOOM)
     } else {
@@ -107,11 +161,18 @@ fun computeMapViewport(
         Triple(cLat, cLon, zoom)
     }
 
-    val zoom = (baseZoom + zoomDelta).coerceIn(MAP_MIN_ZOOM, MAP_MAX_ZOOM)
+    val zoom = (baseZoom + camera.zoomDelta).coerceIn(MAP_MIN_ZOOM, MAP_MAX_ZOOM)
     val world = worldSize(zoom)
     val halfWorld = world / 2.0
-    val centerWorldX = lonToWorldX(centerLon, zoom)
-    val centerWorldY = latToWorldY(centerLat, zoom)
+    val baseCenterX = (baseCenterLon + 180.0) / 360.0
+    val baseCenterY = latToWorldY(baseCenterLat, 0) / MAP_TILE_SIZE
+    val halfHNorm = (heightPx / (2.0 * world)).coerceAtMost(0.5)
+    val centerX = (baseCenterX + camera.panX).mod(1.0)
+    val centerY = (baseCenterY + camera.panY).coerceIn(halfHNorm, 1.0 - halfHNorm)
+    val centerLon = centerX * 360.0 - 180.0
+    val centerLat = worldYToLat(centerY * world, zoom)
+    val centerWorldX = centerX * world
+    val centerWorldY = centerY * world
     val topLeftWorldX = centerWorldX - widthPx / 2.0
     val topLeftWorldY = centerWorldY - heightPx / 2.0
 
@@ -163,6 +224,7 @@ fun computeMapViewport(
         centerLat = centerLat,
         centerLon = centerLon,
         zoom = zoom,
+        baseZoom = baseZoom,
         widthPx = widthPx,
         heightPx = heightPx,
         tiles = tiles,

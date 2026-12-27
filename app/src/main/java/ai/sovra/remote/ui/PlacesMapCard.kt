@@ -5,6 +5,7 @@ import ai.sovra.remote.protocol.ChatPlace
 import ai.sovra.remote.protocol.MAP_MAX_ZOOM
 import ai.sovra.remote.protocol.MAP_MIN_ZOOM
 import ai.sovra.remote.protocol.MAP_TILE_SIZE
+import ai.sovra.remote.protocol.MapCamera
 import ai.sovra.remote.protocol.OSM_COPYRIGHT_URL
 import ai.sovra.remote.protocol.TileCoord
 import ai.sovra.remote.protocol.computeMapViewport
@@ -19,6 +20,11 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -36,10 +42,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,6 +57,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -63,11 +71,13 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import kotlin.math.hypot
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
 private const val MAP_VIEWPORT_WIDTH = 640
 private const val MAP_VIEWPORT_HEIGHT = 360
+private const val PINCH_ZOOM_STEP = 1.35
 
 /**
  * Inverts OSM light tiles and rotates hue 180° so streets, parks, water, and labels
@@ -126,13 +136,15 @@ fun PlacesMapCard(
     val tileCache = remember(context) { MapTileCache.get(context) }
 
     val firstLocatedIndex = remember(places) { places.indexOfFirst { it.hasCoordinates } }
-    var zoomDelta by remember(places) { mutableIntStateOf(0) }
+    var camera by remember(places) { mutableStateOf(MapCamera()) }
     var selectedIndex by remember(places) {
         mutableStateOf(if (firstLocatedIndex >= 0) firstLocatedIndex else null)
     }
-    val viewport = remember(places, zoomDelta) {
-        computeMapViewport(places, MAP_VIEWPORT_WIDTH, MAP_VIEWPORT_HEIGHT, zoomDelta)
+    val viewport = remember(places, camera) {
+        computeMapViewport(places, MAP_VIEWPORT_WIDTH, MAP_VIEWPORT_HEIGHT, camera)
     }
+    val currentCamera by rememberUpdatedState(camera)
+    val currentViewport by rememberUpdatedState(viewport)
 
     val tileBitmaps = remember(places) { mutableStateMapOf<TileCoord, Bitmap>() }
     LaunchedEffect(viewport) {
@@ -169,7 +181,111 @@ fun PlacesMapCard(
                     .clip(mapShape)
                     .clipToBounds()
                     .background(p.hover)
-                    .border(1.dp, p.border, mapShape),
+                    .border(1.dp, p.border, mapShape)
+                    .pointerInput(places, MAP_VIEWPORT_WIDTH, MAP_VIEWPORT_HEIGHT) {
+                        val touchSlop = viewConfiguration.touchSlop
+                        awaitEachGesture {
+                            awaitFirstDown(requireUnconsumed = false)
+                            var pastTouchSlop = false
+                            var totalPanX = 0f
+                            var totalPanY = 0f
+                            var zoomAccum = 1.0
+                            var gestureCamera = currentCamera
+
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val pressedCount = event.changes.count { it.pressed }
+                                if (pressedCount == 0) break
+
+                                val vp = currentViewport ?: continue
+                                if (size.width <= 0 || size.height <= 0) continue
+
+                                val panChange = event.calculatePan()
+                                val zoomChange = event.calculateZoom()
+                                val isMultiTouch = pressedCount >= 2
+
+                                if (!pastTouchSlop) {
+                                    totalPanX += panChange.x
+                                    totalPanY += panChange.y
+                                    if (isMultiTouch || hypot(totalPanX, totalPanY) > touchSlop) {
+                                        pastTouchSlop = true
+                                    }
+                                }
+
+                                if (pastTouchSlop) {
+                                    // Sync in case a button updated camera before this gesture moved.
+                                    var nextCamera = gestureCamera
+                                    if (panChange != Offset.Zero) {
+                                        val effectiveZoom = (vp.baseZoom + nextCamera.zoomDelta)
+                                            .coerceIn(MAP_MIN_ZOOM, MAP_MAX_ZOOM)
+                                        val dxVp = panChange.x.toDouble() * vp.widthPx / size.width
+                                        val dyVp = panChange.y.toDouble() * vp.heightPx / size.height
+                                        nextCamera = nextCamera.panByPixels(dxVp, dyVp, effectiveZoom)
+                                    }
+
+                                    if (isMultiTouch && zoomChange.isFinite() && zoomChange > 0f) {
+                                        val centroid = event.calculateCentroid(useCurrent = true)
+                                        val cxRatio = if (centroid != Offset.Unspecified) {
+                                            (centroid.x.toDouble() / size.width).coerceIn(0.0, 1.0)
+                                        } else {
+                                            0.5
+                                        }
+                                        val cyRatio = if (centroid != Offset.Unspecified) {
+                                            (centroid.y.toDouble() / size.height).coerceIn(0.0, 1.0)
+                                        } else {
+                                            0.5
+                                        }
+                                        zoomAccum *= zoomChange.toDouble()
+                                        while (zoomAccum >= PINCH_ZOOM_STEP) {
+                                            val zoomed = nextCamera.zoomAround(
+                                                delta = 1,
+                                                baseZoom = vp.baseZoom,
+                                                cursorXRatio = cxRatio,
+                                                cursorYRatio = cyRatio,
+                                                widthPx = vp.widthPx,
+                                                heightPx = vp.heightPx,
+                                            )
+                                            if (zoomed == nextCamera) {
+                                                zoomAccum = 1.0
+                                                break
+                                            }
+                                            nextCamera = zoomed
+                                            zoomAccum /= PINCH_ZOOM_STEP
+                                        }
+                                        while (zoomAccum <= 1.0 / PINCH_ZOOM_STEP) {
+                                            val zoomed = nextCamera.zoomAround(
+                                                delta = -1,
+                                                baseZoom = vp.baseZoom,
+                                                cursorXRatio = cxRatio,
+                                                cursorYRatio = cyRatio,
+                                                widthPx = vp.widthPx,
+                                                heightPx = vp.heightPx,
+                                            )
+                                            if (zoomed == nextCamera) {
+                                                zoomAccum = 1.0
+                                                break
+                                            }
+                                            nextCamera = zoomed
+                                            zoomAccum *= PINCH_ZOOM_STEP
+                                        }
+                                    } else {
+                                        zoomAccum = 1.0
+                                    }
+
+                                    if (nextCamera != gestureCamera) {
+                                        gestureCamera = nextCamera
+                                        camera = nextCamera
+                                    }
+
+                                    for (change in event.changes) {
+                                        if (change.positionChanged()) {
+                                            change.consume()
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
             ) {
                 val density = LocalDensity.current
                 val boxWidthPx = with(density) { maxWidth.toPx() }
@@ -266,18 +382,36 @@ fun PlacesMapCard(
                     MapControlButton(
                         label = "Zoom in",
                         enabled = viewport.zoom < MAP_MAX_ZOOM,
-                        onClick = { if (viewport.zoom < MAP_MAX_ZOOM) zoomDelta += 1 },
+                        onClick = {
+                            camera = camera.zoomAround(
+                                delta = 1,
+                                baseZoom = viewport.baseZoom,
+                                cursorXRatio = 0.5,
+                                cursorYRatio = 0.5,
+                                widthPx = viewport.widthPx,
+                                heightPx = viewport.heightPx,
+                            )
+                        },
                     ) {
                         SIcon(SovraIcons.Add, null, size = 18.dp, tint = p.text)
                     }
                     MapControlButton(
                         label = "Zoom out",
                         enabled = viewport.zoom > MAP_MIN_ZOOM,
-                        onClick = { if (viewport.zoom > MAP_MIN_ZOOM) zoomDelta -= 1 },
+                        onClick = {
+                            camera = camera.zoomAround(
+                                delta = -1,
+                                baseZoom = viewport.baseZoom,
+                                cursorXRatio = 0.5,
+                                cursorYRatio = 0.5,
+                                widthPx = viewport.widthPx,
+                                heightPx = viewport.heightPx,
+                            )
+                        },
                     ) {
                         SIcon(SovraIcons.Minus, null, size = 18.dp, tint = p.text)
                     }
-                    if (zoomDelta != 0) {
+                    if (!camera.isDefault) {
                         Box(
                             Modifier
                                 .heightIn(min = Layout.control)
@@ -285,7 +419,7 @@ fun PlacesMapCard(
                                 .background(p.surface.copy(alpha = 0.92f))
                                 .border(1.dp, p.controlBorder, RoundedCornerShape(Radius.button))
                                 .clickable(role = Role.Button, onClickLabel = "Reset map view") {
-                                    zoomDelta = 0
+                                    camera = MapCamera()
                                 }
                                 .semantics { contentDescription = "Reset map view" }
                                 .padding(horizontal = 10.dp),

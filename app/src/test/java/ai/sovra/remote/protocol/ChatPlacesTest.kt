@@ -290,4 +290,108 @@ class ChatPlacesTest {
         )
         assertEquals("https://www.openstreetmap.org/copyright", OSM_COPYRIGHT_URL)
     }
+
+    @Test
+    fun mapCameraIsDefaultReflectsZoomAndPan() {
+        assertTrue(MapCamera().isDefault)
+        assertTrue(MapCamera(zoomDelta = 0, panX = 1e-13, panY = -1e-13).isDefault)
+        assertFalse(MapCamera(zoomDelta = 1).isDefault)
+        assertFalse(MapCamera(panX = 0.01).isDefault)
+        assertFalse(MapCamera(panY = -0.01).isDefault)
+    }
+
+    @Test
+    fun mapCameraPanByPixelsShiftsViewportWrapsAntimeridianAndClampsPoles() {
+        val places = listOf(ChatPlace("Center", latitude = 0.0, longitude = 0.0))
+        val baseVp = checkNotNull(computeMapViewport(places, 640, 360))
+        assertEquals(MAP_DEFAULT_SINGLE_ZOOM, baseVp.baseZoom)
+
+        // Dragging right by 100 px moves the map center left by 100 px, so the pin moves right by +100 px.
+        val panned = MapCamera().panByPixels(dxPx = 100.0, dyPx = -50.0, zoom = baseVp.zoom)
+        assertFalse(panned.isDefault)
+        val pannedVp = checkNotNull(computeMapViewport(places, 640, 360, panned))
+        val pin = pannedVp.pins.single()
+        assertEquals((320.0 + 100.0) / 640.0, pin.xRatio.toDouble(), 0.005)
+        assertEquals((180.0 - 50.0) / 360.0, pin.yRatio.toDouble(), 0.005)
+
+        // Antimeridian wrap keeps panX inside [-0.5, 0.5).
+        val worldAtZ1 = (1 shl MAP_MIN_ZOOM) * MAP_TILE_SIZE.toDouble()
+        val wrappedPos = MapCamera(panX = 0.45).panByPixels(dxPx = -0.2 * worldAtZ1, dyPx = 0.0, zoom = MAP_MIN_ZOOM)
+        assertEquals(-0.35, wrappedPos.panX, 1e-9)
+        val wrappedNeg = MapCamera(panX = -0.45).panByPixels(dxPx = 0.2 * worldAtZ1, dyPx = 0.0, zoom = MAP_MIN_ZOOM)
+        assertEquals(0.35, wrappedNeg.panX, 1e-9)
+
+        // Pole clamping keeps viewport within Web Mercator bounds and panY within [-1, 1].
+        val clampedSouth = MapCamera(panY = 0.9).panByPixels(dxPx = 0.0, dyPx = -worldAtZ1, zoom = MAP_MIN_ZOOM)
+        assertEquals(1.0, clampedSouth.panY, 0.0)
+        val clampedNorth = MapCamera(panY = -0.9).panByPixels(dxPx = 0.0, dyPx = worldAtZ1, zoom = MAP_MIN_ZOOM)
+        assertEquals(-1.0, clampedNorth.panY, 0.0)
+        val northPlaces = listOf(ChatPlace("Far North", latitude = 80.0, longitude = 0.0))
+        val northVp = checkNotNull(
+            computeMapViewport(northPlaces, 640, 360, MapCamera(zoomDelta = -14, panY = -1.0)),
+        )
+        assertTrue(northVp.tiles.all { it.coord.y in 0 until (1 shl northVp.zoom) })
+        assertTrue(northVp.centerLat < 85.05112878)
+        val southVp = checkNotNull(
+            computeMapViewport(northPlaces, 640, 360, MapCamera(zoomDelta = -14, panY = 1.0)),
+        )
+        assertTrue(southVp.tiles.all { it.coord.y in 0 until (1 shl southVp.zoom) })
+        assertTrue(southVp.centerLat > -85.05112878)
+    }
+
+    @Test
+    fun mapCameraZoomAroundPreservesFocalPointAndClampsZoomBounds() {
+        val places = listOf(ChatPlace("Focus", latitude = 25.0422, longitude = 55.1494))
+        val width = 640
+        val height = 360
+        val baseVp = checkNotNull(computeMapViewport(places, width, height))
+
+        // Place the pin at an off-center cursor ratio (0.75, 0.25) before zooming.
+        val cursorX = 0.75
+        val cursorY = 0.25
+        val shiftX = (cursorX - 0.5) * width
+        val shiftY = (cursorY - 0.5) * height
+        val initialCamera = MapCamera().panByPixels(dxPx = shiftX, dyPx = shiftY, zoom = baseVp.zoom)
+        val beforeVp = checkNotNull(computeMapViewport(places, width, height, initialCamera))
+        val beforePin = beforeVp.pins.single()
+        assertEquals(cursorX, beforePin.xRatio.toDouble(), 0.005)
+        assertEquals(cursorY, beforePin.yRatio.toDouble(), 0.005)
+
+        // Zooming in around that off-center point keeps the pin under the cursor.
+        val zoomedInCam = initialCamera.zoomAround(
+            delta = 2,
+            baseZoom = baseVp.baseZoom,
+            cursorXRatio = cursorX,
+            cursorYRatio = cursorY,
+            widthPx = width,
+            heightPx = height,
+        )
+        assertEquals(2, zoomedInCam.zoomDelta)
+        val zoomedInVp = checkNotNull(computeMapViewport(places, width, height, zoomedInCam))
+        assertEquals(baseVp.baseZoom + 2, zoomedInVp.zoom)
+        val afterInPin = zoomedInVp.pins.single()
+        assertEquals(cursorX, afterInPin.xRatio.toDouble(), 0.005)
+        assertEquals(cursorY, afterInPin.yRatio.toDouble(), 0.005)
+
+        // Zooming back out around the same cursor keeps the pin locked there.
+        val zoomedOutCam = zoomedInCam.zoomAround(
+            delta = -3,
+            baseZoom = baseVp.baseZoom,
+            cursorXRatio = cursorX,
+            cursorYRatio = cursorY,
+            widthPx = width,
+            heightPx = height,
+        )
+        assertEquals(-1, zoomedOutCam.zoomDelta)
+        val zoomedOutVp = checkNotNull(computeMapViewport(places, width, height, zoomedOutCam))
+        val afterOutPin = zoomedOutVp.pins.single()
+        assertEquals(cursorX, afterOutPin.xRatio.toDouble(), 0.005)
+        assertEquals(cursorY, afterOutPin.yRatio.toDouble(), 0.005)
+
+        // Clamping at MAP_MAX_ZOOM and MAP_MIN_ZOOM returns unchanged camera when already at limit.
+        val atMax = MapCamera(zoomDelta = MAP_MAX_ZOOM - baseVp.baseZoom, panX = 0.1, panY = -0.05)
+        assertEquals(atMax, atMax.zoomAround(1, baseVp.baseZoom, 0.2, 0.8, width, height))
+        val atMin = MapCamera(zoomDelta = MAP_MIN_ZOOM - baseVp.baseZoom, panX = -0.1, panY = 0.05)
+        assertEquals(atMin, atMin.zoomAround(-1, baseVp.baseZoom, 0.2, 0.8, width, height))
+    }
 }
