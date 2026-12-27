@@ -43,12 +43,25 @@ same Wi-Fi or over mobile data, end-to-end encrypted.
   Send `@Kitchen add note to meeting Weekly: Action: Call Malik`, then
   `@Kitchen add actions from meeting Weekly` to put the task on the board.
   Get everyone's permission and start any recording on the computer.
-- Open **More → Projects**, select a project and search its **Chats**, or tap
-  **New project chat**. The project name stays above your conversation. The
-  arrow opens its chats and the folder opens **Artifacts**. Tap **Chat** in
-  the navigation bar to start a regular conversation.
+- Open **More → Projects**, select a project and switch between its **Chats**,
+  **Artifacts**, **Meetings**, and **Tools** tabs. Wide screens (`>= 560 dp`)
+  show the projects list beside the workspace, and wide project chats keep the
+  same 4-tab project pane beside your conversation (with **All chats** to switch
+  back to regular history). On compact screens, the project bar above Chat
+  opens **Chats**, **Artifacts**, **Meetings**, or **Tools** directly.
+  - **Chats:** search project chats or tap **New project chat**.
+  - **Artifacts:** filter by type, read inline with **Part N** indicators,
+    **Next part** / **Previous part**, and **Copy text** (hidden when content
+    is empty or holds a pairing link).
+  - **Meetings:** view, create, edit, resolve conflicts, and add board cards
+    directly inside the project without losing an unsaved draft.
+  - **Tools:** run quick lookups (**Project board**, **Project status**,
+    **Files & sources**, **Project notes**, **Reminders**, **Recordings**),
+    stage quick drafts (**Add a to-do**, **Write a quick note**) without
+    auto-sending, or open project controls on your computer.
 - Open **More → Artifacts** for the whole library. Search by name or filter
-  by project and type. Tap a result to read saved text, a note, a meeting,
+  by project and type. On wide screens, select an artifact on the left to read
+  it inline on the right. Tap a result to read saved text, a note, a meeting,
   extracted file text or a folder listing. Use **Next part** for longer text.
   Recording details are visible here. Play recordings on the computer.
 - To reuse saved work, tap **Add to project** or **Manage projects**. Choose

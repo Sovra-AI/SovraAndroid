@@ -51,7 +51,7 @@ private fun whenSaved(ms: Long) = DateFormat.getDateTimeInstance(DateFormat.MEDI
 private fun number(count: Int, what: String) = if (count == 1) "1 $what" else "$count ${what}s"
 
 @Composable
-internal fun Meetings(book: MeetingNotebook, page: NotebookState, connected: Boolean) {
+internal fun Meetings(book: MeetingNotebook, page: NotebookState, connected: Boolean, embedded: Boolean = false) {
     val p = LocalPalette.current
     val list = page.list
     val draft = page.draft
@@ -59,7 +59,7 @@ internal fun Meetings(book: MeetingNotebook, page: NotebookState, connected: Boo
     val back = {
         if (page.dirty || page.checking) discarding = true else book.back()
     }
-    BackHandler { if (!page.busy) back() }
+    BackHandler(enabled = !embedded || draft != null) { if (!page.busy) back() }
     if (discarding) AlertDialog(
         onDismissRequest = { discarding = false },
         containerColor = p.surface,
@@ -70,11 +70,13 @@ internal fun Meetings(book: MeetingNotebook, page: NotebookState, connected: Boo
     )
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconAction(SovraIcons.Back, when {
-                draft != null -> "Back to meetings"
-                list != null -> "Back to projects"
-                else -> "Back to More"
-            }, back, enabled = !page.busy)
+            if (!embedded || draft != null) {
+                IconAction(SovraIcons.Back, when {
+                    draft != null -> "Back to meetings"
+                    list != null -> "Back to projects"
+                    else -> "Back to More"
+                }, back, enabled = !page.busy)
+            }
             SText(
                 if (draft == null) "Meetings" else if (page.saved == null) "New meeting" else "Meeting",
                 Modifier.weight(1f).semantics { heading() }, style = Type.sectionTitle,
@@ -88,7 +90,9 @@ internal fun Meetings(book: MeetingNotebook, page: NotebookState, connected: Boo
         } else key(list?.project) {
             LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
                 item {
-                    SText(list?.name ?: "Choose a project", style = Type.sectionTitle)
+                    if (!embedded) {
+                        SText(list?.name ?: page.projectName ?: "Choose a project", style = Type.sectionTitle)
+                    }
                     if (page.busy) SText("Loading…", tone = TextTone.Secondary)
                     else if (page.error != null) {
                         SText(page.error, tone = TextTone.Warning)
@@ -96,12 +100,14 @@ internal fun Meetings(book: MeetingNotebook, page: NotebookState, connected: Boo
                     }
                 }
                 if (list == null) {
-                    if (page.projects.isEmpty() && !page.busy && page.error == null) item {
-                        SText("Create a project in Sovra on your computer, then refresh here.", tone = TextTone.Secondary)
-                    }
-                    items(page.projects, key = { it.id }) {
-                        ListRow(it.name, number(it.count, "meeting"), enabled = connected && !page.busy, icon = SovraIcons.Folder) {
-                            book.choose(it.id)
+                    if (!embedded) {
+                        if (page.projects.isEmpty() && !page.busy && page.error == null) item {
+                            SText("Create a project in Sovra on your computer, then refresh here.", tone = TextTone.Secondary)
+                        }
+                        items(page.projects, key = { it.id }) {
+                            ListRow(it.name, number(it.count, "meeting"), enabled = connected && !page.busy, icon = SovraIcons.Folder) {
+                                book.choose(it.id)
+                            }
                         }
                     }
                 } else {

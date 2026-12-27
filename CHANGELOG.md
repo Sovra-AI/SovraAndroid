@@ -8,7 +8,10 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ## [Unreleased]
 
-- Open a project's chats and artifacts from **More → Projects**. Search **More → Artifacts** by project or type, read text, and confirm links to saved work. Recording playback stays on your computer.
+- Open a project's unified 4-tab workspace (**Chats**, **Artifacts**, **Meetings**, **Tools**) from **More → Projects**, with a two-pane split on wide screens (`>= 560 dp`) and a side-by-side project pane next to live project chats when width allows. Search **More → Artifacts** by project or type, read text inline with a part indicator and **Copy text**, and confirm links to saved work. Recording playback stays on your computer.
+- **Project Tools** runs built-in lookups (**Project board**, **Project status**, **Files & sources**, **Project notes**, **Reminders**, **Recordings**) once without auto-retrying and stages quick drafts (**Add a to-do**, **Write a quick note**) into the composer with a confirmation before replacing an existing draft.
+- `MeetingNotebook.openProject` loads a project's meetings directly for the embedded **Meetings** tab without requiring the full project list to be preloaded, while preserving unsaved drafts across project switches.
+- `sendChatMessage` refuses multi-step legacy typing fallback for project chats with guidance to shorten the message or update Sovra on the computer.
 
 - Android PRs check the pinned transport, JDK, NDK and emulator architecture before queueing, then package only that architecture. The PR runner also supports Git for Windows.
 

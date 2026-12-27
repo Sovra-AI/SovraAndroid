@@ -28,6 +28,7 @@ import ai.sovra.remote.notify.PhoneNotifier
 import ai.sovra.remote.notify.waitingForYou
 import ai.sovra.remote.protocol.AgentBoard
 import ai.sovra.remote.protocol.Intent
+import ai.sovra.remote.protocol.LibraryProject
 import ai.sovra.remote.protocol.Skill
 import ai.sovra.remote.protocol.UiElement
 import ai.sovra.remote.protocol.chatModelChoices
@@ -42,6 +43,7 @@ import ai.sovra.remote.protocol.showsCode
 import ai.sovra.remote.protocol.startFreshChat
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -205,7 +207,9 @@ fun RemoteScreen(
     var picturePickerShown by rememberSaveable { mutableStateOf(false) }
     var pageTitle by rememberSaveable { mutableStateOf<String?>(null) }
     // Lifted above the `if (!pages)` branch so reconnects and resizes never wipe More navigation.
-    var studio by remember(store) { mutableStateOf<StudioRoute?>(null) }
+    val studioState = remember(store) { StudioState() }
+    var stagedDraft by remember { mutableStateOf<String?>(null) }
+    var runningProjectCommand by remember { mutableStateOf(false) }
     var moreBrowsingDirectory by rememberSaveable { mutableStateOf(true) }
     var moreActiveField by rememberSaveable { mutableStateOf<String?>(null) }
     var chosen by remember { mutableStateOf<Skill?>(null) }
@@ -273,6 +277,10 @@ fun RemoteScreen(
 
     val snapshot = state.snapshot
     val live = state.phase == Phase.Connected && snapshot != null
+    val isProjectChat = snapshot != null && snapshot.chatProject != null
+    LaunchedEffect(snapshot?.chatProject) {
+        studioState.chatSidebarShowingAllChats = false
+    }
     // Nothing from the computer to show, or a problem only the person can fix: the connection
     // gets the page to itself. With the last view still here, it stays and a banner says it is
     // reconnecting.
@@ -362,7 +370,7 @@ fun RemoteScreen(
         when {
             destination == Tab.Chat && live -> newChat()
             destination == Tab.More && tab == Tab.More -> {
-                studio = null
+                studioState.reset()
                 store.meetings.reset()
                 moreBrowsingDirectory = true
                 moreActiveField = null
@@ -380,6 +388,43 @@ fun RemoteScreen(
             }
         }
     }
+    val runProjectCommand: (LibraryProject, String) -> Unit = { project, command ->
+        if (!runningProjectCommand && !store.state.value.working && live) {
+            runningProjectCommand = true
+            store.launch {
+                try {
+                    val currentSnap = store.state.value.snapshot
+                    val alreadyOpen = currentSnap?.chatProject == project.id && currentSnap.chatSession != null
+                    val opened = alreadyOpen || store.openProjectChat(project.id, null)
+                    if (opened) {
+                        val session = store.state.value.snapshot?.chatSession
+                        tab = Tab.Chat
+                        if (session != null) store.send(command, projectChat = session)
+                    }
+                } finally {
+                    runningProjectCommand = false
+                }
+            }
+        }
+    }
+    val stageProjectDraft: (LibraryProject, String) -> Unit = { project, text ->
+        if (!runningProjectCommand && live) {
+            runningProjectCommand = true
+            store.launch {
+                try {
+                    val currentSnap = store.state.value.snapshot
+                    val alreadyOpen = currentSnap?.chatProject == project.id && currentSnap.chatSession != null
+                    val opened = alreadyOpen || store.openProjectChat(project.id, null)
+                    if (opened) {
+                        stagedDraft = text
+                        tab = Tab.Chat
+                    }
+                } finally {
+                    runningProjectCommand = false
+                }
+            }
+        }
+    }
 
     // Measure the usable pane after cutouts and system bars, including when the
     // connection page hides navigation. Keep the content at the same composition
@@ -390,13 +435,17 @@ fun RemoteScreen(
         val fontScale = LocalDensity.current.fontScale
         val historyWidth = Layout.history * fontScale.coerceIn(1f, 1.5f)
         val conversationMinimum = Layout.conversationMinimum * fontScale.coerceIn(1f, 1.25f)
-        val showHistory = tab == Tab.Chat && snapshot != null && snapshot.chatProject == null && !blocked &&
-            maxWidth >= Layout.navigationRail + Space.hair + Space.medium * 3 + historyWidth + conversationMinimum &&
+        val fitsSidePane = maxWidth >= Layout.navigationRail + Space.hair + Space.medium * 3 + historyWidth + conversationMinimum &&
             maxHeight >= Layout.control * 5
+        val showHistory = tab == Tab.Chat && snapshot != null &&
+            (!isProjectChat || studioState.chatSidebarShowingAllChats) && !blocked && fitsSidePane
+        val showProjectPane = tab == Tab.Chat && isProjectChat && !studioState.chatSidebarShowingAllChats && !blocked && fitsSidePane
         val directoryWidth = (260.dp * fontScale.coerceIn(1f, 1.15f)).coerceAtMost(296.dp)
-        val moreSplit = tab == Tab.More && studio == null && snapshot != null && !blocked && maxWidth >= 560.dp
+        val moreSplit = tab == Tab.More && studioState.active == null && snapshot != null && !blocked && maxWidth >= 560.dp
+        val studioWide = tab == Tab.More && studioState.active != null && maxWidth >= 600.dp
         val readableMax = when {
-            showHistory -> Layout.readable + historyWidth + Space.medium
+            showHistory || showProjectPane -> Layout.readable + historyWidth + Space.medium
+            studioWide -> Layout.readable * 2
             moreSplit -> Layout.readable + directoryWidth + Space.medium
             else -> Layout.readable
         }
@@ -534,8 +583,42 @@ fun RemoteScreen(
                                     }
                                     else -> when (tab) {
                                         Tab.Chat -> Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(Space.medium)) {
-                                            if (showHistory) {
+                                            if (showProjectPane && snapshot.chatProject != null) {
+                                                val projectId = checkNotNull(snapshot.chatProject)
+                                                val projectName = snapshot.chatProjectName ?: "Project"
+                                                ProjectChatSidePane(
+                                                    store = store,
+                                                    project = LibraryProject(projectId, projectName, 1L),
+                                                    state = studioState,
+                                                    currentChatId = snapshot.chatSession,
+                                                    disabled = busy || runningProjectCommand,
+                                                    chat = { tab = Tab.Chat },
+                                                    computer = { mode ->
+                                                        val page = if (mode == StudioMode.Projects) "Projects" else "Artifacts"
+                                                        store.launch {
+                                                            if (store.perform { openSidebarPage(it, page) }) {
+                                                                pageTitle = page
+                                                                moreBrowsingDirectory = false
+                                                                studioState.reset()
+                                                                tab = Tab.More
+                                                            }
+                                                        }
+                                                    },
+                                                    onRunProjectCommand = runProjectCommand,
+                                                    onStageProjectDraft = stageProjectDraft,
+                                                    modifier = Modifier.width(historyWidth).fillMaxHeight(),
+                                                )
+                                                Box(Modifier.width(1.dp).fillMaxHeight().background(p.border))
+                                            } else if (showHistory) {
                                                 Column(Modifier.width(historyWidth).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
+                                                    if (isProjectChat && studioState.chatSidebarShowingAllChats) {
+                                                        SButton(
+                                                            "Back to ${snapshot.chatProjectName ?: "project"}",
+                                                            { studioState.chatSidebarShowingAllChats = false },
+                                                            compact = true,
+                                                            variant = ButtonVariant.Ghost,
+                                                        )
+                                                    }
                                                     SText("Your chats", style = Type.sectionTitle)
                                                     ChatsView(snapshot, busy, openSavedChat,
                                                         onSearch = { query -> store.launch { store.perform { searchChats(it, query) } } },
@@ -545,17 +628,47 @@ fun RemoteScreen(
                                                 }
                                             }
                                             // The composer remains at the same call site as the history pane yields.
-                                            Column(Modifier.weight(1f).fillMaxHeight()) {
-                                                snapshot.chatProject?.let { id ->
+                                            Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
+                                                if (snapshot.chatProject != null && !showProjectPane) {
+                                                    val id = checkNotNull(snapshot.chatProject)
                                                     val name = snapshot.chatProjectName ?: "Project"
-                                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                                        IconAction(SovraIcons.Back, "Chats in $name", {
-                                                            studio = StudioRoute(true, id, name)
+                                                    val barShape = RoundedCornerShape(Radius.card)
+                                                    Row(
+                                                        Modifier
+                                                            .fillMaxWidth()
+                                                            .clip(barShape)
+                                                            .background(p.surface)
+                                                            .border(1.dp, p.border, barShape)
+                                                            .padding(start = Space.small, end = Space.compact, top = Space.compact, bottom = Space.compact),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(Space.compact),
+                                                    ) {
+                                                        Row(
+                                                            Modifier
+                                                                .weight(1f)
+                                                                .heightIn(min = Layout.control)
+                                                                .clip(RoundedCornerShape(Radius.button))
+                                                                .clickable(role = Role.Button, onClickLabel = "Chats in $name") {
+                                                                    studioState.open(StudioMode.Projects, LibraryProject(id, name, 1L), ProjectTab.Chats)
+                                                                    tab = Tab.More
+                                                                }
+                                                                .padding(horizontal = Space.compact),
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            horizontalArrangement = Arrangement.spacedBy(Space.small),
+                                                        ) {
+                                                            SIcon(SovraIcons.Folder, null, tint = p.link, size = 18.dp)
+                                                            SText(name, Modifier.weight(1f), style = Type.label, maxLines = 1)
+                                                        }
+                                                        IconAction(SovraIcons.Document, "Artifacts in $name", {
+                                                            studioState.open(StudioMode.Projects, LibraryProject(id, name, 1L), ProjectTab.Artifacts)
                                                             tab = Tab.More
                                                         })
-                                                        SText(name, Modifier.weight(1f), style = Type.sectionTitle, maxLines = 2)
-                                                        IconAction(SovraIcons.Folder, "Artifacts in $name", {
-                                                            studio = StudioRoute(true, id, name, artifacts = true)
+                                                        IconAction(SovraIcons.Calendar, "Meetings in $name", {
+                                                            studioState.open(StudioMode.Projects, LibraryProject(id, name, 1L), ProjectTab.Meetings)
+                                                            tab = Tab.More
+                                                        })
+                                                        IconAction(SovraIcons.Settings, "Tools in $name", {
+                                                            studioState.open(StudioMode.Projects, LibraryProject(id, name, 1L), ProjectTab.Tools)
                                                             tab = Tab.More
                                                         })
                                                     }
@@ -575,7 +688,7 @@ fun RemoteScreen(
                                                             onSkillSent = { skillSentAt = System.currentTimeMillis() },
                                                             onOpenedPage = { title ->
                                                                 // A `/` command (like /help) opened one of Sovra's pages: show it.
-                                                                studio = null
+                                                                studioState.reset()
                                                                 pageTitle = title
                                                                 moreBrowsingDirectory = false
                                                                 moreActiveField = null
@@ -583,6 +696,8 @@ fun RemoteScreen(
                                                                 tab = Tab.More
                                                             },
                                                             onScroll = scroll,
+                                                            stagedDraft = stagedDraft,
+                                                            onStagedDraftUsed = { stagedDraft = null },
                                                         )
                                                     }
                                                 }
@@ -619,23 +734,34 @@ fun RemoteScreen(
                                             },
                                             onReload = { store.launch { store.fetchSkills(force = true) } },
                                         )
-                                        Tab.More -> studio?.let { route ->
-                                            ProjectStudio(store, route, busy,
-                                                back = { studio = null; moreBrowsingDirectory = true },
-                                                chat = { studio = null; tab = Tab.Chat },
-                                                computer = {
-                                                    val page = if (route.projects) "Projects" else "Artifacts"
+                                        Tab.More -> if (studioState.active != null) {
+                                            ProjectStudio(
+                                                store = store,
+                                                state = studioState,
+                                                disabled = busy || runningProjectCommand,
+                                                back = {
+                                                    studioState.reset()
+                                                    moreBrowsingDirectory = true
+                                                },
+                                                chat = {
+                                                    studioState.reset()
+                                                    tab = Tab.Chat
+                                                },
+                                                computer = { mode ->
+                                                    val page = if (mode == StudioMode.Projects) "Projects" else "Artifacts"
                                                     store.launch {
                                                         if (store.perform { openSidebarPage(it, page) }) {
                                                             pageTitle = page
                                                             moreBrowsingDirectory = false
-                                                            studio = null
+                                                            studioState.reset()
                                                         }
                                                     }
                                                 },
+                                                onRunProjectCommand = runProjectCommand,
+                                                onStageProjectDraft = stageProjectDraft,
                                             )
-                                        } ?: MorePanel(
-                                            onLibrary = { studio = StudioRoute(it == "projects") },
+                                        } else MorePanel(
+                                            onLibrary = { studioState.open(if (it == "projects") StudioMode.Projects else StudioMode.Artifacts) },
                                             store = store,
                                             snapshot = snapshot,
                                             disabled = busy,

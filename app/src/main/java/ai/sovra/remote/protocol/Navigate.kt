@@ -277,7 +277,7 @@ suspend fun sendChatMessage(
             }
         }
     }
-    if (projectChat != null) return fail(ErrorCode.InvalidRequest, "Update Sovra on your computer to send to this project.") to false
+    if (projectChat != null) return fail(ErrorCode.InvalidRequest, "Shorten this message or update Sovra on your computer to send in a project chat.") to false
     return client.withUserPriority { sendChatMessageLegacy(client, message, attachmentChat) }
 }
 

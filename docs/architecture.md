@@ -430,7 +430,26 @@ including each element's label, role, state and bounds.
 - **Chats** and **Skills** list Sovra's sidebar chats and its `/` skills.
 - **More** opens a directory of every non-Chat desktop page (`nav_tabs` from `Inspect`,
   including badges and active state, falling back to `pages` for older desktops) plus native
-  **Meetings**, **Projects** and **Artifacts**. Projects and Artifacts use the full pane.
+  **Meetings**, **Projects** and **Artifacts**.
+  - **Projects and Artifacts (`ProjectStudio`):** unified `StudioState` hoisted above layout
+    branches in `RemoteScreen` so resizing and reconnects preserve navigation, searches,
+    filters, selected work and reader part offsets. On wide panes (`>= 560 dp`), Projects
+    splits into a searchable project list and a 4-tab workspace (**Chats**, **Artifacts**,
+    **Meetings**, **Tools**) using a wrapping `FlowRow` `ProjectToolBar`; Artifacts splits
+    into the paginated browser and an inline `WorkReader`. Compact panes use single-pane
+    navigation with Back handling. `WorkReader` shows a `Part N` indicator and a **Copy text**
+    action (hidden for recordings, empty text, and any text containing
+    `sovra://remote-control`).
+  - **Side-by-side Project Chat:** while viewing a project chat on a wide window that fits
+    `historyWidth + conversationMinimum`, `RemoteScreen` shows `ProjectChatSidePane` with
+    the same 4 tabs and an **All chats** toggle to inspect regular history. Compact screens
+    show a styled project context bar above `ChatPanel` with direct actions for **Artifacts**,
+    **Meetings**, and **Tools**.
+  - **Embedded Meetings & Tools:** `MeetingNotebook.openProject(id, name)` loads a project's
+    meetings directly without requiring the projects directory to be preloaded and preserves
+    unsaved drafts across project switches. **Tools** runs quick lookups via `store.send`
+    once without retries and stages quick drafts into `ChatPanel` (asking before replacing
+    a non-empty draft).
   For other pages, from 560 dp of usable window width, the directory stays beside the open page.
   After navigation and padding, More reserves 320 dp for the page and fits the directory
   into the remaining space. A narrow directory keeps names and badges, with badges below

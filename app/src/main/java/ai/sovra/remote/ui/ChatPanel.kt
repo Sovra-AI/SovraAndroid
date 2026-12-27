@@ -76,6 +76,7 @@ import ai.sovra.remote.protocol.ChatAttachment
 import ai.sovra.remote.protocol.FileRequest
 import ai.sovra.remote.protocol.MeetingProject
 import ai.sovra.remote.protocol.projectSuggestions
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -115,6 +116,8 @@ fun ChatPanel(
     /** A `/` command opened one of Sovra's pages; the skill's title names it. */
     onOpenedPage: (title: String?) -> Unit,
     onScroll: (UiElement, Int) -> Unit,
+    stagedDraft: String? = null,
+    onStagedDraftUsed: () -> Unit = {},
 ) {
     val p = LocalPalette.current
     val state by store.state.collectAsState()
@@ -190,6 +193,36 @@ fun ChatPanel(
         val next = chosen ?: return@LaunchedEffect
         chooseSkill(next.name)
         onChosenUsed()
+    }
+
+    var replacing by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(stagedDraft) {
+        val staged = stagedDraft ?: return@LaunchedEffect
+        if (draft.isEmpty()) {
+            draft = staged
+            runCatching { focus.requestFocus() }
+        } else {
+            replacing = staged
+        }
+        onStagedDraftUsed()
+    }
+    replacing?.let { staged ->
+        AlertDialog(
+            onDismissRequest = { replacing = null },
+            containerColor = p.surface,
+            title = { SText("Replace your draft?", style = Type.sectionTitle) },
+            text = { SText("Your message box already has a draft. Replace it with this starter?") },
+            dismissButton = { SButton("Keep my draft", { replacing = null }) },
+            confirmButton = {
+                SButton("Use this draft", {
+                    draft = staged
+                    skillName = null
+                    helpName = null
+                    replacing = null
+                    runCatching { focus.requestFocus() }
+                }, variant = ButtonVariant.Primary)
+            },
+        )
     }
 
     val models = remember(snapshot) { chatModelChoices(snapshot.elements) }
