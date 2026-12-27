@@ -43,6 +43,7 @@ class FakeDesktop {
     val elements = mutableListOf<UiElement>()
     var codeSession: String? = null
     var chatSession: String? = null
+    var chatProject: String? = null
     var attachmentNotice: String? = null
     var liveTeam: JsonObject? = null
     var activeTab: String? = null
@@ -266,6 +267,7 @@ class FakeDesktop {
                             put("interface_scale_percent", 100); put("revision", "r$revision")
                             codeSession?.let { put("code_session", it) }
                             chatSession?.let { put("chat_session", it) }
+                            chatProject?.let { put("chat_project", it); put("chat_project_name", "Kitchen") }
                             attachmentNotice?.let { put("attachment_notice", it) }
                             liveTeam?.let { put("live_team", it) }
                             activeTab?.let { put("active_tab", it) }
@@ -286,6 +288,19 @@ class FakeDesktop {
                     }
                 }
                 "screenshot" -> buildJsonObject { put("status", "result"); put("value", buildJsonObject { put("png", "iVBORw0KGgo=") }) }
+                "open_project_chat" -> {
+                    if ((op["revision"] as? JsonPrimitive)?.content != "r$revision") return error("stale_observation")
+                    val project = action.textField("project") ?: return error("invalid_request")
+                    chatProject = project
+                    activeTab = "Projects"
+                    chatSession = action.textField("chat") ?: "new-$revision"
+                    revision++
+                    delivered += Input("open_project_chat", chatSession)
+                    buildJsonObject {
+                        put("status", "result")
+                        put("value", buildJsonObject { put("project", project); put("chat_session", chatSession) })
+                    }
+                }
                 "send_chat", "send_code" -> {
                     if (churn > 0) {
                         churn -= 1

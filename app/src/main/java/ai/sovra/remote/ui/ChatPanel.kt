@@ -76,6 +76,7 @@ import ai.sovra.remote.protocol.ChatAttachment
 import ai.sovra.remote.protocol.FileRequest
 import ai.sovra.remote.protocol.MeetingProject
 import ai.sovra.remote.protocol.projectSuggestions
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -115,13 +116,25 @@ fun ChatPanel(
     /** A `/` command opened one of Sovra's pages; the skill's title names it. */
     onOpenedPage: (title: String?) -> Unit,
     onScroll: (UiElement, Int) -> Unit,
+    stagedDraft: String? = null,
+    onStagedDraftUsed: () -> Unit = {},
 ) {
     val p = LocalPalette.current
     val state by store.state.collectAsState()
+    val projectChat = snapshot.chatSession.takeIf { snapshot.chatProject != null }
     val draftKey = "chat:${snapshot.chatSession}"
+    // Reconcile against store.drafts on entry so a message cleared while another
+    // tab was open is not resurrected from rememberSaveable's saved bundle.
     var draft by rememberSaveable(draftKey) { mutableStateOf(store.drafts[draftKey].orEmpty()) }
+    var draftSynced by remember(draftKey) { mutableStateOf(false) }
+    if (!draftSynced) {
+        draft = store.drafts[draftKey].orEmpty()
+        draftSynced = true
+    }
     androidx.compose.runtime.SideEffect {
-        if (draft.isEmpty()) store.drafts.remove(draftKey) else store.drafts[draftKey] = draft
+        if (draftSynced) {
+            if (draft.isEmpty()) store.drafts.remove(draftKey) else store.drafts[draftKey] = draft
+        }
     }
     val skills = state.skills
     var skillName by rememberSaveable(draftKey) { mutableStateOf<String?>(null) }
@@ -180,6 +193,36 @@ fun ChatPanel(
         val next = chosen ?: return@LaunchedEffect
         chooseSkill(next.name)
         onChosenUsed()
+    }
+
+    var replacing by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(stagedDraft) {
+        val staged = stagedDraft ?: return@LaunchedEffect
+        if (draft.isEmpty()) {
+            draft = staged
+            runCatching { focus.requestFocus() }
+        } else {
+            replacing = staged
+        }
+        onStagedDraftUsed()
+    }
+    replacing?.let { staged ->
+        AlertDialog(
+            onDismissRequest = { replacing = null },
+            containerColor = p.surface,
+            title = { SText("Replace your draft?", style = Type.sectionTitle) },
+            text = { SText("Your message box already has a draft. Replace it with this starter?") },
+            dismissButton = { SButton("Keep my draft", { replacing = null }) },
+            confirmButton = {
+                SButton("Use this draft", {
+                    draft = staged
+                    skillName = null
+                    helpName = null
+                    replacing = null
+                    runCatching { focus.requestFocus() }
+                }, variant = ButtonVariant.Primary)
+            },
+        )
     }
 
     val models = remember(snapshot) { chatModelChoices(snapshot.elements) }
@@ -263,7 +306,7 @@ fun ChatPanel(
         if (previousSkill == previousHelp) skillName = null
         helpName = null
         store.launch {
-            if (store.send(text, attachmentChat = null)) {
+            if (store.send(text, projectChat = projectChat)) {
                 pending = Pending(text, System.currentTimeMillis())
                 if (text.startsWith("/")) {
                     store.refresh()
@@ -312,12 +355,12 @@ fun ChatPanel(
         // A project switch can change the active chat before the acknowledgement.
         // Keep the complete command editable, including any selected skill, so
         // the originating chat can also recover it after a tab change.
-        val project = isProjectChatRequest(text)
+        val project = projectChat != null || isProjectChatRequest(text)
         draft = if (project) outgoing else ""
         skillName = null
         helpName = null
         store.launch {
-            if (store.send(outgoing, attachmentChat, projectDraftKey = draftKey.takeIf { project })) {
+            if (store.send(outgoing, attachmentChat, projectDraftKey = draftKey.takeIf { project }, projectChat = projectChat)) {
                 if (project && draft == outgoing) draft = ""
                 pending = Pending(text, System.currentTimeMillis())
                 if (text.startsWith("/")) {
@@ -379,7 +422,7 @@ fun ChatPanel(
                         runCatching { focus.requestFocus() }
                     },
                 )
-                composer == null && cards.isEmpty() -> Column(
+                composer == null && projectChat == null && cards.isEmpty() -> Column(
                     Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.Center,
                     horizontalAlignment = Alignment.CenterHorizontally,

@@ -45,7 +45,7 @@ fun validateDataQuery(query: DataQuery): String? {
 }
 
 data class ChatSummary(val id: String, val title: String, val scheduled: Boolean, val pinned: Boolean,
-                       val updatedAtMs: Long, val preview: String, val messages: Int)
+                       val updatedAtMs: Long, val preview: String, val messages: Int, val project: String? = null)
 data class ChatList(val chats: List<ChatSummary>, val total: Int, val open: String?, val saysWhichIsOpen: Boolean)
 
 /** A malformed reply is not an empty history. Unknown future kinds are omitted. */
@@ -68,7 +68,11 @@ fun parseChats(value: JsonElement): ChatList? {
         val messages = row.number("messages")?.intOrNull?.takeIf { it >= 0 } ?: return null
         if (kind != "chat" && kind != "scheduled") continue
         if (!seen.add(id)) return null
-        chats += ChatSummary(id, title, kind == "scheduled", pinned, updated, preview, messages)
+        val project = when (row["project"]) {
+            null, JsonNull -> null
+            else -> row.text("project")?.takeIf(::isValidId) ?: return null
+        }
+        chats += ChatSummary(id, title, kind == "scheduled", pinned, updated, preview, messages, project)
     }
     val open = root.text("open")
     if (open == null && root["open"] != null && root["open"] != JsonNull) return null
