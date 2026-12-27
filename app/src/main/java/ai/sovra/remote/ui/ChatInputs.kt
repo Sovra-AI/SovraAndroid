@@ -128,9 +128,10 @@ internal fun ChatInputs(
                 RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM))
         } catch (_: android.content.ActivityNotFoundException) { onNotice("Speech recognition is unavailable on this device.") }
     }
+    val p = LocalPalette.current
     Box {
         IconAction(SovraIcons.Add, "Chat options", { expanded = true }, enabled = enabled)
-        DropdownMenu(expanded, { expanded = false }) {
+        DropdownMenu(expanded, { expanded = false }, containerColor = p.surfaceContainerLow) {
             if (chat == null) DropdownMenuItem({ SText("Update Sovra on your computer to attach photos.") }, {}, enabled = false)
             DropdownMenuItem({ SText("Take photo") }, {
                 expanded = false

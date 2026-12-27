@@ -19,7 +19,11 @@ const val ROW_ASKS = "How much it asks"
 const val ROW_STYLE = "Helper style"
 const val ROW_LANGUAGE = "Language for new code"
 const val SAVE_CHECKPOINT = "Save a checkpoint…"
+const val SAVE_CHECKPOINT_SUBMIT = "Save checkpoint"
+const val CHECKPOINT_INPUT = "What changed, in a few words"
 const val TRY_SEPARATELY = "Try an idea on a new branch…"
+const val START_THIS_TRY = "Start this try"
+const val TRY_NAME_INPUT = "Name for this try"
 const val CHANGE_BRANCH = "Change branch…"
 /** The Code model's default, as the computer now says it (an older one says `Use the chat model`). */
 const val SAME_AS_CHAT = "Same as chat"
@@ -142,6 +146,12 @@ data class CodeMore(
     /** The computer's own Advanced disclosure, when it folds Advanced itself. */
     val advancedToggle: UiElement?,
     val archive: UiElement?,
+    /** The active/paused/met goal card and its controls, when present. */
+    val goal: CodeGoal? = null,
+    /** Services listed in the project's `opencode.json`, when present. */
+    val services: CodeServices? = null,
+    /** Board target and address picker (`Where this project runs`), when present. */
+    val whereRuns: CodeWhereRuns? = null,
 )
 
 /**
@@ -191,9 +201,20 @@ fun codeMore(snapshot: InspectResult, frame: UiElement, mode: String? = codeScre
     val window = codeScreen(snapshot)?.root?.bounds?.let { it.y + it.height }
     fun outside(element: UiElement) = window != null && element.visible && element.bounds.y >= window
 
+    // Nested feature groups inside More (Goal, Services, Where this project runs) are parsed
+    // into their own typed fields below; skip their inner items here so they don't duplicate
+    // into flat Saving/How/Advanced lists.
+    val nestedGroupNames = setOf("Goal", SERVICES_GROUP, "Where this project runs")
+    val nestedFrames = inFrame.filter { it.role == "Group" && it.label in nestedGroupNames }
+    fun insideNestedGroup(target: String): Boolean {
+        val element = byTarget[target] ?: return false
+        return nestedFrames.any { frameEl -> element !== frameEl && contains(frameEl, element) }
+    }
+
     val captions = mutableSetOf<String>()
     for (item in page.items) {
         if (item is PageItem.Action && outside(item.element)) continue
+        if (item !is PageItem.Break && insideNestedGroup(item.key)) continue
         when (item) {
             is PageItem.Break -> Unit
             // A warning on the Code page reads like any other note under its section.
@@ -239,7 +260,8 @@ fun codeMore(snapshot: InspectResult, frame: UiElement, mode: String? = codeScre
                         savingFiles = element.takeIf { it.disabled != true }
                     }
                     label in BUTTON_WORDS -> BUTTON_WORDS.getValue(label).let { (words, group) -> add(group, MoreItem.Button(element, words)) }
-                    label == SAVE_CHECKPOINT || label == TRY_SEPARATELY -> add(MoreGroup.Saving, MoreItem.Button(element, label))
+                    label == SAVE_CHECKPOINT || label == TRY_SEPARATELY || label == SAVE_CHECKPOINT_SUBMIT || label == START_THIS_TRY ->
+                        add(MoreGroup.Saving, MoreItem.Button(element, label))
                     advancedButton(label) -> add(MoreGroup.Advanced, MoreItem.Button(element, label))
                     label.startsWith("Set up ") || label.startsWith("Stop ") || label.startsWith("Install ") -> add(MoreGroup.How, MoreItem.Button(element, label))
                     else -> add(sectionOf(element.target) ?: MoreGroup.How, MoreItem.Button(element, label))
@@ -254,6 +276,7 @@ fun codeMore(snapshot: InspectResult, frame: UiElement, mode: String? = codeScre
                 val label = item.element.named()
                 when {
                     label == "Session name" -> renaming.add(0, MoreItem.Field(item.element))
+                    label == CHECKPOINT_INPUT || label == TRY_NAME_INPUT -> add(MoreGroup.Saving, MoreItem.Field(item.element))
                     advancedButton(label) -> add(MoreGroup.Advanced, MoreItem.Field(item.element))
                     else -> add(sectionOf(item.key) ?: MoreGroup.How, MoreItem.Field(item.element))
                 }
@@ -331,11 +354,18 @@ fun codeMore(snapshot: InspectResult, frame: UiElement, mode: String? = codeScre
             how.add(after + 1, MoreItem.Setting("more-asks", ROW_ASKS, value, null, asks = true))
         }
     }
+    val screen = codeScreen(snapshot)
+    val nestedGoal = inFrame.firstOrNull { it.role == "Group" && it.label == "Goal" }?.let { codeGoal(it, snapshot.elements) }
+    val nestedServices = inFrame.firstOrNull { it.role == "Group" && it.label == SERVICES_GROUP }?.let { codeServices(it, snapshot.elements) }
+    val nestedWhereRuns = inFrame.firstOrNull { it.role == "Group" && it.label == "Where this project runs" }?.let { codeWhereRuns(it, snapshot.elements) }
     return CodeMore(
         name = name, folder = folder, rename = rename, renaming = renaming,
         how = how, savingStatus = savingStatus, savingFiles = savingFiles,
         saving = saving, advanced = advanced,
         advancedToggle = advancedToggle, archive = archive,
+        goal = nestedGoal ?: screen?.goalCard,
+        services = nestedServices ?: screen?.services,
+        whereRuns = nestedWhereRuns ?: screen?.whereRuns,
     )
 }
 

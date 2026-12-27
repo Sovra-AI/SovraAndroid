@@ -42,6 +42,7 @@ import ai.sovra.remote.protocol.skillNotice
 import ai.sovra.remote.protocol.slashQuery
 import ai.sovra.remote.protocol.transcript
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -60,6 +61,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -78,6 +80,8 @@ import ai.sovra.remote.protocol.MeetingProject
 import ai.sovra.remote.protocol.projectSuggestions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -90,6 +94,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -500,32 +505,57 @@ fun ChatPanel(
         if (notice != null && asked) SText(explainNotice(notice), Modifier.padding(horizontal = Space.small), style = Type.caption, tone = TextTone.Warning)
 
         if (query != null) {
-            Card(Modifier.fillMaxWidth().heightIn(max = 300.dp)) {
+            Surface(
+                modifier = Modifier.fillMaxWidth().heightIn(max = 300.dp),
+                shape = RoundedCornerShape(Radius.card),
+                color = p.surfaceContainerLow,
+                border = BorderStroke(0.5.dp, p.hairline),
+            ) {
                 when {
-                    skills == null && skillsFailed -> Row(verticalAlignment = Alignment.CenterVertically) {
+                    skills == null && skillsFailed -> Row(
+                        Modifier.padding(horizontal = Space.medium, vertical = Space.small),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         SText("Couldn’t get the skills from your computer.", Modifier.weight(1f), tone = TextTone.Secondary)
                         SButton("Try again", { skillsFailed = false; store.launch { skillsFailed = !store.fetchSkills(force = true) } }, compact = true, variant = ButtonVariant.Ghost)
                     }
-                    skills == null -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.small)) {
+                    skills == null -> Row(
+                        Modifier.padding(Space.medium),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(Space.small),
+                    ) {
                         CircularProgressIndicator(Modifier.size(16.dp), color = p.ring, strokeWidth = 2.dp)
                         SText("Getting skills from your computer…", tone = TextTone.Secondary)
                     }
                     else -> Column(Modifier.verticalScroll(rememberScrollState())) {
-                        if (skillsFailed) SButton("Refresh skills", { store.launch { skillsFailed = !store.fetchSkills(force = true) } })
+                        if (skillsFailed) Box(Modifier.padding(Space.small)) {
+                            SButton("Refresh skills", { store.launch { skillsFailed = !store.fetchSkills(force = true) } })
+                        }
                         if (query.length >= 4 && "find-and-open".startsWith(query, ignoreCase = true) && skills.none { it.name == "find-and-open" }) {
-                            SText("This computer doesn’t offer /find-and-open. Update Sovra on the computer or enable the skill there.", tone = TextTone.Warning)
-                        } else if (suggestions.isEmpty()) SText("No skill matches “/$query”.", tone = TextTone.Secondary)
-                        suggestions.forEach { entry ->
+                            SText(
+                                "This computer doesn’t offer /find-and-open. Update Sovra on the computer or enable the skill there.",
+                                Modifier.padding(Space.medium),
+                                tone = TextTone.Warning,
+                            )
+                        } else if (suggestions.isEmpty()) SText(
+                            "No skill matches “/$query”.",
+                            Modifier.padding(Space.medium),
+                            tone = TextTone.Secondary,
+                        )
+                        suggestions.forEachIndexed { index, entry ->
                             Column(
                                 Modifier
                                     .fillMaxWidth()
                                     .heightIn(min = Layout.control)
-                                    .clip(RoundedCornerShape(Radius.button))
                                     .clickable(role = Role.Button, onClickLabel = "Use ${entry.title}") { chooseSkill(entry.name, consumeQuery = true) }
-                                    .padding(horizontal = 4.dp, vertical = Space.small),
+                                    .padding(horizontal = Space.medium, vertical = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
                             ) {
                                 SText("/${entry.name} · ${entry.title}", style = Type.label)
                                 if (entry.description.isNotEmpty()) SText(entry.description, style = Type.caption, tone = TextTone.Secondary, maxLines = 1)
+                            }
+                            if (index < suggestions.lastIndex) {
+                                HorizontalDivider(Modifier.padding(start = Space.medium), thickness = 0.5.dp, color = p.hairline)
                             }
                         }
                     }
@@ -561,13 +591,19 @@ fun ChatPanel(
                     { press(item) }, compact = true, enabled = live && !state.working && item.disabled != true)
             }
         }
-        val shape = RoundedCornerShape(Radius.panel)
+        val shape = RoundedCornerShape(Radius.card)
         Column(
             Modifier
                 .fillMaxWidth()
+                .shadow(
+                    elevation = if (p.dark) 0.dp else 2.dp,
+                    shape = shape,
+                    ambientColor = p.shadowColor,
+                    spotColor = p.shadowColor,
+                )
                 .clip(shape)
                 .background(p.composerBackground)
-                .border(if (focused) 1.5.dp else 1.dp, if (focused) p.composerFocusBorder else p.composerBorder, shape)
+                .border(if (focused) 1.dp else 0.5.dp, if (focused) p.composerFocusBorder else p.hairline, shape)
                 .padding(Space.compact),
             verticalArrangement = Arrangement.spacedBy(Space.compact),
         ) {
@@ -656,14 +692,30 @@ fun ChatPanel(
 
 @Composable
 private fun ChatActivityCard(activity: ActivityCard) {
-    Card(Modifier.fillMaxWidth()) {
-        SText(activity.title, Modifier.semantics { heading() }, style = Type.label)
-        if (activity.status.isNotBlank()) SText(activity.status, tone = TextTone.Secondary)
-        activity.rows.forEach { row ->
-            Column(verticalArrangement = Arrangement.spacedBy(Space.compact)) {
+    val p = LocalPalette.current
+    GroupedSection(header = activity.title) {
+        if (activity.status.isNotBlank()) {
+            SText(
+                activity.status,
+                Modifier.padding(horizontal = Space.medium, vertical = 10.dp),
+                style = Type.caption,
+                tone = TextTone.Secondary,
+            )
+            if (activity.rows.isNotEmpty()) {
+                HorizontalDivider(Modifier.padding(start = Space.medium), thickness = 0.5.dp, color = p.hairline)
+            }
+        }
+        activity.rows.forEachIndexed { index, row ->
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = Space.medium, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
                 SText(row.title, style = Type.label)
                 val detail = listOf(row.state, row.detail).filter { it.isNotBlank() }.joinToString(" · ")
                 if (detail.isNotBlank()) SText(detail, style = Type.caption, tone = TextTone.Secondary)
+            }
+            if (index < activity.rows.lastIndex) {
+                HorizontalDivider(Modifier.padding(start = Space.medium), thickness = 0.5.dp, color = p.hairline)
             }
         }
     }
@@ -673,16 +725,16 @@ private fun ChatActivityCard(activity: ActivityCard) {
 @Composable
 private fun Chip(label: String, enabled: Boolean, onClick: () -> Unit) {
     val p = LocalPalette.current
-    val shape = RoundedCornerShape(999.dp)
+    val shape = RoundedCornerShape(Radius.pill)
     Row(
         Modifier
-            .heightIn(min = Layout.compactControl)
+            .heightIn(min = Layout.control)
             .clip(shape)
-            .background(p.surface)
-            .border(1.dp, p.border, shape)
+            .background(p.surfaceContainerHigh)
+            .border(0.5.dp, p.hairline, shape)
             .alpha(if (enabled) 1f else 0.5f)
             .clickable(enabled = enabled, role = Role.Button, onClickLabel = "Use $label", onClick = onClick)
-            .padding(horizontal = 14.dp),
+            .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Space.snug),
     ) {
@@ -711,28 +763,39 @@ private fun ConversationText(snapshot: InspectResult, area: UiElement, enabled: 
 
 @Composable
 private fun ApprovalCard(card: ChatApproval, live: Boolean, chat: String?, store: RemoteStore) {
-    Card(Modifier.fillMaxWidth()) {
-        SText(card.command, style = Type.label, modifier = Modifier.semantics { contentDescription = card.command })
-        if (card.reason.isNotEmpty()) SText(card.reason, style = Type.caption, tone = TextTone.Secondary)
-        card.choices.forEach { choice ->
-            val variant = when (approvalVariant(choice.id)) {
-                "primary" -> ButtonVariant.Primary
-                "secondary" -> ButtonVariant.Secondary
-                else -> ButtonVariant.Ghost
+    val p = LocalPalette.current
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(Radius.card),
+        color = p.warning.copy(alpha = if (p.dark) 0.12f else 0.08f),
+        border = BorderStroke(0.5.dp, p.warning.copy(alpha = 0.35f)),
+    ) {
+        Column(
+            Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(Space.small),
+        ) {
+            SText(card.command, style = Type.label, modifier = Modifier.semantics { contentDescription = card.command })
+            if (card.reason.isNotEmpty()) SText(card.reason, style = Type.caption, tone = TextTone.Secondary)
+            card.choices.forEach { choice ->
+                val variant = when (approvalVariant(choice.id)) {
+                    "primary" -> ButtonVariant.Primary
+                    "secondary" -> ButtonVariant.Secondary
+                    else -> ButtonVariant.Ghost
+                }
+                SButton(
+                    choice.label,
+                    {
+                        val chatId = chat ?: return@SButton
+                        store.launch {
+                            store.answerApproval(chatId, card.id, choice.id)
+                            store.refresh()
+                        }
+                    },
+                    Modifier.fillMaxWidth(),
+                    variant = variant,
+                    enabled = live,
+                )
             }
-            SButton(
-                choice.label,
-                {
-                    val chatId = chat ?: return@SButton
-                    store.launch {
-                        store.answerApproval(chatId, card.id, choice.id)
-                        store.refresh()
-                    }
-                },
-                Modifier.fillMaxWidth(),
-                variant = variant,
-                enabled = live,
-            )
         }
     }
 }
@@ -798,31 +861,34 @@ private fun ChatModelPicker(store: RemoteStore, models: ModelChoices, busy: Bool
             )
             if (remote) SButton("Search", ::search, compact = true, enabled = !busy, says = "Search chat models")
         }
-        LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, verticalArrangement = Arrangement.spacedBy(Space.small)) {
+        LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, verticalArrangement = Arrangement.spacedBy(0.dp)) {
             models.current?.let { current ->
-                item { SText("Current model: $current", style = Type.caption, tone = TextTone.Secondary) }
+                item {
+                    SText("Current model: $current", Modifier.padding(bottom = Space.small), style = Type.caption, tone = TextTone.Secondary)
+                }
             }
-            if (busy) item { SText("Updating models…", tone = TextTone.Secondary) }
+            if (busy) item { SText("Updating models…", Modifier.padding(bottom = Space.small), tone = TextTone.Secondary) }
             val message = models.empty ?: when {
                 choices.isNotEmpty() || busy -> null
                 !remote && query.isNotBlank() -> NO_MATCHING_MODELS
                 else -> "Getting the choices from your computer…"
             }
-            if (message != null) item { SText(message) }
-            items(choices) { choice ->
-                ListRow(
-                    choice.label,
+            if (message != null) item { SText(message, Modifier.padding(vertical = Space.small)) }
+            itemsIndexed(choices) { index, choice ->
+                GroupedRow(
+                    title = choice.label,
                     subtitle = if (choice.chosen) "In use" else null,
                     enabled = !busy && choice.element.disabled != true,
                     selected = choice.chosen,
-                    chevron = false,
+                    position = groupPosition(index, choices.size),
+                    showDivider = index < choices.lastIndex,
                     hint = "Choose ${choice.label}",
                 ) { store.launch { store.perform { chooseModel(it, CHAT_MODELS, choice.label) } } }
             }
             models.more?.let { more ->
                 item {
                     SButton(SHOW_MORE_MODELS, { store.launch { store.perform { pressInCode(it, more.ref()) } } },
-                        Modifier.fillMaxWidth(), enabled = !busy)
+                        Modifier.fillMaxWidth().padding(top = Space.small), enabled = !busy)
                 }
             }
         }

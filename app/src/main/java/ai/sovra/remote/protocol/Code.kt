@@ -18,6 +18,53 @@ const val CODE_START = "Start a project"
 const val CODE_PROJECT_SEARCH_LABEL = "Find a session or project"
 private val PROJECT_SEARCH_LABELS = setOf(CODE_PROJECT_SEARCH_LABEL, "Find an agent or project", "Find a Code session")
 const val CODE_FILE_SEARCH_LABEL = "Find a file by name"
+const val REVIEW_CHANGES = "Review changes"
+const val REVIEW_BASE_LABEL = "Compare with a branch or commit; empty for the last commit"
+const val REVIEW_COMPARE = "Compare"
+const val REVIEW_CLOSE = "Close Review"
+const val REVIEW_MARK_PREFIX = "Mark reviewed: "
+const val REVIEW_DONE_PREFIX = "Reviewed: "
+const val REVIEW_BAR_LABEL = "Review changes: every file that differs from the last commit"
+const val REDO_LABEL = "Redo: bring back what Go back took away"
+const val ATTACH_LABEL = "Attach pictures or files"
+const val ATTACHED_GROUP = "Attached to your next request"
+const val FORK_LABEL = "Start a new session from before this request"
+const val LIVE_OUTPUT_GROUP = "Your project, running"
+const val SEE_IT_RUNNING = "See it running"
+const val TERMINAL_GROUP = "Terminal"
+const val TERMINALS_GROUP = "Terminals in this folder"
+const val OPEN_ANOTHER_TERMINAL = "Open another terminal"
+const val BACK_TO_NEWEST = "Back to newest"
+const val EARLIER_OUTPUT_STATUS = "Showing earlier output. Typing returns to the newest."
+const val GIT_MAP_GROUP = "Git branches, worktrees and history"
+const val GIT_REVIEW_GROUP = "Review Git changes"
+const val GIT_SEARCH_LABEL = "Find a branch, folder, session or commit"
+const val GIT_FILTER_PREFIX = "Git filter: "
+const val GIT_REFRESH_LABEL = "Refresh Git branches and worktrees"
+const val GIT_SHOW_FOR_PREFIX = "Show Git for "
+const val GIT_REVIEW_PULL = "Review pull"
+const val GIT_REVIEW_MERGE_PREFIX = "Review merge of "
+const val SERVICES_GROUP = "Services this project uses"
+const val WHERE_RUNS_COMBO = "Board or computer"
+const val WHERE_RUNS_ADDRESS = "Address, such as pi@raspberrypi.local"
+const val GOAL_DETAILS_SUFFIX = ". Show goal details"
+const val QUEUED_NEXT_STEP_PREFIX = "Goes in at the helper's next step: "
+const val QUEUED_WHEN_DONE_PREFIX = "Waits until the helper finishes: "
+const val QUEUED_HELD_PREFIX = "Kept when the helper stopped; sent only if you say so: "
+const val SHOW_ALL_PROJECTS_PREFIX = "Show all projects ("
+const val SHOW_FEWER_PROJECTS = "Show fewer projects"
+private val LIVE_COMPUTER_ONLY_LABELS = setOf(
+    SEE_IT_RUNNING,
+    "Start",
+    "Open this page in your own browser",
+    "Open in my browser",
+    "Open in browser",
+)
+private val PROJECT_SAVED_COUNT = Regex("""\b(\d+)\s+saved\b""")
+private val SHOW_ALL_PROJECTS_COUNT = Regex("""^Show all projects \((\d+) more\)$""")
+private val TERMINAL_SHOW_LABEL = Regex("""^Show terminal (\d+)$""")
+private val TERMINAL_SHOWING_LABEL = Regex("""^Terminal (\d+), showing$""")
+private val SERVICE_ADD_LABEL = Regex("""^Add (.+) to Connections$""")
 private const val PLAN = "Plan"
 private const val CREATE_PROMPT = "This folder doesn't exist. Create it? "
 private const val PROJECTS = "Projects"
@@ -162,7 +209,13 @@ sealed interface CodeEntry {
     val id: String
 
     /** What you asked for. `rewind` puts the files and the conversation back to before it. */
-    data class Request(override val id: String, val text: String, val rewind: UiElement? = null) : CodeEntry
+    data class Request(
+        override val id: String,
+        val text: String,
+        val rewind: UiElement? = null,
+        /** `Start a new session from before this request`, beside the request. */
+        val fork: UiElement? = null,
+    ) : CodeEntry
 
     /** What the helper wrote back, as Markdown. */
     data class Reply(override val id: String, val text: String) : CodeEntry
@@ -266,6 +319,132 @@ internal fun modeChoice(name: String, element: UiElement): CodeChoice {
 
 data class CodeChoice(val label: String, val element: UiElement, val chosen: Boolean, /** What it means, when Sovra says. */ val meaning: String? = null)
 
+/** A picture or file attached to the next request, with its remove button. */
+data class CodeAttachment(val name: String, val remove: UiElement)
+
+/** When a waiting message typed while the helper works is delivered. */
+enum class QueuedDelivery { NextStep, WhenDone, Held }
+
+/** One message waiting above the composer while the helper works. */
+data class CodeQueuedMessage(
+    val delivery: QueuedDelivery,
+    val text: String,
+    val status: String,
+    val element: UiElement,
+    /** Present for [QueuedDelivery.WhenDone] and [QueuedDelivery.Held]; absent for [QueuedDelivery.NextStep]. */
+    val sendNow: UiElement?,
+    val remove: UiElement?,
+)
+
+/** One file listed inside the `Review changes` group. */
+data class CodeReviewFile(
+    val path: String,
+    val reviewed: Boolean,
+    val mark: UiElement,
+    val change: CodeChange?,
+)
+
+/** The `Review changes` group: diff comparison input, status summary, and per-file diff rows. */
+data class CodeReviewPanel(
+    val frame: UiElement,
+    val compareInput: UiElement?,
+    val compareButton: UiElement?,
+    val close: UiElement?,
+    val status: String?,
+    val files: List<CodeReviewFile>,
+)
+
+/** Inline session heading shown above the conversation with its `Rename <name>` button. */
+data class CodeSessionHeading(
+    val title: String,
+    val heading: UiElement,
+    val rename: UiElement?,
+)
+
+/** Whether a live-output button only answers at the computer (`See it running`, `Start`, browser actions). */
+fun isComputerOnlyLiveButton(label: String): Boolean =
+    label in LIVE_COMPUTER_ONLY_LABELS || label.startsWith("$SEE_IT_RUNNING: ")
+
+/** The `Your project, running` live output group (readout only; browser/preview controls stay computer-only). */
+data class CodeLiveOutput(
+    val frame: UiElement,
+    val heading: String?,
+    val status: String?,
+    val buttons: List<CodeAnswer>,
+    val computerOnlyButtons: List<CodeAnswer>,
+)
+
+/** One tab inside `Terminals in this folder`. */
+data class CodeTerminalTab(
+    val number: Int,
+    val showing: Boolean,
+    val element: UiElement,
+)
+
+/** Read-only `Terminal` panel beneath the conversation, with its multi-terminal switcher. */
+data class CodeTerminalPanel(
+    val frame: UiElement,
+    val tabs: List<CodeTerminalTab>,
+    val openAnother: UiElement?,
+    val showingEarlier: Boolean,
+    val earlierStatus: String?,
+    val backToNewest: UiElement?,
+    val output: String?,
+)
+
+/** The `Git branches, worktrees and history` (or `Review Git changes`) readout. */
+data class CodeGitMap(
+    val frame: UiElement,
+    val reviewMode: Boolean,
+    val projectButtons: List<CodeAnswer>,
+    val search: UiElement?,
+    val filters: List<CodeChoice>,
+    val refresh: UiElement?,
+    val reviewPull: UiElement?,
+    val reviewMerges: List<CodeAnswer>,
+    val status: String?,
+)
+
+/** A service listed under `Services this project uses`. */
+data class CodeSuggestedService(
+    val name: String,
+    val addButton: UiElement,
+)
+
+/** The `Services this project uses` group from `opencode.json`. */
+data class CodeServices(
+    val frame: UiElement,
+    val services: List<CodeSuggestedService>,
+)
+
+/** The `Where this project runs` group for board projects. */
+data class CodeWhereRuns(
+    val frame: UiElement,
+    val target: UiElement?,
+    val targetValue: String?,
+    val address: UiElement?,
+)
+
+/** Parsed metadata from a `Show project <name>` or `Project <name>, showing` button label. */
+data class CodeProjectLabel(
+    val name: String,
+    val showing: Boolean,
+    val summary: String?,
+    val savedCount: Int,
+    val needsYou: Boolean,
+)
+
+/** A project row from the newer `Projects` rail, with saved-session counts and removal action. */
+data class CodeProjectEntry(
+    val name: String,
+    val showing: Boolean,
+    val element: UiElement,
+    val summary: String?,
+    val savedCount: Int,
+    val needsYou: Boolean,
+    val remove: UiElement?,
+)
+
 /** The message box under the conversation and what sits around it. */
 data class CodeComposer(
     val box: UiElement?,
@@ -280,6 +459,14 @@ data class CodeComposer(
     val modes: List<CodeChoice>,
     /** The model and how much it thinks; pressing it opens More. */
     val setup: UiElement?,
+    /** `Redo: bring back what Go back took away`, present after Go back. */
+    val redo: UiElement? = null,
+    /** `Attach pictures or files` (opens the computer's file picker). */
+    val attach: UiElement? = null,
+    /** Items inside `Attached to your next request`. */
+    val attachments: List<CodeAttachment> = emptyList(),
+    /** Waiting messages above the composer while the helper works. */
+    val queued: List<CodeQueuedMessage> = emptyList(),
 ) {
     val working get() = stop != null
 }
@@ -298,6 +485,14 @@ data class CodeBar(
     /** `Run` or `Build & run`, when Sovra knows how to start this project. */
     val run: CodeAnswer?,
     val deploy: CodeAnswer?,
+    /** `Review changes: every file that differs from the last commit`. */
+    val review: UiElement? = null,
+    /** `Git` button in the top bar. */
+    val git: UiElement? = null,
+    /** `See it running` (or `See it running: <address>`), computer-only. */
+    val seeRunning: CodeAnswer? = null,
+    /** `Runs on <target>. Change where it runs`, for board projects. */
+    val runsOn: CodeAnswer? = null,
 )
 
 /** Where a new piece of work begins: a request waiting for its project, or nothing yet. */
@@ -348,6 +543,14 @@ data class CodeProjects(
     val startNew: UiElement?,
     /** The new rail shows projects above agents. Older computers only had Resume rows. */
     val separateProjects: Boolean,
+    /** Project buttons from the newer rail (`Show project <name>` / `Project <name>, showing`, with saved counts). */
+    val projectEntries: List<CodeProjectEntry> = emptyList(),
+    /** `Show all projects (<n> more)` when more than six projects exist. */
+    val showAllProjects: UiElement? = null,
+    /** `<n>` parsed from `Show all projects (<n> more)`. */
+    val moreProjectsCount: Int? = null,
+    /** `Show fewer projects` once all projects are expanded. */
+    val showFewerProjects: UiElement? = null,
 )
 
 data class CodeFile(val name: String, val element: UiElement, val folder: Boolean, val depth: Int, val open: Boolean)
@@ -413,6 +616,20 @@ data class CodeScreen(
     val goalCard: CodeGoal? = null,
     /** Sovra asks whether new goal words join the current goal or start a separate one. */
     val goalChoice: CodeGoalChoice? = null,
+    /** Inline session heading and `Rename <name>` button above the conversation. */
+    val sessionHeading: CodeSessionHeading? = null,
+    /** `Review changes` group, when open. */
+    val review: CodeReviewPanel? = null,
+    /** `Your project, running` live output group, when open on the computer. */
+    val liveOutput: CodeLiveOutput? = null,
+    /** Read-only `Terminal` panel beneath the conversation, when open. */
+    val terminal: CodeTerminalPanel? = null,
+    /** `Git branches, worktrees and history` (or `Review Git changes`) view, when open. */
+    val gitMap: CodeGitMap? = null,
+    /** `Services this project uses` group, when present. */
+    val services: CodeServices? = null,
+    /** `Where this project runs` group, when present. */
+    val whereRuns: CodeWhereRuns? = null,
 )
 
 /** The goal's state, as its `Status` names it. */
@@ -424,11 +641,19 @@ enum class GoalState { Active, Paused, Met }
  * @property objective the goal in the person's words.
  * @property status `Goal active: <objective>`, as Sovra says it.
  */
-data class CodeGoal(val state: GoalState, val objective: String, val status: String, val pause: UiElement?, val resume: UiElement?, val clear: UiElement?)
+data class CodeGoal(
+    val state: GoalState,
+    val objective: String,
+    val status: String,
+    val pause: UiElement?,
+    val resume: UiElement?,
+    val clear: UiElement?,
+    val details: UiElement? = null,
+)
 
 private val GOAL_STATES = listOf("Goal active: " to GoalState.Active, "Goal paused: " to GoalState.Paused, "Goal met: " to GoalState.Met)
 
-private fun codeGoal(group: UiElement, inside: List<UiElement>): CodeGoal? {
+internal fun codeGoal(group: UiElement, inside: List<UiElement>): CodeGoal? {
     val members = inside.filter { it !== group && it.visible && contains(group, it) }
     for (element in members) {
         if (element.role != "Status" && element.role != null) continue
@@ -436,7 +661,8 @@ private fun codeGoal(group: UiElement, inside: List<UiElement>): CodeGoal? {
         val (prefix, state) = GOAL_STATES.firstOrNull { status.startsWith(it.first) } ?: continue
         val objective = status.removePrefix(prefix).trim()
         if (objective.isEmpty()) continue
-        return CodeGoal(state, objective, status, button(members, "Pause goal"), button(members, "Resume goal"), button(members, "Clear goal"))
+        val details = members.firstOrNull { it.visible && it.role == "Button" && it.label?.endsWith(GOAL_DETAILS_SUFFIX) == true }
+        return CodeGoal(state, objective, status, button(members, "Pause goal"), button(members, "Resume goal"), button(members, "Clear goal"), details)
     }
     return null
 }
@@ -465,18 +691,65 @@ private fun splitState(label: String): Pair<String, String> {
 
 private fun button(elements: List<UiElement>, name: String) = part(elements, "Button", name)
 
+private fun isQueuedMessageLabel(label: String): Boolean =
+    label.startsWith(QUEUED_NEXT_STEP_PREFIX) ||
+        label.startsWith(QUEUED_WHEN_DONE_PREFIX) ||
+        label.startsWith(QUEUED_HELD_PREFIX)
+
+/** Parses one queued-message `Status` label into its delivery mode and text. */
+fun parseQueuedMessageLabel(label: String): Pair<QueuedDelivery, String>? = when {
+    label.startsWith(QUEUED_NEXT_STEP_PREFIX) -> QueuedDelivery.NextStep to label.removePrefix(QUEUED_NEXT_STEP_PREFIX)
+    label.startsWith(QUEUED_WHEN_DONE_PREFIX) -> QueuedDelivery.WhenDone to label.removePrefix(QUEUED_WHEN_DONE_PREFIX)
+    label.startsWith(QUEUED_HELD_PREFIX) -> QueuedDelivery.Held to label.removePrefix(QUEUED_HELD_PREFIX)
+    else -> null
+}
+
+/** Parses `Show project <name>` or `Project <name>, showing`, plus optional status and saved-session suffixes. */
+fun parseProjectButtonLabel(label: String): CodeProjectLabel? {
+    if (label.startsWith(SHOW_ALL_PROJECTS_PREFIX) || label.endsWith(". Copy its folder path")) return null
+    val name: String
+    val showing: Boolean
+    val suffix: String?
+    when {
+        label.startsWith("Show project ") -> {
+            val rest = label.removePrefix("Show project ")
+            val at = rest.indexOf(", ")
+            name = if (at >= 0) rest.substring(0, at) else rest
+            showing = false
+            suffix = if (at >= 0) rest.substring(at + 2).trim().takeIf(String::isNotEmpty) else null
+        }
+        label.startsWith("Project ") -> {
+            val rest = label.removePrefix("Project ")
+            val marker = ", showing"
+            val at = rest.indexOf(marker)
+            if (at < 0) return null
+            val after = rest.substring(at + marker.length)
+            if (after.isNotEmpty() && !after.startsWith(", ")) return null
+            name = rest.substring(0, at)
+            showing = true
+            suffix = after.removePrefix(", ").trim().takeIf(String::isNotEmpty)
+        }
+        else -> return null
+    }
+    if (name.isBlank()) return null
+    val saved = suffix?.let { PROJECT_SAVED_COUNT.find(it)?.groupValues?.get(1)?.toIntOrNull() } ?: 0
+    val needsYou = suffix?.contains("needs you", ignoreCase = true) == true
+    return CodeProjectLabel(name, showing, suffix, saved, needsYou)
+}
+
 private fun conversation(area: UiElement, all: List<UiElement>): CodeConversation {
     val members = all.filter { within(area, it) && it.bounds.width > 0 && it.bounds.height > 0 }.sortedWith(readingOrder)
     val planList = members.firstOrNull { it.role == "List" && it.label == PLAN }
-    val status = members.firstOrNull { it.role == "Status" && !it.label.isNullOrBlank() }
+    val status = members.firstOrNull { it.role == "Status" && !it.label.isNullOrBlank() && !isQueuedMessageLabel(it.named()) }
     val inPlan = planList?.let { list -> members.filter { it !== list && contains(list, it) } }.orEmpty()
     val inStatus = status?.let { card -> members.filter { it !== card && contains(card, it) } }.orEmpty()
     val aside = (inPlan + inStatus + listOfNotNull(planList, status)).toSet()
 
     val entries = mutableListOf<CodeEntry>()
-    // Each request's "go back" button sits beside it, a little lower than a tall bubble's top.
+    // Each request's "go back" and "fork" buttons sit beside it, a little lower than a tall bubble's top.
     val rewinds = members.filter { it.role == "Button" && it.label == REWIND }
-    fun rewindOf(request: UiElement) = rewinds.firstOrNull {
+    val forks = members.filter { it.role == "Button" && it.label == FORK_LABEL }
+    fun beside(buttons: List<UiElement>, request: UiElement) = buttons.firstOrNull {
         val middle = it.bounds.y + it.bounds.height / 2
         it.bounds.x < request.bounds.x && middle >= request.bounds.y && middle <= request.bounds.y + request.bounds.height
     }
@@ -524,7 +797,7 @@ private fun conversation(area: UiElement, all: List<UiElement>): CodeConversatio
         if (name.isEmpty()) continue
         val ofStep = step?.let { element.bounds.x >= it.element.bounds.x - 0.5 } == true
         when (element.role) {
-            "Comment" -> { close(); entries += CodeEntry.Request(element.target, name, rewindOf(element)) }
+            "Comment" -> { close(); entries += CodeEntry.Request(element.target, name, beside(rewinds, element), beside(forks, element)) }
             "Article" -> { close(); entries += CodeEntry.Reply(element.target, name) }
             "ListItem" -> {
                 close()
@@ -544,7 +817,7 @@ private fun conversation(area: UiElement, all: List<UiElement>): CodeConversatio
             } else { close(); entries += CodeEntry.Note(element.target, name, false) }
             "Alert" -> { close(); entries += CodeEntry.Note(element.target, name, true) }
             "TextInput", "MultilineTextInput" -> if (ofStep) update { it.copy(reply = CodeReply(element, null, null)) }
-            "Button" -> if (name != REWIND && ofStep && element.disabled != true) {
+            "Button" -> if (name != REWIND && name != FORK_LABEL && ofStep && element.disabled != true) {
                 when {
                     // The open box's own buttons, not answers; they only show with the box.
                     name == "Send" -> replySend = element
@@ -580,6 +853,41 @@ private fun conversation(area: UiElement, all: List<UiElement>): CodeConversatio
     return CodeConversation(area, entries, plan, working)
 }
 
+private fun queuedMessages(inside: List<UiElement>): List<CodeQueuedMessage> {
+    val statuses = inside.filter {
+        it.visible && it.role == "Status" && it.label?.let(::isQueuedMessageLabel) == true
+    }.sortedWith(readingOrder)
+    if (statuses.isEmpty()) return emptyList()
+    val buttons = inside.filter { it.visible && it.role == "Button" && !it.label.isNullOrBlank() }
+    fun matchButton(status: UiElement, candidates: List<UiElement>): UiElement? {
+        candidates.firstOrNull { contains(status, it) }?.let { return it }
+        val top = status.bounds.y - 2.0
+        val bottom = status.bounds.y + status.bounds.height + 2.0
+        val targetY = status.bounds.y + status.bounds.height / 2.0
+        return candidates.filter {
+            val mid = it.bounds.y + it.bounds.height / 2.0
+            mid in top..bottom
+        }.minByOrNull { kotlin.math.abs((it.bounds.y + it.bounds.height / 2.0) - targetY) }
+    }
+    val sendButtons = buttons.filter { it.label == "Send now" }
+    val removeButtons = buttons.filter { it.label!!.startsWith("Remove “") && it.label.endsWith("”") }
+    return statuses.mapNotNull { status ->
+        val (delivery, text) = parseQueuedMessageLabel(status.named()) ?: return@mapNotNull null
+        val sendNow = if (delivery == QueuedDelivery.NextStep) null else matchButton(status, sendButtons)
+        val exactRemove = removeButtons.firstOrNull { it.label == "Remove “$text”" }
+        val remove = exactRemove?.takeIf { contains(status, it) || (it.bounds.y + it.bounds.height / 2.0) in (status.bounds.y - 2.0)..(status.bounds.y + status.bounds.height + 2.0) }
+            ?: matchButton(status, removeButtons)
+        CodeQueuedMessage(delivery, text, status.named(), status, sendNow, remove)
+    }
+}
+
+private fun attachments(inside: List<UiElement>): List<CodeAttachment> {
+    val group = part(inside, "Group", ATTACHED_GROUP) ?: return emptyList()
+    return inside.filter { it !== group && it.visible && it.role == "Button" && contains(group, it) && it.label?.startsWith("Remove ") == true }
+        .sortedWith(readingOrder)
+        .map { CodeAttachment(it.label!!.removePrefix("Remove "), it) }
+}
+
 private fun composer(inside: List<UiElement>, area: UiElement?): CodeComposer? {
     val box = inside.firstOrNull { it.visible && it.label == CODE_BOX_LABEL }
     // One button names how much the helper asks; pressed, it opens the choices above the box,
@@ -597,8 +905,16 @@ private fun composer(inside: List<UiElement>, area: UiElement?): CodeComposer? {
     }.maxByOrNull { it.bounds.y }
     val send = button(inside, "Send")
     val stop = button(inside, "Stop")
-    if (box == null && send == null && stop == null) return null
-    return CodeComposer(box, send, stop, button(inside, "Undo changes"), modeButton?.label?.removeSuffix(MODE_BUTTON_SUFFIX), modeButton, modes, setup)
+    val redo = button(inside, REDO_LABEL)
+    val attach = button(inside, ATTACH_LABEL)
+    val attached = attachments(inside)
+    val queued = queuedMessages(inside)
+    if (box == null && send == null && stop == null && redo == null && attach == null && attached.isEmpty() && queued.isEmpty()) return null
+    return CodeComposer(
+        box, send, stop, button(inside, "Undo changes"),
+        modeButton?.label?.removeSuffix(MODE_BUTTON_SUFFIX), modeButton, modes, setup,
+        redo = redo, attach = attach, attachments = attached, queued = queued,
+    )
 }
 
 private fun bar(inside: List<UiElement>): CodeBar {
@@ -609,6 +925,8 @@ private fun bar(inside: List<UiElement>): CodeBar {
     }
     val run = buttons.firstOrNull { it.label!!.endsWith(" this project") }
     val deploy = buttons.firstOrNull { it.label!!.startsWith("Deploy to ") }
+    val seeRunning = buttons.firstOrNull { it.label == SEE_IT_RUNNING || it.label!!.startsWith("$SEE_IT_RUNNING: ") }
+    val runsOn = buttons.firstOrNull { it.label!!.startsWith("Runs on ") && it.label.endsWith(". Change where it runs") }
     return CodeBar(
         project = project,
         projects = buttons.firstOrNull { it.label == PROJECTS },
@@ -621,6 +939,10 @@ private fun bar(inside: List<UiElement>): CodeBar {
         more = buttons.firstOrNull { it.label!!.startsWith("More: ") },
         run = run?.let { CodeAnswer(it.label!!.removeSuffix(" this project"), it) },
         deploy = deploy?.let { CodeAnswer(it.label!!, it) },
+        review = buttons.firstOrNull { it.label == REVIEW_BAR_LABEL },
+        git = buttons.firstOrNull { it.label == "Git" },
+        seeRunning = seeRunning?.let { CodeAnswer(it.named(), it) },
+        runsOn = runsOn?.let { CodeAnswer(it.named(), it) },
     )
 }
 
@@ -671,6 +993,22 @@ private fun projects(list: UiElement, all: List<UiElement>): CodeProjects {
         val title = name.substringAfter(' ').removeSuffix(", working")
         CodeProject(title, row, working, archived, row.checked == true, removals.firstOrNull { it.label == "Remove $title from the list" })
     }
+    val listRemovals = buttons.filter { it.label!!.startsWith("Remove ") && it.label.endsWith(" from the projects list") }
+    val projectEntries = buttons.mapNotNull { row ->
+        val parsed = parseProjectButtonLabel(row.label!!) ?: return@mapNotNull null
+        CodeProjectEntry(
+            name = parsed.name,
+            showing = parsed.showing || row.checked == true,
+            element = row,
+            summary = parsed.summary,
+            savedCount = parsed.savedCount,
+            needsYou = parsed.needsYou,
+            remove = listRemovals.firstOrNull { it.label == "Remove ${parsed.name} from the projects list" },
+        )
+    }
+    val showAll = buttons.firstOrNull { SHOW_ALL_PROJECTS_COUNT.matches(it.label!!) }
+    val moreCount = showAll?.label?.let { SHOW_ALL_PROJECTS_COUNT.matchEntire(it)?.groupValues?.get(1)?.toIntOrNull() }
+    val showFewer = buttons.firstOrNull { it.label == SHOW_FEWER_PROJECTS }
     fun choice(name: String) = buttons.firstOrNull { it.visible && it.label == name }?.let { CodeChoice(name, it, it.checked == true) }
     return CodeProjects(
         list = list,
@@ -682,6 +1020,10 @@ private fun projects(list: UiElement, all: List<UiElement>): CodeProjects {
         archived = choice("Archived"),
         close = buttons.firstOrNull { it.visible && it.label == "Close" },
         startNew = buttons.firstOrNull { it.visible && it.label == "Start something new" },
+        projectEntries = projectEntries,
+        showAllProjects = showAll,
+        moreProjectsCount = moreCount,
+        showFewerProjects = showFewer,
     )
 }
 
@@ -735,6 +1077,128 @@ private fun viewer(frame: UiElement, all: List<UiElement>): CodeViewer {
     )
 }
 
+private fun reviewPanel(frame: UiElement, all: List<UiElement>): CodeReviewPanel {
+    val members = all.filter { within(frame, it) }.sortedWith(readingOrder)
+    val buttons = members.filter { it.role == "Button" && !it.label.isNullOrBlank() }
+    val changesByPath = members.filter { it.role == "Figure" && !it.label.isNullOrBlank() }
+        .mapNotNull { parseChange(it.label!!) }
+        .associateBy { it.path }
+    val files = buttons.mapNotNull { btn ->
+        val label = btn.label!!
+        when {
+            label.startsWith(REVIEW_MARK_PREFIX) -> {
+                val path = label.removePrefix(REVIEW_MARK_PREFIX)
+                CodeReviewFile(path, reviewed = false, mark = btn, change = changesByPath[path])
+            }
+            label.startsWith(REVIEW_DONE_PREFIX) -> {
+                val path = label.removePrefix(REVIEW_DONE_PREFIX)
+                CodeReviewFile(path, reviewed = true, mark = btn, change = changesByPath[path])
+            }
+            else -> null
+        }
+    }
+    return CodeReviewPanel(
+        frame = frame,
+        compareInput = members.firstOrNull { it.label == REVIEW_BASE_LABEL && (it.role == "TextInput" || it.role == "MultilineTextInput" || it.role == null) },
+        compareButton = buttons.firstOrNull { it.label == REVIEW_COMPARE },
+        close = buttons.firstOrNull { it.label == REVIEW_CLOSE },
+        status = members.firstOrNull { it.role == "Status" && !it.label.isNullOrBlank() }?.named(),
+        files = files,
+    )
+}
+
+private fun liveOutputPanel(frame: UiElement, all: List<UiElement>): CodeLiveOutput {
+    val members = all.filter { within(frame, it) }.sortedWith(readingOrder)
+    val buttons = members.filter { it.role == "Button" && !it.label.isNullOrBlank() }
+        .map { CodeAnswer(it.named(), it) }
+    return CodeLiveOutput(
+        frame = frame,
+        heading = members.firstOrNull { it.role == "Heading" && !it.label.isNullOrBlank() }?.named(),
+        status = members.firstOrNull { it.role == "Status" && !it.label.isNullOrBlank() }?.named(),
+        buttons = buttons,
+        computerOnlyButtons = buttons.filter { isComputerOnlyLiveButton(it.label) },
+    )
+}
+
+private fun terminalPanel(frame: UiElement, all: List<UiElement>): CodeTerminalPanel {
+    val members = all.filter { within(frame, it) }.sortedWith(readingOrder)
+    val tabsGroup = members.firstOrNull { it.role == "Group" && it.label == TERMINALS_GROUP }
+    val tabSource = tabsGroup?.let { g -> members.filter { it !== g && contains(g, it) } } ?: members
+    val tabs = tabSource.filter { it.role == "Button" && !it.label.isNullOrBlank() }.mapNotNull { btn ->
+        val label = btn.label!!
+        TERMINAL_SHOWING_LABEL.matchEntire(label)?.let {
+            return@mapNotNull CodeTerminalTab(it.groupValues[1].toInt(), showing = true, element = btn)
+        }
+        TERMINAL_SHOW_LABEL.matchEntire(label)?.let {
+            return@mapNotNull CodeTerminalTab(it.groupValues[1].toInt(), showing = false, element = btn)
+        }
+        null
+    }
+    val earlierStatus = members.firstOrNull { it.role == "Status" && it.named() == EARLIER_OUTPUT_STATUS }?.named()
+    return CodeTerminalPanel(
+        frame = frame,
+        tabs = tabs,
+        openAnother = members.firstOrNull { it.role == "Button" && it.label == OPEN_ANOTHER_TERMINAL },
+        showingEarlier = earlierStatus != null,
+        earlierStatus = earlierStatus,
+        backToNewest = members.firstOrNull { it.role == "Button" && it.label == BACK_TO_NEWEST },
+        output = members.firstOrNull { it.role == "Terminal" && !it.label.isNullOrBlank() }?.label?.trimEnd(),
+    )
+}
+
+private fun gitMapPanel(frame: UiElement, all: List<UiElement>, reviewMode: Boolean): CodeGitMap {
+    val members = all.filter { within(frame, it) }.sortedWith(readingOrder)
+    val buttons = members.filter { it.role == "Button" && !it.label.isNullOrBlank() }
+    return CodeGitMap(
+        frame = frame,
+        reviewMode = reviewMode,
+        projectButtons = buttons.filter { it.label!!.startsWith(GIT_SHOW_FOR_PREFIX) }
+            .map { CodeAnswer(it.label!!.removePrefix(GIT_SHOW_FOR_PREFIX), it) },
+        search = members.firstOrNull { it.label == GIT_SEARCH_LABEL && (it.role == "TextInput" || it.role == "MultilineTextInput" || it.role == null) },
+        filters = buttons.filter { it.label!!.startsWith(GIT_FILTER_PREFIX) }
+            .map { CodeChoice(it.label!!.removePrefix(GIT_FILTER_PREFIX), it, it.checked == true) },
+        refresh = buttons.firstOrNull { it.label == GIT_REFRESH_LABEL },
+        reviewPull = buttons.firstOrNull { it.label == GIT_REVIEW_PULL },
+        reviewMerges = buttons.filter { it.label!!.startsWith(GIT_REVIEW_MERGE_PREFIX) }
+            .map { CodeAnswer(it.named(), it) },
+        status = members.firstOrNull { it.role == "Status" && !it.label.isNullOrBlank() }?.named(),
+    )
+}
+
+internal fun codeServices(group: UiElement, all: List<UiElement>): CodeServices {
+    val members = all.filter { it !== group && contains(group, it) }.sortedWith(readingOrder)
+    val services = members.filter { it.role == "Button" && !it.label.isNullOrBlank() }.mapNotNull { btn ->
+        val name = SERVICE_ADD_LABEL.matchEntire(btn.label!!)?.groupValues?.get(1)?.trim()?.takeIf(String::isNotEmpty)
+            ?: return@mapNotNull null
+        CodeSuggestedService(name, btn)
+    }
+    return CodeServices(group, services)
+}
+
+internal fun codeWhereRuns(group: UiElement, all: List<UiElement>): CodeWhereRuns {
+    val members = all.filter { it !== group && contains(group, it) }.sortedWith(readingOrder)
+    val target = members.firstOrNull {
+        it.role == "ComboBox" && (it.label == WHERE_RUNS_COMBO || it.label?.startsWith("$WHERE_RUNS_COMBO: ") == true)
+    }
+    val targetValue = target?.let(::codeSetting)?.value
+    val address = members.firstOrNull {
+        it.label == WHERE_RUNS_ADDRESS && (it.role == "TextInput" || it.role == "MultilineTextInput" || it.role == null)
+    }
+    return CodeWhereRuns(group, target, targetValue, address)
+}
+
+private fun sessionHeading(inside: List<UiElement>, area: UiElement?): CodeSessionHeading? {
+    val headings = inside.filter { it.visible && it.role == "Heading" && !it.label.isNullOrBlank() }
+        .filter { area == null || it.bounds.y <= area.bounds.y + 4.0 }
+        .sortedWith(readingOrder)
+    for (heading in headings) {
+        val title = heading.named()
+        val rename = button(inside, "Rename $title") ?: continue
+        return CodeSessionHeading(title, heading, rename)
+    }
+    return null
+}
+
 /**
  * The Code page as the computer shows it now, or null when another page is open. In a
  * narrow Sovra window only one of the projects, the files, the open file and the
@@ -747,19 +1211,24 @@ fun codeScreen(snapshot: InspectResult): CodeScreen? {
     val list = part(inside, "List", PROJECTS)
     val filesFrame = part(inside, "Group", FILES)
     val viewerFrame = part(inside, "Group", VIEWER)
+    val reviewFrame = part(inside, "Group", REVIEW_CHANGES)
+    val liveFrame = part(inside, "Group", LIVE_OUTPUT_GROUP)
+    val terminalFrame = part(inside, "Group", TERMINAL_GROUP)
+    val gitMapFrame = part(inside, "ScrollView", GIT_MAP_GROUP) ?: part(inside, "Group", GIT_MAP_GROUP)
+    val gitReviewFrame = if (gitMapFrame == null) part(inside, "Group", GIT_REVIEW_GROUP) else null
     val overview = SESSION_PAGES.firstNotNullOfOrNull { part(inside, "Group", it) }
-    val frames = listOfNotNull(area, list, filesFrame, viewerFrame, overview)
+    val frames = listOfNotNull(area, list, filesFrame, viewerFrame, overview, reviewFrame, liveFrame, terminalFrame, gitMapFrame, gitReviewFrame)
     val top = frames.minOfOrNull { it.bounds.y } ?: (root.bounds.y + root.bounds.height)
     // What Sovra says above the panes: what it is busy with, or what went wrong.
     val above = inside.filter { it.visible && it.bounds.y < top && !it.label.isNullOrBlank() }
-    val starting = if (area == null) start(inside) else null
+    val starting = if (area == null && gitMapFrame == null && gitReviewFrame == null) start(inside) else null
     val problem = (above + if (starting != null) inside.filter { it.visible } else emptyList()).firstOrNull {
         it.role == "Alert" && (starting?.review == null || it.label != CREATE_PROMPT + starting.review.folder)
     }
     return CodeScreen(
         root = root,
         bar = bar(inside.filter { it.bounds.y < top || frames.isEmpty() }),
-        busy = above.firstOrNull { it.role == "Status" }?.named(),
+        busy = above.firstOrNull { it.role == "Status" && !isQueuedMessageLabel(it.named()) }?.named(),
         problem = problem?.named(),
         retry = if (problem != null) button(inside, "Retry") else null,
         start = starting,
@@ -777,6 +1246,14 @@ fun codeScreen(snapshot: InspectResult): CodeScreen? {
         goalChoice = (part(inside, "Group", GOAL_CHOICE) ?: part(inside, "Group", LEGACY_GOAL_CHOICE))
             ?.let { codeGoalChoice(it, inside) },
         partial = snapshot.truncated,
+        sessionHeading = sessionHeading(inside, area),
+        review = reviewFrame?.let { reviewPanel(it, inside) },
+        liveOutput = liveFrame?.let { liveOutputPanel(it, inside) },
+        terminal = terminalFrame?.let { terminalPanel(it, inside) },
+        gitMap = gitMapFrame?.let { gitMapPanel(it, inside, reviewMode = false) }
+            ?: gitReviewFrame?.let { gitMapPanel(it, inside, reviewMode = true) },
+        services = part(inside, "Group", SERVICES_GROUP)?.let { codeServices(it, inside) },
+        whereRuns = part(inside, "Group", CONNECT)?.let { codeWhereRuns(it, inside) },
     )
 }
 
@@ -915,7 +1392,7 @@ private val CONVERSATION_ROLES = setOf("Comment", "Article", "ListItem", "Figure
 /** Buttons the conversation has under a reply or a step. */
 private fun inConversation(label: String) =
     label == "Save this answer to Saved work" || label.startsWith("Allow: ") || label == "Allow all edits" || label == "Decline" || label == "Skip" ||
-        label.startsWith(ALWAYS) || label == INSTEAD || label == OWN_ANSWER || label == SEND_ANSWERS || label == REWIND
+        label.startsWith(ALWAYS) || label == INSTEAD || label == OWN_ANSWER || label == SEND_ANSWERS || label == REWIND || label == FORK_LABEL
 
 /**
  * The controls of the project's settings. The settings scroll on their own, beside the
@@ -935,10 +1412,19 @@ internal fun settingsElements(snapshot: InspectResult, frame: UiElement): List<U
             listOfNotNull(step.question?.skip, step.question?.own, step.question?.sendAnswers, step.instead, step.moreChoices, step.details?.element, step.reply?.box, step.reply?.send, step.reply?.cancel)
                 .forEach { add(it.target) }
         }
-        screen?.conversation?.entries?.filterIsInstance<CodeEntry.Request>()?.forEach { request -> request.rewind?.let { add(it.target) } }
+        screen?.conversation?.entries?.filterIsInstance<CodeEntry.Request>()?.forEach { request ->
+            request.rewind?.let { add(it.target) }
+            request.fork?.let { add(it.target) }
+        }
         screen?.composer?.let { composer ->
             composer.modes.forEach { add(it.element.target) }
-            listOfNotNull(composer.box, composer.send, composer.stop, composer.undo, composer.setup, composer.modeButton).forEach { add(it.target) }
+            composer.attachments.forEach { add(it.remove.target) }
+            composer.queued.forEach { queued ->
+                add(queued.element.target)
+                queued.sendNow?.let { add(it.target) }
+                queued.remove?.let { add(it.target) }
+            }
+            listOfNotNull(composer.box, composer.send, composer.stop, composer.undo, composer.redo, composer.attach, composer.setup, composer.modeButton).forEach { add(it.target) }
         }
     }
     return snapshot.elements.filter { element ->

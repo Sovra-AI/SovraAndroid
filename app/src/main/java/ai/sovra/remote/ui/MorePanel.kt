@@ -40,6 +40,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -49,11 +50,12 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.runtime.Composable
@@ -290,12 +292,11 @@ fun MorePanel(
 
     if (twoPane) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
-            // The navigation rail takes space at 600 dp. Size the list from the remaining
-            // width so the open page still has room for a phone's worth of controls.
-            val gap = Space.small
-            val divider = 1.dp
-            val listWidth = (maxWidth - 320.dp - gap * 2 - divider).coerceIn(0.dp, directoryWidth)
-            Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+            // Keep leading pane <= 42% on medium/foldable widths with a generous center gutter
+            // so splits stay clear of a center fold and neither pane collapses.
+            val gutter = if (maxWidth <= 840.dp) 18.dp else Space.medium
+            val listWidth = (maxWidth * 0.42f).coerceAtMost(directoryWidth)
+            Row(Modifier.fillMaxSize()) {
                 PullToUpdate(onUpdate = { store.pullScreen() }, modifier = Modifier.width(listWidth).fillMaxHeight()) {
                     MoreDirectory(
                         snapshot = snapshot,
@@ -304,10 +305,12 @@ fun MorePanel(
                         meetings = openMeetings,
                         onOpen = openEntry,
                         tightKeyboard = tightKeyboard,
-                        compact = listWidth < directoryWidth,
+                        compact = listWidth < 210.dp,
                     )
                 }
-                Box(Modifier.width(divider).fillMaxHeight().background(p.border))
+                Box(Modifier.width(gutter).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                    Box(Modifier.width(0.5.dp).fillMaxHeight().background(p.hairline))
+                }
                 PullToUpdate(onUpdate = { store.pullScreen() }, modifier = Modifier.weight(1f).fillMaxHeight()) {
                     detailPane()
                 }
@@ -358,10 +361,18 @@ internal fun MoreDirectory(
         } + desktop.filterNot { page -> native.any { it.id.equals(page.id, ignoreCase = true) } }
     }
     val showDescriptions = !tightKeyboard && !compact
-    LazyColumn(verticalArrangement = Arrangement.spacedBy(Space.small), modifier = Modifier.fillMaxSize()) {
+    LazyColumn(
+        contentPadding = PaddingValues(bottom = Space.large),
+        modifier = Modifier.fillMaxSize(),
+    ) {
         item {
             Column(
-                Modifier.padding(horizontal = Space.compact, vertical = if (tightKeyboard) Space.compact else Space.small),
+                Modifier.padding(
+                    start = Space.compact,
+                    end = Space.compact,
+                    top = if (tightKeyboard) Space.compact else Space.small,
+                    bottom = Space.small,
+                ),
                 verticalArrangement = Arrangement.spacedBy(Space.compact),
             ) {
                 SText("Everything in Sovra", Modifier.semantics { heading() }, style = if (showDescriptions) Type.pageTitle else Type.sectionTitle)
@@ -370,13 +381,13 @@ internal fun MoreDirectory(
                 }
             }
         }
-        items(entries, key = { it.id }) { entry ->
+        itemsIndexed(entries, key = { _, entry -> entry.id }) { index, entry ->
             val isMeetings = entry.id == "meetings"
             val selected = if (isMeetings) meetingsSelected else entry.active && !meetingsSelected
             // Keep the list anchored by destination, but replace the two rows whose
             // selection changed so a cached highlight cannot survive a page switch.
             key(selected) {
-                ListRow(
+                GroupedRow(
                     title = entry.label,
                     subtitle = when {
                         compact -> entry.badge
@@ -388,20 +399,61 @@ internal fun MoreDirectory(
                     icon = if (compact) null else pageIcon(entry.id.ifBlank { entry.label }),
                     chevron = !compact,
                     selected = selected,
+                    showDivider = index < entries.lastIndex,
                     badge = if (compact) null else entry.badge,
                     titleMaxLines = Int.MAX_VALUE,
                     subtitleMaxLines = Int.MAX_VALUE,
+                    position = groupPosition(index, entries.size),
                     onClick = { if (isMeetings) meetings() else onOpen(entry) },
                 )
             }
         }
         if (entries.size == 3) {
             item {
-                Card(subtle = true) {
-                    SText("Open Sovra’s main window on your computer to see more pages here.", tone = TextTone.Secondary)
+                Box(Modifier.padding(top = Space.small)) {
+                    Card(subtle = true) {
+                        SText("Open Sovra’s main window on your computer to see more pages here.", tone = TextTone.Secondary)
+                    }
                 }
             }
         }
+    }
+}
+
+private fun isGroupedControl(item: PageItem): Boolean = item is PageItem.Action ||
+    item is PageItem.Toggle ||
+    item is PageItem.Choice ||
+    item is PageItem.Field ||
+    item is PageItem.Picker ||
+    item is PageItem.Slider
+
+private data class PositionedPageItem(
+    val item: PageItem,
+    val position: GroupPosition,
+    val showDivider: Boolean,
+    val startsGroup: Boolean,
+    val endsGroup: Boolean,
+)
+
+private fun positionPageItems(items: List<PageItem>): List<PositionedPageItem> = items.mapIndexed { index, item ->
+    if (!isGroupedControl(item)) {
+        PositionedPageItem(item, GroupPosition.Single, showDivider = false, startsGroup = false, endsGroup = false)
+    } else {
+        val prevIsControl = index > 0 && isGroupedControl(items[index - 1])
+        val nextIsControl = index < items.lastIndex && isGroupedControl(items[index + 1])
+        val position = when {
+            !prevIsControl && !nextIsControl -> GroupPosition.Single
+            !prevIsControl -> GroupPosition.First
+            !nextIsControl -> GroupPosition.Last
+            else -> GroupPosition.Middle
+        }
+        PositionedPageItem(
+            item = item,
+            position = position,
+            showDivider = nextIsControl,
+            startsGroup = !prevIsControl,
+            endsGroup = !nextIsControl,
+        )
     }
 }
 
@@ -541,99 +593,148 @@ internal fun PageView(
         val chooser = page.chooser
         if (chooser != null) {
             ChooserView(store, chooser, disabled, press, onCancel = closeChoices, modifier = Modifier.weight(1f))
-        } else LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
-            if (workspacePlugin != null && !tightKeyboard) {
-                item(key = "workspace-banner") {
-                    Card(Modifier.fillMaxWidth()) {
-                        SText(
-                            "A plugin workspace is open on your computer.",
+        } else {
+            val positioned = remember(page.items) { positionPageItems(page.items) }
+            LazyColumn(
+                Modifier.weight(1f).fillMaxWidth(),
+                contentPadding = PaddingValues(bottom = Space.large),
+            ) {
+                if (workspacePlugin != null && !tightKeyboard) {
+                    item(key = "workspace-banner") {
+                        Box(Modifier.padding(bottom = Space.small)) {
+                            Card(Modifier.fillMaxWidth()) {
+                                SText(
+                                    "A plugin workspace is open on your computer.",
+                                    style = Type.caption,
+                                    tone = TextTone.Secondary,
+                                )
+                                SButton(
+                                    "Open workspace here",
+                                    { onOpenWorkspace(workspacePlugin) },
+                                    Modifier.fillMaxWidth(),
+                                    variant = ButtonVariant.Primary,
+                                    compact = true,
+                                    enabled = !disabled,
+                                )
+                            }
+                        }
+                    }
+                }
+                if (showProjectsMeetings && onOpenMeetings != null) {
+                    item(key = "project-meetings") {
+                        Box(Modifier.padding(bottom = Space.small)) {
+                            GroupedRow(
+                                title = "Project meetings",
+                                subtitle = if (tightKeyboard) null else "Take notes on this phone",
+                                enabled = !disabled,
+                                icon = SovraIcons.Calendar,
+                                chevron = true,
+                                showDivider = false,
+                                titleMaxLines = Int.MAX_VALUE,
+                                subtitleMaxLines = Int.MAX_VALUE,
+                                position = GroupPosition.Single,
+                                onClick = onOpenMeetings,
+                            )
+                        }
+                    }
+                }
+                if (page.items.isEmpty()) {
+                    item { SText("Nothing to show on this page yet.", Modifier.padding(Space.small), tone = TextTone.Secondary) }
+                }
+                itemsIndexed(positioned, key = { _, entry -> entry.item.key }) { _, entry ->
+                    val item = entry.item
+                    val groupPad = Modifier.padding(
+                        top = if (entry.startsGroup) Space.small else 0.dp,
+                        bottom = if (entry.endsGroup) Space.compact else 0.dp,
+                    )
+                    when (item) {
+                        is PageItem.Heading -> SText(
+                            item.text,
+                            Modifier.padding(top = Space.medium, bottom = Space.snug, start = Space.small).semantics { heading() },
+                            style = Type.label,
+                            tone = TextTone.Secondary,
+                        )
+                        is PageItem.Text -> SText(
+                            item.text,
+                            Modifier.padding(horizontal = Space.small, vertical = Space.compact),
                             style = Type.caption,
                             tone = TextTone.Secondary,
                         )
-                        SButton(
-                            "Open workspace here",
-                            { onOpenWorkspace(workspacePlugin) },
-                            Modifier.fillMaxWidth(),
-                            variant = ButtonVariant.Primary,
-                            compact = true,
-                            enabled = !disabled,
+                        is PageItem.Alert -> Box(Modifier.padding(vertical = Space.small)) {
+                            NoticeBanner(Tone.Warning, item.text)
+                        }
+                        is PageItem.Slider -> SliderRow(
+                            element = item.element,
+                            disabled = disabled,
+                            position = entry.position,
+                            showDivider = entry.showDivider,
+                            modifier = groupPad,
+                            onDecrease = { onStepSlider(item.element, "left") },
+                            onIncrease = { onStepSlider(item.element, "right") },
+                        )
+                        is PageItem.Action -> ControlRow(
+                            item.element.describe(), item.element, disabled,
+                            position = entry.position, showDivider = entry.showDivider, modifier = groupPad,
+                            onClick = { press(item.element) },
+                        ) {
+                            SIcon(SovraIcons.Chevron, null, tint = p.mutedText, size = 18.dp)
+                        }
+                        is PageItem.Toggle -> ControlRow(
+                            item.element.describe(), item.element, disabled,
+                            position = entry.position, showDivider = entry.showDivider, modifier = groupPad,
+                            onClick = { press(item.element) },
+                        ) {
+                            Switch(
+                                item.on, { press(item.element) },
+                                enabled = !disabled && item.element.disabled != true,
+                                colors = SwitchDefaults.colors(checkedTrackColor = p.primary, uncheckedTrackColor = p.surfaceContainerHighest),
+                            )
+                        }
+                        // The row says it is the chosen one; a described tick would replace its name.
+                        is PageItem.Choice -> ControlRow(
+                            item.element.describe(), item.element, disabled, selected = item.chosen,
+                            position = entry.position, showDivider = entry.showDivider,
+                            modifier = groupPad.semantics { selected = item.chosen },
+                            onClick = { press(item.element) },
+                        ) {
+                            if (item.chosen) SIcon(SovraIcons.Check, null, tint = p.link, size = 20.dp)
+                        }
+                        is PageItem.Field -> ControlRow(
+                            item.element.describe(), item.element, disabled, subtitle = "Tap to type",
+                            position = entry.position, showDivider = entry.showDivider, modifier = groupPad,
+                            onClick = {
+                                press(item.element)
+                                setSelectedFieldTarget(item.element.target)
+                            },
+                        ) { SIcon(SovraIcons.Keyboard, null, tint = p.link, size = 20.dp) }
+                        is PageItem.Picker -> ControlRow(
+                            item.name,
+                            item.element,
+                            disabled,
+                            subtitle = if (item.element.disabled == true) item.value else (item.value ?: "Tap to choose"),
+                            position = entry.position,
+                            showDivider = entry.showDivider,
+                            modifier = groupPad.semantics { stateDescription = item.value.orEmpty() },
+                            onClick = { press(item.element) },
+                        ) { SIcon(SovraIcons.Chevron, null, Modifier.rotate(90f), tint = p.link, size = 18.dp) }
+                        is PageItem.Break -> HorizontalDivider(
+                            Modifier.padding(vertical = Space.small),
+                            thickness = 0.5.dp,
+                            color = p.hairline,
                         )
                     }
                 }
-            }
-            if (showProjectsMeetings && onOpenMeetings != null) {
-                item(key = "project-meetings") {
-                    ListRow(
-                        title = "Project meetings",
-                        subtitle = if (tightKeyboard) null else "Take notes on this phone",
-                        enabled = !disabled,
-                        icon = SovraIcons.Calendar,
-                        titleMaxLines = Int.MAX_VALUE,
-                        subtitleMaxLines = Int.MAX_VALUE,
-                        onClick = onOpenMeetings,
-                    )
-                }
-            }
-            if (page.items.isEmpty()) {
-                item { SText("Nothing to show on this page yet.", Modifier.padding(Space.small), tone = TextTone.Secondary) }
-            }
-            items(page.items, key = { it.key }) { item ->
-                when (item) {
-                    is PageItem.Heading -> SText(
-                        item.text, Modifier.padding(top = Space.small, start = Space.compact).semantics { heading() }, style = Type.sectionTitle,
-                    )
-                    is PageItem.Text -> SText(item.text, Modifier.padding(horizontal = Space.compact), tone = TextTone.Secondary)
-                    is PageItem.Alert -> NoticeBanner(Tone.Warning, item.text)
-                    is PageItem.Slider -> SliderRow(
-                        element = item.element,
-                        disabled = disabled,
-                        onDecrease = { onStepSlider(item.element, "left") },
-                        onIncrease = { onStepSlider(item.element, "right") },
-                    )
-                    is PageItem.Action -> ControlRow(item.element.describe(), item.element, disabled, onClick = { press(item.element) }) {
-                        SIcon(SovraIcons.Chevron, null, tint = p.mutedText, size = 18.dp)
+                page.scroll?.let { region ->
+                    item {
+                        Box(Modifier.padding(top = Space.small)) {
+                            AdaptiveButtons(
+                                listOf(
+                                    Triple("Back up", ButtonVariant.Ghost, !disabled to { onScroll(region, 5) }),
+                                    Triple("Show more", ButtonVariant.Secondary, !disabled to { onScroll(region, -5) }),
+                                ),
+                            )
+                        }
                     }
-                    is PageItem.Toggle -> ControlRow(item.element.describe(), item.element, disabled, onClick = { press(item.element) }) {
-                        Switch(
-                            item.on, { press(item.element) },
-                            enabled = !disabled && item.element.disabled != true,
-                            colors = SwitchDefaults.colors(checkedTrackColor = p.primary, uncheckedTrackColor = p.hover),
-                        )
-                    }
-                    // The row says it is the chosen one; a described tick would replace its name.
-                    is PageItem.Choice -> ControlRow(
-                        item.element.describe(), item.element, disabled, selected = item.chosen,
-                        modifier = Modifier.semantics { selected = item.chosen },
-                        onClick = { press(item.element) },
-                    ) {
-                        if (item.chosen) SIcon(SovraIcons.Check, null, tint = p.link, size = 20.dp)
-                    }
-                    is PageItem.Field -> ControlRow(
-                        item.element.describe(), item.element, disabled, subtitle = "Tap to type",
-                        onClick = {
-                            press(item.element)
-                            setSelectedFieldTarget(item.element.target)
-                        },
-                    ) { SIcon(SovraIcons.Keyboard, null, tint = p.link, size = 20.dp) }
-                    is PageItem.Picker -> ControlRow(
-                        item.name,
-                        item.element,
-                        disabled,
-                        subtitle = if (item.element.disabled == true) item.value else (item.value ?: "Tap to choose"),
-                        modifier = Modifier.semantics { stateDescription = item.value.orEmpty() },
-                        onClick = { press(item.element) },
-                    ) { SIcon(SovraIcons.Chevron, null, Modifier.rotate(90f), tint = p.link, size = 18.dp) }
-                    is PageItem.Break -> Box(Modifier.fillMaxWidth().padding(vertical = Space.small).height(1.dp).background(p.border))
-                }
-            }
-            page.scroll?.let { region ->
-                item {
-                    AdaptiveButtons(
-                        listOf(
-                            Triple("Back up", ButtonVariant.Ghost, !disabled to { onScroll(region, 5) }),
-                            Triple("Show more", ButtonVariant.Secondary, !disabled to { onScroll(region, -5) }),
-                        ),
-                    )
                 }
             }
         }
@@ -688,8 +789,8 @@ internal fun PageView(
                 Modifier
                     .fillMaxWidth()
                     .clip(shape)
-                    .background(p.surface)
-                    .border(1.dp, p.border, shape)
+                    .background(p.surfaceContainerLow)
+                    .border(0.5.dp, p.hairline, shape)
                     .padding(if (tightKeyboard) Space.compact else Space.small),
                 verticalArrangement = Arrangement.spacedBy(if (tightKeyboard) Space.compact else Space.small),
             ) {
@@ -703,14 +804,14 @@ internal fun PageView(
                     IconAction(SovraIcons.Keyboard, "Hide keyboard", hideKeyboard, size = Layout.control)
                     IconAction(SovraIcons.Close, "Stop typing", { setSelectedFieldTarget(null) }, size = Layout.control)
                 }
-                val box = RoundedCornerShape(Radius.button)
+                val box = RoundedCornerShape(Radius.control)
                 Box(
                     Modifier
                         .fillMaxWidth()
                         .heightIn(min = Layout.control)
                         .clip(box)
                         .background(p.canvas)
-                        .border(1.dp, p.controlBorder, box)
+                        .border(0.5.dp, p.controlBorder, box)
                         .padding(horizontal = 12.dp, vertical = if (isMultiline) Space.small else 0.dp),
                     contentAlignment = if (isMultiline) Alignment.TopStart else Alignment.CenterStart,
                 ) {
@@ -747,40 +848,50 @@ internal fun PageView(
     }
 }
 
-/** A slider control adjusted via 44 dp decrement/increment buttons (click + arrow keys). */
+/** A slider control adjusted via 48 dp decrement/increment buttons (click + arrow keys). */
 @Composable
 private fun SliderRow(
     element: UiElement,
     disabled: Boolean,
+    position: GroupPosition = GroupPosition.Single,
+    showDivider: Boolean = false,
+    modifier: Modifier = Modifier,
     onDecrease: () -> Unit,
     onIncrease: () -> Unit,
 ) {
     val p = LocalPalette.current
-    val shape = RoundedCornerShape(Radius.card)
+    val shape = groupShape(position)
     val off = element.disabled == true
     val title = tidyLabel(element.describe())
-    Row(
-        Modifier
+    Column(
+        modifier
             .fillMaxWidth()
-            .heightIn(min = Layout.control + 8.dp)
             .clip(shape)
-            .background(p.surface)
-            .border(1.dp, p.border, shape)
-            .alpha(if (off) 0.5f else 1f)
-            .padding(start = Space.medium, end = Space.small, top = Space.small, bottom = Space.small),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Space.compact),
+            .background(p.surfaceContainerLow),
     ) {
-        Column(Modifier.weight(1f)) {
-            SText(title, style = Type.label)
-            if (off) SText("Not available right now", style = Type.caption, tone = TextTone.Muted)
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = Layout.control + 8.dp)
+                .alpha(if (off) 0.5f else 1f)
+                .padding(start = Space.medium, end = Space.small, top = Space.small, bottom = Space.small),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Space.compact),
+        ) {
+            Column(Modifier.weight(1f)) {
+                SText(title, style = Type.label)
+                if (off) SText("Not available right now", style = Type.caption, tone = TextTone.Muted)
+            }
+            IconAction(SovraIcons.Minus, "Decrease $title", onDecrease, enabled = !disabled && !off, background = p.surfaceContainerHigh, tint = p.text, size = Layout.control)
+            IconAction(SovraIcons.Add, "Increase $title", onIncrease, enabled = !disabled && !off, background = p.surfaceContainerHigh, tint = p.text, size = Layout.control)
         }
-        IconAction(SovraIcons.Minus, "Decrease $title", onDecrease, enabled = !disabled && !off, background = p.hover, tint = p.text, size = Layout.control)
-        IconAction(SovraIcons.Add, "Increase $title", onIncrease, enabled = !disabled && !off, background = p.hover, tint = p.text, size = Layout.control)
+        if (showDivider) {
+            HorizontalDivider(Modifier.padding(start = Space.medium), thickness = 0.5.dp, color = p.hairline)
+        }
     }
 }
 
-/** One control on a page as a full-width, thumb-sized row. */
+/** One control on a page as a seamless inset-grouped row with a 48 dp minimum touch target. */
 @Composable
 private fun ControlRow(
     title: String,
@@ -788,37 +899,46 @@ private fun ControlRow(
     disabled: Boolean,
     subtitle: String? = null,
     selected: Boolean = false,
+    position: GroupPosition = GroupPosition.Single,
+    showDivider: Boolean = false,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
     trailing: @Composable () -> Unit,
 ) {
     val p = LocalPalette.current
-    val shape = RoundedCornerShape(Radius.card)
+    val shape = groupShape(position)
     val off = element.disabled == true
     val label = tidyLabel(title)
-    Row(
+    Column(
         modifier
             .fillMaxWidth()
-            .heightIn(min = Layout.control + 8.dp)
             .clip(shape)
-            .background(if (selected) p.selection else p.surface)
-            .border(1.dp, if (selected) p.ring else p.border, shape)
-            .alpha(if (off) 0.5f else 1f)
-            .clickable(enabled = !disabled && !off, role = Role.Button, onClickLabel = label, onClick = onClick)
-            .padding(horizontal = Space.medium, vertical = Space.small),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+            .background(if (selected) p.selection else p.surfaceContainerLow),
     ) {
-        Column(Modifier.weight(1f)) {
-            SText(label, style = Type.label)
-            val note = when {
-                off && !subtitle.isNullOrBlank() -> "$subtitle · Not available right now"
-                off -> "Not available right now"
-                else -> subtitle
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = Layout.control + 8.dp)
+                .alpha(if (off) 0.5f else 1f)
+                .clickable(enabled = !disabled && !off, role = Role.Button, onClickLabel = label, onClick = onClick)
+                .padding(horizontal = Space.medium, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                SText(label, style = Type.body.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Medium))
+                val note = when {
+                    off && !subtitle.isNullOrBlank() -> "$subtitle · Not available right now"
+                    off -> "Not available right now"
+                    else -> subtitle
+                }
+                note?.let { SText(it, style = Type.caption, tone = TextTone.Muted) }
             }
-            note?.let { SText(it, style = Type.caption, tone = TextTone.Muted) }
+            trailing()
         }
-        trailing()
+        if (showDivider) {
+            HorizontalDivider(Modifier.padding(start = Space.medium), thickness = 0.5.dp, color = p.hairline)
+        }
     }
 }
 
@@ -863,10 +983,12 @@ private fun ChooserView(
                 onSearch = submit,
             )
         }
-        LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
-            items(chooser.options, key = { it.element.target }) { option ->
+        LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
+            itemsIndexed(chooser.options, key = { _, option -> option.element.target }) { index, option ->
                 ControlRow(
                     option.label, option.element, disabled, selected = option.chosen,
+                    position = groupPosition(index, chooser.options.size),
+                    showDivider = index < chooser.options.lastIndex,
                     modifier = Modifier.semantics { selected = option.chosen },
                     onClick = { press(option.element) },
                 ) { if (option.chosen) SIcon(SovraIcons.Check, null, tint = p.link, size = 20.dp) }

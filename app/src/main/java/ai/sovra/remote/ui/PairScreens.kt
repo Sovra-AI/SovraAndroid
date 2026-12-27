@@ -29,6 +29,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -43,6 +44,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -90,11 +92,17 @@ class PairingNames(phone: String) {
 @Composable
 private fun NameField(label: String, value: String, onChange: (String) -> Unit, hint: String? = null) {
     val p = LocalPalette.current
-    val shape = RoundedCornerShape(Radius.button)
+    val shape = RoundedCornerShape(Radius.control)
     Column(verticalArrangement = Arrangement.spacedBy(Space.snug)) {
         SText(label, style = Type.caption, tone = TextTone.Secondary)
         Box(
-            Modifier.fillMaxWidth().heightIn(min = Layout.control).clip(shape).background(p.surface).border(1.dp, p.controlBorder, shape).padding(horizontal = 12.dp),
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = Layout.control)
+                .clip(shape)
+                .background(p.surfaceContainerLow)
+                .border(0.5.dp, p.controlBorder, shape)
+                .padding(horizontal = 14.dp),
             contentAlignment = Alignment.CenterStart,
         ) {
             BasicTextField(
@@ -109,6 +117,7 @@ private fun NameField(label: String, value: String, onChange: (String) -> Unit, 
 
 @Composable
 fun PairScreen(store: RemoteStore, names: PairingNames, onScan: () -> Unit, onPaired: () -> Unit, onTour: () -> Unit) {
+    val p = LocalPalette.current
     val state by store.state.collectAsState()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -117,6 +126,7 @@ fun PairScreen(store: RemoteStore, names: PairingNames, onScan: () -> Unit, onPa
     var naming by remember { mutableStateOf(false) }
 
     val computers = remember(store, state.desktop) { store.computers }
+    val savedComputers = computers.filter { state.desktop == null || it.address.device == state.desktop?.address?.device }
     val pasteLink: () -> Unit = {
         error = null
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -135,61 +145,115 @@ fun PairScreen(store: RemoteStore, names: PairingNames, onScan: () -> Unit, onPa
         }
     }
 
-    Readable(Modifier.fillMaxSize().background(LocalPalette.current.canvas).safeDrawingPadding()) {
+    val hero: @Composable () -> Unit = {
         Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Space.large),
-            verticalArrangement = Arrangement.spacedBy(Space.large),
+            Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(Space.medium),
         ) {
-            Column(Modifier.fillMaxWidth().padding(top = Space.extra), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.medium)) {
-                Logo(72.dp)
-                SText(
-                    when {
-                        state.desktop != null -> "Add a computer"
-                        computers.isNotEmpty() -> "Choose a computer"
-                        else -> "Use Sovra from your phone"
-                    },
-                    style = Type.pageTitle.copy(textAlign = TextAlign.Center),
-                )
-                if (computers.isEmpty()) SText(
-                    "Chat with Sovra and manage the coding sessions on your computer from wherever you are.",
-                    style = Type.body.copy(textAlign = TextAlign.Center), tone = TextTone.Secondary,
-                )
-            }
-            computers.filter { state.desktop == null || it.address.device == state.desktop?.address?.device }.forEach { saved ->
-                val label = if (saved.address.device == state.desktop?.address?.device) "Back to" else "Open"
-                SButton("$label ${saved.name}", {
-                    if (store.selectComputer(saved.address.device)) onPaired()
-                }, Modifier.fillMaxWidth(), enabled = !busy)
+            Logo(76.dp)
+            SText(
+                when {
+                    state.desktop != null -> "Add a computer"
+                    computers.isNotEmpty() -> "Choose a computer"
+                    else -> "Use Sovra from your phone"
+                },
+                Modifier.semantics { heading() },
+                style = Type.pageTitle.copy(textAlign = TextAlign.Center),
+            )
+            if (computers.isEmpty()) SText(
+                "Chat with Sovra and manage the coding sessions on your computer from wherever you are.",
+                style = Type.body.copy(textAlign = TextAlign.Center), tone = TextTone.Secondary,
+            )
+        }
+    }
+
+    val body: @Composable () -> Unit = {
+        Column(verticalArrangement = Arrangement.spacedBy(Space.large)) {
+            if (savedComputers.isNotEmpty()) {
+                GroupedSection(header = "Saved computers") {
+                    savedComputers.forEachIndexed { index, saved ->
+                        val label = if (saved.address.device == state.desktop?.address?.device) "Back to" else "Open"
+                        GroupedRow(
+                            title = "$label ${saved.name}",
+                            icon = SovraIcons.Computer,
+                            chevron = true,
+                            enabled = !busy,
+                            showDivider = index < savedComputers.lastIndex,
+                            onClick = { if (store.selectComputer(saved.address.device)) onPaired() },
+                        )
+                    }
+                }
             }
             if (state.phase == Phase.Revoked) NoticeBanner(ai.sovra.remote.data.Tone.Warning, state.detail ?: "Your computer no longer recognises this phone. Pair again.")
             state.notice?.let { NoticeBanner(it.tone, it.text) { store.setNotice(null) } }
-            Card {
-                if (computers.isNotEmpty()) SText("Connect a new computer", style = Type.sectionTitle)
+            GroupedSection(header = if (computers.isNotEmpty()) "Connect a new computer" else "How to connect") {
                 STEPS.forEachIndexed { index, step ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Box(Modifier.size(24.dp).clip(CircleShape).background(LocalPalette.current.selection), contentAlignment = Alignment.Center) {
-                            SText("${index + 1}", style = Type.caption, tone = TextTone.Link)
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = Space.medium, vertical = 14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.Top,
+                    ) {
+                        Box(
+                            Modifier.size(26.dp).clip(CircleShape).background(p.selection),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            SText("${index + 1}", style = Type.label, tone = TextTone.Link)
                         }
-                        SText(step, Modifier.weight(1f))
+                        SText(step, Modifier.weight(1f), style = Type.body)
+                    }
+                    if (index < STEPS.lastIndex) {
+                        HorizontalDivider(Modifier.padding(start = Space.medium + 38.dp), thickness = 0.5.dp, color = p.hairline)
                     }
                 }
             }
             error?.let { NoticeBanner(ai.sovra.remote.data.Tone.Danger, it) }
             pairingStatusText(busy)?.let { NoticeBanner(ai.sovra.remote.data.Tone.Info, it) }
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 SButton("Scan the code", onScan, Modifier.fillMaxWidth(), variant = ButtonVariant.Primary, enabled = !busy)
-                SButton(if (busy) "Pairing…" else "Paste a pairing link instead", pasteLink, Modifier.fillMaxWidth(), variant = ButtonVariant.Ghost, enabled = !busy)
+                SButton(if (busy) "Pairing…" else "Paste a pairing link instead", pasteLink, Modifier.fillMaxWidth(), variant = ButtonVariant.Secondary, enabled = !busy)
             }
             if (naming) {
                 NameField("This phone's name", names.phoneName, { names.phoneName = it }, "Shown on your computer so you can recognise and forget it.")
             } else {
-                SButton("Change this phone’s name (optional)", { naming = true }, Modifier.fillMaxWidth(), variant = ButtonVariant.Ghost, compact = true)
+                Column(verticalArrangement = Arrangement.spacedBy(Space.compact)) {
+                    SButton("Change this phone’s name (optional)", { naming = true }, Modifier.fillMaxWidth(), variant = ButtonVariant.Ghost, compact = true)
+                    SButton("How does this work?", onTour, Modifier.fillMaxWidth(), variant = ButtonVariant.Ghost, compact = true)
+                }
             }
-            SButton("How does this work?", onTour, Modifier.fillMaxWidth(), variant = ButtonVariant.Ghost, compact = true)
+            if (naming) {
+                SButton("How does this work?", onTour, Modifier.fillMaxWidth(), variant = ButtonVariant.Ghost, compact = true)
+            }
             SText(
                 "Private and encrypted from end to end. Works on Wi-Fi or mobile data while your computer is awake and Sovra is running.",
                 style = Type.caption.copy(textAlign = TextAlign.Center), tone = TextTone.Muted, modifier = Modifier.fillMaxWidth(),
             )
+        }
+    }
+
+    BoxWithConstraints(Modifier.fillMaxSize().background(p.canvas).safeDrawingPadding()) {
+        val landscapeSplit = maxWidth >= 600.dp && maxHeight < 520.dp
+        if (landscapeSplit) {
+            Readable(Modifier.fillMaxSize(), maxWidth = 960.dp) {
+                Row(
+                    Modifier.fillMaxSize().padding(horizontal = Space.extra, vertical = Space.medium),
+                    horizontalArrangement = Arrangement.spacedBy(Space.extra),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(Modifier.weight(0.42f).verticalScroll(rememberScrollState())) { hero() }
+                    Box(Modifier.weight(0.58f).verticalScroll(rememberScrollState())) { body() }
+                }
+            }
+        } else {
+            Readable(Modifier.fillMaxSize()) {
+                Column(
+                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Space.large, vertical = Space.extra),
+                    verticalArrangement = Arrangement.spacedBy(Space.large),
+                ) {
+                    hero()
+                    body()
+                }
+            }
         }
     }
 }
@@ -197,25 +261,29 @@ fun PairScreen(store: RemoteStore, names: PairingNames, onScan: () -> Unit, onPa
 /** Pairs with a link from the camera or a `sovra://remote-control` deep link, once. */
 @Composable
 fun PairingLink(store: RemoteStore, names: PairingNames, link: String, replacing: String? = null, onDone: (Boolean) -> Unit) {
+    val p = LocalPalette.current
     var failure by remember { mutableStateOf<String?>(null) }
     var agreed by remember(link) { mutableStateOf(replacing == null) }
     if (!agreed) {
         BackHandler { onDone(false) }
-        Column(
-            // Scrolls: with large text or a small screen the two buttons must stay reachable.
-            Modifier.fillMaxSize().background(LocalPalette.current.canvas).safeDrawingPadding()
-                .verticalScroll(rememberScrollState()).padding(Space.large),
-            verticalArrangement = Arrangement.spacedBy(Space.medium, Alignment.CenterVertically),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            SText("Pair with a different computer?", style = Type.pageTitle, modifier = Modifier.semantics { heading() })
-            SText(
-                "This phone is paired with $replacing. The link you opened may be for another computer. " +
-                    "You can switch back to $replacing at any time. Only continue if you opened this link yourself.",
-                tone = TextTone.Secondary,
-            )
-            SButton("Stay with $replacing", { onDone(false) }, Modifier.fillMaxWidth(), variant = ButtonVariant.Primary)
-            SButton("Pair with the other computer", { agreed = true }, Modifier.fillMaxWidth(), variant = ButtonVariant.Secondary)
+        Readable(Modifier.fillMaxSize().background(p.canvas).safeDrawingPadding()) {
+            Column(
+                // Scrolls: with large text or a small screen the two buttons must stay reachable.
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Space.large),
+                verticalArrangement = Arrangement.spacedBy(Space.medium, Alignment.CenterVertically),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                SText("Pair with a different computer?", style = Type.pageTitle.copy(textAlign = TextAlign.Center), modifier = Modifier.semantics { heading() })
+                Card(subtle = true) {
+                    SText(
+                        "This phone is paired with $replacing. The link you opened may be for another computer. " +
+                            "You can switch back to $replacing at any time. Only continue if you opened this link yourself.",
+                        tone = TextTone.Secondary,
+                    )
+                }
+                SButton("Stay with $replacing", { onDone(false) }, Modifier.fillMaxWidth(), variant = ButtonVariant.Primary)
+                SButton("Pair with the other computer", { agreed = true }, Modifier.fillMaxWidth(), variant = ButtonVariant.Secondary)
+            }
         }
         return
     }
@@ -226,22 +294,24 @@ fun PairingLink(store: RemoteStore, names: PairingNames, link: String, replacing
             is Outcome.Failed -> failure = result.message
         }
     }
-    Column(
-        Modifier.fillMaxSize().background(LocalPalette.current.canvas).safeDrawingPadding().padding(Space.large),
-        verticalArrangement = Arrangement.spacedBy(Space.medium, Alignment.CenterVertically),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        val message = failure
-        if (message != null) {
-            NoticeBanner(ai.sovra.remote.data.Tone.Danger, message)
-            var details by remember { mutableStateOf(false) }
-            SButton(if (details) "Hide technical details" else "Show technical details", { details = !details }, Modifier.fillMaxWidth(), variant = ButtonVariant.Ghost)
-            if (details) DeveloperPanel("pairing failed", null, ::developerLog)
-            SButton("Back to pairing", { onDone(false) }, Modifier.fillMaxWidth(), variant = ButtonVariant.Primary)
-        } else {
-            CircularProgressIndicator(color = LocalPalette.current.ring)
-            SText(pairingStatusText(true).orEmpty(), Modifier.semantics { liveRegion = LiveRegionMode.Polite }, tone = TextTone.Secondary)
-            SButton("Cancel", { onDone(false) }, Modifier.fillMaxWidth(), variant = ButtonVariant.Ghost)
+    Readable(Modifier.fillMaxSize().background(p.canvas).safeDrawingPadding()) {
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Space.large),
+            verticalArrangement = Arrangement.spacedBy(Space.medium, Alignment.CenterVertically),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            val message = failure
+            if (message != null) {
+                NoticeBanner(ai.sovra.remote.data.Tone.Danger, message)
+                var details by remember { mutableStateOf(false) }
+                SButton(if (details) "Hide technical details" else "Show technical details", { details = !details }, Modifier.fillMaxWidth(), variant = ButtonVariant.Ghost)
+                if (details) DeveloperPanel("pairing failed", null, ::developerLog)
+                SButton("Back to pairing", { onDone(false) }, Modifier.fillMaxWidth(), variant = ButtonVariant.Primary)
+            } else {
+                CircularProgressIndicator(color = p.ring)
+                SText(pairingStatusText(true).orEmpty(), Modifier.semantics { liveRegion = LiveRegionMode.Polite }, tone = TextTone.Secondary)
+                SButton("Cancel", { onDone(false) }, Modifier.fillMaxWidth(), variant = ButtonVariant.Ghost)
+            }
         }
     }
 }
@@ -270,27 +340,39 @@ fun ScanScreen(onCode: (String) -> Unit, onCancel: () -> Unit) {
         Column(
             Modifier.fillMaxSize().safeDrawingPadding().padding(Space.large),
             verticalArrangement = Arrangement.SpaceBetween,
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            SText(
-                when {
-                    !hasCamera -> "This device has no camera. Go back and paste the pairing link instead."
-                    allowed -> "Point your camera at the code on your computer."
-                    asked -> "Sovra needs the camera to scan the code. Allow it in Settings, or paste the link instead."
-                    else -> ""
-                },
-                style = Type.sectionTitle.copy(color = p.scannerText, textAlign = TextAlign.Center),
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Column(verticalArrangement = Arrangement.spacedBy(Space.small)) {
-                // One tap to the setting the message asks for.
-                if (hasCamera && asked && !allowed) {
-                    SButton("Open Settings", {
-                        context.startActivity(
-                            android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.fromParts("package", context.packageName, null)),
-                        )
-                    }, Modifier.fillMaxWidth(), variant = ButtonVariant.Primary)
+            Readable {
+                SText(
+                    when {
+                        !hasCamera -> "This device has no camera. Go back and paste the pairing link instead."
+                        allowed -> "Point your camera at the code on your computer."
+                        asked -> "Sovra needs the camera to scan the code. Allow it in Settings, or paste the link instead."
+                        else -> ""
+                    },
+                    style = Type.sectionTitle.copy(color = p.scannerText, textAlign = TextAlign.Center),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            if (hasCamera && allowed) {
+                Box(
+                    Modifier
+                        .size(220.dp)
+                        .border(2.dp, p.scannerText.copy(alpha = 0.65f), RoundedCornerShape(Radius.sheet)),
+                )
+            }
+            Readable {
+                Column(verticalArrangement = Arrangement.spacedBy(Space.small)) {
+                    // One tap to the setting the message asks for.
+                    if (hasCamera && asked && !allowed) {
+                        SButton("Open Settings", {
+                            context.startActivity(
+                                android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.fromParts("package", context.packageName, null)),
+                            )
+                        }, Modifier.fillMaxWidth(), variant = ButtonVariant.Primary)
+                    }
+                    SButton("Cancel", onCancel, Modifier.fillMaxWidth())
                 }
-                SButton("Cancel", onCancel, Modifier.fillMaxWidth())
             }
         }
     }
