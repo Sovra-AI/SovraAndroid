@@ -79,6 +79,7 @@ import ai.sovra.remote.protocol.ChatAttachment
 import ai.sovra.remote.protocol.FileRequest
 import ai.sovra.remote.protocol.MeetingProject
 import ai.sovra.remote.protocol.projectSuggestions
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -114,17 +115,30 @@ fun ChatPanel(
     chosen: Skill?,
     onChosenUsed: () -> Unit,
     onBrowseSkills: () -> Unit,
+    onOpenGroups: () -> Unit = {},
     onSkillSent: () -> Unit,
     /** A `/` command opened one of Sovra's pages; the skill's title names it. */
     onOpenedPage: (title: String?) -> Unit,
     onScroll: (UiElement, Int) -> Unit,
+    stagedDraft: String? = null,
+    onStagedDraftUsed: () -> Unit = {},
 ) {
     val p = LocalPalette.current
     val state by store.state.collectAsState()
+    val projectChat = snapshot.chatSession.takeIf { snapshot.chatProject != null }
     val draftKey = "chat:${snapshot.chatSession}"
+    // Reconcile against store.drafts on entry so a message cleared while another
+    // tab was open is not resurrected from rememberSaveable's saved bundle.
     var draft by rememberSaveable(draftKey) { mutableStateOf(store.drafts[draftKey].orEmpty()) }
+    var draftSynced by remember(draftKey) { mutableStateOf(false) }
+    if (!draftSynced) {
+        draft = store.drafts[draftKey].orEmpty()
+        draftSynced = true
+    }
     androidx.compose.runtime.SideEffect {
-        if (draft.isEmpty()) store.drafts.remove(draftKey) else store.drafts[draftKey] = draft
+        if (draftSynced) {
+            if (draft.isEmpty()) store.drafts.remove(draftKey) else store.drafts[draftKey] = draft
+        }
     }
     val skills = state.skills
     var skillName by rememberSaveable(draftKey) { mutableStateOf<String?>(null) }
@@ -145,6 +159,7 @@ fun ChatPanel(
     var expandedMedia by remember(snapshot.chatSession) { mutableStateOf<Pair<ChatMediaItem, CachedMedia?>?>(null) }
     var request by remember(snapshot.chatSession) { mutableStateOf<FileRequest?>(null) }
     var found by remember(snapshot.chatSession) { mutableStateOf<ChatAttachment?>(null) }
+    var shareTarget by remember(snapshot.chatSession) { mutableStateOf<ai.sovra.remote.protocol.Message?>(null) }
     LaunchedEffect(chat.messages, request) {
         request?.result(chat.messages, snapshot.chatSession)?.let {
             found = it
@@ -153,6 +168,20 @@ fun ChatPanel(
     }
     snapshot.chatSession?.let { session ->
         found?.let { file -> FileArtifact(store, session, file) { found = null } }
+    }
+    shareTarget?.let { target ->
+        GroupShareSheet(
+            book = store.groups,
+            chatSession = snapshot.chatSession,
+            messageId = target.id,
+            initialText = target.text,
+            connected = live,
+            onDismiss = { shareTarget = null },
+            onShared = { msg ->
+                shareTarget = null
+                store.setNotice(ai.sovra.remote.data.Notice(ai.sovra.remote.data.Tone.Success, msg))
+            },
+        )
     }
     val cards = approvalCards(state.chatUpdate.approvals)
     var showExpired by remember(snapshot.chatSession) { mutableStateOf(false) }
@@ -184,6 +213,36 @@ fun ChatPanel(
         val next = chosen ?: return@LaunchedEffect
         chooseSkill(next.name)
         onChosenUsed()
+    }
+
+    var replacing by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(stagedDraft) {
+        val staged = stagedDraft ?: return@LaunchedEffect
+        if (draft.isEmpty()) {
+            draft = staged
+            runCatching { focus.requestFocus() }
+        } else {
+            replacing = staged
+        }
+        onStagedDraftUsed()
+    }
+    replacing?.let { staged ->
+        AlertDialog(
+            onDismissRequest = { replacing = null },
+            containerColor = p.surface,
+            title = { SText("Replace your draft?", style = Type.sectionTitle) },
+            text = { SText("Your message box already has a draft. Replace it with this starter?") },
+            dismissButton = { SButton("Keep my draft", { replacing = null }) },
+            confirmButton = {
+                SButton("Use this draft", {
+                    draft = staged
+                    skillName = null
+                    helpName = null
+                    replacing = null
+                    runCatching { focus.requestFocus() }
+                }, variant = ButtonVariant.Primary)
+            },
+        )
     }
 
     val models = remember(snapshot) { chatModelChoices(snapshot.elements) }
@@ -267,7 +326,7 @@ fun ChatPanel(
         if (previousSkill == previousHelp) skillName = null
         helpName = null
         store.launch {
-            if (store.send(text, attachmentChat = null)) {
+            if (store.send(text, projectChat = projectChat)) {
                 pending = Pending(text, System.currentTimeMillis())
                 if (text.startsWith("/")) {
                     store.refresh()
@@ -316,12 +375,12 @@ fun ChatPanel(
         // A project switch can change the active chat before the acknowledgement.
         // Keep the complete command editable, including any selected skill, so
         // the originating chat can also recover it after a tab change.
-        val project = isProjectChatRequest(text)
+        val project = projectChat != null || isProjectChatRequest(text)
         draft = if (project) outgoing else ""
         skillName = null
         helpName = null
         store.launch {
-            if (store.send(outgoing, attachmentChat, projectDraftKey = draftKey.takeIf { project })) {
+            if (store.send(outgoing, attachmentChat, projectDraftKey = draftKey.takeIf { project }, projectChat = projectChat)) {
                 if (project && draft == outgoing) draft = ""
                 pending = Pending(text, System.currentTimeMillis())
                 if (text.startsWith("/")) {
@@ -367,6 +426,10 @@ fun ChatPanel(
                     canFill = draft.isBlank(),
                     onClose = { helpName = null; if (current == null) skillName = null },
                     onRetry = { store.launch { skillsFailed = !store.refreshSkillMenu(recordsOnly = true) } },
+                    onOpenGroups = {
+                        helpName = null
+                        onOpenGroups()
+                    },
                     onUseSkill = { selectedSkill ->
                         skillName = selectedSkill.name
                         if (draft.isBlank()) draft = ""
@@ -383,7 +446,7 @@ fun ChatPanel(
                         runCatching { focus.requestFocus() }
                     },
                 )
-                composer == null && cards.isEmpty() -> Column(
+                composer == null && projectChat == null && cards.isEmpty() -> Column(
                     Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.Center,
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -424,6 +487,8 @@ fun ChatPanel(
                                 (item.source as? ChatMediaSource.Attachment)?.attachmentId ?: item.id
                             }.toSet()
                         }
+                        val canShareWithGroup = entry.text.isNotBlank() &&
+                            !entry.text.contains("sovra://remote-control?", ignoreCase = true)
                         if (entry.fromYou) Column(
                             horizontalAlignment = Alignment.End,
                             verticalArrangement = Arrangement.spacedBy(Space.small),
@@ -442,6 +507,16 @@ fun ChatPanel(
                                 entry.attachments
                                     .filterNot { it.id in inlineAttachmentIds }
                                     .forEach { file -> AttachmentButton(store, session, file) }
+                            }
+                            if (canShareWithGroup) {
+                                SButton(
+                                    "Share with Group…",
+                                    { shareTarget = entry },
+                                    variant = ButtonVariant.Ghost,
+                                    compact = true,
+                                    enabled = live,
+                                    hint = "Share this message with a Sovra group",
+                                )
                             }
                         } else Column(verticalArrangement = Arrangement.spacedBy(Space.small)) {
                             entry.speaker?.let { speaker ->
@@ -464,6 +539,16 @@ fun ChatPanel(
                                 entry.attachments
                                     .filterNot { it.id in inlineAttachmentIds }
                                     .forEach { file -> AttachmentButton(store, session, file) }
+                            }
+                            if (canShareWithGroup) {
+                                SButton(
+                                    "Share with Group…",
+                                    { shareTarget = entry },
+                                    variant = ButtonVariant.Ghost,
+                                    compact = true,
+                                    enabled = live,
+                                    hint = "Share this reply with a Sovra group",
+                                )
                             }
                         }
                     }

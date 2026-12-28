@@ -43,6 +43,32 @@ same Wi-Fi or over mobile data, end-to-end encrypted.
   Send `@Kitchen add note to meeting Weekly: Action: Call Malik`, then
   `@Kitchen add actions from meeting Weekly` to put the task on the board.
   Get everyone's permission and start any recording on the computer.
+- Open **More → Projects**, select a project and switch between its **Chats**,
+  **Artifacts**, **Meetings**, and **Tools** tabs. Wide screens (`>= 560 dp`)
+  show the projects list beside the workspace, and wide project chats keep the
+  same 4-tab project pane beside your conversation (with **All chats** to switch
+  back to regular history). On compact screens, the project bar above Chat
+  opens **Chats**, **Artifacts**, **Meetings**, or **Tools** directly.
+  - **Chats:** search project chats or tap **New project chat**.
+  - **Artifacts:** filter by type, read inline with **Part N** indicators,
+    **Next part** / **Previous part**, and **Copy text** (hidden when content
+    is empty or holds a pairing link).
+  - **Meetings:** view, create, edit, resolve conflicts, and add board cards
+    directly inside the project without losing an unsaved draft.
+  - **Tools:** run quick lookups (**Project board**, **Project status**,
+    **Files & sources**, **Project notes**, **Reminders**, **Recordings**),
+    stage quick drafts (**Add a to-do**, **Write a quick note**) without
+    auto-sending, or open project controls on your computer.
+- Open **More → Artifacts** for the whole library. Search by name or filter
+  by project and type. On wide screens, select an artifact on the left to read
+  it inline on the right. Tap a result to read saved text, a note, a meeting,
+  extracted file text or a folder listing. Use **Next part** for longer text.
+  Recording details are visible here. Play recordings on the computer.
+- To reuse saved work, tap **Add to project** or **Manage projects**. Choose
+  a project and confirm the change. **Remove link** keeps the saved work.
+  A project always includes work from its own chats. If the connection drops,
+  refresh before trying again. On older versions, tap the computer icon to
+  reach the existing computer controls.
 - Open **More → Meetings**, choose a project and tap **New meeting**. Type a title
   and notes. Tap **Add action**, or write “Alex will send the quote” on a line of
   its own. Review the suggested cards, then tap **Save and add cards**. Turn off
@@ -149,13 +175,13 @@ same Wi-Fi or over mobile data, end-to-end encrypted.
 - **More:** every other part of Sovra (Projects, Schedules, Models, Settings…) and the pages a
   `/` command opens, such as `/help`, rebuilt as phone screens: text, buttons as rows,
   switches as switches, and a typing bar for text boxes. No pictures of the computer.
-  From 560 dp wide, the list stays beside the open page. On smaller screens, tap
+  From 560 dp wide, the list stays beside mirrored pages. Projects and Artifacts use the full pane. On smaller screens, tap
   **Options** to return to the list.
 
 Chat shows team progress, helper names, and research or work steps as they update on a compatible computer.
 
-To check a project document, first link the folder and open the project's conversation on
-the computer. In the same conversation on your phone, ask “What is the deadline in the linked documents?”
+To check a project document, first link the folder on the computer. In the project's
+conversation on your phone, ask “What is the deadline in the linked documents?”
 When the computer supplies references, match a number such as `[1]` to the filename and
 lines under **Document references**. The names identify the source without opening the file
 or granting the phone access to a folder. If you see a note asking you to check the passages,
