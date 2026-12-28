@@ -8,12 +8,17 @@
  */
 package ai.sovra.remote.ui
 
+import ai.sovra.remote.data.MediaCache
+import ai.sovra.remote.data.PhoneAudioPlayer
 import ai.sovra.remote.data.RemoteStore
 import ai.sovra.remote.data.Tone
+import ai.sovra.remote.protocol.ChatMediaItem
+import ai.sovra.remote.protocol.ChatMediaKind
 import ai.sovra.remote.protocol.Chooser
 import ai.sovra.remote.protocol.DirectoryEntry
 import ai.sovra.remote.protocol.InspectResult
 import ai.sovra.remote.protocol.Intent
+import ai.sovra.remote.protocol.MediaLibraryRow
 import ai.sovra.remote.protocol.Outcome
 import ai.sovra.remote.protocol.PageItem
 import ai.sovra.remote.protocol.SovraPage
@@ -74,6 +79,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -139,9 +145,15 @@ fun MorePanel(
     twoPane: Boolean = false,
     directoryWidth: Dp = 260.dp,
     tightKeyboard: Boolean = false,
+    /** Native Sovra Groups screen. */
+    onOpenGroups: () -> Unit = {},
 ) {
     val p = LocalPalette.current
     val notebook by store.meetings.state.collectAsState()
+    val groupsState by store.groups.state.collectAsState()
+    LaunchedEffect(disabled) {
+        if (!disabled) store.groups.refreshUnreadSilently()
+    }
     val read = remember(snapshot) { openPage(snapshot) }
     val backButton = remember(read) { pageBackButton(read) }
     // Chat and Code have screens of their own: guard against activeTab != "Chat" so a
@@ -196,6 +208,11 @@ fun MorePanel(
                 store.meetings.reset()
                 onActiveFieldChange(null)
                 onCode()
+            }
+            "groups" -> {
+                store.meetings.reset()
+                onActiveFieldChange(null)
+                onOpenGroups()
             }
             else -> {
                 store.meetings.reset()
@@ -306,6 +323,7 @@ fun MorePanel(
                         onOpen = openEntry,
                         tightKeyboard = tightKeyboard,
                         compact = listWidth < 210.dp,
+                        groupsUnread = groupsState.totalUnread,
                     )
                 }
                 Box(Modifier.width(gutter).fillMaxHeight(), contentAlignment = Alignment.Center) {
@@ -330,6 +348,7 @@ fun MorePanel(
                     meetings = openMeetings,
                     onOpen = openEntry,
                     tightKeyboard = tightKeyboard,
+                    groupsUnread = groupsState.totalUnread,
                 )
             } else {
                 detailPane()
@@ -348,17 +367,36 @@ internal fun MoreDirectory(
     onOpen: (DirectoryEntry) -> Unit,
     tightKeyboard: Boolean = false,
     compact: Boolean = false,
+    groupsUnread: Int = 0,
 ) {
-    val entries = remember(snapshot) {
+    val entries = remember(snapshot, groupsUnread) {
         val notebook = DirectoryEntry("meetings", "Meetings", "Take project notes and turn actions into board cards.")
         val desktop = directoryEntries(snapshot)
-        val native = listOf(notebook,
+        fun same(page: DirectoryEntry, id: String) =
+            page.id.trim().equals(id, ignoreCase = true) || page.label.trim().equals(id, ignoreCase = true)
+        val existingGroups = desktop.firstOrNull { same(it, "groups") }
+        val groups = DirectoryEntry(
+            id = "groups",
+            label = "Groups",
+            subtitle = "Start or join a Sovra group, invite people and share notes.",
+            badge = groupsUnread.takeIf { it > 0 }?.toString() ?: existingGroups?.badge,
+            active = existingGroups?.active == true,
+            element = existingGroups?.element,
+        )
+        val native = listOf(
+            groups,
+            notebook,
             DirectoryEntry("projects", "Projects", "Start a project chat or find a conversation."),
-            DirectoryEntry("artifacts", "Artifacts", "Find saved work, notes, files, meetings and recordings."))
+            DirectoryEntry("artifacts", "Artifacts", "Find saved work, notes, files, meetings and recordings."),
+        )
+        val nativeIds = listOf("groups", "meetings", "projects", "artifacts")
         native.map { row ->
-            desktop.firstOrNull { it.id.equals(row.id, ignoreCase = true) && row != notebook }
-                ?.copy(subtitle = row.subtitle) ?: row
-        } + desktop.filterNot { page -> native.any { it.id.equals(page.id, ignoreCase = true) } }
+            if (row.id == "groups" || row.id == "meetings") {
+                row
+            } else {
+                desktop.firstOrNull { it.id.equals(row.id, ignoreCase = true) }?.copy(subtitle = row.subtitle) ?: row
+            }
+        } + desktop.filterNot { page -> nativeIds.any { same(page, it) } }
     }
     val showDescriptions = !tightKeyboard && !compact
     LazyColumn(
@@ -408,7 +446,7 @@ internal fun MoreDirectory(
                 )
             }
         }
-        if (entries.size == 3) {
+        if (entries.size == 4) {
             item {
                 Box(Modifier.padding(top = Space.small)) {
                     Card(subtle = true) {
@@ -526,10 +564,56 @@ internal fun PageView(
     tightKeyboard: Boolean = false,
 ) {
     val p = LocalPalette.current
+    val context = LocalContext.current
+    val storeState by store.state.collectAsState()
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
+    val headingLower = (read.title ?: opened)?.trim()?.lowercase().orEmpty()
+    val mightHaveRecordings = headingLower in setOf("artifacts", "records", "projects") ||
+        read.items.any { item ->
+            item is PageItem.Action && item.element.label.orEmpty().let { l ->
+                l.contains("play", ignoreCase = true) ||
+                    l.contains("recording", ignoreCase = true) ||
+                    l.contains(".wav", ignoreCase = true) ||
+                    l.contains(".mp3", ignoreCase = true) ||
+                    l.contains(".m4a", ignoreCase = true) ||
+                    l.contains(".ogg", ignoreCase = true)
+            }
+        }
+    var libraryRecordings by remember(headingLower) { mutableStateOf<List<MediaLibraryRow>>(emptyList()) }
+    var activeRecordingViewer by remember { mutableStateOf<ChatMediaItem?>(null) }
+    LaunchedEffect(mightHaveRecordings, disabled, headingLower) {
+        if (!disabled && mightHaveRecordings) {
+            when (val res = store.library()) {
+                is Outcome.Ok -> libraryRecordings = res.value.filter { it.recording != null }
+                is Outcome.Failed -> Unit
+            }
+        }
+    }
+    fun matchRecording(element: UiElement): ChatMediaItem? {
+        if (libraryRecordings.isEmpty()) return null
+        val raw = element.label?.trim().orEmpty()
+        if (raw.isEmpty()) return null
+        val normalized = raw
+            .removePrefix("Play ")
+            .removePrefix("Open ")
+            .removePrefix("Listen to ")
+            .trim()
+        val hit = libraryRecordings.firstOrNull { row ->
+            val rec = row.recording ?: return@firstOrNull false
+            rec.name.equals(raw, ignoreCase = true) ||
+                rec.name.equals(normalized, ignoreCase = true) ||
+                row.title.equals(raw, ignoreCase = true) ||
+                row.title.equals(normalized, ignoreCase = true) ||
+                (raw.contains(rec.name, ignoreCase = true) && rec.name.length >= 6) ||
+                (raw.contains(row.title, ignoreCase = true) && row.title.length >= 8)
+        } ?: return null
+        val rec = hit.recording ?: return null
+        val projectId = hit.origin ?: hit.projects.firstOrNull() ?: return null
+        return rec.toMediaItem(projectId = projectId, title = hit.title, id = hit.id)
+    }
     // A page that does not name itself often starts by repeating the name it was opened by.
     val page = remember(read, opened) {
         val first = read.items.firstOrNull()
@@ -672,12 +756,47 @@ internal fun PageView(
                             onDecrease = { onStepSlider(item.element, "left") },
                             onIncrease = { onStepSlider(item.element, "right") },
                         )
-                        is PageItem.Action -> ControlRow(
-                            item.element.describe(), item.element, disabled,
-                            position = entry.position, showDivider = entry.showDivider, modifier = groupPad,
-                            onClick = { press(item.element) },
-                        ) {
-                            SIcon(SovraIcons.Chevron, null, tint = p.mutedText, size = 18.dp)
+                        is PageItem.Action -> {
+                            val recording = matchRecording(item.element)
+                            ControlRow(
+                                item.element.describe(),
+                                item.element,
+                                disabled,
+                                subtitle = if (recording != null) "Plays on this phone" else null,
+                                position = entry.position,
+                                showDivider = entry.showDivider,
+                                modifier = groupPad,
+                                onClick = {
+                                    if (recording != null) {
+                                        activeRecordingViewer = recording
+                                        if (recording.mediaKind == ChatMediaKind.Audio) {
+                                            val cache = MediaCache.get(context)
+                                            val deviceId = storeState.desktop?.address?.device
+                                            val player = PhoneAudioPlayer.shared(context)
+                                            store.launch {
+                                                when (val cached = cache.getOrFetch(store, deviceId, recording)) {
+                                                    is Outcome.Ok -> player.playFile(
+                                                        key = recording.id,
+                                                        title = recording.title,
+                                                        file = cached.value.file,
+                                                        fallbackDurationMs = cached.value.durationMs ?: recording.durationMs ?: 0L,
+                                                    )
+                                                    is Outcome.Failed -> Unit
+                                                }
+                                            }
+                                        }
+                                    } else {
+                                        press(item.element)
+                                    }
+                                },
+                            ) {
+                                SIcon(
+                                    if (recording != null) SovraIcons.Play else SovraIcons.Chevron,
+                                    null,
+                                    tint = if (recording != null) p.link else p.mutedText,
+                                    size = 18.dp,
+                                )
+                            }
                         }
                         is PageItem.Toggle -> ControlRow(
                             item.element.describe(), item.element, disabled,
@@ -845,6 +964,14 @@ internal fun PageView(
                 )
             }
         }
+    }
+    activeRecordingViewer?.let { recItem ->
+        FullScreenMediaViewer(
+            store = store,
+            deviceId = storeState.desktop?.address?.device,
+            item = recItem,
+            onClose = { activeRecordingViewer = null },
+        )
     }
 }
 

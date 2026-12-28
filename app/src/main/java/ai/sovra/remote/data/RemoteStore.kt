@@ -13,7 +13,10 @@ import ai.sovra.remote.protocol.AgentRequest
 import ai.sovra.remote.protocol.ChatUpdate
 import ai.sovra.remote.protocol.ErrorCode
 import ai.sovra.remote.protocol.ChatList
+import ai.sovra.remote.protocol.ChatMediaSource
+import ai.sovra.remote.protocol.MediaLibraryRow
 import ai.sovra.remote.protocol.MAX_DATA_PAGE
+import ai.sovra.remote.protocol.MediaMeta
 import ai.sovra.remote.protocol.FolderListing
 import ai.sovra.remote.protocol.InspectResult
 import ai.sovra.remote.protocol.Intent
@@ -139,6 +142,7 @@ class RemoteStore internal constructor(
     /** The computer's coding agents and its notifications. */
     val agents = AgentCenter()
     internal val meetings = MeetingNotebook(scope) { if (retired) null else client }
+    internal val groups = GroupBook(scope) { if (retired) null else client }
 
     /** The paired computer was forgotten or replaced: drop what was shown of it. */
     var onComputerGone: (() -> Unit)? = null
@@ -168,6 +172,7 @@ class RemoteStore internal constructor(
         _state.value.desktop?.let { storage.agentWriting[it.address.device] = agents.unsent() }
         agents.reset()
         meetings.reset()
+        groups.reset()
         onComputerGone?.invoke()
         onComputerGone = null
         val replace = replaceSession ?: return
@@ -683,6 +688,25 @@ class RemoteStore internal constructor(
     suspend fun fetchOutput(chat: String, item: SavedOutput): Outcome<ByteArray> =
         client?.fetchOutput(chat, item) ?: fail(ErrorCode.Unreachable, "Reconnect to open your result.")
 
+    suspend fun fetchMedia(
+        source: ChatMediaSource,
+        thumbnail: Boolean = false,
+        onProgress: (downloaded: Long, total: Long) -> Unit = { _, _ -> },
+        writeChunk: (ByteArray) -> Unit,
+    ): Outcome<MediaMeta> {
+        val remote = try {
+            ensureClient()
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            return fail(ErrorCode.Unreachable, "Reconnect to open this media.")
+        }
+        return remote.fetchMedia(source, thumbnail = thumbnail, onProgress = onProgress, writeChunk = writeChunk)
+    }
+
+    suspend fun library(project: String? = null, query: String? = null, offset: Int = 0): Outcome<List<MediaLibraryRow>> =
+        client?.library(project, query, offset) ?: fail(ErrorCode.Unreachable, "Reconnect to open your library.")
+
     /**
      * Ask one coding agent for something. Refusals ("That was already answered.") show as a
      * notice. So does a failure that reads like one of the connection (the computer was busy,
@@ -952,6 +976,7 @@ class RemoteStore internal constructor(
         setPreferences(_state.value.preferences.copy(keepConnected = false))
         agents.reset()
         meetings.reset()
+        groups.reset()
         onComputerGone?.invoke()
         _state.update {
             RemoteState(
