@@ -620,4 +620,53 @@ class ProtocolTest {
         desktop.enabled = false
         assertEquals(ErrorCode.Disabled, (client.inspect() as Outcome.Failed).code)
     }
+
+    @Test
+    fun matchesMediaFixturesByteForByteAndParsesResponses() {
+        val req = RemoteOperation.Data(
+            generation = "01".repeat(32),
+            session = "03".repeat(32),
+            sequence = 2,
+            query = DataQuery.Media(
+                source = ChatMediaSource.Recording(
+                    projectId = "kitchen",
+                    name = "2026-12-25T17-59-58.000 UTC - Computer audio.wav",
+                    recordedAtMs = 1798219998000L,
+                ),
+                offset = 0,
+                thumbnail = false,
+            ).toJson(),
+        )
+        assertEquals(compact(fixture("media-request.json")), encodeRequest(req))
+
+        val chunk = parseMediaChunk(Json.parseToJsonElement(fixture("media-response.json")))
+        assertNotNull(chunk)
+        assertEquals("recording", chunk!!.sourceKind)
+        assertEquals("audio/wav", chunk.mime)
+        assertEquals(ChatMediaKind.Audio, chunk.mediaKind)
+        assertEquals(12L, chunk.totalBytes)
+        assertEquals(42000L, chunk.durationMs)
+        assertNull(chunk.next)
+
+        val inspectJson = Json.parseToJsonElement(fixture("chat-media-inspect.json")).jsonObject
+        val parsedView = parseInspect(inspectJson)
+        assertNotNull(parsedView)
+        val inspectItems = parsedView!!.elements[0].mediaItems
+        assertEquals(2, inspectItems.size)
+        assertEquals("rec-1", inspectItems[0].id)
+        assertEquals(ChatMediaKind.Audio, inspectItems[0].mediaKind)
+        assertEquals(ChatMediaSource.Recording("kitchen", "2026-12-25T17-59-58.000 UTC - Computer audio.wav", 1798219998000L), inspectItems[0].source)
+        assertEquals("art-1", inspectItems[1].id)
+        assertEquals(ChatMediaKind.Document, inspectItems[1].mediaKind)
+        assertEquals("# Summary\nRevenue grew 12%.", inspectItems[1].previewText)
+        assertEquals(2, transcript(parsedView).messages[0].mediaItems.size)
+
+        val messagesUpdate = parseChatUpdate("chat-42", Json.parseToJsonElement(fixture("messages-media-response.json")))
+        assertNotNull(messagesUpdate)
+        assertEquals(2, messagesUpdate!!.mediaItemsByMessage["msg-1"]?.size)
+        val merged = messagesUpdate.complete(
+            Transcript(listOf(Message("msg-1", fromYou = false, text = "Here is your recording and quarterly report.")), false, null),
+        )
+        assertEquals(2, merged.messages[0].mediaItems.size)
+    }
 }

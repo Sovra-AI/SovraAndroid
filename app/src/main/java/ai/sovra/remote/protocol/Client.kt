@@ -763,6 +763,102 @@ class RemoteClient(
         }
     }
 
+    /**
+     * Stream a media item (recording, artifact, project source, or attachment) in 512 KiB
+     * chunks directly to [writeChunk], reporting `(downloaded, total)` progress and honoring
+     * coroutine cancellation between chunks.
+     */
+    suspend fun fetchMedia(
+        source: ChatMediaSource,
+        thumbnail: Boolean = false,
+        onProgress: (downloaded: Long, total: Long) -> Unit = { _, _ -> },
+        writeChunk: (ByteArray) -> Unit,
+    ): Outcome<MediaMeta> {
+        val maxBytes = if (thumbnail) MAX_MEDIA_THUMBNAIL_BYTES else MAX_MEDIA_FULL_BYTES
+        var offset = 0L
+        var meta: MediaMeta? = null
+        while (true) {
+            currentCoroutineContext().ensureActive()
+            if (offset > Int.MAX_VALUE) {
+                return fail(ErrorCode.InvalidRequest, "This media file is too large to open on your phone.")
+            }
+            val query = DataQuery.Media(source, offset = offset.toInt(), thumbnail = thumbnail)
+            validateDataQuery(query)?.let { return fail(ErrorCode.InvalidRequest, it) }
+            val result = readRecord(query.toJson(), Priority.User)
+            val row = when (result) {
+                is Outcome.Failed -> {
+                    val msg = result.message
+                    val looksUnsupported = result.code == ErrorCode.InvalidRequest && (
+                        msg.equals(LEGACY_DECODE_ERROR, ignoreCase = true) ||
+                            msg.contains("unknown variant", ignoreCase = true) ||
+                            msg.contains("unknown data", ignoreCase = true) ||
+                            msg.contains("unknown kind", ignoreCase = true) ||
+                            msg.contains("unsupported query", ignoreCase = true)
+                        )
+                    return if (looksUnsupported) {
+                        fail(ErrorCode.InvalidRequest, "Update Sovra on your computer to open this media on your phone.")
+                    } else result
+                }
+                is Outcome.Ok -> parseMediaChunk(result.value)
+                    ?: return fail(ErrorCode.InvalidRequest, "The media transfer could not be verified.")
+            }
+            if (row.sourceKind != source.sourceKind ||
+                row.id != source.itemId ||
+                row.offset != offset ||
+                row.totalBytes > maxBytes ||
+                row.dataBase64.length > MAX_MEDIA_CHUNK_BASE64_CHARS
+            ) {
+                return fail(ErrorCode.InvalidRequest, "The media transfer could not be verified.")
+            }
+            val part = try {
+                java.util.Base64.getDecoder().decode(row.dataBase64)
+            } catch (_: IllegalArgumentException) {
+                return fail(ErrorCode.InvalidRequest, "The media transfer was corrupted.")
+            }
+            if (offset + part.size > maxBytes) {
+                return fail(ErrorCode.InvalidRequest, "This media file is too large to open on your phone.")
+            }
+            val currentMeta = meta
+            if (currentMeta != null && (currentMeta.fileName != row.fileName || currentMeta.totalBytes != row.totalBytes)) {
+                return fail(ErrorCode.InvalidRequest, "This file changed while downloading. Try again.")
+            }
+            val resolvedMeta = currentMeta ?: MediaMeta(
+                sourceKind = row.sourceKind,
+                id = row.id,
+                fileName = row.fileName,
+                mime = row.mime,
+                mediaKind = row.mediaKind,
+                totalBytes = row.totalBytes,
+                durationMs = row.durationMs,
+            ).also { meta = it }
+            if (part.isNotEmpty()) {
+                writeChunk(part)
+                offset += part.size
+            }
+            onProgress(offset, resolvedMeta.totalBytes)
+            val next = row.next
+            if (next == null) {
+                if (resolvedMeta.totalBytes > 0L && offset != resolvedMeta.totalBytes) {
+                    return fail(ErrorCode.InvalidRequest, "The media transfer was incomplete.")
+                }
+                return ok(resolvedMeta)
+            }
+            if (part.isEmpty() || next != offset) {
+                return fail(ErrorCode.InvalidRequest, "The media transfer was incomplete.")
+            }
+        }
+    }
+
+    suspend fun library(project: String? = null, query: String? = null, offset: Int = 0): Outcome<List<MediaLibraryRow>> {
+        val dataQuery = DataQuery.Library(project, query, offset)
+        validateDataQuery(dataQuery)?.let { return fail(ErrorCode.InvalidRequest, it) }
+        return when (val result = readRecord(dataQuery.toJson(), Priority.Background, "library:$project:$query:$offset")) {
+            is Outcome.Failed -> result
+            is Outcome.Ok -> parseLibraryItems(result.value)?.let(::ok)
+                ?: fail(ErrorCode.InvalidRequest, "Your computer sent an unreadable library.")
+        }
+    }
+
     suspend fun chats(limit: Int? = null): Outcome<ChatList> = withClientLock(Priority.Background, "chats:$limit") {
         val query = DataQuery.Chats(limit)
         validateDataQuery(query)?.let { return@withClientLock fail(ErrorCode.InvalidRequest, it) }

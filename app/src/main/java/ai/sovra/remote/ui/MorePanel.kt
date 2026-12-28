@@ -8,12 +8,17 @@
  */
 package ai.sovra.remote.ui
 
+import ai.sovra.remote.data.MediaCache
+import ai.sovra.remote.data.PhoneAudioPlayer
 import ai.sovra.remote.data.RemoteStore
 import ai.sovra.remote.data.Tone
+import ai.sovra.remote.protocol.ChatMediaItem
+import ai.sovra.remote.protocol.ChatMediaKind
 import ai.sovra.remote.protocol.Chooser
 import ai.sovra.remote.protocol.DirectoryEntry
 import ai.sovra.remote.protocol.InspectResult
 import ai.sovra.remote.protocol.Intent
+import ai.sovra.remote.protocol.MediaLibraryRow
 import ai.sovra.remote.protocol.Outcome
 import ai.sovra.remote.protocol.PageItem
 import ai.sovra.remote.protocol.SovraPage
@@ -72,6 +77,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -506,10 +512,56 @@ internal fun PageView(
     tightKeyboard: Boolean = false,
 ) {
     val p = LocalPalette.current
+    val context = LocalContext.current
+    val storeState by store.state.collectAsState()
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
+    val headingLower = (read.title ?: opened)?.trim()?.lowercase().orEmpty()
+    val mightHaveRecordings = headingLower in setOf("artifacts", "records", "projects") ||
+        read.items.any { item ->
+            item is PageItem.Action && item.element.label.orEmpty().let { l ->
+                l.contains("play", ignoreCase = true) ||
+                    l.contains("recording", ignoreCase = true) ||
+                    l.contains(".wav", ignoreCase = true) ||
+                    l.contains(".mp3", ignoreCase = true) ||
+                    l.contains(".m4a", ignoreCase = true) ||
+                    l.contains(".ogg", ignoreCase = true)
+            }
+        }
+    var libraryRecordings by remember(headingLower) { mutableStateOf<List<MediaLibraryRow>>(emptyList()) }
+    var activeRecordingViewer by remember { mutableStateOf<ChatMediaItem?>(null) }
+    LaunchedEffect(mightHaveRecordings, disabled, headingLower) {
+        if (!disabled && mightHaveRecordings) {
+            when (val res = store.library()) {
+                is Outcome.Ok -> libraryRecordings = res.value.filter { it.recording != null }
+                is Outcome.Failed -> Unit
+            }
+        }
+    }
+    fun matchRecording(element: UiElement): ChatMediaItem? {
+        if (libraryRecordings.isEmpty()) return null
+        val raw = element.label?.trim().orEmpty()
+        if (raw.isEmpty()) return null
+        val normalized = raw
+            .removePrefix("Play ")
+            .removePrefix("Open ")
+            .removePrefix("Listen to ")
+            .trim()
+        val hit = libraryRecordings.firstOrNull { row ->
+            val rec = row.recording ?: return@firstOrNull false
+            rec.name.equals(raw, ignoreCase = true) ||
+                rec.name.equals(normalized, ignoreCase = true) ||
+                row.title.equals(raw, ignoreCase = true) ||
+                row.title.equals(normalized, ignoreCase = true) ||
+                (raw.contains(rec.name, ignoreCase = true) && rec.name.length >= 6) ||
+                (raw.contains(row.title, ignoreCase = true) && row.title.length >= 8)
+        } ?: return null
+        val rec = hit.recording ?: return null
+        val projectId = hit.origin ?: hit.projects.firstOrNull() ?: return null
+        return rec.toMediaItem(projectId = projectId, title = hit.title, id = hit.id)
+    }
     // A page that does not name itself often starts by repeating the name it was opened by.
     val page = remember(read, opened) {
         val first = read.items.firstOrNull()
@@ -622,8 +674,44 @@ internal fun PageView(
                         onDecrease = { onStepSlider(item.element, "left") },
                         onIncrease = { onStepSlider(item.element, "right") },
                     )
-                    is PageItem.Action -> ControlRow(item.element.describe(), item.element, disabled, onClick = { press(item.element) }) {
-                        SIcon(SovraIcons.Chevron, null, tint = p.mutedText, size = 18.dp)
+                    is PageItem.Action -> {
+                        val recording = matchRecording(item.element)
+                        ControlRow(
+                            item.element.describe(),
+                            item.element,
+                            disabled,
+                            subtitle = if (recording != null) "Plays on this phone" else null,
+                            onClick = {
+                                if (recording != null) {
+                                    activeRecordingViewer = recording
+                                    if (recording.mediaKind == ChatMediaKind.Audio) {
+                                        val cache = MediaCache.get(context)
+                                        val deviceId = storeState.desktop?.address?.device
+                                        val player = PhoneAudioPlayer.shared(context)
+                                        store.launch {
+                                            when (val cached = cache.getOrFetch(store, deviceId, recording)) {
+                                                is Outcome.Ok -> player.playFile(
+                                                    key = recording.id,
+                                                    title = recording.title,
+                                                    file = cached.value.file,
+                                                    fallbackDurationMs = cached.value.durationMs ?: recording.durationMs ?: 0L,
+                                                )
+                                                is Outcome.Failed -> Unit
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    press(item.element)
+                                }
+                            },
+                        ) {
+                            SIcon(
+                                if (recording != null) SovraIcons.Play else SovraIcons.Chevron,
+                                null,
+                                tint = if (recording != null) p.link else p.mutedText,
+                                size = 18.dp,
+                            )
+                        }
                     }
                     is PageItem.Toggle -> ControlRow(item.element.describe(), item.element, disabled, onClick = { press(item.element) }) {
                         Switch(
@@ -776,6 +864,14 @@ internal fun PageView(
                 )
             }
         }
+    }
+    activeRecordingViewer?.let { recItem ->
+        FullScreenMediaViewer(
+            store = store,
+            deviceId = storeState.desktop?.address?.device,
+            item = recItem,
+            onClose = { activeRecordingViewer = null },
+        )
     }
 }
 

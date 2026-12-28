@@ -89,15 +89,25 @@ data class ChatUpdate(
     val approvals: List<ChatApproval> = emptyList(),
     val report: Message? = null,
     val documentAnswers: Map<String, String> = emptyMap(),
+    val mediaItemsByMessage: Map<String, List<ChatMediaItem>> = emptyMap(),
 ) {
     fun complete(seen: Transcript): Transcript {
-        if (report == null && documentAnswers.isEmpty()) return seen
+        if (report == null && documentAnswers.isEmpty() && mediaItemsByMessage.isEmpty()) return seen
         val messages = seen.messages.map { message ->
+            val extraMedia = mediaItemsByMessage[message.id].orEmpty()
+            val mergedMedia = if (extraMedia.isEmpty()) message.mediaItems
+            else {
+                val byId = LinkedHashMap<String, ChatMediaItem>()
+                message.mediaItems.forEach { byId[it.id] = it }
+                extraMedia.forEach { byId[it.id] = it }
+                byId.values.toList()
+            }
             val body = documentAnswers[message.id]
             when {
-                message.fromYou -> message
-                message.id == report?.id -> message.copy(text = report.text)
-                body != null && body.startsWith(message.text.removeSuffix("…")) -> message.copy(text = body)
+                message.fromYou -> if (mergedMedia !== message.mediaItems) message.copy(mediaItems = mergedMedia) else message
+                message.id == report?.id -> message.copy(text = report.text, mediaItems = mergedMedia)
+                body != null && body.startsWith(message.text.removeSuffix("…")) -> message.copy(text = body, mediaItems = mergedMedia)
+                mergedMedia !== message.mediaItems -> message.copy(mediaItems = mergedMedia)
                 else -> message
             }
         }
@@ -116,8 +126,9 @@ fun parseChatUpdate(chat: String, value: JsonElement): ChatUpdate? {
     val last = rows?.lastOrNull() as? JsonObject
     val id = last?.textField("id")
     val body = last?.textField("text")
+    val lastMedia = parseMediaItems(last?.get("media_items"))
     val report = if (id != null && id.startsWith("research-") && id.endsWith("-closing") &&
-        last.textField("from") == "sovra" && !body.isNullOrBlank()) Message(id, false, body) else null
+        last.textField("from") == "sovra" && !body.isNullOrBlank()) Message(id, false, body, mediaItems = lastMedia) else null
     val answers = buildMap {
         for (value in rows.orEmpty()) {
             val row = value as? JsonObject ?: continue
@@ -127,5 +138,13 @@ fun parseChatUpdate(chat: String, value: JsonElement): ChatUpdate? {
             if (documentAnswer(text) != null) put(key, text)
         }
     }
-    return ChatUpdate(approvals, report, answers)
+    val mediaItemsByMessage = buildMap {
+        for (value in rows.orEmpty()) {
+            val row = value as? JsonObject ?: continue
+            val key = row.textField("id")?.takeIf { it.isNotBlank() } ?: continue
+            val items = parseMediaItems(row["media_items"])
+            if (items.isNotEmpty()) put(key, items)
+        }
+    }
+    return ChatUpdate(approvals, report, answers, mediaItemsByMessage)
 }

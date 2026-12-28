@@ -5,7 +5,10 @@
  */
 package ai.sovra.remote.ui
 
+import ai.sovra.remote.data.CachedMedia
 import ai.sovra.remote.data.RemoteStore
+import ai.sovra.remote.protocol.ChatMediaItem
+import ai.sovra.remote.protocol.ChatMediaSource
 import ai.sovra.remote.protocol.CANCEL_MODEL_CHANGE
 import ai.sovra.remote.protocol.CHAT_MODELS
 import ai.sovra.remote.protocol.ModelChoices
@@ -153,6 +156,7 @@ fun ChatPanel(
     val follow = rememberFollowEnd(list, snapshot.chatSession)
 
     val chat = remember(snapshot, state.chatUpdate) { state.chatUpdate.complete(transcript(snapshot)) }
+    var expandedMedia by remember(snapshot.chatSession) { mutableStateOf<Pair<ChatMediaItem, CachedMedia?>?>(null) }
     var request by remember(snapshot.chatSession) { mutableStateOf<FileRequest?>(null) }
     var found by remember(snapshot.chatSession) { mutableStateOf<ChatAttachment?>(null) }
     var shareTarget by remember(snapshot.chatSession) { mutableStateOf<ai.sovra.remote.protocol.Message?>(null) }
@@ -478,12 +482,31 @@ fun ChatPanel(
                         }
                     }
                     items(chat.messages, key = { it.id }) { entry ->
+                        val inlineAttachmentIds = remember(entry.mediaItems) {
+                            entry.mediaItems.mapNotNull { item ->
+                                (item.source as? ChatMediaSource.Attachment)?.attachmentId ?: item.id
+                            }.toSet()
+                        }
                         val canShareWithGroup = entry.text.isNotBlank() &&
                             !entry.text.contains("sovra://remote-control?", ignoreCase = true)
-                        if (entry.fromYou) Column(horizontalAlignment = Alignment.End, modifier = Modifier.fillMaxWidth()) {
+                        if (entry.fromYou) Column(
+                            horizontalAlignment = Alignment.End,
+                            verticalArrangement = Arrangement.spacedBy(Space.small),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
                             if (entry.text.isNotEmpty()) Bubble(entry.text)
+                            entry.mediaItems.forEach { media ->
+                                ChatMediaCard(
+                                    store = store,
+                                    deviceId = state.desktop?.address?.device,
+                                    item = media,
+                                    onExpand = { cached -> expandedMedia = media to cached },
+                                )
+                            }
                             snapshot.chatSession?.let { session ->
-                                entry.attachments.forEach { file -> AttachmentButton(store, session, file) }
+                                entry.attachments
+                                    .filterNot { it.id in inlineAttachmentIds }
+                                    .forEach { file -> AttachmentButton(store, session, file) }
                             }
                             if (canShareWithGroup) {
                                 SButton(
@@ -503,6 +526,19 @@ fun ChatPanel(
                             entry.activityCards.forEach { activity -> ChatActivityCard(activity) }
                             if (entry.text.isNotBlank()) {
                                 AssistantReply(entry.text, entry.speaker?.name ?: "Sovra")
+                            }
+                            entry.mediaItems.forEach { media ->
+                                ChatMediaCard(
+                                    store = store,
+                                    deviceId = state.desktop?.address?.device,
+                                    item = media,
+                                    onExpand = { cached -> expandedMedia = media to cached },
+                                )
+                            }
+                            snapshot.chatSession?.let { session ->
+                                entry.attachments
+                                    .filterNot { it.id in inlineAttachmentIds }
+                                    .forEach { file -> AttachmentButton(store, session, file) }
                             }
                             if (canShareWithGroup) {
                                 SButton(
@@ -693,6 +729,15 @@ fun ChatPanel(
                 }
             }
         }
+    }
+    expandedMedia?.let { (item, cached) ->
+        FullScreenMediaViewer(
+            store = store,
+            deviceId = state.desktop?.address?.device,
+            item = item,
+            initialCached = cached,
+            onClose = { expandedMedia = null },
+        )
     }
 }
 

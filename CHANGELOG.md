@@ -45,6 +45,7 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ### Fixed
 
+- Recordings listed with saved work still open on the phone. Those rows no longer share a name with an Artifacts library item.
 - Connector setup uses the same ID checks as Chat and Code after the send changes.
 - Android keeps the draft when a computer refuses a send or cannot confirm delivery. It switches to typing only when an older computer cannot read the send action, and checks for unexpected attachments again if the screen changes.
 - Watch OS network changes with `ConnectivityManager` to refresh the transport endpoint
@@ -62,7 +63,7 @@ Add entries under **Unreleased** as part of the change that introduces them.
 ### Added
 
 - ✨ Native **Groups** support (`More → Groups`, Groups help card, and **Open Groups** when Sovra’s window is closed): start or join a group by link, QR code, or 6-digit code with 4-emoji verification; share notes, photos, files, and chat messages (**Share with Group…**) to everyone, a circle, or a person; manage invites with native QR codes, private clipboard copy, and Android Share Sheet; edit member roles and circles; ask group memories; and toggle AI sharing settings.
-
+- **Inline chat media cards, full-screen viewer, and phone-local audio playback.** Chat messages on both sides render rich inline cards for audio, video, images, PDFs, documents, tables, code, webpages, diagrams, screen summaries, and files, backed by chunked `DataQuery::Media` streaming into an LRU disk cache (`chat-media/`). Recordings play strictly on the phone via Android `MediaPlayer` with audio focus, headphone-unplug pause, scrubbing, ±15 s skip, and speed controls (`0.75x`–`2x`), including when tapped in **More** pages carrying recording metadata.
 - **Every option under More works like on your computer.** Tap the bottom-right **More** button to open **Meetings**, **Projects**, **Code**, **Skills**, **Plugins**, **Team**, **Artifacts** (both **Saved work** and **Records**), **Schedules**, **Groups**, **Models**, **Training**, **My AIs**, **Knowledge**, **Connections**, and **Settings** with live badges and active-page highlighting.
 - **Adaptive layouts across compact phones, foldables, and tablets.** Wide displays (`>= 560 dp`) show a two-column split with the directory rail beside the open page and preserve unsent field drafts across resizes and rotations. Controls read alerts, sliders, card-scoped actions, nested scroll views, and multi-line/password typing bars without truncation.
 - **Sessions** lists coding conversations. **New session** starts one with your chosen helper.
