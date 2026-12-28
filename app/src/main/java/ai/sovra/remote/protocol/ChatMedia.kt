@@ -277,7 +277,7 @@ data class RecordingMeta(
     )
 }
 
-data class LibraryItem(
+data class MediaLibraryRow(
     val kind: String,
     val id: String,
     val title: String,
@@ -423,7 +423,7 @@ fun parseMediaChunk(value: JsonElement): MediaChunk? {
 }
 
 /** Parse `DataQuery::Library` rows, including recording metadata added in inline-chat-media. */
-fun parseLibraryItems(value: JsonElement): List<LibraryItem>? {
+fun parseLibraryItems(value: JsonElement): List<MediaLibraryRow>? {
     val root = value as? JsonObject ?: return null
     val rawItems = root["items"] as? JsonArray ?: return null
     return rawItems.mapNotNull { entry ->
@@ -450,7 +450,7 @@ fun parseLibraryItems(value: JsonElement): List<LibraryItem>? {
                 sizeBytes = obj.numberField("size_bytes")?.takeIf { it >= 0L },
             )
         }
-        LibraryItem(
+        MediaLibraryRow(
             kind = kind,
             id = id,
             title = title,

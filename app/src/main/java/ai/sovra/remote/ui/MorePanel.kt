@@ -18,7 +18,7 @@ import ai.sovra.remote.protocol.Chooser
 import ai.sovra.remote.protocol.DirectoryEntry
 import ai.sovra.remote.protocol.InspectResult
 import ai.sovra.remote.protocol.Intent
-import ai.sovra.remote.protocol.LibraryItem
+import ai.sovra.remote.protocol.MediaLibraryRow
 import ai.sovra.remote.protocol.Outcome
 import ai.sovra.remote.protocol.PageItem
 import ai.sovra.remote.protocol.SovraPage
@@ -530,7 +530,7 @@ internal fun PageView(
                     l.contains(".ogg", ignoreCase = true)
             }
         }
-    var libraryRecordings by remember(headingLower) { mutableStateOf<List<LibraryItem>>(emptyList()) }
+    var libraryRecordings by remember(headingLower) { mutableStateOf<List<MediaLibraryRow>>(emptyList()) }
     var activeRecordingViewer by remember { mutableStateOf<ChatMediaItem?>(null) }
     LaunchedEffect(mightHaveRecordings, disabled, headingLower) {
         if (!disabled && mightHaveRecordings) {

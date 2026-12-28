@@ -45,6 +45,7 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ### Fixed
 
+- Recordings listed with saved work still open on the phone. Those rows no longer share a name with an Artifacts library item.
 - Connector setup uses the same ID checks as Chat and Code after the send changes.
 - Android keeps the draft when a computer refuses a send or cannot confirm delivery. It switches to typing only when an older computer cannot read the send action, and checks for unexpected attachments again if the screen changes.
 - Watch OS network changes with `ConnectivityManager` to refresh the transport endpoint

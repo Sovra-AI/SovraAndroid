@@ -849,7 +849,7 @@ class RemoteClient(
         }
     }
 
-    suspend fun library(project: String? = null, query: String? = null, offset: Int = 0): Outcome<List<LibraryItem>> {
+    suspend fun library(project: String? = null, query: String? = null, offset: Int = 0): Outcome<List<MediaLibraryRow>> {
         val dataQuery = DataQuery.Library(project, query, offset)
         validateDataQuery(dataQuery)?.let { return fail(ErrorCode.InvalidRequest, it) }
         return when (val result = readRecord(dataQuery.toJson(), Priority.Background, "library:$project:$query:$offset")) {

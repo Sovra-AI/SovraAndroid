@@ -14,7 +14,7 @@ import ai.sovra.remote.protocol.ChatUpdate
 import ai.sovra.remote.protocol.ErrorCode
 import ai.sovra.remote.protocol.ChatList
 import ai.sovra.remote.protocol.ChatMediaSource
-import ai.sovra.remote.protocol.LibraryItem
+import ai.sovra.remote.protocol.MediaLibraryRow
 import ai.sovra.remote.protocol.MAX_DATA_PAGE
 import ai.sovra.remote.protocol.MediaMeta
 import ai.sovra.remote.protocol.FolderListing
@@ -704,7 +704,7 @@ class RemoteStore internal constructor(
         return remote.fetchMedia(source, thumbnail = thumbnail, onProgress = onProgress, writeChunk = writeChunk)
     }
 
-    suspend fun library(project: String? = null, query: String? = null, offset: Int = 0): Outcome<List<LibraryItem>> =
+    suspend fun library(project: String? = null, query: String? = null, offset: Int = 0): Outcome<List<MediaLibraryRow>> =
         client?.library(project, query, offset) ?: fail(ErrorCode.Unreachable, "Reconnect to open your library.")
 
     /**
