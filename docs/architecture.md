@@ -391,6 +391,23 @@ A connector card reads `connector_status` for its skill and connector. On an ins
 
 The computer saves a found document as a file artifact and chat attachment with the same ID. The phone recognizes a new `found-file-` attachment on its own outgoing message and shows Artifacts over chat. File results use the chat attachment download so the original bytes stay intact.
 
+**Project conversations and artifacts.** The native Projects and Artifacts
+pages use `library` for project names and pages of up to 40 results. The
+computer applies the search and type and project filters before pagination.
+`library_item` returns up to 32 KiB of text at a time. The phone uses the
+returned position for the next part and offers no recording reader. It
+identifies rows by origin, kind and ID. For a confirmed `library_link` the
+client re-reads the same page, checks both versions, inspects the window on
+that connection and sends one mutation. A lost reply triggers a refresh.
+
+`project_chats` returns conversations tagged with the requested project.
+The regular Chats list omits tagged entries. `open_project_chat` carries
+the current inspection revision and either a chat ID or a request for a
+fresh chat. The phone waits for the matching project and session in Inspect.
+Project messages use `send_chat` with that chat ID. They cannot fall back
+to typing into a different chat. Older computers retain their mirrored pages
+through the computer icon.
+
 **Meeting notes.** `MeetingNotebook` holds one draft for the current paired computer.
 The native Meetings page reads `meeting_projects`, `meetings` and `meeting` only as
 needed. Typing a leading `@` in ordinary Chat also reads the project list. Selecting
@@ -413,8 +430,27 @@ including each element's label, role, state and bounds.
 - **Chats** and **Skills** list Sovra's sidebar chats and its `/` skills.
 - **More** opens a directory of every non-Chat desktop page (`nav_tabs` from `Inspect`,
   including badges and active state, falling back to `pages` for older desktops) plus native
-  **Meetings**. On compact screens it shows the directory and opens each selected page (or
-  **Meetings**). From 560 dp of usable window width, the directory stays beside the open page.
+  **Meetings**, **Projects** and **Artifacts**.
+  - **Projects and Artifacts (`ProjectStudio`):** unified `StudioState` hoisted above layout
+    branches in `RemoteScreen` so resizing and reconnects preserve navigation, searches,
+    filters, selected work and reader part offsets. On wide panes (`>= 560 dp`), Projects
+    splits into a searchable project list and a 4-tab workspace (**Chats**, **Artifacts**,
+    **Meetings**, **Tools**) using a wrapping `FlowRow` `ProjectToolBar`; Artifacts splits
+    into the paginated browser and an inline `WorkReader`. Compact panes use single-pane
+    navigation with Back handling. `WorkReader` shows a `Part N` indicator and a **Copy text**
+    action (hidden for recordings, empty text, and any text containing
+    `sovra://remote-control`).
+  - **Side-by-side Project Chat:** while viewing a project chat on a wide window that fits
+    `historyWidth + conversationMinimum`, `RemoteScreen` shows `ProjectChatSidePane` with
+    the same 4 tabs and an **All chats** toggle to inspect regular history. Compact screens
+    show a styled project context bar above `ChatPanel` with direct actions for **Artifacts**,
+    **Meetings**, and **Tools**.
+  - **Embedded Meetings & Tools:** `MeetingNotebook.openProject(id, name)` loads a project's
+    meetings directly without requiring the projects directory to be preloaded and preserves
+    unsaved drafts across project switches. **Tools** runs quick lookups via `store.send`
+    once without retries and stages quick drafts into `ChatPanel` (asking before replacing
+    a non-empty draft).
+  For other pages, from 560 dp of usable window width, the directory stays beside the open page.
   After navigation and padding, More reserves 320 dp for the page and fits the directory
   into the remaining space. A narrow directory keeps names and badges, with badges below
   the names. Changing destinations resets the detail scroll position while a refresh

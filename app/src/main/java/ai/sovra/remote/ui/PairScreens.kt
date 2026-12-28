@@ -247,7 +247,12 @@ fun PairingLink(store: RemoteStore, names: PairingNames, link: String, replacing
 }
 
 @Composable
-fun ScanScreen(onCode: (String) -> Unit, onCancel: () -> Unit) {
+fun ScanScreen(
+    onCode: (String) -> Unit,
+    onCancel: () -> Unit,
+    prompt: String = "Point your camera at the code on your computer.",
+    accept: (String) -> Boolean = { it.startsWith("sovra://remote-control") },
+) {
     val context = LocalContext.current
     var allowed by remember {
         mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
@@ -266,15 +271,15 @@ fun ScanScreen(onCode: (String) -> Unit, onCancel: () -> Unit) {
     }
 
     Box(Modifier.fillMaxSize().background(p.scannerBackground)) {
-        if (hasCamera && allowed) CameraScanner(onCode)
+        if (hasCamera && allowed) CameraScanner(onCode, accept)
         Column(
             Modifier.fillMaxSize().safeDrawingPadding().padding(Space.large),
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
             SText(
                 when {
-                    !hasCamera -> "This device has no camera. Go back and paste the pairing link instead."
-                    allowed -> "Point your camera at the code on your computer."
+                    !hasCamera -> "This device has no camera. Go back and paste the link instead."
+                    allowed -> prompt
                     asked -> "Sovra needs the camera to scan the code. Allow it in Settings, or paste the link instead."
                     else -> ""
                 },
@@ -297,7 +302,7 @@ fun ScanScreen(onCode: (String) -> Unit, onCancel: () -> Unit) {
 }
 
 @Composable
-private fun CameraScanner(onCode: (String) -> Unit) {
+private fun CameraScanner(onCode: (String) -> Unit, accept: (String) -> Boolean) {
     val lifecycleOwner = LocalLifecycleOwner.current
     val executor = remember { Executors.newSingleThreadExecutor() }
     var found by remember { mutableStateOf(false) }
@@ -317,7 +322,7 @@ private fun CameraScanner(onCode: (String) -> Unit) {
                     try {
                         val plane = image.planes[0]
                         val bytes = ByteArray(plane.buffer.remaining()).also { plane.buffer.get(it) }
-                        val text = readPairingCode(bytes, plane.rowStride, image.width, image.height)
+                        val text = readPairingCode(bytes, plane.rowStride, image.width, image.height, accept)
                         if (text != null && !found) {
                             found = true
                             ContextCompat.getMainExecutor(context).execute { onCode(text) }
@@ -338,11 +343,17 @@ private fun CameraScanner(onCode: (String) -> Unit) {
 private val QR_HINTS = mapOf(DecodeHintType.POSSIBLE_FORMATS to listOf(BarcodeFormat.QR_CODE), DecodeHintType.TRY_HARDER to true)
 
 /**
- * A Sovra pairing link from one camera frame's luminance (the Y plane, `rowStride` bytes per
- * row), or null when the frame holds no QR code or a code that is not a Sovra pairing link.
+ * A Sovra link matching [accept] from one camera frame's luminance (the Y plane, `rowStride`
+ * bytes per row), or null when the frame holds no QR code or a code that does not match.
  */
-internal fun readPairingCode(luminance: ByteArray, rowStride: Int, width: Int, height: Int): String? {
+internal fun readPairingCode(
+    luminance: ByteArray,
+    rowStride: Int,
+    width: Int,
+    height: Int,
+    accept: (String) -> Boolean = { it.startsWith("sovra://remote-control") },
+): String? {
     val source = PlanarYUVLuminanceSource(luminance, rowStride, height, 0, 0, width, height, false)
     val text = runCatching { QRCodeReader().decode(BinaryBitmap(HybridBinarizer(source)), QR_HINTS).text }.getOrNull()
-    return text?.takeIf { it.startsWith("sovra://remote-control") }
+    return text?.takeIf(accept)
 }

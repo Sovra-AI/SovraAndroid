@@ -1,5 +1,6 @@
 package ai.sovra.remote.protocol
 
+import java.util.LinkedHashMap
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -90,11 +91,22 @@ data class ChatUpdate(
     val report: Message? = null,
     val documentAnswers: Map<String, String> = emptyMap(),
     val placesByMessageId: Map<String, List<ChatPlace>> = emptyMap(),
+    val mediaItemsByMessage: Map<String, List<ChatMediaItem>> = emptyMap(),
 ) {
     fun complete(seen: Transcript): Transcript {
-        if (report == null && documentAnswers.isEmpty() && placesByMessageId.isEmpty()) return seen
+        if (report == null && documentAnswers.isEmpty() && placesByMessageId.isEmpty() && mediaItemsByMessage.isEmpty()) return seen
         val messages = seen.messages.map { message ->
-            if (message.fromYou) return@map message
+            val extraMedia = mediaItemsByMessage[message.id].orEmpty()
+            val mergedMedia = if (extraMedia.isEmpty()) message.mediaItems
+            else {
+                val byId = LinkedHashMap<String, ChatMediaItem>()
+                message.mediaItems.forEach { byId[it.id] = it }
+                extraMedia.forEach { byId[it.id] = it }
+                byId.values.toList()
+            }
+            if (message.fromYou) {
+                return@map if (mergedMedia !== message.mediaItems) message.copy(mediaItems = mergedMedia) else message
+            }
             val body = documentAnswers[message.id]
             val nextText = when {
                 message.id == report?.id -> report.text
@@ -102,12 +114,13 @@ data class ChatUpdate(
                 else -> message.text
             }
             val nextPlaces = placesByMessageId[message.id]?.takeIf { it.isNotEmpty() } ?: message.places
-            if (nextText == message.text && nextPlaces == message.places) message
-            else message.copy(text = nextText, places = nextPlaces)
+            if (nextText == message.text && nextPlaces == message.places && mergedMedia === message.mediaItems) message
+            else message.copy(text = nextText, places = nextPlaces, mediaItems = mergedMedia)
         }
         if (report != null && seen.working == null && messages.none { it.fromYou || it.id == report.id }) {
             val reportPlaces = placesByMessageId[report.id]?.takeIf { it.isNotEmpty() } ?: report.places
-            return seen.copy(messages = messages + report.copy(places = reportPlaces))
+            val reportMedia = mediaItemsByMessage[report.id] ?: report.mediaItems
+            return seen.copy(messages = messages + report.copy(places = reportPlaces, mediaItems = reportMedia))
         }
         return seen.copy(messages = messages)
     }
@@ -121,9 +134,10 @@ fun parseChatUpdate(chat: String, value: JsonElement): ChatUpdate? {
     val last = rows?.lastOrNull() as? JsonObject
     val id = last?.textField("id")
     val body = last?.textField("text")
+    val lastMedia = parseMediaItems(last?.get("media_items"))
     val report = if (id != null && id.startsWith("research-") && id.endsWith("-closing") &&
         last.textField("from") == "sovra" && !body.isNullOrBlank()) {
-        Message(id, false, body, places = chatPlaces(last["places"]))
+        Message(id, false, body, places = chatPlaces(last["places"]), mediaItems = lastMedia)
     } else null
     val answers = buildMap {
         for (value in rows.orEmpty()) {
@@ -143,5 +157,13 @@ fun parseChatUpdate(chat: String, value: JsonElement): ChatUpdate? {
             if (parsed.isNotEmpty()) put(key, parsed)
         }
     }
-    return ChatUpdate(approvals, report, answers, places)
+    val mediaItemsByMessage = buildMap {
+        for (value in rows.orEmpty()) {
+            val row = value as? JsonObject ?: continue
+            val key = row.textField("id")?.takeIf { it.isNotBlank() } ?: continue
+            val items = parseMediaItems(row["media_items"])
+            if (items.isNotEmpty()) put(key, items)
+        }
+    }
+    return ChatUpdate(approvals, report, answers, places, mediaItemsByMessage)
 }
