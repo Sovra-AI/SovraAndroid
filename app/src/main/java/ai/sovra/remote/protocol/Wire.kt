@@ -56,6 +56,7 @@ sealed interface UiRequest {
     data class Type(val text: String) : UiRequest
     data class Key(val key: String) : UiRequest
     data class Scroll(val target: String, val lines: Int) : UiRequest
+    data class OpenProjectChat(val project: String, val chat: String? = null) : UiRequest
     data class SendChat(
         val chat: String? = null,
         val text: String,
@@ -77,6 +78,11 @@ sealed interface UiRequest {
             is Type -> { put("action", "type"); put("text", request.text) }
             is Key -> { put("action", "key"); put("key", request.key) }
             is Scroll -> { put("action", "scroll"); put("target", request.target); put("lines", request.lines) }
+            is OpenProjectChat -> {
+                put("action", "open_project_chat")
+                put("project", request.project)
+                request.chat?.let { put("chat", it) }
+            }
             is SendChat -> {
                 put("action", "send_chat")
                 request.chat?.let { put("chat", it) }
@@ -108,6 +114,8 @@ fun validateUiRequest(request: UiRequest): String? = when (request) {
             "That text is too long to send in one go (4096 bytes)."
         } else null
     is UiRequest.Key -> if (request.key.isEmpty() || utf8Length(request.key) > 80) "That key is not supported." else null
+    is UiRequest.OpenProjectChat ->
+        if (!validProjectId(request.project) || request.chat?.let { !isValidId(it) } == true) "Choose a project chat." else null
     is UiRequest.SendChat ->
         validateSendText(request.text, "Write a message first.")
             ?: request.chat?.takeUnless(::isValidId)?.let { "Pick a chat from the list first." }
@@ -317,6 +325,8 @@ data class InspectResult(
     val activeTabTitle: String? = null,
     val navTabs: List<NavTabEntry>? = null,
     val activeWorkspacePlugin: String? = null,
+    val chatProject: String? = null,
+    val chatProjectName: String? = null,
 )
 
 private fun bounds(value: JsonElement?): Bounds? {
@@ -375,6 +385,8 @@ fun parseInspect(value: JsonElement): InspectResult? {
         activeTab = view.string("active_tab")?.trim()?.takeIf { it.isNotEmpty() },
         activeTabTitle = view.string("active_tab_title")?.trim()?.takeIf { it.isNotEmpty() },
         navTabs = navTabs,
+        chatProject = view.string("chat_project")?.takeIf(::validProjectId),
+        chatProjectName = view.string("chat_project_name")?.takeIf(String::isNotBlank),
         activeWorkspacePlugin = view.string("active_workspace_plugin")?.trim()?.takeIf { it.isNotEmpty() },
     )
 }

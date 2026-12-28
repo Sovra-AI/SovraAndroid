@@ -499,7 +499,9 @@ class MorePagesTest {
             assertEquals(name, tab, view.activeTab)
             assertNull(name, findComposer(view))
             assertNull(name, conversationArea(view))
-            assertEquals(name, 14, directoryEntries(view).size)
+            // Current desktops fold My AIs into Models. Retain coverage of older observations.
+            val tabs = if (name == "more-artifacts" || name == "more-skills") expectedTabs - "My AIs" else expectedTabs
+            assertEquals(name, tabs, directoryEntries(view).map { it.id })
             val page = openPage(view)
             assertTrue(name, !page.title.isNullOrBlank())
             assertTrue(name, page.items.isNotEmpty())
@@ -512,10 +514,15 @@ class MorePagesTest {
                     .toSet()
                 assertTrue("expected 2 Pause buttons in more-schedules, got $pauses", pauses.size >= 2)
             }
+            if (name == "more-skills") {
+                val actions = page.items.filterIsInstance<PageItem.Action>().map { it.element.label }
+                assertTrue("project note shortcut", "Try in chat: Save a project note" in actions)
+                assertTrue("project note help", "Help and examples for Save a project note" in actions)
+            }
             if (name == "more-artifacts") {
                 assertTrue(
-                    "expected checked Saved work in more-artifacts",
-                    page.items.any { it is PageItem.Choice && it.element.label == "Saved work" && it.chosen },
+                    "expected checked Library in more-artifacts",
+                    page.items.any { it is PageItem.Choice && it.element.label == "Library" && it.chosen },
                 )
                 assertTrue(
                     "expected Records tab in more-artifacts",

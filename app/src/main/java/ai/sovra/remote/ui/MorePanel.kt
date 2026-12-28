@@ -126,6 +126,7 @@ fun MorePanel(
     onScroll: (UiElement, Int) -> Unit,
     title: String? = null,
     onOpened: (String) -> Unit = {},
+    onLibrary: ((String) -> Unit)? = null,
     /** Code has a screen of its own on the phone. */
     onCode: () -> Unit = {},
     onOpenWorkspace: (String) -> Unit = {},
@@ -185,7 +186,11 @@ fun MorePanel(
     }
     val openEntry: (DirectoryEntry) -> Unit = { entry ->
         val idLower = entry.id.trim().lowercase()
-        when (idLower) {
+        if (onLibrary != null && idLower in setOf("projects", "artifacts")) {
+            store.meetings.reset()
+            onActiveFieldChange(null)
+            onLibrary(idLower)
+        } else when (idLower) {
             "chat" -> {
                 store.meetings.reset()
                 onActiveFieldChange(null)
@@ -357,23 +362,32 @@ internal fun MoreDirectory(
 ) {
     val entries = remember(snapshot, groupsUnread) {
         val notebook = DirectoryEntry("meetings", "Meetings", "Take project notes and turn actions into board cards.")
-        val raw = directoryEntries(snapshot)
-        val existingGroups = raw.firstOrNull {
-            it.id.trim().equals("groups", ignoreCase = true) || it.label.trim().equals("groups", ignoreCase = true)
-        }
-        val groupsBadge = groupsUnread.takeIf { it > 0 }?.toString() ?: existingGroups?.badge
+        val desktop = directoryEntries(snapshot)
+        fun same(page: DirectoryEntry, id: String) =
+            page.id.trim().equals(id, ignoreCase = true) || page.label.trim().equals(id, ignoreCase = true)
+        val existingGroups = desktop.firstOrNull { same(it, "groups") }
         val groups = DirectoryEntry(
             id = "groups",
             label = "Groups",
             subtitle = "Start or join a Sovra group, invite people and share notes.",
-            badge = groupsBadge,
+            badge = groupsUnread.takeIf { it > 0 }?.toString() ?: existingGroups?.badge,
             active = existingGroups?.active == true,
+            element = existingGroups?.element,
         )
-        listOf(groups, notebook) + raw.filterNot {
-            it.id.trim().equals("meetings", ignoreCase = true) ||
-                it.id.trim().equals("groups", ignoreCase = true) ||
-                it.label.trim().equals("groups", ignoreCase = true)
-        }
+        val native = listOf(
+            groups,
+            notebook,
+            DirectoryEntry("projects", "Projects", "Start a project chat or find a conversation."),
+            DirectoryEntry("artifacts", "Artifacts", "Find saved work, notes, files, meetings and recordings."),
+        )
+        val nativeIds = listOf("groups", "meetings", "projects", "artifacts")
+        native.map { row ->
+            if (row.id == "groups" || row.id == "meetings") {
+                row
+            } else {
+                desktop.firstOrNull { it.id.equals(row.id, ignoreCase = true) }?.copy(subtitle = row.subtitle) ?: row
+            }
+        } + desktop.filterNot { page -> nativeIds.any { same(page, it) } }
     }
     val showDescriptions = !tightKeyboard && !compact
     LazyColumn(verticalArrangement = Arrangement.spacedBy(Space.small), modifier = Modifier.fillMaxSize()) {
@@ -413,7 +427,7 @@ internal fun MoreDirectory(
                 )
             }
         }
-        if (entries.size <= 2) {
+        if (entries.size == 4) {
             item {
                 Card(subtle = true) {
                     SText("Open Sovra’s main window on your computer to see more pages here.", tone = TextTone.Secondary)
