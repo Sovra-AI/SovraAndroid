@@ -22,7 +22,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -143,33 +143,59 @@ private fun NoFolders(loading: Boolean, tooOld: Boolean, problem: String?, onRet
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Folders(listing: FolderListing, enabled: Boolean, problem: String?, go: (String?) -> Unit, modifier: Modifier, onRetry: () -> Unit) {
-    LazyColumn(modifier.fillMaxWidth(), contentPadding = PaddingValues(bottom = Space.small), verticalArrangement = Arrangement.spacedBy(Space.small)) {
+    val totalRows = (if (listing.parent != null) 1 else 0) + listing.folders.size
+    LazyColumn(modifier.fillMaxWidth(), contentPadding = PaddingValues(bottom = Space.small), verticalArrangement = Arrangement.spacedBy(0.dp)) {
         if (problem != null) item("problem") {
-            Column(Modifier.semantics { liveRegion = LiveRegionMode.Polite }, verticalArrangement = Arrangement.spacedBy(Space.compact)) {
+            Column(
+                Modifier.padding(bottom = Space.small).semantics { liveRegion = LiveRegionMode.Polite },
+                verticalArrangement = Arrangement.spacedBy(Space.compact),
+            ) {
                 NoticeBanner(Tone.Warning, problem)
                 SButton("Try again", onRetry, variant = ButtonVariant.Ghost, enabled = enabled)
             }
         }
         val places = listing.places.filter { it.path != listing.here.path }
         if (places.isNotEmpty()) item("places") {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.small), verticalArrangement = Arrangement.spacedBy(Space.small)) {
-                places.forEach { place -> SButton(place.name, { go(place.path) }, enabled = enabled, hint = "Go to ${place.name}") }
+            FlowRow(
+                Modifier.padding(bottom = Space.small),
+                horizontalArrangement = Arrangement.spacedBy(Space.small),
+                verticalArrangement = Arrangement.spacedBy(Space.small),
+            ) {
+                places.forEach { place ->
+                    SButton(place.name, { go(place.path) }, compact = true, pill = true, enabled = enabled, hint = "Go to ${place.name}")
+                }
             }
         }
         listing.parent?.let { parent ->
-            item("up") { ListRow("Up one folder", enabled = enabled, hint = "Go to the folder around this one", icon = SovraIcons.Up, chevron = false) { go(parent) } }
+            item("up") {
+                GroupedRow(
+                    title = "Up one folder",
+                    icon = SovraIcons.Up,
+                    enabled = enabled,
+                    hint = "Go to the folder around this one",
+                    position = groupPosition(0, totalRows),
+                    showDivider = listing.folders.isNotEmpty(),
+                ) { go(parent) }
+            }
         }
-        items(listing.folders, key = { "folder:${it.path}" }) { folder ->
-            ListRow(
-                folder.name, if (folder.repository) "Project" else null, enabled = enabled, hint = "Look inside",
+        itemsIndexed(listing.folders, key = { _, folder -> "folder:${folder.path}" }) { index, folder ->
+            val rowIndex = if (listing.parent != null) index + 1 else index
+            GroupedRow(
+                title = folder.name,
+                subtitle = if (folder.repository) "Project" else null,
                 icon = if (folder.repository) SovraIcons.Code else SovraIcons.Folder,
+                chevron = true,
+                enabled = enabled,
+                hint = "Look inside",
+                position = groupPosition(rowIndex, totalRows),
+                showDivider = index < listing.folders.lastIndex,
             ) { go(folder.path) }
         }
         if (listing.folders.isEmpty()) item("empty") {
             SText("There are no folders in here.", Modifier.fillMaxWidth().padding(vertical = Space.large), style = Type.body.copy(textAlign = TextAlign.Center), tone = TextTone.Secondary)
         }
         if (listing.more) item("more") {
-            SText("Only the first ${listing.folders.size} folders show here. The rest are on your computer.", style = Type.caption, tone = TextTone.Muted)
+            SText("Only the first ${listing.folders.size} folders show here. The rest are on your computer.", Modifier.padding(top = Space.small), style = Type.caption, tone = TextTone.Muted)
         }
     }
 }

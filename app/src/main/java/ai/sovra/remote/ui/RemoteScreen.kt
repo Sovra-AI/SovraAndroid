@@ -68,6 +68,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -395,7 +396,7 @@ fun RemoteScreen(
         }
     }
     val close: () -> Unit = { over = null; focus = null; forgetAgents() }
-    val shownTab = tab
+    val shownTab: Tab? = if (over == null) tab else null
     val openSavedChat: (String) -> Unit = { title ->
         store.launch {
             if (store.perform { openConversation(it, title) }) {
@@ -447,22 +448,33 @@ fun RemoteScreen(
     // position across rail changes so an unfinished message survives resizing.
     BoxWithConstraints(Modifier.fillMaxSize().background(p.canvas).safeDrawingPadding()) {
         val wide = maxWidth >= Layout.WIDE.dp
+        val outerPadding = if (maxWidth < 360.dp) 12.dp else Space.medium
+        val navRailWidth = if (wide && !blocked) Layout.navigationRail + 0.5.dp else 0.dp
+        val innerWidth = (maxWidth - navRailWidth - outerPadding * 2).coerceAtLeast(0.dp)
         val tightKeyboard = keyboard && maxHeight < Layout.control * 5
         val fontScale = LocalDensity.current.fontScale
-        val historyWidth = Layout.history * fontScale.coerceIn(1f, 1.5f)
-        val conversationMinimum = Layout.conversationMinimum * fontScale.coerceIn(1f, 1.25f)
-        val fitsSidePane = maxWidth >= Layout.navigationRail + Space.hair + Space.medium * 3 + historyWidth + conversationMinimum &&
+        val mediumFoldable = maxWidth in Layout.WIDE.dp..840.dp
+        val splitGutter = if (mediumFoldable) 18.dp else Space.medium
+        val historyWidth = (Layout.history * fontScale.coerceIn(1f, 1.5f)).let {
+            if (mediumFoldable) it.coerceAtMost(innerWidth * 0.42f) else it
+        }
+        val conversationMinimum = 420.dp * fontScale.coerceIn(1f, 1.2f)
+        // Standard Material 3 Expanded (840 dp): inner ~719.5 dp fits 280 dp pane + 18 dp gutter + 421.5 dp chat.
+        val fitsSidePane = innerWidth >= historyWidth + splitGutter + conversationMinimum &&
             maxHeight >= Layout.control * 5
         val showHistory = tab == Tab.Chat && snapshot != null &&
             (!isProjectChat || studioState.chatSidebarShowingAllChats) && !blocked && fitsSidePane
         val showProjectPane = tab == Tab.Chat && isProjectChat && !studioState.chatSidebarShowingAllChats && !blocked && fitsSidePane
         val directoryWidth = (260.dp * fontScale.coerceIn(1f, 1.15f)).coerceAtMost(296.dp)
-        val moreSplit = tab == Tab.More && studioState.active == null && snapshot != null && !blocked && maxWidth >= 560.dp
-        val studioWide = tab == Tab.More && studioState.active != null && maxWidth >= 600.dp
+        // Inner width after subtracting NavRail (88 dp) + horizontal padding, so landscape/600 dp never crushes the directory.
+        val moreSplit = tab == Tab.More && studioState.active == null && snapshot != null && !blocked && innerWidth >= 528.dp
+        val studioWide = tab == Tab.More && studioState.active != null && innerWidth >= 528.dp
         val readableMax = when {
-            showHistory || showProjectPane -> Layout.readable + historyWidth + Space.medium
-            studioWide -> Layout.readable * 2
-            moreSplit -> Layout.readable + directoryWidth + Space.medium
+            over == Over.Agents -> 1280.dp
+            over == null && tab == Tab.Code && !blocked -> 1280.dp
+            showHistory || showProjectPane -> Layout.readable + historyWidth + splitGutter
+            studioWide -> 1280.dp
+            moreSplit -> Layout.readable + directoryWidth + splitGutter
             else -> Layout.readable
         }
         LaunchedEffect(showHistory || tab == Tab.Chats, live) {
@@ -482,7 +494,7 @@ fun RemoteScreen(
             ) {
                 Readable(Modifier.weight(1f), maxWidth = readableMax) {
                     Column(
-                        Modifier.fillMaxSize().padding(horizontal = Space.medium, vertical = if (tightKeyboard) Space.compact else Space.small),
+                        Modifier.fillMaxSize().padding(horizontal = outerPadding, vertical = if (tightKeyboard) Space.compact else Space.small),
                         verticalArrangement = Arrangement.spacedBy(if (tightKeyboard) Space.compact else 12.dp),
                     ) {
                         TopBar(
@@ -597,6 +609,7 @@ fun RemoteScreen(
                                         agents, focus, notifications,
                                         onBack = close,
                                         onAgent = { focus = it; showAgents() },
+                                        onRefresh = { store.pullScreen() },
                                     )
                                     // The last view, if one is held, is not shown: it is not what the computer shows now.
                                     // Pulling down looks at the computer now, ahead of the usual wait.
@@ -604,7 +617,7 @@ fun RemoteScreen(
                                         WindowClosedPage(agents.board, showAgents, showGroups)
                                     }
                                     else -> when (tab) {
-                                        Tab.Chat -> Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(Space.medium)) {
+                                        Tab.Chat -> Row(Modifier.fillMaxSize()) {
                                             if (showProjectPane && snapshot.chatProject != null) {
                                                 val projectId = checkNotNull(snapshot.chatProject)
                                                 val projectName = snapshot.chatProjectName ?: "Project"
@@ -630,7 +643,9 @@ fun RemoteScreen(
                                                     onStageProjectDraft = stageProjectDraft,
                                                     modifier = Modifier.width(historyWidth).fillMaxHeight(),
                                                 )
-                                                Box(Modifier.width(1.dp).fillMaxHeight().background(p.border))
+                                                Box(Modifier.width(splitGutter).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                                                    Box(Modifier.width(0.5.dp).fillMaxHeight().background(p.hairline))
+                                                }
                                             } else if (showHistory) {
                                                 Column(Modifier.width(historyWidth).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
                                                     if (isProjectChat && studioState.chatSidebarShowingAllChats) {
@@ -648,6 +663,9 @@ fun RemoteScreen(
                                                         onRefresh = store::pullChats, records = state.chats, loading = !state.hasReadChats, problem = state.chatsError,
                                                         onReload = { store.launch { store.fetchChats() } })
                                                 }
+                                                Box(Modifier.width(splitGutter).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                                                    Box(Modifier.width(0.5.dp).fillMaxHeight().background(p.hairline))
+                                                }
                                             }
                                             // The composer remains at the same call site as the history pane yields.
                                             Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
@@ -659,8 +677,8 @@ fun RemoteScreen(
                                                         Modifier
                                                             .fillMaxWidth()
                                                             .clip(barShape)
-                                                            .background(p.surface)
-                                                            .border(1.dp, p.border, barShape)
+                                                            .background(p.surfaceContainerLow)
+                                                            .border(0.5.dp, p.hairline, barShape)
                                                             .padding(start = Space.small, end = Space.compact, top = Space.compact, bottom = Space.compact),
                                                         verticalAlignment = Alignment.CenterVertically,
                                                         horizontalArrangement = Arrangement.spacedBy(Space.compact),
@@ -824,6 +842,22 @@ fun RemoteScreen(
     }
 }
 
+/** Compact icon + badge shortcut to sessions on narrow top bars (< 380 dp). */
+@Composable
+private fun CompactAgentsButton(needsYou: Long, onClick: () -> Unit) {
+    val p = LocalPalette.current
+    val spoken = if (needsYou > 0) "Sessions, $needsYou need you" else "Sessions"
+    Box {
+        IconAction(
+            icon = SovraIcons.Sessions,
+            label = spoken,
+            onClick = onClick,
+            tint = p.link,
+        )
+        if (needsYou > 0) Box(Modifier.align(Alignment.TopEnd)) { CountBadge(needsYou) }
+    }
+}
+
 /** The computer's name and how it is connected, with New chat and Settings. */
 @Composable
 private fun TopBar(
@@ -835,46 +869,65 @@ private fun TopBar(
     onBell: (() -> Unit)?, compact: Boolean = false,
 ) {
     val p = LocalPalette.current
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.compact)) {
-        var choosing by remember { mutableStateOf(false) }
-        val computers = remember(store) { store.computers }
-        Box(Modifier.weight(1f)) {
-            if (compact) {
-                SText("$name ▾ · ${current.label}", Modifier.fillMaxWidth().heightIn(min = Layout.control).clickable(onClickLabel = "Switch computers") { choosing = true }, maxLines = 1)
-            } else Column(
-                Modifier.fillMaxWidth().heightIn(min = Layout.control)
-                    .clickable(role = Role.Button, onClickLabel = "Switch computers") { choosing = true }
-                    .semantics(mergeDescendants = true) { contentDescription = "$name. Status: ${current.label}" },
+    Column(Modifier.fillMaxWidth()) {
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val narrow = maxWidth < 380.dp
+            Row(
+                Modifier.fillMaxWidth().padding(bottom = if (compact) 0.dp else Space.compact),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(if (narrow) 0.dp else Space.hair),
             ) {
-                SText("$name ▾", style = Type.sectionTitle, maxLines = 1)
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.snug)) {
-                    StatusDot(current.color())
-                    SText(current.label, style = Type.caption, tone = TextTone.Secondary, maxLines = 1)
-                    if (working) CircularProgressIndicator(Modifier.padding(start = 2.dp).size(12.dp), color = p.ring, strokeWidth = 2.dp)
+                var choosing by remember { mutableStateOf(false) }
+                val computers = remember(store) { store.computers }
+                Box(Modifier.weight(1f)) {
+                    if (compact) {
+                        SText(
+                            "$name ▾ · ${current.label}",
+                            Modifier.fillMaxWidth().heightIn(min = Layout.control).clickable(onClickLabel = "Switch computers") { choosing = true },
+                            style = Type.label,
+                            maxLines = 1,
+                        )
+                    } else Column(
+                        Modifier.fillMaxWidth().heightIn(min = Layout.control)
+                            .clickable(role = Role.Button, onClickLabel = "Switch computers") { choosing = true }
+                            .semantics(mergeDescendants = true) { contentDescription = "$name. Status: ${current.label}" },
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        SText("$name ▾", style = Type.sectionTitle, maxLines = 1)
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.snug)) {
+                            StatusDot(current.color())
+                            SText(current.label, style = Type.caption, tone = TextTone.Secondary, maxLines = 1)
+                            if (working) CircularProgressIndicator(Modifier.padding(start = 2.dp).size(12.dp), color = p.ring, strokeWidth = 2.dp)
+                        }
+                    }
+                    androidx.compose.material3.DropdownMenu(expanded = choosing, onDismissRequest = { choosing = false }, containerColor = p.surfaceContainerHigh) {
+                        SText("Selected · $name", Modifier.padding(Space.medium), style = Type.sectionTitle)
+                        computers.filter { it.address.device != store.state.value.desktop?.address?.device }.forEach { other ->
+                            androidx.compose.material3.DropdownMenuItem(
+                                text = { SText("Switch to ${other.name}") },
+                                onClick = { choosing = false; store.selectComputer(other.address.device) },
+                            )
+                        }
+                        androidx.compose.material3.DropdownMenuItem(
+                            text = { SText("Add a computer") },
+                            onClick = { choosing = false; onAdd() },
+                        )
+                        androidx.compose.material3.DropdownMenuItem(
+                            text = { SText("Manage computers") },
+                            onClick = { choosing = false; onSettings() },
+                        )
+                    }
                 }
-            }
-            androidx.compose.material3.DropdownMenu(expanded = choosing, onDismissRequest = { choosing = false }, containerColor = p.surface) {
-                SText("Selected · $name", Modifier.padding(Space.medium), style = Type.sectionTitle)
-                computers.filter { it.address.device != store.state.value.desktop?.address?.device }.forEach { other ->
-                    androidx.compose.material3.DropdownMenuItem(
-                        text = { SText("Switch to ${other.name}") },
-                        onClick = { choosing = false; store.selectComputer(other.address.device) },
-                    )
+                if (onNewChat != null) IconAction(SovraIcons.Compose, "New chat", onNewChat, enabled = newChatEnabled)
+                if (agentsNeedYou != null) {
+                    if (narrow) CompactAgentsButton(agentsNeedYou, onAgents)
+                    else AgentsButton(agentsNeedYou, onAgents)
                 }
-                androidx.compose.material3.DropdownMenuItem(
-                    text = { SText("Add a computer") },
-                    onClick = { choosing = false; onAdd() },
-                )
-                androidx.compose.material3.DropdownMenuItem(
-                    text = { SText("Manage computers") },
-                    onClick = { choosing = false; onSettings() },
-                )
+                if (onBell != null) BellButton(unread, onBell)
+                IconAction(SovraIcons.Settings, "Settings", onSettings)
             }
         }
-        if (onNewChat != null) IconAction(SovraIcons.Compose, "New chat", onNewChat, enabled = newChatEnabled)
-        if (agentsNeedYou != null) AgentsButton(agentsNeedYou, onAgents)
-        if (onBell != null) BellButton(unread, onBell)
-        IconAction(SovraIcons.Settings, "Settings", onSettings)
+        HorizontalDivider(thickness = 0.5.dp, color = p.hairline)
     }
 }
 
@@ -934,10 +987,10 @@ private fun TabButton(tab: Tab, chosen: Boolean, onSelect: (Tab) -> Unit, modifi
 
 /** Phones: the tabs along the bottom, within thumb reach. */
 @Composable
-private fun BottomBar(tab: Tab, onSelect: (Tab) -> Unit) {
+private fun BottomBar(tab: Tab?, onSelect: (Tab) -> Unit) {
     val p = LocalPalette.current
-    Column(Modifier.fillMaxWidth().background(p.surface)) {
-        Box(Modifier.fillMaxWidth().height(1.dp).background(p.border))
+    Column(Modifier.fillMaxWidth().background(p.surfaceContainerLow)) {
+        HorizontalDivider(thickness = 0.5.dp, color = p.hairline)
         Row(
             Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars).padding(vertical = Space.compact),
         ) {
@@ -948,9 +1001,9 @@ private fun BottomBar(tab: Tab, onSelect: (Tab) -> Unit) {
 
 /** Tablets, foldables and landscape: the tabs down the side. */
 @Composable
-private fun NavRail(tab: Tab, onSelect: (Tab) -> Unit, modifier: Modifier = Modifier) {
+private fun NavRail(tab: Tab?, onSelect: (Tab) -> Unit, modifier: Modifier = Modifier) {
     val p = LocalPalette.current
-    BoxWithConstraints(modifier.fillMaxHeight().background(p.surface)) {
+    BoxWithConstraints(modifier.fillMaxHeight().background(p.surfaceContainerLow)) {
         val roomy = maxHeight >= 480.dp
         Row(Modifier.fillMaxHeight()) {
             // Five tabs do not fit a phone on its side: the logo steps aside there, and the
@@ -966,7 +1019,7 @@ private fun NavRail(tab: Tab, onSelect: (Tab) -> Unit, modifier: Modifier = Modi
                 }
                 Tab.entries.forEach { TabButton(it, it == tab, onSelect, Modifier.width(80.dp)) }
             }
-            Box(Modifier.fillMaxHeight().width(1.dp).background(p.border))
+            Box(Modifier.fillMaxHeight().width(0.5.dp).background(p.hairline))
         }
     }
 }

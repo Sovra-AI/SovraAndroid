@@ -17,22 +17,28 @@ import ai.sovra.remote.data.startMark
 import ai.sovra.remote.protocol.AgentAsk
 import ai.sovra.remote.protocol.AgentBoard
 import ai.sovra.remote.protocol.AgentCard
-import ai.sovra.remote.protocol.Blocked
+import ai.sovra.remote.protocol.AgentFilter
 import ai.sovra.remote.protocol.AgentReply
 import ai.sovra.remote.protocol.AgentRequest
 import ai.sovra.remote.protocol.AgentState
 import ai.sovra.remote.protocol.AskQuestion
+import ai.sovra.remote.protocol.Blocked
 import ai.sovra.remote.protocol.Outcome
 import ai.sovra.remote.protocol.agentSections
 import ai.sovra.remote.protocol.agentsIn
+import ai.sovra.remote.protocol.availableProviders
+import ai.sovra.remote.protocol.filterAgents
 import ai.sovra.remote.protocol.folderOf
 import ai.sovra.remote.protocol.projectLabel
+import ai.sovra.remote.protocol.providerLabel
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -52,11 +58,9 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
-import androidx.compose.runtime.saveable.listSaver
-import androidx.compose.runtime.snapshots.SnapshotStateList
-import androidx.compose.runtime.toMutableStateList
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -65,26 +69,30 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.SnapshotStateList
+import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.platform.LocalDensity
 
 /** "just now", "5 min", "2 h", "3 days": how long ago, in as few words as a card has room for. */
 fun ago(thenMs: Long, nowMs: Long): String {
@@ -109,6 +117,9 @@ fun agentsSummary(board: AgentBoard): String = when {
 
 private fun needing(count: Long) = if (count == 1L) "1 needs you" else "$count need you"
 
+/** Breakpoint where Sessions shifts from single column to a crease-safe 2-column grid. */
+private val TWO_COLUMN_WIDTH = 620.dp
+
 /**
  * @param focus the agent a tapped notification is about: brought into view and outlined.
  * @param onOpened the agent was opened on the computer; show Code.
@@ -132,6 +143,7 @@ fun AgentsScreen(
     var starting by rememberSaveable { mutableStateOf(false) }
     // Choosing a folder: for the agent being written, or to open as a project.
     var browsing by rememberSaveable { mutableStateOf(false) }
+    var refreshing by remember { mutableStateOf(false) }
     // The New session form, starts that did not finish, and what was written or sent to an
     // agent are kept with the computer's agents, not here: they outlive this page.
     val drafts by store.agents.drafts.collectAsState()
@@ -167,15 +179,80 @@ fun AgentsScreen(
         }
     }
     val visible = remember(board, opened) { board?.agentsIn(opened).orEmpty() }
+    val density = LocalDensity.current
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
-        if (!browsing) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.compact)) {
-            IconAction(SovraIcons.Back, if (starting) "Back to sessions" else "Back", { if (starting) starting = false else onBack() })
-            Column(Modifier.weight(1f)) {
-                SText(if (starting) "New session" else "Sessions", Modifier.semantics { heading() }, style = Type.sectionTitle, maxLines = 1)
-                // Said aloud when it changes, so a new "needs you" is heard while on this page.
-                if (!starting && board != null) SText(if (opened == null) agentsSummary(board) else sessionCount(visible.size), Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = Type.caption, tone = TextTone.Secondary, maxLines = 1)
+        if (!browsing) {
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val stackedHeader = maxWidth < 380.dp || density.fontScale >= 1.3f
+                Column(verticalArrangement = Arrangement.spacedBy(Space.compact)) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(Space.compact),
+                    ) {
+                        IconAction(
+                            SovraIcons.Back,
+                            if (starting) "Back to sessions" else "Back",
+                            { if (starting) starting = false else onBack() },
+                        )
+                        Column(Modifier.weight(1f)) {
+                            SText(
+                                if (starting) "New session" else "Sessions",
+                                Modifier.semantics { heading() },
+                                style = Type.sectionTitle,
+                                maxLines = 1,
+                            )
+                            // Said aloud when it changes, so a new "needs you" is heard while on this page.
+                            if (!starting && board != null) SText(
+                                if (opened == null) agentsSummary(board) else sessionCount(visible.size),
+                                Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                                style = Type.caption,
+                                tone = TextTone.Secondary,
+                                maxLines = 1,
+                            )
+                        }
+                        if (!starting && board != null) {
+                            IconAction(
+                                SovraIcons.Refresh,
+                                "Refresh sessions",
+                                {
+                                    if (!refreshing) {
+                                        refreshing = true
+                                        store.launch {
+                                            try {
+                                                store.pullScreen()
+                                            } finally {
+                                                refreshing = false
+                                            }
+                                        }
+                                    }
+                                },
+                                enabled = live && !refreshing,
+                            )
+                            if (!stackedHeader) {
+                                SButton(
+                                    "New session",
+                                    { starting = true },
+                                    variant = ButtonVariant.Primary,
+                                    compact = true,
+                                    enabled = live,
+                                    pill = true,
+                                )
+                            }
+                        }
+                    }
+                    if (!starting && board != null && stackedHeader) {
+                        SButton(
+                            "New session",
+                            { starting = true },
+                            Modifier.fillMaxWidth(),
+                            variant = ButtonVariant.Primary,
+                            enabled = live,
+                            pill = true,
+                        )
+                    }
+                }
             }
-            if (!starting && board != null) SButton("New session", { starting = true }, variant = ButtonVariant.Primary, enabled = live)
         }
         if (away != null && board != null && !browsing) NoticeBanner(Tone.Warning, away)
         when {
@@ -184,7 +261,21 @@ fun AgentsScreen(
                 store.agents.showProject(folder)
                 starting = false
             }
-            else -> AgentList(store, state, board, drafts, live, focus, windowClosed, onOpened, visible, opened, store.agents::showProject, { browsing = true }, { git = true }) {
+            else -> AgentList(
+                store = store,
+                state = state,
+                board = board,
+                drafts = drafts,
+                live = live,
+                focus = focus,
+                windowClosed = windowClosed,
+                onOpened = onOpened,
+                visible = visible,
+                opened = opened,
+                select = store.agents::showProject,
+                onOpenProject = { browsing = true },
+                openGit = { git = true },
+            ) {
                 alerts()
                 for (failed in drafts.failed) StartFailed(
                     failed,
@@ -234,16 +325,17 @@ private fun ProjectSwitcher(
     FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.small), verticalArrangement = Arrangement.spacedBy(Space.small)) {
         if (board.projects.isNotEmpty() || opened != null) {
             val p = LocalPalette.current
-            val shape = RoundedCornerShape(Radius.button)
+            val shape = RoundedCornerShape(Radius.control)
             Row(
-                Modifier.heightIn(min = Layout.control).clip(shape).background(p.surface).border(1.dp, p.border, shape)
+                Modifier.heightIn(min = Layout.control).clip(shape).background(p.surfaceContainerLow).border(0.5.dp, p.hairline, shape)
                     .clickable(role = Role.Button) { choosing = true }
                     .semantics { contentDescription = "Switch project, $label" }
-                    .padding(horizontal = Space.small, vertical = Space.compact),
+                    .padding(horizontal = 14.dp, vertical = Space.compact),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.snug),
             ) {
+                SIcon(SovraIcons.Folder, null, tint = p.link, size = 16.dp)
                 SText(shortened(label, 36), Modifier.weight(1f, fill = false), style = Type.label)
-                SIcon(SovraIcons.Chevron, null, Modifier.rotate(90f), tint = p.link, size = 16.dp)
+                SIcon(SovraIcons.Chevron, null, Modifier.rotate(90f), tint = p.mutedText, size = 16.dp)
             }
         }
         if (current != null && board.gitAvailable) {
@@ -281,10 +373,10 @@ private fun ProjectSwitcher(
 internal fun ProjectOption(label: String, detail: String, current: Boolean, choose: () -> Unit) {
     val p = LocalPalette.current
     Row(
-        Modifier.fillMaxWidth().heightIn(min = Layout.control).clip(RoundedCornerShape(Radius.button))
-            .background(if (current) p.selection else p.surface)
+        Modifier.fillMaxWidth().heightIn(min = Layout.control).clip(RoundedCornerShape(Radius.control))
+            .background(if (current) p.selection else p.surfaceContainerLow)
             .clickable(role = Role.RadioButton, onClick = choose).semantics { selected = current }
-            .padding(Space.small),
+            .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
@@ -296,55 +388,270 @@ internal fun ProjectOption(label: String, detail: String, current: Boolean, choo
 }
 
 @Composable
-private fun AgentList(store: RemoteStore, state: AgentsState, board: AgentBoard, drafts: AgentDrafts, live: Boolean, focus: String?, windowClosed: Boolean, onOpened: () -> Unit, visible: List<AgentCard>, opened: String?, select: (String?) -> Unit, onOpenProject: () -> Unit, openGit: () -> Unit, alerts: @Composable () -> Unit) {
-    val groups = remember(visible) { agentSections(visible) }
+private fun FilterPill(label: String, active: Boolean, onClick: () -> Unit) {
+    val p = LocalPalette.current
+    val shape = RoundedCornerShape(Radius.pill)
+    Box(
+        Modifier
+            .heightIn(min = Layout.control)
+            .clip(shape)
+            .background(if (active) p.selection else p.surfaceContainerLow)
+            .border(0.5.dp, if (active) p.ring.copy(alpha = 0.55f) else p.hairline, shape)
+            .clickable(role = Role.Tab, onClickLabel = label, onClick = onClick)
+            .semantics { selected = active; contentDescription = label }
+            .padding(horizontal = 14.dp, vertical = Space.small),
+        contentAlignment = Alignment.Center,
+    ) {
+        SText(
+            label,
+            style = Type.label,
+            tone = if (active) TextTone.Link else TextTone.Secondary,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun ProviderBadge(helper: String) {
+    val p = LocalPalette.current
+    val name = providerLabel(helper)
+    Box(
+        Modifier
+            .clip(RoundedCornerShape(Radius.pill))
+            .background(p.surfaceContainerHigh)
+            .padding(horizontal = Space.small, vertical = 3.dp),
+    ) {
+        SText(name, style = Type.caption.copy(fontWeight = FontWeight.SemiBold), tone = TextTone.Secondary, maxLines = 1)
+    }
+}
+
+@Composable
+private fun AgentList(
+    store: RemoteStore,
+    state: AgentsState,
+    board: AgentBoard,
+    drafts: AgentDrafts,
+    live: Boolean,
+    focus: String?,
+    windowClosed: Boolean,
+    onOpened: () -> Unit,
+    visible: List<AgentCard>,
+    opened: String?,
+    select: (String?) -> Unit,
+    onOpenProject: () -> Unit,
+    openGit: () -> Unit,
+    alerts: @Composable () -> Unit,
+) {
+    var query by rememberSaveable(opened) { mutableStateOf("") }
+    var statusFilterName by rememberSaveable { mutableStateOf(AgentFilter.ALL.name) }
+    var selectedProvider by rememberSaveable { mutableStateOf<String?>(null) }
+    val statusFilter = AgentFilter.entries.firstOrNull { it.name == statusFilterName } ?: AgentFilter.ALL
+    val providers = remember(visible) { availableProviders(visible) }
+    val activeProvider = selectedProvider?.takeIf { sel -> providers.any { it.equals(sel, ignoreCase = true) } }
+    val filtered = remember(visible, statusFilter, activeProvider, query) {
+        filterAgents(visible, statusFilter, activeProvider, query)
+    }
+    val groups = remember(filtered) { agentSections(filtered) }
     val list = rememberLazyListState()
     val now = rememberNow(everyMs = 30_000) // labels change once a minute
-    // Go to the agent a notification was about, once, when it is in the list.
-    var found by rememberSaveable(focus) { mutableStateOf(false) }
-    LaunchedEffect(focus, groups) {
-        if (focus == null || found) return@LaunchedEffect
-        var index = 1 // the alerts row
-        for (section in groups) {
-            val agents = section.agents
-            val at = agents.indexOfFirst { it.id == focus }
-            if (at >= 0) {
-                found = true
-                list.animateScrollToItem(index + 1 + at)
-                return@LaunchedEffect
-            }
-            index += agents.size + 1
+    val hasActiveFilter = statusFilter != AgentFilter.ALL || activeProvider != null || query.isNotBlank()
+
+    // Ensure a notification target is never hidden behind local filters.
+    LaunchedEffect(focus) {
+        if (focus != null) {
+            query = ""
+            statusFilterName = AgentFilter.ALL.name
+            selectedProvider = null
         }
     }
-    LazyColumn(state = list, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = Space.large), verticalArrangement = Arrangement.spacedBy(Space.small)) {
-        item("alerts") {
-            Column(verticalArrangement = Arrangement.spacedBy(Space.small)) {
-                alerts()
-                state.problem?.let { NoticeBanner(Tone.Warning, it) }
-                ProjectSwitcher(board, opened, visible, live, select, onOpenProject, openGit)
-            }
-        }
-        if (groups.isEmpty()) item("empty") {
-            Column(Modifier.fillMaxWidth().padding(vertical = Space.extra), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.small)) {
-                if (board.loading) {
-                    CircularProgressIndicator(color = LocalPalette.current.ring)
-                    SText("Your computer is reading its saved sessions…", tone = TextTone.Secondary)
-                } else {
-                    SIcon(SovraIcons.Sessions, null, tint = LocalPalette.current.link, size = 36.dp)
-                    SText(if (opened == null) "No sessions yet" else "No sessions here yet", style = Type.sectionTitle)
-                    SText("Tap New session and say what you want built. Each session will appear here.", style = Type.body.copy(textAlign = TextAlign.Center), tone = TextTone.Secondary)
+
+    PullToUpdate(onUpdate = { store.pullScreen() }, modifier = Modifier.fillMaxSize()) {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val columns = if (maxWidth >= TWO_COLUMN_WIDTH) 2 else 1
+            val gutter = if (maxWidth >= 840.dp) 20.dp else 16.dp
+
+            // Go to the agent a notification was about, once, when it is in the list.
+            var found by rememberSaveable(focus) { mutableStateOf(false) }
+            LaunchedEffect(focus, groups, columns) {
+                if (focus == null || found) return@LaunchedEffect
+                var index = 1 // the alerts & filters header item
+                for (section in groups) {
+                    val agents = section.agents
+                    val at = agents.indexOfFirst { it.id == focus }
+                    if (at >= 0) {
+                        found = true
+                        val rowOffset = if (columns == 2) at / 2 else at
+                        list.animateScrollToItem(index + 1 + rowOffset)
+                        return@LaunchedEffect
+                    }
+                    val rowCount = if (columns == 2) (agents.size + 1) / 2 else agents.size
+                    index += rowCount + 1
                 }
             }
-        }
-        for (section in groups) {
-            item(section.key) {
-                // A goal is the person's own words and may be long: it wraps, and is never cut.
-                SText(section.title, Modifier.padding(top = Space.small).semantics { heading() }, style = Type.label, tone = TextTone.Secondary)
+
+            LazyColumn(
+                state = list,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(bottom = Space.large),
+                verticalArrangement = Arrangement.spacedBy(Space.small),
+            ) {
+                item("alerts") {
+                    Column(verticalArrangement = Arrangement.spacedBy(Space.small)) {
+                        alerts()
+                        state.problem?.let { NoticeBanner(Tone.Warning, it) }
+                        ProjectSwitcher(board, opened, visible, live, select, onOpenProject, openGit)
+                        if (visible.isNotEmpty() || hasActiveFilter) {
+                            SearchBox(
+                                value = query,
+                                onChange = { query = it },
+                                placeholder = "Search sessions, projects, branches…",
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            Row(
+                                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(Space.small),
+                            ) {
+                                AgentFilter.entries.forEach { option ->
+                                    FilterPill(
+                                        label = filterCountLabel(option, visible),
+                                        active = statusFilter == option,
+                                        onClick = { statusFilterName = option.name },
+                                    )
+                                }
+                            }
+                            if (providers.size > 1) {
+                                Row(
+                                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(Space.small),
+                                ) {
+                                    FilterPill(
+                                        label = "All helpers",
+                                        active = activeProvider == null,
+                                        onClick = { selectedProvider = null },
+                                    )
+                                    providers.forEach { provider ->
+                                        FilterPill(
+                                            label = provider,
+                                            active = activeProvider.equals(provider, ignoreCase = true),
+                                            onClick = {
+                                                selectedProvider = if (activeProvider.equals(provider, ignoreCase = true)) null else provider
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                if (groups.isEmpty()) item("empty") {
+                    if (visible.isNotEmpty() && hasActiveFilter) {
+                        Card(Modifier.fillMaxWidth().padding(top = Space.small)) {
+                            Column(
+                                Modifier.fillMaxWidth().padding(vertical = Space.medium),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(Space.small),
+                            ) {
+                                SIcon(SovraIcons.Search, null, tint = LocalPalette.current.mutedText, size = 32.dp)
+                                SText(
+                                    emptyAgentsFilterNote(statusFilter, activeProvider, query),
+                                    style = Type.body.copy(textAlign = TextAlign.Center),
+                                    tone = TextTone.Secondary,
+                                )
+                                SButton(
+                                    "Clear filters",
+                                    {
+                                        statusFilterName = AgentFilter.ALL.name
+                                        selectedProvider = null
+                                        query = ""
+                                    },
+                                    variant = ButtonVariant.Secondary,
+                                    pill = true,
+                                )
+                            }
+                        }
+                    } else {
+                        Column(
+                            Modifier.fillMaxWidth().padding(vertical = Space.extra),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(Space.small),
+                        ) {
+                            if (board.loading) {
+                                CircularProgressIndicator(color = LocalPalette.current.ring)
+                                SText("Your computer is reading its saved sessions…", tone = TextTone.Secondary)
+                            } else {
+                                SIcon(SovraIcons.Sessions, null, tint = LocalPalette.current.link, size = 36.dp)
+                                SText(if (opened == null) "No sessions yet" else "No sessions here yet", style = Type.sectionTitle)
+                                SText(
+                                    "Tap New session and say what you want built. Each session will appear here.",
+                                    style = Type.body.copy(textAlign = TextAlign.Center),
+                                    tone = TextTone.Secondary,
+                                )
+                            }
+                        }
+                    }
+                }
+                for (section in groups) {
+                    item(section.key) {
+                        // A goal is the person's own words and may be long: it wraps, and is never cut.
+                        SText(
+                            section.title,
+                            Modifier.padding(top = Space.small, start = Space.compact).semantics { heading() },
+                            style = Type.label,
+                            tone = TextTone.Secondary,
+                        )
+                    }
+                    if (columns == 2) {
+                        val rows = section.agents.chunked(2)
+                        items(rows, key = { row -> "row:${section.key}:${row.joinToString(",") { it.id }}" }) { pair ->
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(gutter),
+                                verticalAlignment = Alignment.Top,
+                            ) {
+                                pair.forEach { agent ->
+                                    Box(Modifier.weight(1f)) {
+                                        Agent(
+                                            store = store,
+                                            agent = agent,
+                                            kept = drafts.messages[agent.id],
+                                            sent = drafts.sent[agent.id]?.note,
+                                            live = live,
+                                            now = now,
+                                            focused = agent.id == focus,
+                                            windowClosed = windowClosed,
+                                            onOpened = onOpened,
+                                        )
+                                    }
+                                }
+                                if (pair.size == 1) {
+                                    Box(Modifier.weight(1f))
+                                }
+                            }
+                        }
+                    } else {
+                        items(section.agents, key = { "agent:${it.id}" }) { agent ->
+                            Agent(
+                                store = store,
+                                agent = agent,
+                                kept = drafts.messages[agent.id],
+                                sent = drafts.sent[agent.id]?.note,
+                                live = live,
+                                now = now,
+                                focused = agent.id == focus,
+                                windowClosed = windowClosed,
+                                onOpened = onOpened,
+                            )
+                        }
+                    }
+                }
+                if (board.total > board.agents.size) item("more") {
+                    SText(
+                        "This list covers ${board.agents.size} of ${board.total} sessions across all projects. The rest are on your computer.",
+                        style = Type.caption,
+                        tone = TextTone.Muted,
+                    )
+                }
             }
-            items(section.agents, key = { "agent:${it.id}" }) { agent -> Agent(store, agent, drafts.messages[agent.id], drafts.sent[agent.id]?.note, live, now, focused = agent.id == focus, windowClosed, onOpened) }
-        }
-        if (board.total > board.agents.size) item("more") {
-            SText("This list covers ${board.agents.size} of ${board.total} sessions across all projects. The rest are on your computer.", style = Type.caption, tone = TextTone.Muted)
         }
     }
 }
@@ -364,7 +671,7 @@ private fun stateColor(state: AgentState) = LocalPalette.current.let { p ->
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun StartFailed(failed: FailedStart, onAgain: () -> Unit, onDismiss: () -> Unit) {
-    Card(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
+    Card(Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }) {
         SText(failed.title, Modifier.semantics { heading() }, style = Type.label, tone = TextTone.Warning)
         if (failed.reason.isNotBlank()) SText(failed.reason)
         SText("What you wrote and chose is kept.", style = Type.caption, tone = TextTone.Secondary)
@@ -394,6 +701,7 @@ private fun AgentLocation(agent: AgentCard) {
     var expanded by rememberSaveable(agent.id) { mutableStateOf(false) }
     Row(
         Modifier.fillMaxWidth().heightIn(min = Layout.control)
+            .clip(RoundedCornerShape(Radius.button))
             .clickable(role = Role.Button, onClickLabel = if (expanded) "Hide folder details" else "Show folder details") { expanded = !expanded }
             .semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" },
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.snug),
@@ -403,8 +711,17 @@ private fun AgentLocation(agent: AgentCard) {
         SIcon(SovraIcons.Chevron, null, Modifier.rotate(if (expanded) 270f else 90f), tint = LocalPalette.current.link, size = 16.dp)
     }
     if (expanded) {
-        agent.projectFolder?.let { SText("Project folder · $it", style = Type.caption) }
-        agent.worktree?.let { SText("Worktree · $it", style = Type.caption) }
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(Radius.control))
+                .background(LocalPalette.current.surfaceContainerHigh)
+                .padding(horizontal = 12.dp, vertical = Space.small),
+            verticalArrangement = Arrangement.spacedBy(Space.compact),
+        ) {
+            agent.projectFolder?.let { SText("Project folder · $it", style = Type.caption.copy(fontFamily = FontFamily.Monospace)) }
+            agent.worktree?.let { SText("Worktree · $it", style = Type.caption.copy(fontFamily = FontFamily.Monospace)) }
+        }
     }
 }
 
@@ -472,13 +789,25 @@ private fun Agent(store: RemoteStore, agent: AgentCard, kept: String?, sent: Str
         },
         dismissButton = { SButton("Cancel", { saving = false }, variant = ButtonVariant.Ghost, hint = "Nothing is saved") },
     )
-    Card(if (focused) Modifier.border(2.dp, p.ring, shape) else Modifier) {
+    Card(Modifier.fillMaxWidth().then(if (focused) Modifier.border(2.dp, p.ring, shape) else Modifier)) {
         Column(verticalArrangement = Arrangement.spacedBy(Space.compact)) {
             // A heading, so a screen reader can jump from agent to agent.
-            SText(numbered(agent), Modifier.semantics { contentDescription = who; heading() }, style = Type.label, maxLines = 3)
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(Space.small),
+            ) {
+                SText(
+                    numbered(agent),
+                    Modifier.weight(1f).semantics { contentDescription = who; heading() },
+                    style = Type.label,
+                    maxLines = 3,
+                )
+                ProviderBadge(agent.helper)
+            }
+            val meta = listOfNotNull(agent.model, agent.thinking).joinToString(" · ")
+            if (meta.isNotEmpty()) SText(meta, style = Type.caption, tone = TextTone.Muted)
             AgentLocation(agent)
-            val helper = listOfNotNull(agent.helper.ifEmpty { null }, agent.model, agent.thinking).joinToString(" · ")
-            if (helper.isNotEmpty()) SText(helper, style = Type.caption, tone = TextTone.Secondary)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.snug)) {
                 StatusDot(stateColor(agent.state))
                 SText(stateLine(agent, now), Modifier.weight(1f), style = Type.caption, tone = TextTone.Secondary, maxLines = 1)
@@ -516,13 +845,19 @@ private fun Agent(store: RemoteStore, agent: AgentCard, kept: String?, sent: Str
             }
         }
         agent.next?.let { next ->
-            val box = RoundedCornerShape(Radius.button)
+            val box = RoundedCornerShape(Radius.control)
             val about = if (next.held) "$HELD_FOR_YOU to $who" else "$NEXT_MESSAGE to $who"
+            val bg = if (next.held) p.warning.copy(alpha = if (p.dark) 0.14f else 0.09f) else p.surfaceContainerHigh
             Column(
-                Modifier.fillMaxWidth().clip(box).background(p.canvas).border(1.dp, if (next.held) p.warning else p.border, box).padding(Space.small),
+                Modifier.fillMaxWidth().clip(box).background(bg).padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(Space.small),
             ) {
-                SText(if (next.held) HELD_FOR_YOU else NEXT_MESSAGE, Modifier.semantics { heading() }, style = Type.caption, tone = if (next.held) TextTone.Warning else TextTone.Secondary)
+                SText(
+                    if (next.held) HELD_FOR_YOU else NEXT_MESSAGE,
+                    Modifier.semantics { heading() },
+                    style = Type.caption.copy(fontWeight = FontWeight.SemiBold),
+                    tone = if (next.held) TextTone.Warning else TextTone.Secondary,
+                )
                 MarkdownBox(next.text, about)
                 SButton(
                     SEND_NOW,
@@ -534,19 +869,23 @@ private fun Agent(store: RemoteStore, agent: AgentCard, kept: String?, sent: Str
                 )
             }
         }
-        for (waiting in agent.asks) when (waiting) {
-            is AgentAsk.Step -> Column(verticalArrangement = Arrangement.spacedBy(Space.small)) {
-                SText(waiting.summary)
-                waiting.why?.let { SText(it, style = Type.caption, tone = TextTone.Secondary) }
-                if (waiting.shortened) SText(shortenedStepNote(canOpen = !windowClosed), style = Type.caption, tone = TextTone.Warning)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.small), verticalArrangement = Arrangement.spacedBy(Space.small)) {
-                    SButton("Allow", { ask(AgentRequest.Answer(agent.id, waiting.call, true)) {} }, variant = ButtonVariant.Primary, enabled = enabled, hint = "Allow this step once", says = "Allow, $who")
-                    SButton("Don’t allow", { ask(AgentRequest.Answer(agent.id, waiting.call, false)) {} }, enabled = enabled, hint = "Refuse this step", says = "Don’t allow, $who")
+        for (waiting in agent.asks) {
+            HorizontalDivider(thickness = 0.5.dp, color = p.hairline)
+            when (waiting) {
+                is AgentAsk.Step -> Column(verticalArrangement = Arrangement.spacedBy(Space.small)) {
+                    SText(waiting.summary)
+                    waiting.why?.let { SText(it, style = Type.caption, tone = TextTone.Secondary) }
+                    if (waiting.shortened) SText(shortenedStepNote(canOpen = !windowClosed), style = Type.caption, tone = TextTone.Warning)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.small), verticalArrangement = Arrangement.spacedBy(Space.small)) {
+                        SButton("Allow", { ask(AgentRequest.Answer(agent.id, waiting.call, true)) {} }, variant = ButtonVariant.Primary, enabled = enabled, hint = "Allow this step once", says = "Allow, $who")
+                        SButton("Don’t allow", { ask(AgentRequest.Answer(agent.id, waiting.call, false)) {} }, enabled = enabled, hint = "Refuse this step", says = "Don’t allow, $who")
+                    }
                 }
+                is AgentAsk.Question -> Questions(waiting, enabled, who) { answers -> ask(AgentRequest.Reply(agent.id, waiting.call, answers)) {} }
             }
-            is AgentAsk.Question -> Questions(waiting, enabled, who) { answers -> ask(AgentRequest.Reply(agent.id, waiting.call, answers)) {} }
         }
         if (writing) {
+            HorizontalDivider(thickness = 0.5.dp, color = p.hairline)
             WordsBox(draft, { draft = it; store.agents.message(agent.id, it) }, "Message to ${agent.title}")
             Row(horizontalArrangement = Arrangement.spacedBy(Space.small)) {
                 SButton(
@@ -586,6 +925,7 @@ private fun Agent(store: RemoteStore, agent: AgentCard, kept: String?, sent: Str
                 SText(note, Modifier.weight(1f), style = Type.caption, tone = TextTone.Secondary)
             }
         }
+        HorizontalDivider(thickness = 0.5.dp, color = p.hairline)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.small), verticalArrangement = Arrangement.spacedBy(Space.small)) {
             // Open shows the agent in Sovra's window. While that is closed the button stays in its
             // place and says why it waits; everything else here does not need the window.
@@ -607,6 +947,7 @@ private fun Agent(store: RemoteStore, agent: AgentCard, kept: String?, sent: Str
 /** Why an agent's work was not brought in, and the files in the way, which open on a tap. */
 @Composable
 private fun BlockedWork(blocked: Blocked) {
+    val p = LocalPalette.current
     var open by rememberSaveable(blocked.words) { mutableStateOf(false) }
     val said = remember(blocked) { blockedSpoken(blocked) }
     Column(verticalArrangement = Arrangement.spacedBy(Space.compact)) {
@@ -618,7 +959,14 @@ private fun BlockedWork(blocked: Blocked) {
                 variant = ButtonVariant.Ghost, compact = true, hint = if (open) "Hides the files" else "Shows every file",
             )
             // Full paths, wrapped, never cut.
-            if (open) Column(verticalArrangement = Arrangement.spacedBy(Space.compact)) {
+            if (open) Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(Radius.control))
+                    .background(p.surfaceContainerHigh)
+                    .padding(horizontal = 12.dp, vertical = Space.small),
+                verticalArrangement = Arrangement.spacedBy(Space.compact),
+            ) {
                 blocked.files.forEach { SText(it, style = Type.caption.copy(fontFamily = FontFamily.Monospace)) }
             }
         }
@@ -688,31 +1036,53 @@ private fun Questions(ask: AgentAsk.Question, enabled: Boolean, who: String, onA
     val oneTap = ask.questions.size == 1 && !ask.questions[0].multiple
     Column(verticalArrangement = Arrangement.spacedBy(Space.small)) {
         ask.questions.forEachIndexed { index, question ->
-            SText(question.question)
+            SText(question.question, style = Type.label)
             if (question.multiple) SText("Choose as many as you like.", style = Type.caption, tone = TextTone.Secondary)
-            question.options.forEach { option ->
-                val on = option.label in chosen[index]
-                val shape = RoundedCornerShape(Radius.button)
+            if (question.options.isNotEmpty()) {
+                val groupShape = RoundedCornerShape(Radius.control)
                 Column(
                     Modifier
                         .fillMaxWidth()
-                        .heightIn(min = Layout.control)
-                        .clip(shape)
-                        .background(if (on) p.selection else p.surface)
-                        .border(1.dp, if (on) p.ring else p.controlBorder, shape)
-                        .clickable(enabled = enabled, role = if (question.multiple) Role.Checkbox else Role.Button, onClickLabel = "Answer ${option.label}") {
-                            if (oneTap) onAnswer(listOf(listOf(option.label)))
-                            else chosen[index] = when {
-                                on -> chosen[index] - option.label
-                                question.multiple -> chosen[index] + option.label
-                                else -> setOf(option.label)
+                        .clip(groupShape)
+                        .background(p.surfaceContainerHigh),
+                ) {
+                    question.options.forEachIndexed { optionIndex, option ->
+                        val on = option.label in chosen[index]
+                        Column(
+                            Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = Layout.control)
+                                .background(if (on) p.selection else p.surfaceContainerHigh)
+                                .clickable(enabled = enabled, role = if (question.multiple) Role.Checkbox else Role.Button, onClickLabel = "Answer ${option.label}") {
+                                    if (oneTap) onAnswer(listOf(listOf(option.label)))
+                                    else chosen[index] = when {
+                                        on -> chosen[index] - option.label
+                                        question.multiple -> chosen[index] + option.label
+                                        else -> setOf(option.label)
+                                    }
+                                }
+                                .semantics { if (!oneTap) selected = on }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(Space.small),
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    SText(option.label, style = Type.label, tone = if (on) TextTone.Link else TextTone.Primary)
+                                    if (option.description.isNotBlank()) SText(option.description, style = Type.caption, tone = TextTone.Secondary)
+                                }
+                                if (on) SIcon(SovraIcons.Check, null, tint = p.link, size = 16.dp)
                             }
                         }
-                        .semantics { if (!oneTap) selected = on }
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                ) {
-                    SText(option.label, style = Type.label)
-                    if (option.description.isNotBlank()) SText(option.description, style = Type.caption, tone = TextTone.Secondary)
+                        if (optionIndex < question.options.lastIndex) {
+                            HorizontalDivider(
+                                Modifier.padding(start = 12.dp),
+                                thickness = 0.5.dp,
+                                color = p.hairline,
+                            )
+                        }
+                    }
                 }
             }
             WordsBox(typed[index], { typed[index] = it }, if (question.options.isEmpty()) "Your answer" else "Or write your own answer", question.question)
@@ -729,8 +1099,16 @@ private fun Questions(ask: AgentAsk.Question, enabled: Boolean, who: String, onA
 @Composable
 internal fun WordsBox(value: String, onChange: (String) -> Unit, placeholder: String, label: String = placeholder, minHeight: androidx.compose.ui.unit.Dp = Layout.control) {
     val p = LocalPalette.current
-    val shape = RoundedCornerShape(Radius.button)
-    Box(Modifier.fillMaxWidth().heightIn(min = minHeight).clip(shape).background(p.surface).border(1.dp, p.controlBorder, shape).padding(horizontal = 12.dp, vertical = 10.dp)) {
+    val shape = RoundedCornerShape(Radius.control)
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = minHeight)
+            .clip(shape)
+            .background(p.surfaceContainerHigh)
+            .border(0.5.dp, p.hairline, shape)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+    ) {
         if (value.isEmpty()) SText(placeholder, tone = TextTone.Muted, maxLines = 2)
         BasicTextField(
             value, onChange,
@@ -821,7 +1199,7 @@ private fun NewAgent(
                 SText(OWN_COPY, style = Type.label)
                 SText("Its changes stay apart from your project and from other sessions until you bring them in.", style = Type.caption, tone = TextTone.Secondary)
             }
-            Switch(copy, { on -> edit { it.copy(ownCopy = on) } }, Modifier.semantics { contentDescription = OWN_COPY }, colors = SwitchDefaults.colors(checkedTrackColor = p.primary, uncheckedTrackColor = p.hover))
+            Switch(copy, { on -> edit { it.copy(ownCopy = on) } }, Modifier.semantics { contentDescription = OWN_COPY }, colors = SwitchDefaults.colors(checkedTrackColor = p.primary, uncheckedTrackColor = p.surfaceContainerHighest))
         }
         SText("It asks you before it changes anything.", style = Type.caption, tone = TextTone.Secondary)
         form.refused?.let { why ->
@@ -874,20 +1252,20 @@ private fun Choice(title: String, options: List<Pair<String, String>>, chosen: S
         FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.small), verticalArrangement = Arrangement.spacedBy(Space.small)) {
             options.forEach { (id, label) ->
                 val on = id == chosen
-                val shape = RoundedCornerShape(Radius.button)
+                val shape = RoundedCornerShape(Radius.control)
                 Row(
                     Modifier
                         .heightIn(min = Layout.control)
                         .clip(shape)
-                        .background(if (on) p.selection else p.surface)
-                        .border(1.dp, if (on) p.ring else p.controlBorder, shape)
+                        .background(if (on) p.selection else p.surfaceContainerLow)
+                        .border(0.5.dp, if (on) p.ring.copy(alpha = 0.55f) else p.hairline, shape)
                         .clickable(role = Role.RadioButton, onClickLabel = "Choose $label") { onChoose(id) }
                         .semantics { selected = on }
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.snug),
                 ) {
                     if (on) SIcon(SovraIcons.Check, null, tint = p.link, size = 16.dp)
-                    SText(label, style = Type.label)
+                    SText(label, style = Type.label, tone = if (on) TextTone.Link else TextTone.Primary)
                 }
             }
             last()
@@ -901,13 +1279,13 @@ private const val PICKED = NewAgentForm.PICKED
 @Composable
 fun AgentsButton(needsYou: Long, onClick: () -> Unit) {
     val p = LocalPalette.current
-    val shape = RoundedCornerShape(Radius.button)
+    val shape = RoundedCornerShape(Radius.control)
     Row(
         Modifier
             .heightIn(min = Layout.control)
             .clip(shape)
-            .background(p.surface)
-            .border(1.dp, p.border, shape)
+            .background(p.surfaceContainerLow)
+            .border(0.5.dp, p.hairline, shape)
             .clickable(role = Role.Button, onClickLabel = "See every session", onClick = onClick)
             .semantics(mergeDescendants = true) { contentDescription = if (needsYou > 0) "Sessions, ${needing(needsYou)}" else "Sessions" }
             .padding(horizontal = 12.dp),

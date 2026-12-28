@@ -10,6 +10,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -95,7 +96,7 @@ internal fun ProjectToolBar(
     modifier: Modifier = Modifier,
 ) {
     val p = LocalPalette.current
-    val shape = RoundedCornerShape(Radius.button)
+    val shape = RoundedCornerShape(Radius.pill)
     FlowRow(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(Space.small),
@@ -107,11 +108,11 @@ internal fun ProjectToolBar(
                 Modifier
                     .heightIn(min = Layout.control)
                     .clip(shape)
-                    .background(if (chosen) p.selection else p.surface)
-                    .border(1.dp, if (chosen) p.ring else p.border, shape)
+                    .background(if (chosen) p.selection else p.surfaceContainerHigh)
+                    .border(0.5.dp, if (chosen) p.ring.copy(alpha = 0.45f) else p.hairline, shape)
                     .clickable(role = Role.Tab, onClickLabel = tab.label) { onSelect(tab) }
                     .semantics { semanticsSelected = chosen }
-                    .padding(horizontal = 12.dp, vertical = Space.small),
+                    .padding(horizontal = 16.dp, vertical = Space.small),
                 contentAlignment = Alignment.Center,
             ) {
                 SText(
@@ -165,7 +166,10 @@ internal fun ProjectStudio(
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val split = maxWidth >= 560.dp
-        val leftWidth = (maxWidth * 0.44f).coerceIn(240.dp, 360.dp)
+        val expanded = maxWidth >= 840.dp
+        val gutterHalf = if (expanded) 10.dp else 8.dp
+        val leftFraction = if (expanded) 0.42f else 0.40f
+        val leftWidth = (maxWidth * leftFraction).coerceIn(220.dp, 360.dp)
         val viewingProject = mode == StudioMode.Projects && selectedProject != null
         val viewingWork = selectedWork != null && (mode == StudioMode.Artifacts || state.projectTab == ProjectTab.Artifacts)
 
@@ -210,7 +214,7 @@ internal fun ProjectStudio(
             }
 
             if (split) {
-                Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(Space.medium)) {
+                Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(gutterHalf)) {
                     Column(Modifier.width(leftWidth).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
                         if (mode == StudioMode.Projects) {
                             ProjectListPane(
@@ -252,7 +256,7 @@ internal fun ProjectStudio(
                         }
                     }
 
-                    Box(Modifier.width(1.dp).fillMaxHeight().background(p.border))
+                    Box(Modifier.width(0.5.dp).fillMaxHeight().background(p.hairline))
 
                     Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
                         if (mode == StudioMode.Projects) {
@@ -670,27 +674,33 @@ private fun ProjectListPane(
             )
             IconAction(SovraIcons.Refresh, "Refresh projects", { refresh++ }, enabled = !disabled)
         }
-        LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
+        LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(0.dp)) {
             val choices = projects.filter { it.name.contains(search.trim(), true) }
-            items(choices, key = { it.id }) { row ->
-                ListRow(
-                    row.name,
-                    "Chats and artifacts",
+            itemsIndexed(choices, key = { _, row -> row.id }) { index, row ->
+                GroupedRow(
+                    title = row.name,
+                    subtitle = "Chats and artifacts",
                     icon = SovraIcons.Folder,
                     selected = row.id == selectedId,
+                    chevron = true,
+                    position = groupPosition(index, choices.size),
+                    showDivider = index < choices.lastIndex,
                 ) { onSelect(row) }
             }
             if (loaded && choices.isEmpty()) item {
                 SText(
                     if (projects.isEmpty()) "Create a project on your computer, then refresh here." else "No matching projects.",
+                    Modifier.padding(vertical = Space.small),
                     tone = TextTone.Secondary,
                 )
             }
-            if (loading) item { SText("Loading…", tone = TextTone.Secondary) }
+            if (loading) item { SText("Loading…", Modifier.padding(vertical = Space.small), tone = TextTone.Secondary) }
             problem?.let { message ->
                 item {
-                    Retry(message, disabled) { refresh++ }
-                    SButton("Use computer controls", computer, enabled = !disabled)
+                    Column(Modifier.padding(top = Space.small), verticalArrangement = Arrangement.spacedBy(Space.small)) {
+                        Retry(message, disabled) { refresh++ }
+                        SButton("Use computer controls", computer, enabled = !disabled)
+                    }
                 }
             }
         }
@@ -713,47 +723,45 @@ private fun ProjectToolsPane(
 ) {
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(Space.small),
+        verticalArrangement = Arrangement.spacedBy(Space.medium),
     ) {
-        SText("Quick lookups", Modifier.semantics { heading() }, style = Type.sectionTitle)
-        SText(
-            "Opens your project chat and runs a built-in lookup — works even without an AI model.",
-            style = Type.caption,
-            tone = TextTone.Secondary,
-        )
-        ListRow("Project board", "View tasks and reminders", enabled = !disabled, icon = SovraIcons.Stack, hint = "Run Show board") {
-            onRunCommand("Show board")
-        }
-        ListRow("Project status", "Overview of files, notes and tasks", enabled = !disabled, icon = SovraIcons.Check, hint = "Run Show project status") {
-            onRunCommand("Show project status")
-        }
-        ListRow("Files & sources", "See what Sovra can use in chats", enabled = !disabled, icon = SovraIcons.Document, hint = "Run Show sources") {
-            onRunCommand("Show sources")
-        }
-        ListRow("Project notes", "List notes saved in this project", enabled = !disabled, icon = SovraIcons.Book, hint = "Run Show notes") {
-            onRunCommand("Show notes")
-        }
-        ListRow("Reminders", "Check upcoming task reminders", enabled = !disabled, icon = SovraIcons.Bell, hint = "Run List reminders") {
-            onRunCommand("List reminders")
-        }
-        ListRow("Recordings", "See saved meeting recordings", enabled = !disabled, icon = SovraIcons.Lock, hint = "Run Show recordings") {
-            onRunCommand("Show recordings")
-        }
-
-        SText("Quick drafts", Modifier.padding(top = Space.small).semantics { heading() }, style = Type.sectionTitle)
-        SText(
-            "Prepares a message for you to review — never sends automatically.",
-            style = Type.caption,
-            tone = TextTone.Secondary,
-        )
-        ListRow("Add a to-do", "Draft a task with an optional reminder", enabled = !disabled, icon = SovraIcons.Add, hint = "Stage Add todo draft") {
-            onStageDraft("Add todo to ")
-        }
-        ListRow("Write a quick note", "Draft a note to save in this project", enabled = !disabled, icon = SovraIcons.Compose, hint = "Stage Add note draft") {
-            onStageDraft("Add note ")
+        GroupedSection(
+            header = "Quick lookups",
+            footer = "Opens your project chat and runs a built-in lookup — works even without an AI model.",
+        ) {
+            GroupedRow("Project board", subtitle = "View tasks and reminders", enabled = !disabled, icon = SovraIcons.Stack, chevron = true, hint = "Run Show board") {
+                onRunCommand("Show board")
+            }
+            GroupedRow("Project status", subtitle = "Overview of files, notes and tasks", enabled = !disabled, icon = SovraIcons.Check, chevron = true, hint = "Run Show project status") {
+                onRunCommand("Show project status")
+            }
+            GroupedRow("Files & sources", subtitle = "See what Sovra can use in chats", enabled = !disabled, icon = SovraIcons.Document, chevron = true, hint = "Run Show sources") {
+                onRunCommand("Show sources")
+            }
+            GroupedRow("Project notes", subtitle = "List notes saved in this project", enabled = !disabled, icon = SovraIcons.Book, chevron = true, hint = "Run Show notes") {
+                onRunCommand("Show notes")
+            }
+            GroupedRow("Reminders", subtitle = "Check upcoming task reminders", enabled = !disabled, icon = SovraIcons.Bell, chevron = true, hint = "Run List reminders") {
+                onRunCommand("List reminders")
+            }
+            GroupedRow("Recordings", subtitle = "See saved meeting recordings", enabled = !disabled, icon = SovraIcons.Lock, chevron = true, showDivider = false, hint = "Run Show recordings") {
+                onRunCommand("Show recordings")
+            }
         }
 
-        Card(Modifier.fillMaxWidth().padding(top = Space.small), subtle = true) {
+        GroupedSection(
+            header = "Quick drafts",
+            footer = "Prepares a message for you to review — never sends automatically.",
+        ) {
+            GroupedRow("Add a to-do", subtitle = "Draft a task with an optional reminder", enabled = !disabled, icon = SovraIcons.Add, chevron = true, hint = "Stage Add todo draft") {
+                onStageDraft("Add todo to ")
+            }
+            GroupedRow("Write a quick note", subtitle = "Draft a note to save in this project", enabled = !disabled, icon = SovraIcons.Compose, chevron = true, showDivider = false, hint = "Stage Add note draft") {
+                onStageDraft("Add note ")
+            }
+        }
+
+        Card(Modifier.fillMaxWidth(), subtle = true) {
             SText("On your computer", Modifier.semantics { heading() }, style = Type.label)
             SText(
                 "Create projects, add files or folders, edit instructions, share with a group, record meetings, or restore deleted projects on your computer.",
@@ -790,27 +798,38 @@ private fun ProjectHistory(
         SearchBox(query, onQueryChange, "Search project chats", Modifier.weight(1f))
         IconAction(SovraIcons.Refresh, "Refresh project chats", { refresh++ }, enabled = !disabled)
     }
-    LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
+    LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(0.dp)) {
         when (val result = records) {
-            null -> item { SText("Loading chats…", tone = TextTone.Secondary) }
+            null -> item { SText("Loading chats…", Modifier.padding(vertical = Space.small), tone = TextTone.Secondary) }
             is Outcome.Failed -> item { Retry(result.message, disabled) { refresh++ } }
             is Outcome.Ok -> {
-                item { SButton("New project chat", { open(null) }, Modifier.fillMaxWidth(), ButtonVariant.Primary, enabled = !disabled) }
+                item {
+                    SButton(
+                        "New project chat",
+                        { open(null) },
+                        Modifier.fillMaxWidth().padding(bottom = Space.small),
+                        ButtonVariant.Primary,
+                        enabled = !disabled,
+                    )
+                }
                 val chats = matchChats(result.value.chats, query)
                 if (chats.isEmpty()) item {
-                    SText(if (query.isBlank()) "Start a conversation about this project." else "No matching chats.", tone = TextTone.Secondary)
+                    SText(if (query.isBlank()) "Start a conversation about this project." else "No matching chats.", Modifier.padding(vertical = Space.small), tone = TextTone.Secondary)
                 }
-                items(chats, key = { it.id }) { row ->
-                    ListRow(
-                        row.title.ifBlank { "New chat" },
-                        row.preview,
+                itemsIndexed(chats, key = { _, row -> row.id }) { index, row ->
+                    GroupedRow(
+                        title = row.title.ifBlank { "New chat" },
+                        subtitle = row.preview,
                         enabled = !disabled,
                         selected = row.id == currentOpen || row.id == result.value.open,
                         badge = if (row.pinned) "Pinned" else null,
+                        chevron = true,
+                        position = groupPosition(index, chats.size),
+                        showDivider = index < chats.lastIndex,
                     ) { open(row.id) }
                 }
                 if (result.value.total > result.value.chats.size) item {
-                    SText("Search covers the latest ${result.value.chats.size} project chats. Older chats are on your computer.", tone = TextTone.Secondary)
+                    SText("Search covers the latest ${result.value.chats.size} project chats. Older chats are on your computer.", Modifier.padding(top = Space.small), tone = TextTone.Secondary)
                 }
             }
         }
@@ -899,22 +918,22 @@ private fun LibraryBrowser(
             }
         }
     }
-    LazyColumn(Modifier.fillMaxSize(), state = list, verticalArrangement = Arrangement.spacedBy(Space.small)) {
+    LazyColumn(Modifier.fillMaxSize(), state = list, verticalArrangement = Arrangement.spacedBy(0.dp)) {
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(Space.small)) {
-                if (project == null) SButton(scope?.name ?: "All projects", { picker = Picker.Project }, Modifier.weight(1f), compact = true)
-                SButton(filter?.label ?: "All types", { picker = Picker.Kind }, Modifier.weight(1f), compact = true)
+            Row(Modifier.padding(bottom = Space.small), horizontalArrangement = Arrangement.spacedBy(Space.small)) {
+                if (project == null) SButton(scope?.name ?: "All projects", { picker = Picker.Project }, Modifier.weight(1f), compact = true, pill = true)
+                SButton(filter?.label ?: "All types", { picker = Picker.Kind }, Modifier.weight(1f), compact = true, pill = true)
             }
         }
-        confirmation?.let { item { NoticeBanner(Tone.Info, it, onDismissConfirmation) } }
-        page?.notice?.let { item { NoticeBanner(Tone.Warning, it) } }
-        items(locations, key = { it.item.key }) { work ->
+        confirmation?.let { item { Box(Modifier.padding(bottom = Space.small)) { NoticeBanner(Tone.Info, it, onDismissConfirmation) } } }
+        page?.notice?.let { item { Box(Modifier.padding(bottom = Space.small)) { NoticeBanner(Tone.Warning, it) } } }
+        itemsIndexed(locations, key = { _, work -> work.item.key }) { index, work ->
             val row = work.item
             val hint = if (row.kind == LibraryKind.Recording) "Recording · Play on computer" else row.detail
             val subtitle = (listOf(hint) + row.projects.mapNotNull { names[it] }).joinToString(" · ")
-            ListRow(
-                row.title.ifBlank { row.kind.label },
-                subtitle,
+            GroupedRow(
+                title = row.title.ifBlank { row.kind.label },
+                subtitle = subtitle,
                 selected = selectedKey == row.key,
                 icon = when (row.kind) {
                     LibraryKind.Recording -> SovraIcons.Lock
@@ -922,22 +941,28 @@ private fun LibraryBrowser(
                     LibraryKind.Folder -> SovraIcons.Folder
                     else -> SovraIcons.Document
                 },
+                chevron = true,
+                position = groupPosition(index, locations.size),
+                showDivider = index < locations.lastIndex,
             ) { onSelect(work) }
         }
         if (locations.isEmpty() && !loading && problem == null) item {
             SText(
                 if (filter != null || search.isNotBlank()) "Nothing matches these filters." else "No artifacts yet. Save a reply or add files on your computer.",
+                Modifier.padding(vertical = Space.small),
                 tone = TextTone.Secondary,
             )
         }
         if (!loading && problem == null) page?.next?.let { next ->
-            item { SButton("Show more", { offset = next }, Modifier.fillMaxWidth(), enabled = !disabled) }
+            item { SButton("Show more", { offset = next }, Modifier.fillMaxWidth().padding(top = Space.small), enabled = !disabled) }
         }
-        if (loading) item { SText("Loading…", tone = TextTone.Secondary) }
+        if (loading) item { SText("Loading…", Modifier.padding(vertical = Space.small), tone = TextTone.Secondary) }
         problem?.let { message ->
             item {
-                Retry(message, disabled, onRefresh)
-                SButton("Use computer controls", computer, enabled = !disabled)
+                Column(Modifier.padding(top = Space.small), verticalArrangement = Arrangement.spacedBy(Space.small)) {
+                    Retry(message, disabled, onRefresh)
+                    SButton("Use computer controls", computer, enabled = !disabled)
+                }
             }
         }
     }
