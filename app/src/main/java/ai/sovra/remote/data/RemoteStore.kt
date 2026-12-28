@@ -139,6 +139,7 @@ class RemoteStore internal constructor(
     /** The computer's coding agents and its notifications. */
     val agents = AgentCenter()
     internal val meetings = MeetingNotebook(scope) { if (retired) null else client }
+    internal val groups = GroupBook(scope) { if (retired) null else client }
 
     /** The paired computer was forgotten or replaced: drop what was shown of it. */
     var onComputerGone: (() -> Unit)? = null
@@ -168,6 +169,7 @@ class RemoteStore internal constructor(
         _state.value.desktop?.let { storage.agentWriting[it.address.device] = agents.unsent() }
         agents.reset()
         meetings.reset()
+        groups.reset()
         onComputerGone?.invoke()
         onComputerGone = null
         val replace = replaceSession ?: return
@@ -952,6 +954,7 @@ class RemoteStore internal constructor(
         setPreferences(_state.value.preferences.copy(keepConnected = false))
         agents.reset()
         meetings.reset()
+        groups.reset()
         onComputerGone?.invoke()
         _state.update {
             RemoteState(

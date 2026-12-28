@@ -417,7 +417,82 @@ class RemoteClient(
         key: String? = null,
     ): Outcome<JsonElement> = withClientLock(priority, key) {
         val kind = query.textField("kind")
-        sendLocked(kind != "approval" && kind != "install_connector") { RemoteOperation.Data(it.generation, it.nonce, it.next, query) }
+        sendLocked(kind != "approval" && kind != "install_connector" && kind != "group_mutate") {
+            RemoteOperation.Data(it.generation, it.nonce, it.next, query)
+        }
+    }
+
+    internal suspend fun groupsOverview(): Outcome<GroupsOverview> =
+        when (val result = readRecord(groupsOverviewQuery())) {
+            is Outcome.Failed -> if (result.code == ErrorCode.InvalidRequest) {
+                fail(result.code, "Update Sovra on your computer to use Groups.")
+            } else result
+            is Outcome.Ok -> parseGroupsOverview(result.value)?.let(::ok)
+                ?: fail(ErrorCode.InvalidRequest, "Couldn’t read your groups. Update Sovra on both devices and try again.")
+        }
+
+    internal suspend fun groupDetail(
+        group: String,
+        filter: String = "all",
+        limit: Int = 20,
+        before: Int? = null,
+    ): Outcome<GroupDetail> {
+        if (!isHex32(group) || filter !in GROUP_FILTERS || limit !in 1..MAX_DATA_PAGE || (before != null && before < 0)) {
+            return fail(ErrorCode.InvalidRequest, "Open the group again and try once more.")
+        }
+        return when (val result = readRecord(groupDetailQuery(group, filter, limit, before))) {
+            is Outcome.Failed -> result
+            is Outcome.Ok -> parseGroupDetail(result.value, group)?.let(::ok)
+                ?: fail(ErrorCode.InvalidRequest, "Couldn’t read this group. Update Sovra on both devices and try again.")
+        }
+    }
+
+    /** Group mutations never auto-reconnect and are never replayed. */
+    internal suspend fun groupMutate(action: PhoneGroupAction): Outcome<GroupMutateResult> {
+        action.validate()?.let { return fail(ErrorCode.InvalidRequest, it) }
+        return when (val result = readRecord(groupMutateQuery(action))) {
+            is Outcome.Failed -> result
+            is Outcome.Ok -> parseGroupMutateResult(result.value)?.let(::ok)
+                ?: fail(ErrorCode.OutcomeUnknown, "Couldn’t confirm this group update. Refresh to check before trying again.")
+        }
+    }
+
+    internal suspend fun groupFileChunk(group: String, op: String, offset: Long): Outcome<GroupFileChunk> {
+        if (!isHex32(group) || !isHex32(op) || offset < 0L || offset > MAX_GROUP_SHARED_FILE_BYTES) {
+            return fail(ErrorCode.InvalidRequest, "That shared file reference is not valid.")
+        }
+        return when (val result = readRecord(groupFileChunkQuery(group, op, offset))) {
+            is Outcome.Failed -> result
+            is Outcome.Ok -> parseGroupFileChunk(result.value, op, offset)?.let(::ok)
+                ?: fail(ErrorCode.InvalidRequest, "The shared file transfer could not be verified.")
+        }
+    }
+
+    internal suspend fun downloadGroupFile(
+        group: String,
+        op: String,
+        maxBytes: Long = MAX_GROUP_DOWNLOAD_BYTES,
+    ): Outcome<Pair<String, ByteArray>> {
+        val bytes = java.io.ByteArrayOutputStream()
+        var fileName: String? = null
+        while (true) {
+            val chunk = when (val result = groupFileChunk(group, op, bytes.size().toLong())) {
+                is Outcome.Failed -> return result
+                is Outcome.Ok -> result.value
+            }
+            if (fileName != null && fileName != chunk.name) {
+                return fail(ErrorCode.InvalidRequest, "The shared file transfer could not be verified.")
+            }
+            if (bytes.size().toLong() + chunk.data.size.toLong() > maxBytes) {
+                return fail(ErrorCode.InvalidRequest, "This file is too large to open on your phone.")
+            }
+            fileName = chunk.name
+            bytes.write(chunk.data)
+            if (chunk.next == null) return ok(chunk.name to bytes.toByteArray())
+            if (chunk.data.isEmpty() || chunk.next != bytes.size().toLong()) {
+                return fail(ErrorCode.InvalidRequest, "The shared file transfer was incomplete.")
+            }
+        }
     }
 
     private fun unreadableLibrary() = fail(ErrorCode.InvalidRequest, "Couldn’t read this part of the library. Update Sovra on both devices and try again.")

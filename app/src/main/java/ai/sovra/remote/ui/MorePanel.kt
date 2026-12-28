@@ -137,9 +137,15 @@ fun MorePanel(
     twoPane: Boolean = false,
     directoryWidth: Dp = 260.dp,
     tightKeyboard: Boolean = false,
+    /** Native Sovra Groups screen. */
+    onOpenGroups: () -> Unit = {},
 ) {
     val p = LocalPalette.current
     val notebook by store.meetings.state.collectAsState()
+    val groupsState by store.groups.state.collectAsState()
+    LaunchedEffect(disabled) {
+        if (!disabled) store.groups.refreshUnreadSilently()
+    }
     val read = remember(snapshot) { openPage(snapshot) }
     val backButton = remember(read) { pageBackButton(read) }
     // Chat and Code have screens of their own: guard against activeTab != "Chat" so a
@@ -194,6 +200,11 @@ fun MorePanel(
                 store.meetings.reset()
                 onActiveFieldChange(null)
                 onCode()
+            }
+            "groups" -> {
+                store.meetings.reset()
+                onActiveFieldChange(null)
+                onOpenGroups()
             }
             else -> {
                 store.meetings.reset()
@@ -305,6 +316,7 @@ fun MorePanel(
                         onOpen = openEntry,
                         tightKeyboard = tightKeyboard,
                         compact = listWidth < directoryWidth,
+                        groupsUnread = groupsState.totalUnread,
                     )
                 }
                 Box(Modifier.width(divider).fillMaxHeight().background(p.border))
@@ -327,6 +339,7 @@ fun MorePanel(
                     meetings = openMeetings,
                     onOpen = openEntry,
                     tightKeyboard = tightKeyboard,
+                    groupsUnread = groupsState.totalUnread,
                 )
             } else {
                 detailPane()
@@ -345,17 +358,36 @@ internal fun MoreDirectory(
     onOpen: (DirectoryEntry) -> Unit,
     tightKeyboard: Boolean = false,
     compact: Boolean = false,
+    groupsUnread: Int = 0,
 ) {
-    val entries = remember(snapshot) {
+    val entries = remember(snapshot, groupsUnread) {
         val notebook = DirectoryEntry("meetings", "Meetings", "Take project notes and turn actions into board cards.")
         val desktop = directoryEntries(snapshot)
-        val native = listOf(notebook,
+        fun same(page: DirectoryEntry, id: String) =
+            page.id.trim().equals(id, ignoreCase = true) || page.label.trim().equals(id, ignoreCase = true)
+        val existingGroups = desktop.firstOrNull { same(it, "groups") }
+        val groups = DirectoryEntry(
+            id = "groups",
+            label = "Groups",
+            subtitle = "Start or join a Sovra group, invite people and share notes.",
+            badge = groupsUnread.takeIf { it > 0 }?.toString() ?: existingGroups?.badge,
+            active = existingGroups?.active == true,
+            element = existingGroups?.element,
+        )
+        val native = listOf(
+            groups,
+            notebook,
             DirectoryEntry("projects", "Projects", "Start a project chat or find a conversation."),
-            DirectoryEntry("artifacts", "Artifacts", "Find saved work, notes, files, meetings and recordings."))
+            DirectoryEntry("artifacts", "Artifacts", "Find saved work, notes, files, meetings and recordings."),
+        )
+        val nativeIds = listOf("groups", "meetings", "projects", "artifacts")
         native.map { row ->
-            desktop.firstOrNull { it.id.equals(row.id, ignoreCase = true) && row != notebook }
-                ?.copy(subtitle = row.subtitle) ?: row
-        } + desktop.filterNot { page -> native.any { it.id.equals(page.id, ignoreCase = true) } }
+            if (row.id == "groups" || row.id == "meetings") {
+                row
+            } else {
+                desktop.firstOrNull { it.id.equals(row.id, ignoreCase = true) }?.copy(subtitle = row.subtitle) ?: row
+            }
+        } + desktop.filterNot { page -> nativeIds.any { same(page, it) } }
     }
     val showDescriptions = !tightKeyboard && !compact
     LazyColumn(verticalArrangement = Arrangement.spacedBy(Space.small), modifier = Modifier.fillMaxSize()) {
@@ -395,7 +427,7 @@ internal fun MoreDirectory(
                 )
             }
         }
-        if (entries.size == 3) {
+        if (entries.size == 4) {
             item {
                 Card(subtle = true) {
                     SText("Open Sovra’s main window on your computer to see more pages here.", tone = TextTone.Secondary)

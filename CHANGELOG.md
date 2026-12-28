@@ -61,6 +61,8 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ### Added
 
+- ✨ Native **Groups** support (`More → Groups`, Groups help card, and **Open Groups** when Sovra’s window is closed): start or join a group by link, QR code, or 6-digit code with 4-emoji verification; share notes, photos, files, and chat messages (**Share with Group…**) to everyone, a circle, or a person; manage invites with native QR codes, private clipboard copy, and Android Share Sheet; edit member roles and circles; ask group memories; and toggle AI sharing settings.
+
 - **Every option under More works like on your computer.** Tap the bottom-right **More** button to open **Meetings**, **Projects**, **Code**, **Skills**, **Plugins**, **Team**, **Artifacts** (both **Saved work** and **Records**), **Schedules**, **Groups**, **Models**, **Training**, **My AIs**, **Knowledge**, **Connections**, and **Settings** with live badges and active-page highlighting.
 - **Adaptive layouts across compact phones, foldables, and tablets.** Wide displays (`>= 560 dp`) show a two-column split with the directory rail beside the open page and preserve unsent field drafts across resizes and rotations. Controls read alerts, sliders, card-scoped actions, nested scroll views, and multi-line/password typing bars without truncation.
 - **Sessions** lists coding conversations. **New session** starts one with your chosen helper.

@@ -8,6 +8,7 @@ import ai.sovra.remote.data.createNativeTransport
 import ai.sovra.remote.notify.NoticeLink
 import ai.sovra.remote.notify.PhoneNotifier
 import ai.sovra.remote.notify.takeNotice
+import ai.sovra.remote.protocol.isGroupInviteLink
 import ai.sovra.remote.ui.OnboardingScreen
 import ai.sovra.remote.ui.PairScreen
 import ai.sovra.remote.ui.PairingLink
@@ -69,6 +70,7 @@ private sealed interface Screen {
     class Tour(val back: Screen?) : Screen
     data object Pair : Screen
     data object Scan : Screen
+    data object ScanGroupInvite : Screen
     /** A pairing link from the camera or a deep link: used once, in memory, never saved. */
     /** `replacing`: the computer already paired, when the link came from outside the app. */
     class Link(val link: String, val replacing: String? = null) : Screen
@@ -83,6 +85,8 @@ class MainActivity : ComponentActivity() {
     /** The notification that was tapped, until the remote screen has gone to it. */
     private var noticeStore: RemoteStore? = null
     private var notice by mutableStateOf<NoticeLink?>(null)
+    /** Group invite link from the QR scanner; held only in memory, never saved. */
+    private var pendingGroupInvite by mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -123,6 +127,18 @@ class MainActivity : ComponentActivity() {
                             BackHandler { screen = Screen.Pair }
                             ScanScreen(onCode = { screen = Screen.Link(it) }, onCancel = { screen = Screen.Pair })
                         }
+                        Screen.ScanGroupInvite -> {
+                            BackHandler { screen = Screen.Remote }
+                            ScanScreen(
+                                onCode = { scanned ->
+                                    pendingGroupInvite = scanned
+                                    screen = Screen.Remote
+                                },
+                                onCancel = { screen = Screen.Remote },
+                                prompt = "Point your camera at the group invite QR code.",
+                                accept = ::isGroupInviteLink,
+                            )
+                        }
                         is Screen.Link -> PairingLink(app.store, app.names, current.link, current.replacing) { paired ->
                             // Paired straight from a link on a fresh install: show the tour once, then the chat.
                             // Not paired: back to the computer this phone still has, if it has one.
@@ -132,6 +148,9 @@ class MainActivity : ComponentActivity() {
                         Screen.Remote -> RemoteScreen(
                             app.store, onSettings = { screen = Screen.Settings }, onUnpaired = { screen = Screen.Pair }, onAdd = addComputer,
                             notifier = app.notifier, notice = notice.takeIf { noticeStore === store }, onNoticeUsed = { notice = null },
+                            onScanInvite = { screen = Screen.ScanGroupInvite },
+                            pendingGroupInvite = pendingGroupInvite,
+                            onGroupInviteUsed = { pendingGroupInvite = null },
                         )
                         Screen.Settings -> {
                             BackHandler(onBack = home)
