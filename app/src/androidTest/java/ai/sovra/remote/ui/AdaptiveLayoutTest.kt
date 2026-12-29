@@ -281,7 +281,7 @@ class AdaptiveLayoutTest {
     }
 
     @Test fun onlyTheCurrentMoreDestinationStaysHighlighted() {
-        val pages = listOf("Training", "My AIs", "Knowledge", "Settings")
+        val pages = listOf("Training", "Models", "Knowledge", "Settings")
         val snapshot = FakeDesktop().snapshot().copy(navTabs = pages.map { NavTabEntry(it, it) })
         var current by mutableStateOf(pages.first())
         compose.setContent {
@@ -299,7 +299,7 @@ class AdaptiveLayoutTest {
             it[8, it.height / 2]
         }
         val active = background("Training")
-        val inactive = background("My AIs")
+        val inactive = background("Models")
         assertTrue(active != inactive)
         for (next in pages.drop(1)) {
             compose.onNodeWithText(next).performClick()
@@ -330,7 +330,7 @@ class AdaptiveLayoutTest {
             compose.runOnIdle { snapshot = snapshot.copy(revision = "refresh") }
             compose.onNodeWithText("Row 12").assertExists()
             compose.onNodeWithText("Row 0").assertDoesNotExist()
-            compose.runOnIdle { snapshot = snapshot.copy(activeTab = "My AIs", activeTabTitle = "My AIs") }
+            compose.runOnIdle { snapshot = snapshot.copy(activeTab = "Models", activeTabTitle = "Models") }
             compose.onNodeWithText("Row 0").assertExists()
         } finally {
             compose.runOnUiThread { store.stopLive() }
