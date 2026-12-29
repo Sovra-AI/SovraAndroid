@@ -163,7 +163,7 @@ class MarkdownTest {
     @Test
     fun legacyParsersStayBackwardsCompatible() {
         assertEquals(
-            listOf(Block.Code("let x = 1")),
+            listOf(Block.Code("swift", "let x = 1")),
             parseBlocks("```swift\nlet x = 1\n```"),
         )
         assertEquals(
