@@ -40,7 +40,8 @@ aligned with SovraHarness.
 
 | Document | Kind | Verify against |
 | --- | --- | --- |
-| [README](../README.md) | Overview and quick start | Screens and their labels, Gradle tasks, `scripts/`, SovraiOS's README (same shape) |
+| [README](../README.md) | Overview and quick start | Screens and their labels, Gradle tasks, `scripts/`, SovraHarness's README (same shape), `versionName` in [build.gradle.kts](../app/build.gradle.kts) |
+| [Using the app](using-the-app.md) | Task guide | Screens and their labels, `protocol/` and its tests |
 | [CONTRIBUTING](../CONTRIBUTING.md) | Contributor guide | SovraHarness's CONTRIBUTING |
 | [SECURITY](../SECURITY.md) | Policy | `data/Storage.kt`, the manifest and data-extraction rules, the desktop's SECURITY |
 | [CODE_OF_CONDUCT](../CODE_OF_CONDUCT.md), [LICENSE](../LICENSE), [LICENSE_EE](../LICENSE_EE.md) | Policy | SovraHarness's copies, word for word apart from the product name |

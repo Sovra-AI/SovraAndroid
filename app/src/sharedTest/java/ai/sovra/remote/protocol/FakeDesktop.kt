@@ -57,6 +57,7 @@ class FakeDesktop {
     val elements = mutableListOf<UiElement>()
     var codeSession: String? = null
     var chatSession: String? = null
+    var chatProject: String? = null
     var attachmentNotice: String? = null
     var liveTeam: JsonObject? = null
     var activeTab: String? = null
@@ -214,7 +215,11 @@ class FakeDesktop {
             val latency = replyDelayMs(op)
             kotlinx.coroutines.delay(minOf(latency, waitMs))
             if (latency > waitMs) throw TransportFailure(TransportFailureKind.Timeout, "stalled")
-            if (dropReplyFor != null && (action ?: operation["op"]!!.jsonPrimitive.content) == dropReplyFor) {
+            val queryKind = (operation["query"] as? JsonObject)?.get("kind")
+                ?.let { it as? JsonPrimitive }
+                ?.takeIf { it.isString }
+                ?.content
+            if (dropReplyFor != null && (action ?: queryKind ?: operation["op"]!!.jsonPrimitive.content) == dropReplyFor) {
                 dropReplyFor = null
                 closed = true
                 throw TransportFailure(TransportFailureKind.Timeout, "lost")
@@ -244,7 +249,7 @@ class FakeDesktop {
                 session = next
                 return buildJsonObject {
                     put("status", "ready"); put("version", 1); put("generation", next.first); put("session", next.second)
-                    put("max_request_bytes", 32768); put("max_response_bytes", 8388608)
+                    put("max_request_bytes", 262144); put("max_response_bytes", 8388608)
                     address?.let { put("address", it.toJson()) }
                     computerName?.let { put("computer_name", it) }
                     features?.let { put("features", JsonArray(it.map(::JsonPrimitive))) }
@@ -304,6 +309,7 @@ class FakeDesktop {
                             put("interface_scale_percent", 100); put("revision", "r$revision")
                             codeSession?.let { put("code_session", it) }
                             chatSession?.let { put("chat_session", it) }
+                            chatProject?.let { put("chat_project", it); put("chat_project_name", "Kitchen") }
                             attachmentNotice?.let { put("attachment_notice", it) }
                             liveTeam?.let { put("live_team", it) }
                             activeTab?.let { put("active_tab", it) }
@@ -324,6 +330,19 @@ class FakeDesktop {
                     }
                 }
                 "screenshot" -> buildJsonObject { put("status", "result"); put("value", buildJsonObject { put("png", "iVBORw0KGgo=") }) }
+                "open_project_chat" -> {
+                    if ((op["revision"] as? JsonPrimitive)?.content != "r$revision") return error("stale_observation")
+                    val project = action.textField("project") ?: return error("invalid_request")
+                    chatProject = project
+                    activeTab = "Projects"
+                    chatSession = action.textField("chat") ?: "new-$revision"
+                    revision++
+                    delivered += Input("open_project_chat", chatSession)
+                    buildJsonObject {
+                        put("status", "result")
+                        put("value", buildJsonObject { put("project", project); put("chat_session", chatSession) })
+                    }
+                }
                 "send_chat", "send_code" -> {
                     if (churn > 0) {
                         churn -= 1

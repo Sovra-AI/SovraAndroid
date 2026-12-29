@@ -1,13 +1,16 @@
 /*
  * Sovra design tokens, ported from the Sovra Harness design system
  * (`crates/sovra-ui/src/design/palette.rs` and `tokens.rs`) by way of the Expo app's
- * `src/theme/tokens.ts`. Raw colours live only here. Mobile adaptations: 44 dp touch
- * targets and 16 sp body text.
+ * `src/theme/tokens.ts`. Raw colours live only here. Mobile adaptations: 48 dp minimum
+ * touch targets, Material 3 expressive tonal surfaces, and clear optical type hierarchy.
  */
 package ai.sovra.remote.ui
 
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
+import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
@@ -57,6 +60,12 @@ data class Palette(
     val stopBackground: Color,
     val userBubble: Color,
     val codeBackground: Color,
+    val surfaceContainerLowest: Color = surface,
+    val surfaceContainerLow: Color = surface,
+    val surfaceContainerHigh: Color = hover,
+    val surfaceContainerHighest: Color = hover,
+    val hairline: Color = border,
+    val shadowColor: Color = Color.Black.copy(alpha = 0.08f),
 ) {
     /** 102° violet → indigo, the desktop's `button_primary`. */
     val primaryGradient: Brush = Brush.horizontalGradient(listOf(Brand.violet, Brand.indigoFill))
@@ -83,6 +92,12 @@ val DarkPalette = Palette(
     composerBackground = Color(0xFF1B1C22), composerBorder = Color.White.copy(alpha = 0.12f), composerFocusBorder = Brand.violet.copy(alpha = 0.6f),
     sendReadyBackground = Color.White, sendReadyForeground = Color(0xFF0A0A0F), stopBackground = Color(0xFFDC2626),
     userBubble = Color(0xFF262730), codeBackground = Color(0xFF0B0C0F),
+    surfaceContainerLowest = Color(0xFF0C0D11),
+    surfaceContainerLow = Color(0xFF17181E),
+    surfaceContainerHigh = Color(0xFF23242D),
+    surfaceContainerHighest = Color(0xFF2C2E38),
+    hairline = Color.White.copy(alpha = 0.08f),
+    shadowColor = Color.Black.copy(alpha = 0.32f),
 )
 
 val LightPalette = Palette(
@@ -96,9 +111,15 @@ val LightPalette = Palette(
     composerBackground = Color.White, composerBorder = Color(0x294C1D95), composerFocusBorder = Brand.violet.copy(alpha = 0.6f),
     sendReadyBackground = Color(0xFF0A0A0F), sendReadyForeground = Color.White, stopBackground = Color(0xFFDC2626),
     userBubble = Color(0xFFEFEFF5), codeBackground = Color(0xFFF4F4F8),
+    surfaceContainerLowest = Color.White,
+    surfaceContainerLow = Color(0xFFF5F5FA),
+    surfaceContainerHigh = Color(0xFFECECF3),
+    surfaceContainerHighest = Color(0xFFE3E3EC),
+    hairline = Brand.violet.copy(alpha = 0.08f),
+    shadowColor = Color(0xFF2E1065).copy(alpha = 0.08f),
 )
 
-/** 2/4/6/8/16/24/32/48 — the desktop `SpaceTokens`. */
+/** 2/4/6/8/16/24/32 — the desktop `SpaceTokens`. */
 object Space {
     val hair = 2.dp
     val compact = 4.dp
@@ -109,18 +130,21 @@ object Space {
     val extra = 32.dp
 }
 
-/** 6/10/10/14/18 — the desktop `RadiusTokens`. */
+/** Expressive rounded corners while preserving legacy token names. */
 object Radius {
     val small = 6.dp
     val button = 10.dp
-    val card = 14.dp
+    val control = 14.dp
     val panel = 18.dp
+    val card = 20.dp
+    val sheet = 24.dp
+    val pill = 999.dp
 }
 
 object Layout {
-    /** Minimum touch target (desktop uses 36 px). */
-    val control = 44.dp
-    /** Android's own minimum, for screens made after the ones above. */
+    /** Android accessibility minimum touch target. */
+    val control = 48.dp
+    /** Android's own minimum, kept as an alias for screens that name it explicitly. */
     val touch = 48.dp
     val compactControl = 36.dp
     /** Widest a column of text and controls grows on tablets, foldables and landscape. */
@@ -132,15 +156,16 @@ object Layout {
     const val WIDE = 600
 }
 
-/** Desktop roles: 36 welcome, 28 page title, 16 section title, body, 12 caption. */
+/** Optical type hierarchy: distinct roles for page titles, sections, body copy and labels. */
 object Type {
-    val display = TextStyle(fontSize = 36.sp, lineHeight = 42.sp, fontWeight = FontWeight.Bold)
-    val pageTitle = TextStyle(fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold)
-    val sectionTitle = TextStyle(fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold)
-    val body = TextStyle(fontSize = 16.sp, lineHeight = 24.sp)
-    val label = TextStyle(fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold)
-    val navigation = TextStyle(fontSize = 12.sp, lineHeight = 16.sp)
-    val caption = TextStyle(fontSize = 13.sp, lineHeight = 18.sp)
+    val display = TextStyle(fontSize = 34.sp, lineHeight = 40.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp)
+    val pageTitle = TextStyle(fontSize = 26.sp, lineHeight = 32.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.3).sp)
+    val title = TextStyle(fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.2).sp)
+    val sectionTitle = TextStyle(fontSize = 18.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.1).sp)
+    val body = TextStyle(fontSize = 15.sp, lineHeight = 22.sp, letterSpacing = 0.1.sp)
+    val label = TextStyle(fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.1.sp)
+    val navigation = TextStyle(fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.2.sp)
+    val caption = TextStyle(fontSize = 13.sp, lineHeight = 18.sp, letterSpacing = 0.15.sp)
 }
 
 val LocalPalette = staticCompositionLocalOf { DarkPalette }
@@ -165,11 +190,66 @@ fun SovraTheme(appearance: ai.sovra.remote.data.Appearance, content: @Composable
         }
     }
     val scheme = (if (dark) darkColorScheme() else lightColorScheme()).copy(
-        primary = palette.primary, onPrimary = palette.primaryForeground, background = palette.canvas, onBackground = palette.text,
-        surface = palette.surface, onSurface = palette.text, error = palette.danger, outline = palette.controlBorder,
+        primary = palette.primary,
+        onPrimary = palette.primaryForeground,
+        primaryContainer = palette.selection,
+        onPrimaryContainer = palette.text,
+        secondary = palette.link,
+        onSecondary = palette.primaryForeground,
+        secondaryContainer = palette.surfaceContainerHigh,
+        onSecondaryContainer = palette.text,
+        tertiary = palette.warning,
+        onTertiary = palette.primaryForeground,
+        background = palette.canvas,
+        onBackground = palette.text,
+        surface = palette.surface,
+        onSurface = palette.text,
+        surfaceVariant = palette.surfaceContainerLow,
+        onSurfaceVariant = palette.secondaryText,
+        surfaceContainerLowest = palette.surfaceContainerLowest,
+        surfaceContainerLow = palette.surfaceContainerLow,
+        surfaceContainer = palette.surface,
+        surfaceContainerHigh = palette.surfaceContainerHigh,
+        surfaceContainerHighest = palette.surfaceContainerHighest,
+        error = palette.danger,
+        onError = palette.primaryForeground,
+        errorContainer = palette.removedBackground,
+        onErrorContainer = palette.removedText,
+        outline = palette.controlBorder,
+        outlineVariant = palette.hairline,
+        scrim = Color.Black.copy(alpha = 0.5f),
+    )
+    val typography = Typography(
+        displayLarge = Type.display,
+        displayMedium = Type.pageTitle,
+        displaySmall = Type.title,
+        headlineLarge = Type.pageTitle,
+        headlineMedium = Type.title,
+        headlineSmall = Type.sectionTitle,
+        titleLarge = Type.title,
+        titleMedium = Type.sectionTitle,
+        titleSmall = Type.label,
+        bodyLarge = Type.body,
+        bodyMedium = Type.body,
+        bodySmall = Type.caption,
+        labelLarge = Type.label,
+        labelMedium = Type.navigation,
+        labelSmall = Type.caption,
+    )
+    val shapes = Shapes(
+        extraSmall = RoundedCornerShape(Radius.small),
+        small = RoundedCornerShape(Radius.button),
+        medium = RoundedCornerShape(Radius.control),
+        large = RoundedCornerShape(Radius.card),
+        extraLarge = RoundedCornerShape(Radius.sheet),
     )
     CompositionLocalProvider(LocalPalette provides palette) {
-        MaterialTheme(colorScheme = scheme, content = content)
+        MaterialTheme(
+            colorScheme = scheme,
+            typography = typography,
+            shapes = shapes,
+            content = content,
+        )
     }
 }
 

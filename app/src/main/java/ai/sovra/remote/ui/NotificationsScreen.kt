@@ -36,14 +36,16 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -57,6 +59,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import kotlinx.coroutines.launch
 
 fun badgeText(count: Long) = if (count > 99) "99+" else count.toString()
 
@@ -152,70 +155,172 @@ fun NotificationOffer(notifications: NotificationSwitch) {
  * @param focus the notification that was tapped, if it is not about an agent.
  * @param onAgent one about an agent was tapped.
  * @param onQuestion one about an open question of a workflow was tapped.
+ * @param onRefresh asks the computer for the latest notifications (pull-to-refresh and Refresh button).
  */
 @Composable
-fun NotificationsScreen(state: AgentsState, focus: String?, notifications: NotificationSwitch?, onBack: () -> Unit, onAgent: (String) -> Unit, onQuestion: (String) -> Unit = {}) {
+fun NotificationsScreen(
+    state: AgentsState,
+    focus: String?,
+    notifications: NotificationSwitch?,
+    onBack: () -> Unit,
+    onAgent: (String) -> Unit,
+    onQuestion: (String) -> Unit = {},
+    onRefresh: (suspend () -> Unit)? = null,
+) {
     BackHandler(onBack = onBack)
+    val p = LocalPalette.current
     val inbox = state.inbox
+    val notices = inbox?.items.orEmpty()
     val now = rememberNow(everyMs = 30_000) // labels change once a minute
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.compact)) {
-            IconAction(SovraIcons.Back, "Back", onBack)
-            SText("Notifications", Modifier.weight(1f).semantics { heading() }, style = Type.sectionTitle, maxLines = 1)
-        }
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = Space.large), verticalArrangement = Arrangement.spacedBy(Space.small)) {
-            item("offer") { notifications?.let { NotificationOffer(it) } }
-            if (inbox == null || inbox.items.isEmpty()) item("empty") {
-                Column(Modifier.fillMaxWidth().padding(vertical = Space.extra), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.small)) {
-                    if (inbox == null && !state.inboxTooOld) CircularProgressIndicator(color = LocalPalette.current.ring)
-                    SText(
-                        when {
-                            state.inboxTooOld -> "Update Sovra on your computer to see its notifications here."
-                            inbox == null -> "Asking your computer…"
-                            else -> "Nothing new. When a session needs you or finishes, it shows here."
-                        },
-                        style = Type.body.copy(textAlign = TextAlign.Center), tone = TextTone.Secondary,
-                    )
+    val scope = rememberCoroutineScope()
+    var refreshing by remember { mutableStateOf(false) }
+    val refresh: () -> Unit = {
+        val action = onRefresh
+        if (action != null && !refreshing) {
+            refreshing = true
+            scope.launch {
+                try {
+                    action()
+                } finally {
+                    refreshing = false
                 }
             }
-            items(inbox?.items.orEmpty(), key = { it.key }) { Item(it, goalOf(state.board, it.agent), now, it.key == focus, onAgent, onQuestion) }
-            if (notifications?.alerts == Alerts.WhileOpen && !state.inboxTooOld) item("closed") {
-                Column(Modifier.padding(top = Space.medium), verticalArrangement = Arrangement.spacedBy(Space.small)) {
-                    SText("Notifications show only while Sovra is open.", style = Type.label)
-                    SText(NOTIFICATIONS_COST, style = Type.caption, tone = TextTone.Muted)
-                    SButton("Turn on notifications", { notifications.turn(true) })
+        }
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        Row(
+            Modifier.fillMaxWidth().padding(bottom = Space.compact),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Space.compact),
+        ) {
+            IconAction(SovraIcons.Back, "Back", onBack)
+            SText("Notifications", Modifier.weight(1f).semantics { heading() }, style = Type.sectionTitle, maxLines = 1)
+            if (onRefresh != null) {
+                IconAction(
+                    SovraIcons.Refresh,
+                    "Refresh notifications",
+                    onClick = refresh,
+                    enabled = !refreshing,
+                )
+            }
+        }
+        HorizontalDivider(thickness = 0.5.dp, color = p.hairline)
+
+        val listContent: @Composable () -> Unit = {
+            LazyColumn(
+                Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(top = Space.small, bottom = Space.large),
+            ) {
+                if (notifications != null && notifications.alerts == Alerts.Off) {
+                    item("offer") {
+                        Box(Modifier.padding(bottom = Space.small)) {
+                            NotificationOffer(notifications)
+                        }
+                    }
                 }
+                if (inbox == null || notices.isEmpty()) item("empty") {
+                    Column(
+                        Modifier.fillMaxWidth().padding(vertical = Space.extra, horizontal = Space.medium),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(Space.small),
+                    ) {
+                        if (inbox == null && !state.inboxTooOld) CircularProgressIndicator(color = p.ring)
+                        SText(
+                            when {
+                                state.inboxTooOld -> "Update Sovra on your computer to see its notifications here."
+                                inbox == null -> "Asking your computer…"
+                                else -> "Nothing new. When a session needs you or finishes, it shows here."
+                            },
+                            style = Type.body.copy(textAlign = TextAlign.Center), tone = TextTone.Secondary,
+                        )
+                    }
+                }
+                itemsIndexed(notices, key = { _, item -> item.key }) { index, item ->
+                    Item(
+                        item = item,
+                        goal = goalOf(state.board, item.agent),
+                        now = now,
+                        focused = item.key == focus,
+                        position = groupPosition(index, notices.size),
+                        showDivider = index < notices.lastIndex,
+                        onAgent = onAgent,
+                        onQuestion = onQuestion,
+                    )
+                }
+                if (notifications?.alerts == Alerts.WhileOpen && !state.inboxTooOld) item("closed") {
+                    Box(Modifier.padding(top = Space.medium)) {
+                        Card(subtle = true) {
+                            SText("Notifications show only while Sovra is open.", style = Type.label)
+                            SText(NOTIFICATIONS_COST, style = Type.caption, tone = TextTone.Muted)
+                            SButton("Turn on notifications", { notifications.turn(true) }, Modifier.fillMaxWidth())
+                        }
+                    }
+                }
+            }
+        }
+
+        if (onRefresh != null) {
+            PullToUpdate(onUpdate = onRefresh, modifier = Modifier.weight(1f).fillMaxWidth()) {
+                listContent()
+            }
+        } else {
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                listContent()
             }
         }
     }
 }
 
 @Composable
-private fun Item(item: DesktopNotice, goal: String?, now: Long, focused: Boolean, onAgent: (String) -> Unit, onQuestion: (String) -> Unit) {
+private fun Item(
+    item: DesktopNotice,
+    goal: String?,
+    now: Long,
+    focused: Boolean,
+    position: GroupPosition,
+    showDivider: Boolean,
+    onAgent: (String) -> Unit,
+    onQuestion: (String) -> Unit,
+) {
     val p = LocalPalette.current
-    val shape = RoundedCornerShape(Radius.card)
+    val shape = groupShape(position)
     val agent = item.agent
     val question = item.question
-    Row(
+    Column(
         Modifier
             .fillMaxWidth()
-            .heightIn(min = Layout.control)
             .clip(shape)
-            .background(p.surface)
-            .border(if (focused) 2.dp else 1.dp, if (focused) p.ring else p.border, shape)
-            .then(if (agent != null) Modifier.clickable(role = Role.Button, onClickLabel = "Go to this session") { onAgent(agent) }
-            else if (question != null) Modifier.clickable(role = Role.Button, onClickLabel = "Go to this question") { onQuestion(question) } else Modifier)
-            .semantics(mergeDescendants = true) { stateDescription = if (item.read) "Read" else "Unread" }
-            .padding(horizontal = Space.medium, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+            .background(if (focused) p.selection else p.surfaceContainerLow)
+            .then(if (focused) Modifier.border(1.5.dp, p.ring, shape) else Modifier),
     ) {
-        StatusDot(if (item.read) p.border else if (item.priority == NoticePriority.High) p.warning else p.link)
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            SText(item.title, style = Type.label, tone = if (item.read) TextTone.Secondary else TextTone.Primary, maxLines = 3)
-            if (item.body.isNotBlank()) SText(item.body, style = Type.caption, tone = TextTone.Secondary, maxLines = 4)
-            goal?.let { SText(onTheGoal(it), style = Type.caption, tone = TextTone.Secondary, maxLines = 3) }
-            SText(ago(item.atMs, now) + if (item.count > 1) " · ${item.count} times" else "", style = Type.caption, tone = TextTone.Muted, maxLines = 1)
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = Layout.control)
+                .then(
+                    when {
+                        agent != null -> Modifier.clickable(role = Role.Button, onClickLabel = "Go to this session") { onAgent(agent) }
+                        question != null -> Modifier.clickable(role = Role.Button, onClickLabel = "Go to this question") { onQuestion(question) }
+                        else -> Modifier
+                    }
+                )
+                .semantics(mergeDescendants = true) { stateDescription = if (item.read) "Read" else "Unread" }
+                .padding(horizontal = Space.medium, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            StatusDot(if (item.read) p.hairline else if (item.priority == NoticePriority.High) p.warning else p.link)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                SText(item.title, style = Type.label, tone = if (item.read) TextTone.Secondary else TextTone.Primary, maxLines = 3)
+                if (item.body.isNotBlank()) SText(item.body, style = Type.caption, tone = TextTone.Secondary, maxLines = 4)
+                goal?.let { SText(onTheGoal(it), style = Type.caption, tone = TextTone.Secondary, maxLines = 3) }
+                SText(ago(item.atMs, now) + if (item.count > 1) " · ${item.count} times" else "", style = Type.caption, tone = TextTone.Muted, maxLines = 1)
+            }
+            if (agent != null || question != null) SIcon(SovraIcons.Chevron, null, tint = p.mutedText, size = 18.dp)
         }
-        if (agent != null || question != null) SIcon(SovraIcons.Chevron, null, tint = p.mutedText, size = 18.dp)
+        if (showDivider) {
+            HorizontalDivider(Modifier.padding(start = Space.medium + 20.dp), thickness = 0.5.dp, color = p.hairline)
+        }
     }
 }

@@ -106,10 +106,14 @@ class WorkflowWordsTest {
     fun whyATryEndedIsSaidOnceOnThePageOfItsWorkflow() {
         val early = WorkflowFixtures.workflow("workflow-tried-early-response")
         val why = early.tried!!.words!!
-        assertEquals(listOf(why), turnOnButton(early).reasons)
-        assertEquals("the button says it", emptyList<String>(), triedWhy(early))
-        // Without that button's reason it is said beside the try.
-        assertEquals(listOf(why), triedWhy(early.copy(turnOn = MayPress(false, listOf(KindOfWords("already_on", "It is on already.")), emptyList(), null))))
+        // Manual workflow: Turn on says there is nothing to turn on, so triedWhy keeps the early-end reason.
+        assertEquals(listOf("This workflow runs when you press Run. There is nothing to turn on."), turnOnButton(early).reasons)
+        assertEquals(listOf(why), triedWhy(early))
+        // When Turn on already gives the same reason, it is not repeated beside the try.
+        assertEquals(
+            emptyList<String>(),
+            triedWhy(early.copy(turnOn = MayPress(false, listOf(KindOfWords("not_tried", why)), emptyList(), null))),
+        )
         assertEquals(emptyList<String>(), triedWhy(WorkflowFixtures.workflow("workflow-on-response")))
     }
 
@@ -158,10 +162,10 @@ class WorkflowWordsTest {
         val workflow = WorkflowFixtures.workflow()
         val turnOn = turnOnButton(workflow)
         assertFalse(turnOn.can)
-        assertTrue(turnOn.reasons.containsAll(workflow.turnOn.reasons.map { it.text }))
-        assertEquals(ON_YOUR_COMPUTER, turnOn.reasons.last())
+        assertEquals(workflow.turnOn.reasons.map { it.text }, turnOn.reasons)
         val tried = tryButton(workflow)
         assertTrue(tried.reasons.containsAll(workflow.tryIt.toFix))
+        assertEquals(ON_YOUR_COMPUTER, tried.reasons.last())
         val ready = WorkflowFixtures.workflow("workflow-turn-on-response")
         assertEquals(WorkflowButton(true, emptyList()), turnOnButton(ready))
         assertFalse("an unavailable button always says something", runButton(ready.copy(run = MayPress(false, emptyList(), emptyList(), null))).reasons.isEmpty())
@@ -184,23 +188,27 @@ class WorkflowWordsTest {
         assertEquals(both, eachReasonOnce(both))
     }
 
-    /** Six things to fix stand under **Try it**, and the same six hold back **Turn on**. */
+    /** Six things to fix stand under **Try it**, and the same six hold back **Run**. */
     @Test
     fun whatThereIsToFixIsListedOnceOnThePage() {
         val workflow = WorkflowFixtures.workflow("workflow-many-notes-response")
         val each = listOf(tryButton(workflow), runButton(workflow), turnOnButton(workflow))
         val (trying, running, turning) = eachReasonOnce(each)
-        assertEquals(each.take(2), listOf(trying, running))
-        assertTrue(trying.reasons.containsAll(workflow.turnOn.reasons.map { it.text }))
-        assertEquals(WorkflowButton(false, listOf(HELD_BACK_TOO)), turning)
+        assertEquals(each[0], trying)
+        assertTrue(trying.reasons.containsAll(workflow.tryIt.toFix))
+        assertEquals(HELD_BACK_TOO, running.reasons.first())
+        assertEquals(ON_YOUR_COMPUTER, running.reasons.last())
+        assertEquals(each[2], turning)
     }
 
     @Test
     fun thePressIsNamedAsItsButtonIs() {
         val daily = WorkflowFixtures.workflow("workflow-set-time-response")
         assertEquals("You pressed: Run now", pressedWords(WorkflowRequest.Run(daily.id, daily.hash), daily))
-        val other = WorkflowFixtures.workflow("workflow-on-response")
-        assertEquals("You pressed: Run", pressedWords(WorkflowRequest.Run(other.id, other.hash), other))
+        val on = WorkflowFixtures.workflow("workflow-on-response")
+        assertEquals("You pressed: Run now", pressedWords(WorkflowRequest.Run(on.id, on.hash), on))
+        val manual = WorkflowFixtures.workflow("workflow-response")
+        assertEquals("You pressed: Run", pressedWords(WorkflowRequest.Run(manual.id, manual.hash), manual))
         assertEquals("You pressed: Try it", pressedWords(WorkflowRequest.Try(daily.id, daily.hash), daily))
     }
 

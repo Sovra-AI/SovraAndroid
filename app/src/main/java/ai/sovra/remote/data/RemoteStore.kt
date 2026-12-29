@@ -13,10 +13,16 @@ import ai.sovra.remote.protocol.AgentRequest
 import ai.sovra.remote.protocol.ChatUpdate
 import ai.sovra.remote.protocol.ErrorCode
 import ai.sovra.remote.protocol.ChatList
+import ai.sovra.remote.protocol.ChatMediaSource
+import ai.sovra.remote.protocol.MediaLibraryRow
 import ai.sovra.remote.protocol.MAX_DATA_PAGE
+import ai.sovra.remote.protocol.MediaMeta
 import ai.sovra.remote.protocol.FolderListing
 import ai.sovra.remote.protocol.InspectResult
 import ai.sovra.remote.protocol.Intent
+import ai.sovra.remote.protocol.LibraryQuery
+import ai.sovra.remote.protocol.LibraryProject
+import ai.sovra.remote.protocol.LibraryItem
 import ai.sovra.remote.protocol.Outcome
 import ai.sovra.remote.protocol.PhoneTransport
 import ai.sovra.remote.protocol.SavedOutput
@@ -161,6 +167,7 @@ class RemoteStore internal constructor(
     /** The computer's workflows, and the presses about them. */
     val workflows = WorkflowCenter()
     internal val meetings = MeetingNotebook(scope) { if (retired) null else client }
+    internal val groups = GroupBook(scope) { if (retired) null else client }
 
     /** The paired computer was forgotten or replaced: drop what was shown of it. */
     var onComputerGone: (() -> Unit)? = null
@@ -191,6 +198,7 @@ class RemoteStore internal constructor(
         agents.reset()
         workflows.reset()
         meetings.reset()
+        groups.reset()
         onComputerGone?.invoke()
         onComputerGone = null
         val replace = replaceSession ?: return
@@ -731,6 +739,25 @@ class RemoteStore internal constructor(
     suspend fun fetchOutput(chat: String, item: SavedOutput): Outcome<ByteArray> =
         client?.fetchOutput(chat, item) ?: fail(ErrorCode.Unreachable, "Reconnect to open your result.")
 
+    suspend fun fetchMedia(
+        source: ChatMediaSource,
+        thumbnail: Boolean = false,
+        onProgress: (downloaded: Long, total: Long) -> Unit = { _, _ -> },
+        writeChunk: (ByteArray) -> Unit,
+    ): Outcome<MediaMeta> {
+        val remote = try {
+            ensureClient()
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            return fail(ErrorCode.Unreachable, "Reconnect to open this media.")
+        }
+        return remote.fetchMedia(source, thumbnail = thumbnail, onProgress = onProgress, writeChunk = writeChunk)
+    }
+
+    suspend fun library(project: String? = null, query: String? = null, offset: Int = 0): Outcome<List<MediaLibraryRow>> =
+        client?.library(project, query, offset) ?: fail(ErrorCode.Unreachable, "Reconnect to open your library.")
+
     /**
      * Ask one coding agent for something. Refusals ("That was already answered.") show as a
      * notice. So does a failure that reads like one of the connection (the computer was busy,
@@ -842,6 +869,42 @@ class RemoteStore internal constructor(
         _state.update { it.copy(chatUpdate = update, chatUpdateOf = chat) }
     }
 
+    private fun offlineLibrary() = fail(ErrorCode.Unreachable, "Reconnect to your computer and try again.")
+    internal suspend fun library(query: LibraryQuery) =
+        runCatching { ensureClient() }.getOrNull()?.library(query) ?: offlineLibrary()
+    internal suspend fun libraryItem(item: LibraryItem, offset: Long, scope: String? = null) =
+        runCatching { ensureClient() }.getOrNull()?.libraryItem(item, offset, scope) ?: offlineLibrary()
+    internal suspend fun projectChats(project: String) =
+        runCatching { ensureClient() }.getOrNull()?.projectChats(project) ?: offlineLibrary()
+
+    internal suspend fun linkWork(query: LibraryQuery, item: LibraryItem, project: LibraryProject, linked: Boolean) =
+        run { it.linkWork(query, item, project, linked) } ?: offlineLibrary()
+
+    internal suspend fun openProjectChat(project: String, chat: String?): Boolean {
+        val result = run { remote ->
+            val opened = remote.openProjectChat(project, chat)
+            if (opened is Outcome.Ok) {
+                for (attempt in 0 until 4) {
+                    val snap = (remote.inspect() as? Outcome.Ok)?.value
+                    if (snap != null) {
+                        _state.update { it.copy(snapshot = snap) }
+                        if (snap.chatSession == opened.value && snap.chatProject == project) {
+                            return@run opened
+                        }
+                    }
+                    if (attempt < 3) kotlinx.coroutines.delay(250)
+                }
+            }
+            opened
+        } as? Outcome.Ok ?: return false
+        val confirmed = _state.value.snapshot?.let {
+            it.chatSession == result.value && it.chatProject == project
+        } == true || kotlinx.coroutines.withTimeoutOrNull(4_000) {
+            state.first { it.snapshot?.chatSession == result.value && it.snapshot.chatProject == project }
+        } != null
+        if (!confirmed) setNotice(Notice(Tone.Warning, "Couldn’t confirm which chat opened. Check the project on your computer."))
+        return confirmed
+    }
     internal suspend fun projectNames() = (client?.meetingProjects() as? Outcome.Ok)?.value.orEmpty()
 
     suspend fun folders(path: String?): Outcome<FolderListing> =
@@ -867,17 +930,17 @@ class RemoteStore internal constructor(
         _state.update { it.copy(quiet = null, wordsLeft = null) }
     }
 
-    suspend fun send(text: String, attachmentChat: String? = null, projectDraftKey: String? = null, inChat: String? = null): Boolean =
-        scope.async { sendHere(text, attachmentChat, projectDraftKey, inChat) }.await()
+    suspend fun send(text: String, attachmentChat: String? = null, projectDraftKey: String? = null, inChat: String? = null, projectChat: String? = null): Boolean =
+        scope.async { sendHere(text, attachmentChat, projectDraftKey, inChat, projectChat) }.await()
 
-    private suspend fun sendHere(text: String, attachmentChat: String?, projectDraftKey: String?, inChat: String?): Boolean {
+    private suspend fun sendHere(text: String, attachmentChat: String?, projectDraftKey: String?, inChat: String?, projectChat: String?): Boolean {
         fetchingSkills?.await()
         val remote = runCatching { ensureClient() }.getOrNull() ?: return false
         cancelTimer()
         lookAnew()
         _state.update { it.copy(working = true) }
         val (result, partial) = try {
-            sendChatMessage(remote, text, attachmentChat, inChat, seen = _state.value.snapshot)
+            sendChatMessage(remote, text, attachmentChat, inChat, seen = _state.value.snapshot, projectChat = projectChat)
         } finally {
             _state.update { it.copy(working = false) }
         }
@@ -1097,6 +1160,7 @@ class RemoteStore internal constructor(
         agents.reset()
         workflows.reset()
         meetings.reset()
+        groups.reset()
         onComputerGone?.invoke()
         _state.update {
             RemoteState(

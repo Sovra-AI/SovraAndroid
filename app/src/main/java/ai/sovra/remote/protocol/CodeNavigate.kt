@@ -40,7 +40,17 @@ private fun frameOf(view: InspectResult, screen: CodeScreen, element: UiElement)
         val floor = under?.y ?: (screen.root.bounds.y + screen.root.bounds.height)
         return more.copy(bounds = more.bounds.copy(height = (floor - more.bounds.y).coerceAtLeast(1.0)))
     }
-    return listOfNotNull(screen.conversation?.area, screen.files?.frame, screen.projects?.list, screen.viewer?.frame, screen.start?.frame).firstOrNull { within(it, element) }
+    return listOfNotNull(
+        screen.conversation?.area,
+        screen.files?.frame,
+        screen.projects?.list,
+        screen.viewer?.frame,
+        screen.start?.frame,
+        screen.review?.frame,
+        screen.gitMap?.frame,
+        screen.terminal?.frame,
+        screen.liveOutput?.frame,
+    ).firstOrNull { within(it, element) }
 }
 
 /** How many lines to scroll `frame` so `element` is wholly inside it; 0 when it already is. */
@@ -405,6 +415,26 @@ suspend fun stopCode(client: RemoteClient): Outcome<Unit> {
     val stop = codeScreen(view)?.composer?.stop ?: return fail(ErrorCode.InvalidRequest, "The helper is not working on your computer right now.")
     client.act(Intent.Click(stop.ref())).orStop { return it }
     return ok(Unit)
+}
+
+/** Show the open project's `Review changes` panel. */
+suspend fun openCodeReview(client: RemoteClient): Outcome<InspectResult> {
+    val view = openCodePage(client).orStop { return it }
+    val screen = codeScreen(view) ?: return fail(ErrorCode.InvalidRequest, "Code is not showing on your computer.")
+    if (screen.review != null) return ok(view)
+    val button = screen.bar.review ?: return fail(ErrorCode.InvalidRequest, "Review changes is not reachable from this screen on your computer.")
+    client.act(Intent.Click(button.ref())).orStop { return it }
+    return client.inspect()
+}
+
+/** Show `Git branches, worktrees and history` on the computer. */
+suspend fun openCodeGitMap(client: RemoteClient): Outcome<InspectResult> {
+    val view = openCodePage(client).orStop { return it }
+    val screen = codeScreen(view) ?: return fail(ErrorCode.InvalidRequest, "Code is not showing on your computer.")
+    if (screen.gitMap != null) return ok(view)
+    val button = screen.bar.git ?: return fail(ErrorCode.InvalidRequest, "Git is not reachable from this screen on your computer.")
+    client.act(Intent.Click(button.ref())).orStop { return it }
+    return client.inspect()
 }
 
 /**

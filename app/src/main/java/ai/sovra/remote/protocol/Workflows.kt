@@ -253,6 +253,8 @@ data class WorkflowQuestion(
     val expiresAtMs: Long?,
     /** What happens when it runs out of time, and who is asked next. */
     val then: KindOfWords?,
+    /** The chat this question stands in, from beside the question; null for a try or when absent. */
+    val chat: String? = null,
 ) {
     /** Its buttons can be drawn, all of them, and may be shown to whoever may answer. */
     val answerable: Boolean
@@ -542,7 +544,7 @@ private fun about(row: JsonObject): QuestionAbout {
     return QuestionAbout(row.words("text"), places.items, row.truth("cannot_be_undone"), row.truth("leaves_this_computer"))
 }
 
-private fun question(row: JsonObject): WorkflowQuestion {
+private fun question(row: JsonObject, chat: String? = null): WorkflowQuestion {
     val whole = row.truth("whole")
     val asks = row.quotedOrNull("asks")
     val trouble = row.wordsOrNull("trouble")
@@ -560,13 +562,27 @@ private fun question(row: JsonObject): WorkflowQuestion {
         youMayAnswer = row.truth("you_may_answer"), whoMayAnswer = row.words("who_may_answer"),
         expiresAtMs = row.timeOrNull("expires_at_ms"),
         then = if (row.has("then")) standing(row.inner("then")) else null,
+        chat = chat,
     )
 }
 
-fun parseWorkflowQuestion(root: JsonObject): Found<WorkflowQuestion>? = found(root, "question") { question(root.inner("question")) }
+fun parseWorkflowQuestion(root: JsonObject): Found<WorkflowQuestion>? = found(root, "question") {
+    val chat = root.textField("chat")?.takeIf(::isOpaqueName)
+    question(root.inner("question"), chat)
+}
 
 fun parseWorkflowQuestions(root: JsonObject): QuestionList? = readable {
-    QuestionList(root.rows("questions", ::question).named { it.question }, root.numberField("more")?.coerceAtLeast(0) ?: 0)
+    val chats = (root["chats"] as? JsonObject)?.entries?.mapNotNull { (key, value) ->
+        val chat = (value as? JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf(::isOpaqueName)
+        if (isOpaqueName(key) && chat != null) key to chat else null
+    }?.toMap().orEmpty()
+    QuestionList(
+        root.rows("questions") { row ->
+            val q = question(row)
+            chats[q.question]?.let { q.copy(chat = it) } ?: q
+        }.named { it.question },
+        root.numberField("more")?.coerceAtLeast(0) ?: 0,
+    )
 }
 
 /** The plans on one message of the `messages` read; null when it carries none, or none this version can read. */

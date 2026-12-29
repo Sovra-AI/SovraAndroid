@@ -1,18 +1,17 @@
 {
   "gone": null,
-  "view": "c89c4e1d8536a301",
+  "view": "11f94e0475bfc08b",
   "workflow": {
     "can_do": {
       "asks": [
-        "At step 2.1, it asks me: \"Is this invoice paid?\" If nobody answers within 30 minutes, the workflow stops."
+        "\"Is this invoice paid?\" waits up to 30 minutes"
       ],
       "changes": [
-        "Files in a folder you choose: \"/home/sam/Invoices\". There is a way back, but Sovra cannot do it for you yet",
-        "Files in a folder you choose: \"/home/sam/Paid\". There is a way back, but Sovra cannot do it for you yet",
-        "Notifications on this computer. This cannot be put back"
+        "Files in a folder: \"/home/sam/Invoices\". There is a way back, but Sovra cannot do it for you yet",
+        "Files in a folder: \"/home/sam/Paid\". There is a way back, but Sovra cannot do it for you yet"
       ],
       "reads": [
-        "Files in a folder you choose: \"/home/sam/Invoices\""
+        "Files in a folder: \"/home/sam/Invoices\""
       ],
       "sends": []
     },
@@ -22,7 +21,7 @@
     "description": {
       "quoted": "Files each invoice once it is paid"
     },
-    "hash": "ce1983a33b423c474f7419c363bd9b9c8f0c032c87f95c052e077b928eb31b27",
+    "hash": "72e6c6ec4aa233a4d15f6363ae5cc4cf97b6b93be05ffc467e154ae434a4f92c",
     "helper_built": false,
     "id": "art-1765350000000-4",
     "in_use": null,
@@ -34,9 +33,9 @@
     "on": false,
     "questions": [],
     "run": {
-      "ask": null,
-      "can": false,
-      "reason": "This workflow is off. Turn it on before you run it.",
+      "ask": "The first time it runs, this will: Read the text of \"a.pdf\" in \"Invoices\". Move \"a.pdf\" from \"Invoices\" into \"Paid\". In full: \"/home/sam/Invoices\", \"/home/sam/Paid\".",
+      "can": true,
+      "reason": null,
       "to_fix": []
     },
     "steps": [
@@ -133,21 +132,21 @@
       "at_ms": 1765350002500,
       "kind": "said_no",
       "problem": null,
-      "words": "The try ended early, because you said no to \"Is this invoice paid?\", from \"Sam's phone\". Try it again and answer yes, to see the rest.",
+      "words": "The test run ended early, because you said no to \"Is this invoice paid?\", from \"Sam's phone\". Start it again and answer yes, to see the rest.",
       "worked": false
     },
     "try": {
-      "can": true,
-      "reason": null,
+      "can": false,
+      "reason": "This test run will: Read the text of \"a.pdf\" in \"/home/sam/Invoices\". Say yes to that on your computer first.",
       "to_fix": []
     },
     "turn_on": {
-      "ask": null,
+      "ask": "When it starts by itself, this will: Read the text of \"a.pdf\" in \"Invoices\". Move \"a.pdf\" from \"Invoices\" into \"Paid\". In full: \"/home/sam/Invoices\", \"/home/sam/Paid\".",
       "can": false,
       "reasons": [
         {
-          "kind": "not_tried",
-          "text": "The try ended early, because you said no to \"Is this invoice paid?\", from \"Sam's phone\". Try it again and answer yes, to see the rest."
+          "kind": "already_on",
+          "text": "This workflow runs when you press Run. There is nothing to turn on."
         }
       ]
     },

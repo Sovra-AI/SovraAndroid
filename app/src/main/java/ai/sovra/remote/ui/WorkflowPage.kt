@@ -232,12 +232,14 @@ private fun Buttons(workflow: Workflow, reaches: Boolean, unheard: Boolean, tryI
     // One button leads: the next thing to do. The others are there, and quieter. None leads
     // when nothing can be pressed: the reasons under them do.
     val live = reaches && !unheard
-    val first = if (running.can) "run" else if (turning.can) "on" else if (trying.can) "try" else null
+    val hasSwitch = workflow.start.byItself
+    val first = if (running.can) "run" else if (hasSwitch && turning.can) "on" else if (trying.can) "try" else null
     fun look(which: String) = if (which == first) ButtonVariant.Primary else ButtonVariant.Secondary
     if (unheard) SText(LAST_PRESS_OPEN)
     ActButton("Try it", tryIt, look("try"), live && trying.can, trying.reasons.ifEmpty { listOf("Goes through every step. Nothing is changed or sent.") })
     ActButton(runLabel(workflow), run, look("run"), live && running.can, running.reasons)
-    ActButton("Turn on", turnOn, look("on"), live && turning.can, turning.reasons.ifEmpty { if (workflow.on) listOf("Puts the changes in use. Until then it runs as it was.") else emptyList() })
+    // A workflow without a set time runs only when pressed, so leave the on/off switch out.
+    if (hasSwitch) ActButton("Turn on", turnOn, look("on"), live && turning.can, turning.reasons.ifEmpty { if (workflow.on) listOf("Puts the changes in use. Until then it runs as it was.") else emptyList() })
     // Stopping is never held back by a start that nobody answered for.
     if (workflow.on) ActButton("Turn off", turnOff, enabled = reaches)
 }

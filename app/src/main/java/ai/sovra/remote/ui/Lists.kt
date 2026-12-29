@@ -4,23 +4,24 @@
  */
 package ai.sovra.remote.ui
 
-import ai.sovra.remote.protocol.InspectResult
 import ai.sovra.remote.protocol.ChatList
-import ai.sovra.remote.protocol.matchChats
+import ai.sovra.remote.protocol.InspectResult
 import ai.sovra.remote.protocol.Skill
 import ai.sovra.remote.protocol.chatList
+import ai.sovra.remote.protocol.matchChats
 import ai.sovra.remote.protocol.matchSkills
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -31,6 +32,8 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 
 /**
@@ -106,21 +109,33 @@ fun ChatsView(
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
             SearchBox(query, { query = it }, "Search your chats", Modifier.fillMaxWidth())
             PullToUpdate(onRefresh, Modifier.weight(1f).fillMaxWidth()) {
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(Space.small)) {
+                LazyColumn(Modifier.fillMaxSize()) {
                     if (shown.isEmpty()) item {
-                        SText(if (searching) "No chats match “${query.trim()}”." else "No chats yet. Tap the pencil at the top to start one.",
-                            Modifier.padding(Space.small), tone = TextTone.Secondary)
+                        SText(
+                            if (searching) "No chats match “${query.trim()}”." else "No chats yet. Tap the pencil at the top to start one.",
+                            Modifier.padding(Space.small), tone = TextTone.Secondary,
+                        )
                     }
-                    items(shown, key = { it.id }) { chat ->
+                    itemsIndexed(shown, key = { _, chat -> chat.id }) { index, chat ->
                         val status = when { chat.pinned -> "Pinned"; chat.scheduled -> "Started by a schedule"; else -> null }
                         val preview = chat.preview.lineSequence().joinToString(" ").replace("**", "").replace("__", "").replace("`", "").trim()
-                        ListRow(chat.title.ifBlank { "New chat" }, listOfNotNull(status, preview.takeIf { it.isNotBlank() }).joinToString(" · "),
-                            enabled = !disabled, hint = "Open this chat", icon = SovraIcons.Chat,
-                            selected = records.saysWhichIsOpen && records.open == chat.id) { onOpen(chat.title) }
+                        GroupedRow(
+                            title = chat.title.ifBlank { "New chat" },
+                            subtitle = listOfNotNull(status, preview.takeIf { it.isNotBlank() }).joinToString(" · "),
+                            enabled = !disabled,
+                            hint = "Open this chat",
+                            icon = SovraIcons.Chat,
+                            chevron = true,
+                            selected = records.saysWhichIsOpen && records.open == chat.id,
+                            showDivider = index < shown.lastIndex,
+                            position = groupPosition(index, shown.size),
+                        ) { onOpen(chat.title) }
                     }
                     if (!searching && records.total > records.chats.size) item {
-                        SText("Showing the newest ${records.chats.size} of ${records.total} chats. Search on your computer for older ones.",
-                            Modifier.padding(Space.small), style = Type.caption, tone = TextTone.Secondary)
+                        SText(
+                            "Showing the newest ${records.chats.size} of ${records.total} chats. Search on your computer for older ones.",
+                            Modifier.padding(horizontal = Space.small, vertical = Space.medium), style = Type.caption, tone = TextTone.Secondary,
+                        )
                     }
                 }
             }
@@ -132,20 +147,38 @@ fun ChatsView(
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
         SearchBox(query, { query = it }, "Search your chats", Modifier.fillMaxWidth())
         PullToUpdate(onRefresh, Modifier.weight(1f).fillMaxWidth()) {
-        LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
-            if (shown.isEmpty()) {
-                item {
-                    SText(
-                        if (searching) "No chats match “${query.trim()}”." else "No chats yet. Tap the pencil at the top to start one.",
-                        Modifier.padding(Space.small), tone = TextTone.Secondary,
-                    )
+            LazyColumn(Modifier.fillMaxSize()) {
+                if (shown.isEmpty()) {
+                    item {
+                        SText(
+                            if (searching) "No chats match “${query.trim()}”." else "No chats yet. Tap the pencil at the top to start one.",
+                            Modifier.padding(Space.small), tone = TextTone.Secondary,
+                        )
+                    }
+                }
+                itemsIndexed(shown, key = { _, title -> title }) { index, title ->
+                    GroupedRow(
+                        title = title,
+                        enabled = !disabled,
+                        hint = "Open this chat",
+                        icon = SovraIcons.Chat,
+                        chevron = true,
+                        showDivider = index < shown.lastIndex,
+                        position = groupPosition(index, shown.size),
+                    ) { onOpen(title) }
+                }
+                if (!searching && titles.isNotEmpty()) {
+                    item {
+                        SButton(
+                            "Show older chats",
+                            onMore,
+                            Modifier.fillMaxWidth().padding(top = Space.small),
+                            variant = ButtonVariant.Ghost,
+                            enabled = !disabled,
+                        )
+                    }
                 }
             }
-            items(shown, key = { it }) { title -> ListRow(title, enabled = !disabled, hint = "Open this chat", icon = SovraIcons.Chat) { onOpen(title) } }
-            if (!searching && titles.isNotEmpty()) {
-                item { SButton("Show older chats", onMore, Modifier.fillMaxWidth(), variant = ButtonVariant.Ghost, enabled = !disabled) }
-            }
-        }
         }
     }
 }
@@ -159,6 +192,7 @@ fun SkillsView(
     onReload: () -> Unit,
     onRefresh: suspend () -> Unit,
 ) {
+    val p = LocalPalette.current
     var query by remember { mutableStateOf("") }
     if (skills == null) {
         PullToUpdate(onRefresh, Modifier.fillMaxSize()) {
@@ -167,7 +201,7 @@ fun SkillsView(
                 verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                CircularProgressIndicator(color = LocalPalette.current.ring)
+                CircularProgressIndicator(color = p.ring)
                 VSpace(Space.small)
                 SText("Getting skills from your computer…", tone = TextTone.Secondary)
                 SButton("Try again", onReload, variant = ButtonVariant.Ghost, enabled = !disabled)
@@ -179,21 +213,55 @@ fun SkillsView(
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
         SearchBox(query, { query = it }, "What do you want to do?", Modifier.fillMaxWidth())
         PullToUpdate(onRefresh, Modifier.weight(1f).fillMaxWidth()) {
-        LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
-            item {
-                SText(
-                    "${shown.size} of ${skills.size} skills · Tap a skill for help and examples.",
-                    Modifier.padding(horizontal = Space.compact), style = Type.caption, tone = TextTone.Secondary,
-                )
-            }
-            if (shown.isEmpty()) item { SText("No skills match “${query.trim()}”.", Modifier.padding(Space.small), tone = TextTone.Secondary) }
-            items(shown, key = { it.name }) { skill ->
-                ListRow(skill.title, "/${skill.name} · ${skill.description}", enabled = !disabled, hint = if (skill.workspace != null) "Open workspace" else "Show help and examples", icon = SovraIcons.Skills) { onUse(skill) }
-                if (skill.workspace != null) {
-                    SButton("Help and examples", { onHelp(skill) }, variant = ButtonVariant.Ghost, enabled = !disabled, says = "Help and examples for ${skill.title}")
+            LazyColumn(Modifier.fillMaxSize()) {
+                item {
+                    SText(
+                        "${shown.size} of ${skills.size} skills · Tap a skill for help and examples.",
+                        Modifier.padding(start = Space.compact, end = Space.compact, bottom = Space.small),
+                        style = Type.caption,
+                        tone = TextTone.Secondary,
+                    )
+                }
+                if (shown.isEmpty()) item { SText("No skills match “${query.trim()}”.", Modifier.padding(Space.small), tone = TextTone.Secondary) }
+                itemsIndexed(shown, key = { _, skill -> skill.name }) { index, skill ->
+                    val pos = groupPosition(index, shown.size)
+                    val isLast = index == shown.lastIndex
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(groupShape(pos))
+                            .background(p.surfaceContainerLow),
+                    ) {
+                        GroupedRow(
+                            title = skill.title,
+                            subtitle = "/${skill.name} · ${skill.description}",
+                            enabled = !disabled,
+                            hint = if (skill.workspace != null) "Open workspace" else "Show help and examples",
+                            icon = SovraIcons.Skills,
+                            chevron = true,
+                            showDivider = false,
+                        ) { onUse(skill) }
+                        if (skill.workspace != null) {
+                            SButton(
+                                "Help and examples",
+                                { onHelp(skill) },
+                                Modifier.padding(start = Space.medium + 36.dp + 12.dp, bottom = Space.small),
+                                variant = ButtonVariant.Ghost,
+                                compact = true,
+                                enabled = !disabled,
+                                says = "Help and examples for ${skill.title}",
+                            )
+                        }
+                        if (!isLast) {
+                            HorizontalDivider(
+                                Modifier.padding(start = Space.medium + 36.dp + 12.dp),
+                                thickness = 0.5.dp,
+                                color = p.hairline,
+                            )
+                        }
+                    }
                 }
             }
-        }
         }
     }
 }

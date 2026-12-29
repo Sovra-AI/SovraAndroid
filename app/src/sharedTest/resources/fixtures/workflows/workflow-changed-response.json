@@ -1,18 +1,17 @@
 {
   "gone": null,
-  "view": "11116c3087d59dc3",
+  "view": "255370d98b309ca4",
   "workflow": {
     "can_do": {
       "asks": [
-        "At step 2.1, it asks me: \"Is this invoice paid?\" If nobody answers within 30 minutes, the workflow stops."
+        "\"Is this invoice paid?\" waits up to 30 minutes"
       ],
       "changes": [
-        "Files in a folder you choose: \"/home/sam/Invoices\". There is a way back, but Sovra cannot do it for you yet",
-        "Files in a folder you choose: \"/home/sam/Paid\". There is a way back, but Sovra cannot do it for you yet",
-        "Notifications on this computer. This cannot be put back"
+        "Files in a folder: \"/home/sam/Invoices\". There is a way back, but Sovra cannot do it for you yet",
+        "Files in a folder: \"/home/sam/Paid\". There is a way back, but Sovra cannot do it for you yet"
       ],
       "reads": [
-        "Files in a folder you choose: \"/home/sam/Invoices\""
+        "Files in a folder: \"/home/sam/Invoices\""
       ],
       "sends": []
     },
@@ -22,18 +21,18 @@
     "description": {
       "quoted": "Files each invoice once it is paid"
     },
-    "hash": "ce1983a33b423c474f7419c363bd9b9c8f0c032c87f95c052e077b928eb31b27",
+    "hash": "f25108cfe0a62b802e2716527bfdb8d2874527a5c881969d4dda492ea07689d6",
     "helper_built": false,
     "id": "art-1765350000000-4",
     "in_use": {
       "at_ms": 1765350000000,
-      "hash": "c7698a2238124dd98e95f07e58928f1817e559d9b4873df2e2141c9bff9d0dbc",
+      "hash": "4906c3e084e4c19780de9604c6921f49420199caf5ccccb39dd9b1c255e63c35",
       "lines": [
         {
           "cut": false,
           "depth": 0,
           "number": null,
-          "text": "When: I press Run."
+          "text": "When: every day at 8:00."
         },
         {
           "cut": false,
@@ -79,7 +78,7 @@
         }
       ],
       "not_read": null,
-      "words": "You turned it on, from \"Sam's phone\"."
+      "words": "You said yes to it, from \"Sam's phone\"."
     },
     "more_notes": 0,
     "name": {
@@ -89,9 +88,9 @@
     "on": true,
     "questions": [],
     "run": {
-      "ask": null,
-      "can": false,
-      "reason": "What you are looking at is not the version of this workflow that is in use. Turn it on as it is now, then run it.",
+      "ask": "This workflow starts by itself at its time. Do you want to run it now as well?",
+      "can": true,
+      "reason": null,
       "to_fix": []
     },
     "steps": [
@@ -202,9 +201,9 @@
       "reasons": []
     },
     "when": {
-      "at_a_time": false,
+      "at_a_time": true,
       "cut": false,
-      "text": "When: I press Run."
+      "text": "When: every day at 8:00."
     }
   }
 }

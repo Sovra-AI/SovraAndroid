@@ -2,8 +2,14 @@ package ai.sovra.remote.ui
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
@@ -110,32 +116,40 @@ internal fun websiteFiles(text: String, bundled: Boolean): Map<String, String>? 
 
 /** Non-interactive preview. The full page opens in the external browser. */
 @Composable
-internal fun WebsiteThumbnail(html: String, modifier: androidx.compose.ui.Modifier, bundled: Boolean = false) {
-    key(html) {
-        val files = remember(html, bundled) { websiteFiles(html, bundled).orEmpty() }
-        androidx.compose.ui.viewinterop.AndroidView(modifier = modifier, factory = { context ->
-            android.webkit.WebView(context).apply {
-                settings.javaScriptEnabled = false
-                settings.allowFileAccess = false
-                settings.allowContentAccess = false
-                settings.blockNetworkLoads = true
-                importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-                webViewClient = object : android.webkit.WebViewClient() {
-                    override fun shouldInterceptRequest(view: android.webkit.WebView, request: android.webkit.WebResourceRequest): android.webkit.WebResourceResponse {
-                        val name = request.url.path?.removePrefix("/")
-                        val text = if (request.url.scheme == "https" && request.url.host == "result.invalid") files[name] else null
-                        val type = when (name?.substringAfterLast('.')) {
-                            "css" -> "text/css"
-                            "svg" -> "image/svg+xml"
-                            else -> "text/plain"
+internal fun WebsiteThumbnail(html: String, modifier: Modifier, bundled: Boolean = false) {
+    val p = LocalPalette.current
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(Radius.control),
+        color = p.surfaceContainerLowest,
+        border = BorderStroke(0.5.dp, p.hairline),
+    ) {
+        key(html) {
+            val files = remember(html, bundled) { websiteFiles(html, bundled).orEmpty() }
+            androidx.compose.ui.viewinterop.AndroidView(modifier = Modifier.fillMaxSize(), factory = { context ->
+                android.webkit.WebView(context).apply {
+                    settings.javaScriptEnabled = false
+                    settings.allowFileAccess = false
+                    settings.allowContentAccess = false
+                    settings.blockNetworkLoads = true
+                    importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                    webViewClient = object : android.webkit.WebViewClient() {
+                        override fun shouldInterceptRequest(view: android.webkit.WebView, request: android.webkit.WebResourceRequest): android.webkit.WebResourceResponse {
+                            val name = request.url.path?.removePrefix("/")
+                            val text = if (request.url.scheme == "https" && request.url.host == "result.invalid") files[name] else null
+                            val type = when (name?.substringAfterLast('.')) {
+                                "css" -> "text/css"
+                                "svg" -> "image/svg+xml"
+                                else -> "text/plain"
+                            }
+                            return android.webkit.WebResourceResponse(type, "UTF-8", text.orEmpty().byteInputStream())
                         }
-                        return android.webkit.WebResourceResponse(type, "UTF-8", text.orEmpty().byteInputStream())
+                        override fun shouldOverrideUrlLoading(view: android.webkit.WebView, request: android.webkit.WebResourceRequest) = true
                     }
-                    override fun shouldOverrideUrlLoading(view: android.webkit.WebView, request: android.webkit.WebResourceRequest) = true
+                    val policy = "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src https://result.invalid data:; style-src https://result.invalid 'unsafe-inline'; frame-src 'none'; form-action 'none'\">"
+                    loadDataWithBaseURL("https://result.invalid/", policy + files["index.html"].orEmpty(), "text/html", "UTF-8", null)
                 }
-                val policy = "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src https://result.invalid data:; style-src https://result.invalid 'unsafe-inline'; frame-src 'none'; form-action 'none'\">"
-                loadDataWithBaseURL("https://result.invalid/", policy + files["index.html"].orEmpty(), "text/html", "UTF-8", null)
-            }
-        }, onReset = null, onRelease = { it.destroy() })
+            }, onReset = null, onRelease = { it.destroy() })
+        }
     }
 }

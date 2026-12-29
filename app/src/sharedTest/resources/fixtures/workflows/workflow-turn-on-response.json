@@ -1,18 +1,17 @@
 {
   "gone": null,
-  "view": "4f92900d8a279d8b",
+  "view": "924261f4c06af6fa",
   "workflow": {
     "can_do": {
       "asks": [
-        "At step 2.1, it asks me: \"Is this invoice paid?\" If nobody answers within 30 minutes, the workflow stops."
+        "\"Is this invoice paid?\" waits up to 30 minutes"
       ],
       "changes": [
-        "Files in a folder you choose: \"/home/sam/Invoices\". There is a way back, but Sovra cannot do it for you yet",
-        "Files in a folder you choose: \"/home/sam/Paid\". There is a way back, but Sovra cannot do it for you yet",
-        "Notifications on this computer. This cannot be put back"
+        "Files in a folder: \"/home/sam/Invoices\". There is a way back, but Sovra cannot do it for you yet",
+        "Files in a folder: \"/home/sam/Paid\". There is a way back, but Sovra cannot do it for you yet"
       ],
       "reads": [
-        "Files in a folder you choose: \"/home/sam/Invoices\""
+        "Files in a folder: \"/home/sam/Invoices\""
       ],
       "sends": []
     },
@@ -22,7 +21,7 @@
     "description": {
       "quoted": "Files each invoice once it is paid"
     },
-    "hash": "ce1983a33b423c474f7419c363bd9b9c8f0c032c87f95c052e077b928eb31b27",
+    "hash": "f25108cfe0a62b802e2716527bfdb8d2874527a5c881969d4dda492ea07689d6",
     "helper_built": true,
     "id": "art-1765350000000-4",
     "in_use": null,
@@ -34,9 +33,9 @@
     "on": false,
     "questions": [],
     "run": {
-      "ask": null,
-      "can": false,
-      "reason": "This workflow is off. Turn it on before you run it.",
+      "ask": "The first time it runs, this will: Read the text of \"a.pdf\" in \"Invoices\". Move \"a.pdf\" from \"Invoices\" into \"Paid\". In full: \"/home/sam/Invoices\", \"/home/sam/Paid\".",
+      "can": true,
+      "reason": null,
       "to_fix": []
     },
     "steps": [
@@ -142,14 +141,14 @@
       "to_fix": []
     },
     "turn_on": {
-      "ask": "Sovra's helper built parts of this. Read what it can do before you turn it on.",
+      "ask": "When it starts by itself, this will: Read the text of \"a.pdf\" in \"Invoices\". Move \"a.pdf\" from \"Invoices\" into \"Paid\". In full: \"/home/sam/Invoices\", \"/home/sam/Paid\".",
       "can": true,
       "reasons": []
     },
     "when": {
-      "at_a_time": false,
+      "at_a_time": true,
       "cut": false,
-      "text": "When: I press Run."
+      "text": "When: every day at 8:00."
     }
   }
 }

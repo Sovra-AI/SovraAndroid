@@ -103,8 +103,16 @@ the quotation marks the computer put around them. What the phone read stays in m
 typed into an answer, and a press that nobody answered for, are also in the state Android keeps
 for the screen while the app is put away.
 
+Opening Projects or Artifacts requests active project names, revisions and
+a page of library entries from the paired computer. Search words and filters
+go to that computer. Opening an item requests text in parts using its ID and
+version. This reader accepts no filesystem paths, requests no original files
+and displays only metadata for recordings. Project conversations open by ID.
+After confirmation, linking saved work makes its contents available to chats
+in that project. The phone rechecks the item and project before sending the
+change once. Removing a link keeps the original saved work.
 Opening Meetings or typing a leading `@` in Chat requests project names from
-the paired computer. Opening a project requests its meeting summaries. Opening
+the paired computer. Choosing a project in Meetings requests its meeting summaries. Opening
 a meeting requests its notes and linked card information. Meeting drafts stay
 in memory on this phone and clear when you change or forget the computer.
 Saving sends the chosen project's ID, meeting ID, revision, title, notes and

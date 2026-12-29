@@ -120,6 +120,7 @@ suspend fun openConversation(client: RemoteClient, title: String): Outcome<Unit>
 /** A deliberate tap on the Chat bubble or New chat starts one fresh conversation. */
 suspend fun startFreshChat(client: RemoteClient): Outcome<Delivered> {
     var view = openChatPage(client).orReturn { return it }
+    if (view.chatProject != null) view = openSidebarPage(client, id = "Chat").orReturn { return it }
     if (findNavigation(view, NEW_CHAT_LABEL) == null) {
         val expand = findNavigation(view, "Expand sidebar and chat history")
         if (expand != null) {
@@ -262,11 +263,13 @@ internal fun isProjectChatRequest(text: String): Boolean {
  * @param seen the last look before it, which tells what the person had said until then.
  * @return what the computer says became of a message that it took, or null when it was simply sent.
  */
-suspend fun sendChatMessage(client: RemoteClient, text: String, attachmentChat: String? = null, inChat: String? = null, seen: InspectResult? = null): Pair<Outcome<SaidOfMessage?>, Boolean> {
+suspend fun sendChatMessage(
+    client: RemoteClient, text: String, attachmentChat: String? = null, inChat: String? = null, seen: InspectResult? = null, projectChat: String? = null,
+): Pair<Outcome<SaidOfMessage?>, Boolean> {
     val message = text.replace("\u0000", "")
     if (message.isBlank()) return fail(ErrorCode.InvalidRequest, "Write a message first.") to false
     if (client.supportsAtomicSend != false) {
-        when (val atomic = client.sendChat(message, attachmentChat ?: inChat, expectAttachments = attachmentChat != null)) {
+        when (val atomic = client.sendChat(message, projectChat ?: attachmentChat ?: inChat, expectAttachments = attachmentChat != null)) {
             is Outcome.Ok -> return client.whatBecameOf(atomic.value, message, seen)
             is Outcome.Failed -> {
                 if (atomic.code != ErrorCode.InvalidRequest || client.supportsAtomicSend != false) {
@@ -275,6 +278,7 @@ suspend fun sendChatMessage(client: RemoteClient, text: String, attachmentChat: 
             }
         }
     }
+    if (projectChat != null) return fail(ErrorCode.InvalidRequest, "Shorten this message or update Sovra on your computer to send in a project chat.") to false
     return client.withUserPriority { sendChatMessageLegacy(client, message, attachmentChat) }
 }
 

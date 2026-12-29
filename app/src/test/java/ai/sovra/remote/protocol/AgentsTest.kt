@@ -193,7 +193,7 @@ class AgentsTest {
         assertEquals("Done: fixed the login page.\nlogin.ts. search.ts", spokenMarkdown("**Done:** fixed the `login` page.\n\n- login.ts\n- search.ts"))
         assertEquals("A, B. 1, 2", spokenMarkdown("| A | B |\n| --- | --- |\n| 1 | 2 |"))
         // An unclosed fence still shows: the rest is code, and nothing is lost.
-        assertEquals(listOf(Block.Paragraph("Here:"), Block.Code("let x = 1\nmore")), parseBlocks("Here:\n```\nlet x = 1\nmore"))
+        assertEquals(listOf(Block.Paragraph("Here:"), Block.Code(null, "let x = 1\nmore")), parseBlocks("Here:\n```\nlet x = 1\nmore"))
         assertEquals("Here:\nlet x = 1 more", spokenMarkdown("Here:\n```\nlet x = 1\nmore"))
     }
 

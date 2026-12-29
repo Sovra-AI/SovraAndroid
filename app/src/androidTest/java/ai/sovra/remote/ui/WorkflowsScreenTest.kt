@@ -191,11 +191,12 @@ class WorkflowsScreenTest {
     fun aButtonThatWaitsSaysEveryReasonAndNothingItCanDoIsLeftOut() {
         open("Tell me about the washing")
         val workflow = WorkflowFixtures.workflow()
-        for (reason in workflow.tryIt.reasons.map { it.text } + workflow.tryIt.toFix + workflow.turnOn.reasons.map { it.text } + workflow.run.reasons.map { it.text }) reach(reason)
-        for (button in listOf("Try it", "Run", "Turn on")) {
+        for (reason in workflow.tryIt.reasons.map { it.text } + workflow.tryIt.toFix + workflow.run.reasons.map { it.text }) reach(reason)
+        for (button in listOf("Try it", "Run")) {
             reach(button)
             compose.onNode(hasText(button) and hasClickAction()).assertIsNotEnabled()
         }
+        if (!workflow.start.byItself) compose.onNode(hasText("Turn on") and hasClickAction()).assertDoesNotExist()
         reach("What this can do")
         val can = workflow.canDo!!
         for (sentence in can.reads.items + can.changes.items + can.sends.items + can.asks.items) reach(sentence)

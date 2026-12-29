@@ -433,7 +433,174 @@ class RemoteClient(
         key: String? = null,
     ): Outcome<JsonElement> = withClientLock(priority, key) {
         val kind = query.textField("kind")
-        sendLocked(kind != "approval" && kind != "install_connector") { RemoteOperation.Data(it.generation, it.nonce, it.next, query) }
+        sendLocked(kind != "approval" && kind != "install_connector" && kind != "group_mutate") {
+            RemoteOperation.Data(it.generation, it.nonce, it.next, query)
+        }
+    }
+
+    internal suspend fun groupsOverview(): Outcome<GroupsOverview> =
+        when (val result = readRecord(groupsOverviewQuery())) {
+            is Outcome.Failed -> if (result.code == ErrorCode.InvalidRequest) {
+                fail(result.code, "Update Sovra on your computer to use Groups.")
+            } else result
+            is Outcome.Ok -> parseGroupsOverview(result.value)?.let(::ok)
+                ?: fail(ErrorCode.InvalidRequest, "Couldn’t read your groups. Update Sovra on both devices and try again.")
+        }
+
+    internal suspend fun groupDetail(
+        group: String,
+        filter: String = "all",
+        limit: Int = 20,
+        before: Int? = null,
+    ): Outcome<GroupDetail> {
+        if (!isHex32(group) || filter !in GROUP_FILTERS || limit !in 1..MAX_DATA_PAGE || (before != null && before < 0)) {
+            return fail(ErrorCode.InvalidRequest, "Open the group again and try once more.")
+        }
+        return when (val result = readRecord(groupDetailQuery(group, filter, limit, before))) {
+            is Outcome.Failed -> result
+            is Outcome.Ok -> parseGroupDetail(result.value, group)?.let(::ok)
+                ?: fail(ErrorCode.InvalidRequest, "Couldn’t read this group. Update Sovra on both devices and try again.")
+        }
+    }
+
+    /** Group mutations never auto-reconnect and are never replayed. */
+    internal suspend fun groupMutate(action: PhoneGroupAction): Outcome<GroupMutateResult> {
+        action.validate()?.let { return fail(ErrorCode.InvalidRequest, it) }
+        return when (val result = readRecord(groupMutateQuery(action))) {
+            is Outcome.Failed -> result
+            is Outcome.Ok -> parseGroupMutateResult(result.value)?.let(::ok)
+                ?: fail(ErrorCode.OutcomeUnknown, "Couldn’t confirm this group update. Refresh to check before trying again.")
+        }
+    }
+
+    internal suspend fun groupFileChunk(group: String, op: String, offset: Long): Outcome<GroupFileChunk> {
+        if (!isHex32(group) || !isHex32(op) || offset < 0L || offset > MAX_GROUP_SHARED_FILE_BYTES) {
+            return fail(ErrorCode.InvalidRequest, "That shared file reference is not valid.")
+        }
+        return when (val result = readRecord(groupFileChunkQuery(group, op, offset))) {
+            is Outcome.Failed -> result
+            is Outcome.Ok -> parseGroupFileChunk(result.value, op, offset)?.let(::ok)
+                ?: fail(ErrorCode.InvalidRequest, "The shared file transfer could not be verified.")
+        }
+    }
+
+    internal suspend fun downloadGroupFile(
+        group: String,
+        op: String,
+        maxBytes: Long = MAX_GROUP_DOWNLOAD_BYTES,
+    ): Outcome<Pair<String, ByteArray>> {
+        val bytes = java.io.ByteArrayOutputStream()
+        var fileName: String? = null
+        while (true) {
+            val chunk = when (val result = groupFileChunk(group, op, bytes.size().toLong())) {
+                is Outcome.Failed -> return result
+                is Outcome.Ok -> result.value
+            }
+            if (fileName != null && fileName != chunk.name) {
+                return fail(ErrorCode.InvalidRequest, "The shared file transfer could not be verified.")
+            }
+            if (bytes.size().toLong() + chunk.data.size.toLong() > maxBytes) {
+                return fail(ErrorCode.InvalidRequest, "This file is too large to open on your phone.")
+            }
+            fileName = chunk.name
+            bytes.write(chunk.data)
+            if (chunk.next == null) return ok(chunk.name to bytes.toByteArray())
+            if (chunk.data.isEmpty() || chunk.next != bytes.size().toLong()) {
+                return fail(ErrorCode.InvalidRequest, "The shared file transfer was incomplete.")
+            }
+        }
+    }
+
+    private fun unreadableLibrary() = fail(ErrorCode.InvalidRequest, "Couldn’t read this part of the library. Update Sovra on both devices and try again.")
+
+    internal suspend fun library(query: LibraryQuery): Outcome<LibraryPage> = withClientLock(Priority.User) {
+        libraryLocked(query)
+    }
+
+    private suspend fun libraryLocked(query: LibraryQuery): Outcome<LibraryPage> {
+        if (query.offset < 0 || query.search.codePointCount(0, query.search.length) > 128 ||
+            query.search.any(Char::isISOControl) || query.project?.let { !validProjectId(it) } == true) return unreadableLibrary()
+        return when (val result = sendLocked(true) { RemoteOperation.Data(it.generation, it.nonce, it.next, query.json()) }) {
+            is Outcome.Ok -> libraryPage(result.value, query)?.let(::ok) ?: unreadableLibrary()
+            is Outcome.Failed -> if (result.code == ErrorCode.InvalidRequest && result.message == LEGACY_DECODE_ERROR) {
+                // A version that cannot decode this query hasn't consumed its sequence.
+                disconnect()
+                fail(result.code, "Update Sovra on your computer to browse your project library here.")
+            } else result
+        }
+    }
+
+    internal suspend fun libraryItem(item: LibraryItem, offset: Long, scope: String? = null): Outcome<LibraryText> {
+        val query = item.reader(offset, scope) ?: return fail(ErrorCode.InvalidRequest, "Open this item on your computer.")
+        return when (val result = readRecord(query)) {
+            is Outcome.Ok -> libraryText(result.value, offset)?.let(::ok) ?: unreadableLibrary()
+            is Outcome.Failed -> result
+        }
+    }
+
+    /** Re-read the exact page the person reviewed under the lock. Never substitute a newer revision. */
+    internal suspend fun linkWork(
+        page: LibraryQuery, item: LibraryItem, project: LibraryProject, linked: Boolean,
+    ): Outcome<Unit> = withClientLock(Priority.User) {
+        val changed = fail(ErrorCode.StaleObservation, "The project or saved work changed. Refresh and review it again.")
+        val query = item.link(project, linked) ?: return@withClientLock changed
+        when (val fresh = libraryLocked(page)) {
+            is Outcome.Failed -> return@withClientLock fresh
+            is Outcome.Ok -> if (item !in fresh.value.items || project !in fresh.value.projects) return@withClientLock changed
+        }
+        val checked = session
+        val view = inspectLocked()
+        if (view is Outcome.Failed) return@withClientLock view
+        if (session !== checked || (view as Outcome.Ok).value.revision.isBlank()) return@withClientLock changed
+        when (val result = sendLocked(false) { RemoteOperation.Data(it.generation, it.nonce, it.next, query) }) {
+            is Outcome.Failed -> result
+            is Outcome.Ok -> {
+                val row = result.value as? JsonObject
+                if (row?.textField("project") == project.id && row.textField("id") == item.id &&
+                    row.flag("linked") == linked && (row.numberField("revision") ?: 0) > project.revision
+                ) ok(Unit) else fail(ErrorCode.OutcomeUnknown, "Check the project before changing the link again.")
+            }
+        }
+    }
+
+    internal suspend fun projectChats(project: String): Outcome<ChatList> {
+        if (!validProjectId(project)) return unreadableLibrary()
+        val query = projectChatsQuery(project)
+        return when (val result = readRecord(query)) {
+            is Outcome.Failed -> result
+            is Outcome.Ok -> parseChats(result.value)?.takeIf { it.chats.all { chat -> chat.project == project } }
+                ?.let(::ok) ?: unreadableLibrary()
+        }
+    }
+
+    internal suspend fun openProjectChat(project: String, chat: String?): Outcome<String> = withClientLock(Priority.User) {
+        var lastError: Outcome.Failed? = null
+        repeat(MAX_STALE_RETRIES) {
+            val view = when (val read = inspectLocked()) {
+                is Outcome.Failed -> return@withClientLock read
+                is Outcome.Ok -> read.value
+            }
+            when (val result = controlLocked(UiRequest.OpenProjectChat(project, chat), view.revision)) {
+                is Outcome.Failed -> {
+                    if (result.code == ErrorCode.StaleObservation) {
+                        lastError = result
+                        return@repeat
+                    }
+                    return@withClientLock result
+                }
+                is Outcome.Ok -> {
+                    heldInSession = false
+                    val row = result.value as? JsonObject
+                    val id = row?.textField("chat_session")?.takeIf(::isValidId)
+                    return@withClientLock if (id != null && (chat == null || id == chat) && row.textField("project") == project) {
+                        ok(id)
+                    } else {
+                        fail(ErrorCode.OutcomeUnknown, "Check your project chats before opening another one.")
+                    }
+                }
+            }
+        }
+        lastError ?: fail(ErrorCode.StaleObservation, "The window kept changing. Try again.")
     }
 
     internal suspend fun meetingProjects(): Outcome<List<MeetingProject>> =
@@ -675,12 +842,112 @@ class RemoteClient(
         }
     }
 
+    /**
+     * Stream a media item (recording, artifact, project source, or attachment) in 512 KiB
+     * chunks directly to [writeChunk], reporting `(downloaded, total)` progress and honoring
+     * coroutine cancellation between chunks.
+     */
+    suspend fun fetchMedia(
+        source: ChatMediaSource,
+        thumbnail: Boolean = false,
+        onProgress: (downloaded: Long, total: Long) -> Unit = { _, _ -> },
+        writeChunk: (ByteArray) -> Unit,
+    ): Outcome<MediaMeta> {
+        val maxBytes = if (thumbnail) MAX_MEDIA_THUMBNAIL_BYTES else MAX_MEDIA_FULL_BYTES
+        var offset = 0L
+        var meta: MediaMeta? = null
+        while (true) {
+            currentCoroutineContext().ensureActive()
+            if (offset > Int.MAX_VALUE) {
+                return fail(ErrorCode.InvalidRequest, "This media file is too large to open on your phone.")
+            }
+            val query = DataQuery.Media(source, offset = offset.toInt(), thumbnail = thumbnail)
+            validateDataQuery(query)?.let { return fail(ErrorCode.InvalidRequest, it) }
+            val result = readRecord(query.toJson(), Priority.User)
+            val row = when (result) {
+                is Outcome.Failed -> {
+                    val msg = result.message
+                    val looksUnsupported = result.code == ErrorCode.InvalidRequest && (
+                        msg.equals(LEGACY_DECODE_ERROR, ignoreCase = true) ||
+                            msg.contains("unknown variant", ignoreCase = true) ||
+                            msg.contains("unknown data", ignoreCase = true) ||
+                            msg.contains("unknown kind", ignoreCase = true) ||
+                            msg.contains("unsupported query", ignoreCase = true)
+                        )
+                    return if (looksUnsupported) {
+                        fail(ErrorCode.InvalidRequest, "Update Sovra on your computer to open this media on your phone.")
+                    } else result
+                }
+                is Outcome.Ok -> parseMediaChunk(result.value)
+                    ?: return fail(ErrorCode.InvalidRequest, "The media transfer could not be verified.")
+            }
+            if (row.sourceKind != source.sourceKind ||
+                row.id != source.itemId ||
+                row.offset != offset ||
+                row.totalBytes > maxBytes ||
+                row.dataBase64.length > MAX_MEDIA_CHUNK_BASE64_CHARS
+            ) {
+                return fail(ErrorCode.InvalidRequest, "The media transfer could not be verified.")
+            }
+            val part = try {
+                java.util.Base64.getDecoder().decode(row.dataBase64)
+            } catch (_: IllegalArgumentException) {
+                return fail(ErrorCode.InvalidRequest, "The media transfer was corrupted.")
+            }
+            if (offset + part.size > maxBytes) {
+                return fail(ErrorCode.InvalidRequest, "This media file is too large to open on your phone.")
+            }
+            val currentMeta = meta
+            if (currentMeta != null && (currentMeta.fileName != row.fileName || currentMeta.totalBytes != row.totalBytes)) {
+                return fail(ErrorCode.InvalidRequest, "This file changed while downloading. Try again.")
+            }
+            val resolvedMeta = currentMeta ?: MediaMeta(
+                sourceKind = row.sourceKind,
+                id = row.id,
+                fileName = row.fileName,
+                mime = row.mime,
+                mediaKind = row.mediaKind,
+                totalBytes = row.totalBytes,
+                durationMs = row.durationMs,
+            ).also { meta = it }
+            if (part.isNotEmpty()) {
+                writeChunk(part)
+                offset += part.size
+            }
+            onProgress(offset, resolvedMeta.totalBytes)
+            val next = row.next
+            if (next == null) {
+                if (resolvedMeta.totalBytes > 0L && offset != resolvedMeta.totalBytes) {
+                    return fail(ErrorCode.InvalidRequest, "The media transfer was incomplete.")
+                }
+                return ok(resolvedMeta)
+            }
+            if (part.isEmpty() || next != offset) {
+                return fail(ErrorCode.InvalidRequest, "The media transfer was incomplete.")
+            }
+        }
+    }
+
+    suspend fun library(project: String? = null, query: String? = null, offset: Int = 0): Outcome<List<MediaLibraryRow>> {
+        val dataQuery = DataQuery.Library(project, query, offset)
+        validateDataQuery(dataQuery)?.let { return fail(ErrorCode.InvalidRequest, it) }
+        return when (val result = readRecord(dataQuery.toJson(), Priority.Background, "library:$project:$query:$offset")) {
+            is Outcome.Failed -> result
+            is Outcome.Ok -> parseLibraryItems(result.value)?.let(::ok)
+                ?: fail(ErrorCode.InvalidRequest, "Your computer sent an unreadable library.")
+        }
+    }
+
     suspend fun chats(limit: Int? = null): Outcome<ChatList> = withClientLock(Priority.Background, "chats:$limit") {
         val query = DataQuery.Chats(limit)
         validateDataQuery(query)?.let { return@withClientLock fail(ErrorCode.InvalidRequest, it) }
         when (val result = dataLocked(query)) {
             is Outcome.Failed -> result
-            is Outcome.Ok -> parseChats(result.value)?.let(::ok)
+            is Outcome.Ok -> parseChats(result.value)?.let { list ->
+                // An older computer can include project records in the general list.
+                val personal = list.chats.filter { it.project == null }
+                ok(list.copy(chats = personal, total = (list.total - list.chats.size + personal.size).coerceAtLeast(personal.size)))
+            }
                 ?: fail(ErrorCode.InvalidRequest, "Your computer sent unreadable chats.")
         }
     }
@@ -786,6 +1053,9 @@ class RemoteClient(
                     is Outcome.Failed -> return inspected
                     is Outcome.Ok -> inspected.value
                 }
+            }
+            if (request is UiRequest.SendChat && request.chat != null && snapshot.chatSession != request.chat) {
+                return fail(ErrorCode.StaleObservation, "The chat changed. Reopen the conversation before sending.")
             }
             if (request is UiRequest.SendChat &&
                 !snapshot.matchesAttachments(request.chat.takeIf { request.expectAttachments })

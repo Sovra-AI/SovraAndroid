@@ -206,14 +206,16 @@ class WorkflowsTest {
     }
 
     @Test
-    fun readsOneWhoseLastTryEndedEarlyAndThatThisKeepsItOff() {
+    fun readsOneWhoseLastTryEndedEarlyAndThatItCanStillRunByHand() {
         val early = WorkflowFixtures.workflow("workflow-tried-early-response")
         val tried = checkNotNull(early.tried)
         assertEquals(TryEnd.EndedEarly, tried.end)
         assertNull("there is nothing to fix", tried.problem)
-        assertTrue(early.tryIt.can && !early.turnOn.can)
-        assertEquals("not_tried", early.turnOn.reasons.single().kind)
-        assertEquals("the one sentence is in both places", tried.words, early.turnOn.reasons.single().text)
+        assertFalse(early.start.byItself)
+        assertFalse(early.tryIt.can)
+        assertTrue(early.run.can)
+        assertFalse(early.turnOn.can)
+        assertEquals("already_on", early.turnOn.reasons.single().kind)
     }
 
     @Test
@@ -232,8 +234,8 @@ class WorkflowsTest {
         assertEquals("the most that are sent", 50, many.steps.items.sumOf { it.notes.items.size } + many.notes.items.size)
         assertEquals(4, many.moreNotes)
         assertEquals("what is left to fix is counted by the last of these", 6, many.tryIt.toFix.size)
-        assertEquals(6, many.turnOn.reasons.size)
-        assertTrue(many.turnOn.reasons.all { it.kind == "not_ready" })
+        assertFalse(many.start.byItself)
+        assertEquals(listOf("already_on"), many.turnOn.reasons.map { it.kind })
         assertEquals(0, WorkflowFixtures.workflow().moreNotes)
         val file = answer("workflow-many-notes-response")
         for (odd in listOf(words("4"), JsonPrimitive(-1))) assertNull("a count is never passed over", parseWorkflow(edit(file, "workflow" to edit(file.getValue("workflow").jsonObject, "more_notes" to odd))))
@@ -557,6 +559,38 @@ class WorkflowsTest {
         assertNull(part.answer)
         assertTrue(questions.all { (it.asks == null) != (it.trouble == null) })
         assertTrue(questions.filter { it.answer is AnswerShape.Decision }.all { it.trouble != null })
+        assertEquals("chat-1", questions.single { it.question == "run-1:ask/ask/1" }.chat)
+        assertTrue(questions.filter { it.question != "run-1:ask/ask/1" }.all { it.chat == null })
+    }
+
+    @Test
+    fun readsTheChatBesideAQuestionWithoutRequiringIt() {
+        assertNull(WorkflowFixtures.question().chat)
+        val file = answer("workflow-question-response")
+        val withChat = parseWorkflowQuestion(edit(file, "chat" to words("chat-99")))!!.value!!
+        assertEquals("chat-99", withChat.chat)
+        val oddChat = parseWorkflowQuestion(edit(file, "chat" to ODD))!!.value!!
+        assertNull(oddChat.chat)
+    }
+
+    @Test
+    fun readsTooLongNewChangesAsNotReadyWithoutAsk() {
+        val tooLong = "What is new in it is too long for a phone. Read all of it on your computer first."
+        val file = answer("workflow-turn-on-response")
+        val row = file.getValue("workflow").jsonObject
+        val edited = edit(
+            row,
+            "run" to JsonObject(mapOf("can" to JsonPrimitive(false), "reason" to words(tooLong), "to_fix" to JsonArray(emptyList()), "ask" to JsonNull)),
+            "turn_on" to JsonObject(mapOf("can" to JsonPrimitive(false), "reasons" to JsonArray(listOf(JsonObject(mapOf("kind" to words("not_ready"), "text" to words(tooLong))))), "ask" to JsonNull)),
+        )
+        val workflow = parseWorkflow(edit(file, "workflow" to edited))!!.value!!
+        assertFalse(workflow.run.can)
+        assertNull(workflow.run.ask)
+        assertEquals(tooLong, workflow.run.reasons.single().text)
+        assertFalse(workflow.turnOn.can)
+        assertNull(workflow.turnOn.ask)
+        assertEquals("not_ready", workflow.turnOn.reasons.single().kind)
+        assertEquals(tooLong, workflow.turnOn.reasons.single().text)
     }
 
     @Test

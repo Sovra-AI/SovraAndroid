@@ -674,4 +674,53 @@ class ClientTest {
         assertTrue(utf8Length(sanitizePhoneName("é".repeat(100))) <= 80)
         assertEquals("My phone", sanitizePhoneName("\u0001"))
     }
+
+    @Test
+    fun streamsChunkedMediaWithProgressAndFallbackErrors() = runTest {
+        val payload = ByteArray(1024) { (it % 251).toByte() }
+        val firstChunk = payload.copyOfRange(0, 600)
+        val secondChunk = payload.copyOfRange(600, 1024)
+        val enc = java.util.Base64.getEncoder()
+
+        val desktop = FakeDesktop().apply {
+            onRead = { query ->
+                if (query["kind"]?.toString()?.trim('"') == "media") {
+                    val offset = query["offset"]?.toString()?.toInt() ?: 0
+                    val part = if (offset == 0) firstChunk else secondChunk
+                    val next = if (offset == 0) 600 else null
+                    kotlinx.serialization.json.buildJsonObject {
+                        put("source_kind", kotlinx.serialization.json.JsonPrimitive("recording"))
+                        put("id", kotlinx.serialization.json.JsonPrimitive("clip.wav"))
+                        put("file_name", kotlinx.serialization.json.JsonPrimitive("clip.wav"))
+                        put("mime", kotlinx.serialization.json.JsonPrimitive("audio/wav"))
+                        put("media_kind", kotlinx.serialization.json.JsonPrimitive("audio"))
+                        put("total_bytes", kotlinx.serialization.json.JsonPrimitive(payload.size))
+                        put("duration_ms", kotlinx.serialization.json.JsonPrimitive(1500))
+                        put("offset", kotlinx.serialization.json.JsonPrimitive(offset))
+                        put("data", kotlinx.serialization.json.JsonPrimitive(enc.encodeToString(part)))
+                        put("next", if (next == null) kotlinx.serialization.json.JsonNull else kotlinx.serialization.json.JsonPrimitive(next))
+                    }
+                } else null
+            }
+        }
+        val received = java.io.ByteArrayOutputStream()
+        val progress = mutableListOf<Pair<Long, Long>>()
+        val result = desktop.client().fetchMedia(
+            source = ChatMediaSource.Recording("kitchen", "clip.wav", 100L),
+            onProgress = { done, total -> progress += done to total },
+            writeChunk = { received.write(it) },
+        )
+        assertTrue(result is Outcome.Ok)
+        assertEquals(1500L, (result as Outcome.Ok).value.durationMs)
+        assertTrue(payload.contentEquals(received.toByteArray()))
+        assertEquals(listOf(600L to 1024L, 1024L to 1024L), progress)
+
+        // Older desktop that does not support `media` yields an upgrade hint.
+        val older = FakeDesktop().apply { records = emptyMap() }
+        val failed = older.client().fetchMedia(
+            source = ChatMediaSource.Recording("kitchen", "clip.wav", 100L),
+            writeChunk = {},
+        )
+        assertEquals(ErrorCode.InvalidRequest, failed.code())
+    }
 }
