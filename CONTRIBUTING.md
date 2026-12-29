@@ -65,7 +65,8 @@ before `main` moves.
    `📝 docs: …`). No attribution or co-author trailers.
 3. **Changelog and README:** every change that adds, changes, fixes, or removes
    behaviour updates [CHANGELOG.md](CHANGELOG.md) under **Unreleased**, and
-   [README.md](README.md) whenever user-visible features, tabs, or commands change.
+   [docs/using-the-app.md](docs/using-the-app.md) (and [README.md](README.md) if the
+   overview changes) whenever user-visible features, tabs, or commands change.
 4. Open a pull request against the upstream `main`, including from your fork.
    Fill in the template and record the checks run and any failures.
 5. Maintainers squash-merge the pull request. The squash title is the PR title
