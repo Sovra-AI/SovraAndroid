@@ -37,7 +37,7 @@ class ProtocolTest {
             "@test add todo to call Malik tomorrow at 9am",
             "@project Kitchen refit: Add todo to order tiles at 2027-05-14 09:00",
         )) {
-            val desktop = FakeDesktop()
+            val desktop = FakeDesktop().apply { supportsAtomicSend = false }
             desktop.element("composer", "Message Sovra", "MultilineTextInput", 500.0)
             assertTrue(sendChatMessage(desktop.client(), prompt).first is Outcome.Ok)
             assertEquals(listOf(prompt), desktop.delivered.mapNotNull { it.text })
@@ -56,7 +56,7 @@ class ProtocolTest {
             "@Kitchen read the notes" to "I couldn’t open that project. Your message hasn’t been sent. Open Projects and choose it there.",
             "@Kitchen check measurements" to "This project already had a draft. Review both parts before sending.",
         )) {
-            val desktop = FakeDesktop()
+            val desktop = FakeDesktop().apply { supportsAtomicSend = false }
             desktop.chatSession = "home"
             desktop.element("composer", "Message Sovra", "MultilineTextInput", 500.0)
             desktop.element("old", "Already showing", "Alert")
@@ -81,7 +81,7 @@ class ProtocolTest {
     @Test
     fun pageShortcutNeverSendsAnUnexpectedFileEvenIfItArrivesAfterTyping() = runTest {
         for (late in listOf(false, true)) {
-            val desktop = FakeDesktop()
+            val desktop = FakeDesktop().apply { supportsAtomicSend = false }
             desktop.chatSession = "home"
             desktop.element("composer", "Message Sovra", "MultilineTextInput", 500.0)
             fun attach() {
@@ -99,7 +99,7 @@ class ProtocolTest {
 
     @Test
     fun lateAttachmentRefusalAlsoKeepsTheDraft() = runTest {
-        val desktop = FakeDesktop()
+        val desktop = FakeDesktop().apply { supportsAtomicSend = false }
         desktop.element("composer", "Message Sovra", "MultilineTextInput", 500.0)
         desktop.onDeliver = { if (it.key == "enter") desktop.attachmentNotice = "The photo is still loading." }
         val result = sendChatMessage(desktop.client(), "@Kitchen what’s in this photo?").first
@@ -109,7 +109,7 @@ class ProtocolTest {
 
     @Test
     fun staleAndNonComposerNoticesDoNotRejectProjectQuestions() = runTest {
-        val desktop = FakeDesktop()
+        val desktop = FakeDesktop().apply { supportsAtomicSend = false }
         desktop.element("composer", "Message Sovra", "MultilineTextInput", 500.0)
         desktop.element("alert", "An unrelated desktop alert", "Alert")
         val client = desktop.client()
@@ -125,7 +125,7 @@ class ProtocolTest {
 
     @Test
     fun unconfirmedProjectSendAsksForVerificationAndNeverRepeatsEnter() = runTest {
-        val desktop = FakeDesktop()
+        val desktop = FakeDesktop().apply { supportsAtomicSend = false }
         desktop.element("composer", "Message Sovra", "MultilineTextInput", 500.0)
         desktop.onDeliver = { if (it.key == "enter") desktop.windowClosed = true }
         val (sent, partial) = sendChatMessage(desktop.client(), "@Kitchen add todo to order tiles")
@@ -141,6 +141,36 @@ class ProtocolTest {
         assertEquals(listOf("Kitchen refit"), projectSuggestions("@project kitchen r", projects))
         assertTrue(projectSuggestions("@Kitchen add todo to send quotes", projects).isEmpty())
         assertTrue(projectSuggestions("@project Kitchen: ", projects).isEmpty())
+    }
+
+    @Test
+    fun libraryWireMatchesDesktop() = runTest {
+        fun request(name: String, query: JsonObject) {
+            val operation = RemoteOperation.Data("01".repeat(32), "03".repeat(32), 3, query)
+            assertEquals(compact(fixture("$name-request.json")), encodeRequest(operation))
+        }
+        val library = LibraryQuery()
+        val raw = Json.parseToJsonElement(fixture("library-response.json"))
+        val page = checkNotNull(libraryPage(raw, library))
+        val saved = page.items.first()
+        val project = page.projects.last()
+        request("library", library.json())
+        request("library-item", checkNotNull(saved.reader(0)))
+        request("library-link", checkNotNull(saved.link(project, true)))
+        request("project-chats", projectChatsQuery("kitchen"))
+        assertEquals("kitchen", page.items[1].reader(0)?.textField("project"))
+        assertNull(page.items.last().reader(0))
+        val desktop = FakeDesktop().apply {
+            records = mapOf("library" to raw,
+                "library_item" to Json.parseToJsonElement(fixture("library-item-response.json")),
+                "library_link" to Json.parseToJsonElement(fixture("library-link-response.json")),
+                "project_chats" to Json.parseToJsonElement(fixture("project-chats-response.json")))
+        }
+        val client = desktop.client()
+        assertEquals(ok(LibraryText("Delivery is on Monday.", null)), client.libraryItem(saved, 0))
+        assertEquals("chat-1", (client.projectChats("kitchen") as Outcome.Ok).value.chats.single().id)
+        assertEquals(ok(Unit), client.linkWork(library, saved, project, true))
+        assertEquals(2164260864L, libraryText(Json.parseToJsonElement("""{"text":"x","next_offset":2164260864}"""), 0)?.next)
     }
 
     @Test
@@ -348,6 +378,18 @@ class ProtocolTest {
     }
 
     @Test
+    fun placesFixtureParsesThroughInspectAndTranscript() {
+        val snapshot = checkNotNull(parseInspect(Json.parseToJsonElement(fixture("chat-places-inspect.json"))))
+        val message = transcript(snapshot).messages.single()
+        assertEquals("places-msg-1", message.id)
+        assertEquals(3, message.places.size)
+        assertEquals("The Warehouse Gym – Jumeirah Park", message.places[0].name)
+        assertTrue(message.places[0].hasCoordinates)
+        assertTrue(message.places[1].hasCoordinates)
+        assertFalse(message.places[2].hasCoordinates)
+    }
+
+    @Test
     fun onlyTheNewFileInThisChatOpens() {
         val file = ChatAttachment("found-file-2", "Notes.odt", "application/octet-stream")
         val messages = listOf(Message("1", true, "Open Notes.odt", listOf(file)))
@@ -445,6 +487,35 @@ class ProtocolTest {
             encodeRequest(RemoteOperation.Control("01".repeat(32), "03".repeat(32), 1, null, UiRequest.Inspect)),
         )
         assertEquals(
+            compact(fixture("open-project-chat-request.json")),
+            encodeRequest(RemoteOperation.Control("00".repeat(31) + "01", "00".repeat(31) + "02",
+                1, "0123456789abcdef", UiRequest.OpenProjectChat("project-1", "chat-1"))),
+        )
+        assertEquals(
+            compact(fixture("send-chat-request.json")),
+            encodeRequest(
+                RemoteOperation.Control(
+                    "00".repeat(31) + "01",
+                    "00".repeat(31) + "02",
+                    1,
+                    "0123456789abcdef",
+                    UiRequest.SendChat(chat = "chat-1", text = "Summarise today's notes", expectAttachments = false),
+                ),
+            ),
+        )
+        assertEquals(
+            compact(fixture("send-code-request.json")),
+            encodeRequest(
+                RemoteOperation.Control(
+                    "00".repeat(31) + "01",
+                    "00".repeat(31) + "02",
+                    1,
+                    "0123456789abcdef",
+                    UiRequest.SendCode(session = "code-1", text = "Run the test suite"),
+                ),
+            ),
+        )
+        assertEquals(
             compact(fixture("data-request.json")),
             encodeRequest(RemoteOperation.Data("01".repeat(32), "03".repeat(32), 2, DataQuery.Messages("chat-42", 150, 50).toJson())),
         )
@@ -501,6 +572,15 @@ class ProtocolTest {
         assertNotNull(validateUiRequest(UiRequest.Type("a".repeat(4097))))
         assertNotNull(validateUiRequest(UiRequest.Type("é".repeat(2049))))
         assertNull(validateUiRequest(UiRequest.Type("hello world")))
+        assertNotNull(validateUiRequest(UiRequest.SendChat(chat = null, text = "   ")))
+        assertNotNull(validateUiRequest(UiRequest.SendChat(chat = null, text = "hi\u0000")))
+        assertNotNull(validateUiRequest(UiRequest.SendChat(chat = null, text = "a".repeat(MAX_SEND_TEXT_BYTES + 1))))
+        assertNotNull(validateUiRequest(UiRequest.SendChat(chat = null, text = "look", expectAttachments = true)))
+        assertNotNull(validateUiRequest(UiRequest.SendChat(chat = "bad\nid", text = "hi")))
+        assertNull(validateUiRequest(UiRequest.SendChat(chat = "chat-1", text = "a".repeat(MAX_SEND_TEXT_BYTES), expectAttachments = true)))
+        assertNotNull(validateUiRequest(UiRequest.SendCode(session = null, text = " ")))
+        assertNotNull(validateUiRequest(UiRequest.SendCode(session = "bad\tid", text = "fix")))
+        assertNull(validateUiRequest(UiRequest.SendCode(session = "code-1", text = "Run tests")))
     }
 
     @Test
@@ -551,5 +631,54 @@ class ProtocolTest {
         val client = desktop.client()
         desktop.enabled = false
         assertEquals(ErrorCode.Disabled, (client.inspect() as Outcome.Failed).code)
+    }
+
+    @Test
+    fun matchesMediaFixturesByteForByteAndParsesResponses() {
+        val req = RemoteOperation.Data(
+            generation = "01".repeat(32),
+            session = "03".repeat(32),
+            sequence = 2,
+            query = DataQuery.Media(
+                source = ChatMediaSource.Recording(
+                    projectId = "kitchen",
+                    name = "2026-12-25T17-59-58.000 UTC - Computer audio.wav",
+                    recordedAtMs = 1798219998000L,
+                ),
+                offset = 0,
+                thumbnail = false,
+            ).toJson(),
+        )
+        assertEquals(compact(fixture("media-request.json")), encodeRequest(req))
+
+        val chunk = parseMediaChunk(Json.parseToJsonElement(fixture("media-response.json")))
+        assertNotNull(chunk)
+        assertEquals("recording", chunk!!.sourceKind)
+        assertEquals("audio/wav", chunk.mime)
+        assertEquals(ChatMediaKind.Audio, chunk.mediaKind)
+        assertEquals(12L, chunk.totalBytes)
+        assertEquals(42000L, chunk.durationMs)
+        assertNull(chunk.next)
+
+        val inspectJson = Json.parseToJsonElement(fixture("chat-media-inspect.json")).jsonObject
+        val parsedView = parseInspect(inspectJson)
+        assertNotNull(parsedView)
+        val inspectItems = parsedView!!.elements[0].mediaItems
+        assertEquals(2, inspectItems.size)
+        assertEquals("rec-1", inspectItems[0].id)
+        assertEquals(ChatMediaKind.Audio, inspectItems[0].mediaKind)
+        assertEquals(ChatMediaSource.Recording("kitchen", "2026-12-25T17-59-58.000 UTC - Computer audio.wav", 1798219998000L), inspectItems[0].source)
+        assertEquals("art-1", inspectItems[1].id)
+        assertEquals(ChatMediaKind.Document, inspectItems[1].mediaKind)
+        assertEquals("# Summary\nRevenue grew 12%.", inspectItems[1].previewText)
+        assertEquals(2, transcript(parsedView).messages[0].mediaItems.size)
+
+        val messagesUpdate = parseChatUpdate("chat-42", Json.parseToJsonElement(fixture("messages-media-response.json")))
+        assertNotNull(messagesUpdate)
+        assertEquals(2, messagesUpdate!!.mediaItemsByMessage["msg-1"]?.size)
+        val merged = messagesUpdate.complete(
+            Transcript(listOf(Message("msg-1", fromYou = false, text = "Here is your recording and quarterly report.")), false, null),
+        )
+        assertEquals(2, merged.messages[0].mediaItems.size)
     }
 }

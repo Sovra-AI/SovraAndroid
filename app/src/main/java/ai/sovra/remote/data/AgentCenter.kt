@@ -16,6 +16,7 @@ import ai.sovra.remote.protocol.DesktopInbox
 import ai.sovra.remote.protocol.ErrorCode
 import ai.sovra.remote.protocol.Outcome
 import ai.sovra.remote.protocol.RemoteClient
+import ai.sovra.remote.protocol.Route
 import ai.sovra.remote.protocol.ok
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -131,8 +132,11 @@ class AgentCenter(private val now: () -> Long = System::currentTimeMillis) {
     /** With the app open: read whatever is due. Never fails the caller; the view has its own errors. */
     suspend fun poll(client: RemoteClient) {
         meet(client)
-        if (!_state.value.agentsTooOld && now() - agentsAt >= (if (watching) WATCHED_MS else GLANCE_MS)) readAgents(client)
-        if (!_state.value.inboxTooOld && now() - inboxAt >= GLANCE_MS) readInbox(client)
+        val relay = client.route == Route.Relay
+        val agentsInterval = if (watching) (if (relay) RELAY_WATCHED_MS else WATCHED_MS) else (if (relay) RELAY_GLANCE_MS else GLANCE_MS)
+        val inboxInterval = if (relay) RELAY_GLANCE_MS else GLANCE_MS
+        if (!_state.value.agentsTooOld && now() - agentsAt >= agentsInterval) readAgents(client)
+        if (!_state.value.inboxTooOld && now() - inboxAt >= inboxInterval) readInbox(client)
     }
 
     /** With the app closed: only the notifications, and the caller needs to know whether the computer answered. */
@@ -218,5 +222,7 @@ class AgentCenter(private val now: () -> Long = System::currentTimeMillis) {
     companion object {
         const val WATCHED_MS = 1500L
         const val GLANCE_MS = 6000L
+        const val RELAY_WATCHED_MS = 2500L
+        const val RELAY_GLANCE_MS = 10_000L
     }
 }

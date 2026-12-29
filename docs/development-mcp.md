@@ -13,9 +13,13 @@ widths. Restore the original size even on failure. No physical phone, iOS run,
 desktop test suite, Gradle test suite or additional device sweep is part of PR
 verification. Build once and install once.
 
-Set `SOVRA_ANDROID_DEVICE` to the serial of a disposable emulator you own and
-ANDROID_HOME to the Android SDK directory. [Build the debug APK](development.md#checks)
-with `scripts/pr-ci` and install it once.
+Set `SOVRA_ANDROID_DEVICE` to the serial of a running disposable emulator you
+own and ANDROID_HOME to the Android SDK directory. Run `scripts/pr-ci --preflight`
+before queueing to check the emulator's architecture and build inputs.
+[Build the debug APK](development.md#checks) with `scripts/pr-ci` and install it once.
+If building before boot, choose the target as described in that guide, then
+set SOVRA_ANDROID_DEVICE before installing. On Windows prefix Python commands
+with `py -3`, including `py -3 scripts/pr-screen small`.
 Use portrait at the default display scale. Run `scripts/pr-screen small`,
 then launch via MCP. Run `scripts/pr-screen medium` and `scripts/pr-screen large`
 in order without reinstalling. At each size wait for layout, inspect the bounds,
@@ -63,7 +67,7 @@ There are two parts:
 
 - The debug build installed: `./gradlew :app:installDebug`.
 - A phone with USB debugging allowed, or a running emulator, unlocked.
-- `adb`, from `ANDROID_HOME`, `ANDROID_SDK_ROOT`, the default macOS SDK folder, or the `PATH`.
+- `adb`, from `ANDROID_HOME`, `ANDROID_SDK_ROOT`, the default macOS, Linux or Windows SDK folder, or the `PATH`.
 
 ## Connect a coding assistant
 

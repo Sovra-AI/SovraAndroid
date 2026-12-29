@@ -4,25 +4,19 @@ import json
 import os
 from pathlib import Path
 import re
-import subprocess
 import sys
+
+from pr_android import emulator_shell, require_emulator
 
 sizes = {"small": (320, 800), "medium": (600, 1000), "large": (840, 1200)}
 serial = os.environ.get("SOVRA_ANDROID_DEVICE", "")
-if not re.fullmatch(r"emulator-[0-9]+", serial):
-    sys.exit("Set SOVRA_ANDROID_DEVICE to an owned emulator serial.")
 if len(sys.argv) != 2 or sys.argv[1] not in (*sizes, "restore"):
     sys.exit("usage: scripts/pr-screen small|medium|large|restore")
 mode = sys.argv[1]
-sdk = os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT")
-default_sdk = Path.home() / ("Library/Android/sdk" if sys.platform == "darwin" else "Android/Sdk")
-sdk_path = Path(sdk or default_sdk) / "platform-tools/adb"
-adb = str(sdk_path) if sdk_path.is_file() else "adb"
 
 
 def shell(*args):
-    return subprocess.check_output([adb, "-s", serial, "shell", *args],
-                                   timeout=15, text=True).strip()
+    return emulator_shell(serial, *args)
 
 
 def setting(name):
@@ -32,8 +26,10 @@ def setting(name):
     return values[-1][1], dict(values).get("Override", "reset")
 
 
-if shell("getprop", "ro.kernel.qemu") != "1":
-    sys.exit("Refusing to change a physical device.")
+try:
+    require_emulator(serial)
+except ValueError as error:
+    sys.exit(str(error))
 boot = shell("cat", "/proc/sys/kernel/random/boot_id")
 state = Path(__file__).resolve().parents[1] / "build" / f"screen-{serial}.json"
 state.parent.mkdir(exist_ok=True)

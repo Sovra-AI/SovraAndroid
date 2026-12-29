@@ -152,7 +152,7 @@ class WindowClosedStoreTest {
 
     @Test
     fun projectNoticeKeepsTheOriginalDraftAndOnlyClearsOnAnAcceptedCorrection() = onMain {
-        val desktop = desktop()
+        val desktop = desktop().apply { supportsAtomicSend = false }
         val store = store(desktop)
         val alert = "I couldn’t find that project. Type @ and choose a project."
         val original = "@missing add todo to order tiles"

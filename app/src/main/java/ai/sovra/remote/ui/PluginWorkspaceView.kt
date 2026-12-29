@@ -99,7 +99,7 @@ fun PluginWorkspaceView(skill: Skill, store: RemoteStore, onClose: () -> Unit) {
 
 /** The page reaches behind the system bars, so their icons must stay readable on its colour. */
 @Composable
-private fun SystemBarsMatch(dark: Boolean) {
+internal fun SystemBarsMatch(dark: Boolean) {
     val view = LocalView.current
     val window = (view.parent as? DialogWindowProvider)?.window ?: return
     SideEffect {

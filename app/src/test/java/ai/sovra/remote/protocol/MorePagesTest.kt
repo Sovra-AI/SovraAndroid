@@ -518,10 +518,15 @@ class MorePagesTest {
                     .toSet()
                 assertTrue("expected 2 Pause buttons in more-schedules, got $pauses", pauses.size >= 2)
             }
+            if (name == "more-skills") {
+                val actions = page.items.filterIsInstance<PageItem.Action>().map { it.element.label }
+                assertTrue("project note shortcut", "Try in chat: Save a project note" in actions)
+                assertTrue("project note help", "Help and examples for Save a project note" in actions)
+            }
             if (name == "more-artifacts") {
                 assertTrue(
-                    "expected checked Saved work in more-artifacts",
-                    page.items.any { it is PageItem.Choice && it.element.label == "Saved work" && it.chosen },
+                    "expected checked Library in more-artifacts",
+                    page.items.any { it is PageItem.Choice && it.element.label == "Library" && it.chosen },
                 )
                 assertTrue(
                     "expected Records tab in more-artifacts",

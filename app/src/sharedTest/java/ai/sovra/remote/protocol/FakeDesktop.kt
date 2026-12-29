@@ -34,6 +34,8 @@ class FakeDesktop {
     var computerName: String? = null
     /** A computer that names each view and answers "unchanged"; false is an older one. */
     var namesViews = false
+    /** Supports atomic `send_chat` / `send_code`; false mimics older desktops (`invalid_request`, no sequence consumed). */
+    var supportsAtomicSend = true
     var unchangedReplies = 0
     var generation = nonce()
     /** Null models a desktop predating records; otherwise replies by query kind. */
@@ -41,6 +43,7 @@ class FakeDesktop {
     val elements = mutableListOf<UiElement>()
     var codeSession: String? = null
     var chatSession: String? = null
+    var chatProject: String? = null
     var attachmentNotice: String? = null
     var liveTeam: JsonObject? = null
     var activeTab: String? = null
@@ -80,6 +83,12 @@ class FakeDesktop {
     fun closeConnections() = connections.forEach { it.close() }
     var onRead: ((JsonObject) -> JsonObject?)? = null
     var onDeliver: ((Input) -> Unit)? = null
+    /** Optional refusal notice returned from atomic `send_chat` / `send_code`. */
+    var onSendChat: ((JsonObject) -> String?)? = null
+    var onSendCode: ((JsonObject) -> String?)? = null
+    /** Optional error code returned from atomic `send_chat` / `send_code` instead of delivering. */
+    var atomicSendError: String? = null
+    var confirmDelivery = true
     /** Answers one coding agent request: null takes it, words refuse it. Unset is an older computer. */
     var onAgent: ((JsonObject) -> String?)? = null
     /** The code an agent request is refused with, when `onAgent` gives a reason. */
@@ -174,7 +183,11 @@ class FakeDesktop {
             val latency = replyDelayMs(op)
             kotlinx.coroutines.delay(minOf(latency, waitMs))
             if (latency > waitMs) throw TransportFailure(TransportFailureKind.Timeout, "stalled")
-            if (dropReplyFor != null && (action ?: operation["op"]!!.jsonPrimitive.content) == dropReplyFor) {
+            val queryKind = (operation["query"] as? JsonObject)?.get("kind")
+                ?.let { it as? JsonPrimitive }
+                ?.takeIf { it.isString }
+                ?.content
+            if (dropReplyFor != null && (action ?: queryKind ?: operation["op"]!!.jsonPrimitive.content) == dropReplyFor) {
                 dropReplyFor = null
                 closed = true
                 throw TransportFailure(TransportFailureKind.Timeout, "lost")
@@ -204,13 +217,18 @@ class FakeDesktop {
                 session = next
                 return buildJsonObject {
                     put("status", "ready"); put("version", 1); put("generation", next.first); put("session", next.second)
-                    put("max_request_bytes", 32768); put("max_response_bytes", 8388608)
+                    put("max_request_bytes", 262144); put("max_response_bytes", 8388608)
                     address?.let { put("address", it.toJson()) }
                     computerName?.let { put("computer_name", it) }
                 }
             }
             // A server predating `data` cannot decode it and never consumes a sequence.
             if (op["op"]!!.jsonPrimitive.content == "data" && records == null && onRead == null) return error("invalid_request")
+            // An older server cannot decode `send_chat` / `send_code` and never consumes a sequence.
+            val controlAction = (op["request"] as? JsonObject)?.get("action")?.jsonPrimitive?.content
+            if (op["op"]!!.jsonPrimitive.content == "control" && !supportsAtomicSend &&
+                (controlAction == "send_chat" || controlAction == "send_code")
+            ) return error("invalid_request", "Malformed remote request.")
             val current = session
             val sequence = op["sequence"]!!.jsonPrimitive.int
             if (current == null || op["generation"]!!.jsonPrimitive.content != current.first ||
@@ -253,6 +271,7 @@ class FakeDesktop {
                             put("interface_scale_percent", 100); put("revision", "r$revision")
                             codeSession?.let { put("code_session", it) }
                             chatSession?.let { put("chat_session", it) }
+                            chatProject?.let { put("chat_project", it); put("chat_project_name", "Kitchen") }
                             attachmentNotice?.let { put("attachment_notice", it) }
                             liveTeam?.let { put("live_team", it) }
                             activeTab?.let { put("active_tab", it) }
@@ -273,6 +292,55 @@ class FakeDesktop {
                     }
                 }
                 "screenshot" -> buildJsonObject { put("status", "result"); put("value", buildJsonObject { put("png", "iVBORw0KGgo=") }) }
+                "open_project_chat" -> {
+                    if ((op["revision"] as? JsonPrimitive)?.content != "r$revision") return error("stale_observation")
+                    val project = action.textField("project") ?: return error("invalid_request")
+                    chatProject = project
+                    activeTab = "Projects"
+                    chatSession = action.textField("chat") ?: "new-$revision"
+                    revision++
+                    delivered += Input("open_project_chat", chatSession)
+                    buildJsonObject {
+                        put("status", "result")
+                        put("value", buildJsonObject { put("project", project); put("chat_session", chatSession) })
+                    }
+                }
+                "send_chat", "send_code" -> {
+                    if (churn > 0) {
+                        churn -= 1
+                        revision += 1
+                    }
+                    if ((op["revision"] as? JsonPrimitive)?.content != "r$revision") return error("stale_observation")
+                    atomicSendError?.let { code ->
+                        atomicSendError = null
+                        return error(code, code)
+                    }
+                    val kind = action["action"]!!.jsonPrimitive.content
+                    val text = (action["text"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+                        ?: return error("invalid_request", "Missing text.")
+                    val targetId = if (kind == "send_chat") {
+                        (action["chat"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+                    } else {
+                        (action["session"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+                    }
+                    if (text.isBlank() || text.contains('\u0000') || utf8Length(text) > MAX_SEND_TEXT_BYTES) {
+                        return error("invalid_request", "Invalid message text.")
+                    }
+                    val input = Input(kind, targetId, text)
+                    delivered += input
+                    onDeliver?.invoke(input)
+                    val notice = if (kind == "send_chat") onSendChat?.invoke(action) else onSendCode?.invoke(action)
+                    revision += 1
+                    buildJsonObject {
+                        put("status", "result")
+                        put("value", buildJsonObject {
+                            if (confirmDelivery) put("delivered", true)
+                            if (kind == "send_chat") chatSession?.let { put("chat_session", it) }
+                            else codeSession?.let { put("code_session", it) }
+                            notice?.let { put("notice", it) }
+                        })
+                    }
+                }
                 else -> {
                     if (churn > 0) {
                         churn -= 1

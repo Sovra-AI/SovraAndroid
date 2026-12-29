@@ -4,24 +4,25 @@ import ai.sovra.remote.BuildConfig
 import ai.sovra.remote.data.Appearance
 import ai.sovra.remote.data.RemoteStore
 import ai.sovra.remote.data.Storage
+import ai.sovra.remote.data.Tone
 import ai.sovra.remote.data.phoneId
 import ai.sovra.remote.notify.Alerts
 import ai.sovra.remote.notify.PhoneNotifier
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -32,7 +33,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
 import java.text.DateFormat
 import java.util.Date
 
@@ -43,41 +46,38 @@ fun disconnectWarning(computer: String): String =
 
 private fun short(hex: String) = "${hex.take(8)}…${hex.takeLast(8)}"
 
-@Composable
-private fun SettingRow(title: String, detail: String? = null, trailing: @Composable (() -> Unit)? = null) {
-    Row(Modifier.fillMaxWidth().heightIn(min = Layout.control), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            SText(title, style = Type.label)
-            detail?.let { SText(it, style = Type.caption, tone = TextTone.Muted) }
-        }
-        trailing?.invoke()
-    }
-}
-
 /** One switch, what it does now, and what it costs. */
 @Composable
-private fun NotificationsCard(notifications: NotificationSwitch, blocked: Boolean) {
+private fun NotificationsSection(notifications: NotificationSwitch, blocked: Boolean) {
     val p = LocalPalette.current
-    Card {
-        SettingRow(
-            "Notifications",
-            when (notifications.alerts) {
-                Alerts.Off -> "Off. You see what needs you when you open Sovra."
-                Alerts.WhileOpen -> "Now only while Sovra is open."
-                Alerts.Always -> "On, also when Sovra is closed."
-            },
-        ) {
-            Switch(
-                notifications.alerts == Alerts.Always, notifications.turn,
-                Modifier.semantics { contentDescription = "Notifications" },
-                colors = SwitchDefaults.colors(checkedTrackColor = p.primary, uncheckedTrackColor = p.hover),
+    val footer = buildString {
+        append(NOTIFICATIONS_COST)
+        if (notifications.alerts == Alerts.Always) {
+            append("\nYour computer must be awake, and Android may delay them while the phone sleeps. After restarting the phone, open Sovra once.")
+        }
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(Space.small)) {
+        GroupedSection(header = "Notifications", footer = footer) {
+            GroupedRow(
+                title = "Notifications",
+                subtitle = when (notifications.alerts) {
+                    Alerts.Off -> "Off. You see what needs you when you open Sovra."
+                    Alerts.WhileOpen -> "Now only while Sovra is open."
+                    Alerts.Always -> "On, also when Sovra is closed."
+                },
+                icon = SovraIcons.Bell,
+                subtitleMaxLines = 3,
+                showDivider = false,
+                trailing = {
+                    Switch(
+                        notifications.alerts == Alerts.Always, notifications.turn,
+                        Modifier.semantics { contentDescription = "Notifications" },
+                        colors = SwitchDefaults.colors(checkedTrackColor = p.primary, uncheckedTrackColor = p.surfaceContainerHighest),
+                    )
+                },
             )
         }
-        SText(NOTIFICATIONS_COST, style = Type.caption, tone = TextTone.Muted)
-        if (notifications.alerts == Alerts.Always) {
-            SText("Your computer must be awake, and Android may delay them while the phone sleeps. After restarting the phone, open Sovra once.", style = Type.caption, tone = TextTone.Muted)
-        }
-        if (blocked) SText("Android is blocking notifications from Sovra. Turn them on here to allow them.", style = Type.caption, tone = TextTone.Danger)
+        if (blocked) NoticeBanner(Tone.Danger, "Android is blocking notifications from Sovra. Turn them on here to allow them.")
     }
 }
 
@@ -91,6 +91,7 @@ fun SettingsScreen(store: RemoteStore, storage: Storage, onDone: () -> Unit, onF
     val leaving = state.desktop
     if (disconnecting && leaving != null) AlertDialog(
         onDismissRequest = { disconnecting = false },
+        containerColor = p.surfaceContainerHigh,
         title = { SText("Disconnect from ${leaving.name}?", style = Type.sectionTitle) },
         // At a large text size this is taller than the dialog, which does not scroll by itself.
         text = { Column(Modifier.verticalScroll(rememberScrollState())) { SText(disconnectWarning(leaving.name)) } },
@@ -115,79 +116,180 @@ fun SettingsScreen(store: RemoteStore, storage: Storage, onDone: () -> Unit, onF
     }
 
     Readable(Modifier.fillMaxSize().background(p.canvas).safeDrawingPadding()) {
-        Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Space.medium),
-            verticalArrangement = Arrangement.spacedBy(Space.large),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.compact)) {
-                IconAction(SovraIcons.Back, "Back", onDone)
-                SText("Settings", Modifier.weight(1f), style = Type.pageTitle)
+        Column(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = Space.medium, vertical = Space.small)) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(Space.compact),
+                ) {
+                    IconAction(SovraIcons.Back, "Back", onDone)
+                    SText("Settings", Modifier.weight(1f).semantics { heading() }, style = Type.pageTitle)
+                }
             }
-            Card {
-                SText("Computers", style = Type.sectionTitle)
-                state.notice?.let { NoticeBanner(it.tone, it.text) { store.setNotice(null) } }
+            HorizontalDivider(thickness = 0.5.dp, color = p.hairline)
+            Column(
+                Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(Space.medium),
+                verticalArrangement = Arrangement.spacedBy(Space.large),
+            ) {
                 val desktop = state.desktop
                 val computers = remember(store, desktop) { store.computers }
-                if (desktop != null) {
-                    SettingRow(desktop.name, "Selected · Paired ${DateFormat.getDateInstance().format(Date(desktop.pairedAt))}")
-                    SText("To rename it, open Settings on that computer and change Computer name.", tone = TextTone.Secondary)
-                } else if (computers.isNotEmpty()) {
-                    SText("Choose a computer to continue.")
+                val others = computers.filter { it.address.device != desktop?.address?.device }
+                state.notice?.let { NoticeBanner(it.tone, it.text) { store.setNotice(null) } }
+                GroupedSection(
+                    header = "Computers",
+                    footer = when {
+                        desktop != null -> "To rename ${desktop.name}, open Settings on that computer and change Computer name."
+                        computers.isNotEmpty() -> "Choose a computer to continue."
+                        else -> null
+                    },
+                ) {
+                    if (desktop != null) {
+                        GroupedRow(
+                            title = desktop.name,
+                            subtitle = "Selected · Paired ${DateFormat.getDateInstance().format(Date(desktop.pairedAt))}",
+                            icon = SovraIcons.Computer,
+                            badge = "Active",
+                            showDivider = true,
+                        )
+                    }
+                    others.forEach { other ->
+                        GroupedRow(
+                            title = "Switch to ${other.name}",
+                            icon = SovraIcons.Computer,
+                            chevron = true,
+                            enabled = !state.disconnecting,
+                            showDivider = true,
+                            onClick = {
+                                if (store.selectComputer(other.address.device)) onDone()
+                            },
+                        )
+                    }
+                    GroupedRow(
+                        title = "Add a computer",
+                        icon = SovraIcons.Add,
+                        chevron = true,
+                        enabled = !state.disconnecting,
+                        showDivider = desktop != null,
+                        onClick = onAdd,
+                    )
+                    if (desktop != null) {
+                        GroupedRow(
+                            title = if (state.disconnecting) "Disconnecting…" else "Disconnect",
+                            subtitle = "Removes ${desktop.name} from this phone. It asks first.",
+                            icon = SovraIcons.Close,
+                            iconTint = p.danger,
+                            iconBackground = p.removedBackground,
+                            enabled = !state.disconnecting,
+                            showDivider = false,
+                            hint = "Choose whether to disconnect from ${desktop.name}",
+                            onClick = { disconnecting = true },
+                        )
+                    }
                 }
-                computers.filter { it.address.device != desktop?.address?.device }.forEach { other ->
-                    SButton("Switch to ${other.name}", {
-                        if (store.selectComputer(other.address.device)) onDone()
-                    }, Modifier.fillMaxWidth(), enabled = !state.disconnecting)
+                if (state.desktop != null && notifier != null) {
+                    val notifications = rememberNotificationSwitch(store, notifier)
+                    NotificationsSection(notifications, blocked = preferences.keepConnected && notifications.alerts == Alerts.Off)
                 }
-                SButton("Add a computer", onAdd, Modifier.fillMaxWidth(), enabled = !state.disconnecting)
-                if (desktop != null) {
-                    SText("Disconnect removes ${desktop.name} from this phone. It asks first.", tone = TextTone.Secondary)
-                    SButton(
-                        if (state.disconnecting) "Disconnecting…" else "Disconnect", { disconnecting = true },
-                        Modifier.fillMaxWidth(), variant = ButtonVariant.Danger, enabled = !state.disconnecting,
-                        hint = "Choose whether to disconnect from ${desktop.name}",
+                GroupedSection(header = "Appearance") {
+                    Box(Modifier.fillMaxWidth().padding(horizontal = Space.medium, vertical = 12.dp)) {
+                        Segmented(
+                            listOf("System", "Dark", "Light"),
+                            preferences.appearance.ordinal,
+                            { store.setPreferences(preferences.copy(appearance = Appearance.entries[it])) },
+                        )
+                    }
+                }
+                GroupedSection(header = "About") {
+                    GroupedRow(
+                        title = "App version",
+                        icon = SovraIcons.Phone,
+                        showDivider = true,
+                        trailing = {
+                            SText(
+                                "${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})",
+                                style = Type.caption,
+                                tone = TextTone.Secondary,
+                            )
+                        },
+                    )
+                    GroupedRow(
+                        title = "Show the tour again",
+                        subtitle = "A quick look at what the app does and how to use it.",
+                        icon = SovraIcons.Book,
+                        chevron = true,
+                        showDivider = false,
+                        onClick = onTour,
                     )
                 }
-            }
-            if (state.desktop != null && notifier != null) {
-                val notifications = rememberNotificationSwitch(store, notifier)
-                NotificationsCard(notifications, blocked = preferences.keepConnected && notifications.alerts == Alerts.Off)
-            }
-            Card {
-                SText("Appearance", style = Type.sectionTitle)
-                Segmented(listOf("System", "Dark", "Light"), preferences.appearance.ordinal, { store.setPreferences(preferences.copy(appearance = Appearance.entries[it])) })
-            }
-            Card {
-                SettingRow("App version", "${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})")
-            }
-            Card {
-                SText("Help", style = Type.sectionTitle)
-                SText("A quick look at what the app does and how to use it.", tone = TextTone.Secondary)
-                SButton("Show the tour again", onTour, Modifier.fillMaxWidth())
-            }
-            SButton(if (advanced) "Hide advanced settings" else "Advanced settings", { advanced = !advanced }, Modifier.fillMaxWidth(), variant = ButtonVariant.Ghost)
-            if (advanced) {
-                val colors = SwitchDefaults.colors(checkedTrackColor = p.primary, uncheckedTrackColor = p.hover)
-                Card {
-                    SText("Connection", style = Type.sectionTitle)
-                    SettingRow("Same Wi-Fi only", "For testing: no relays, so mobile data will not work.") {
-                        Switch(preferences.localOnly, { toggle(preferences.copy(localOnly = it, relayOnly = preferences.relayOnly && !it)) }, colors = colors)
+                SButton(
+                    if (advanced) "Hide advanced settings" else "Advanced settings",
+                    { advanced = !advanced },
+                    Modifier.fillMaxWidth(),
+                    variant = ButtonVariant.Ghost,
+                )
+                if (advanced) {
+                    val colors = SwitchDefaults.colors(checkedTrackColor = p.primary, uncheckedTrackColor = p.surfaceContainerHighest)
+                    GroupedSection(header = "Connection") {
+                        GroupedRow(
+                            title = "Same Wi-Fi only",
+                            subtitle = "For testing: no relays, so mobile data will not work.",
+                            subtitleMaxLines = 3,
+                            showDivider = true,
+                            trailing = {
+                                Switch(
+                                    preferences.localOnly,
+                                    { toggle(preferences.copy(localOnly = it, relayOnly = preferences.relayOnly && !it)) },
+                                    colors = colors,
+                                )
+                            },
+                        )
+                        GroupedRow(
+                            title = "Developer mode",
+                            subtitle = "Shows the transport's own log on the remote screen, with a button to copy it.",
+                            subtitleMaxLines = 3,
+                            showDivider = true,
+                            trailing = {
+                                Switch(
+                                    preferences.developer,
+                                    { store.setPreferences(preferences.copy(developer = it)) },
+                                    colors = colors,
+                                )
+                            },
+                        )
+                        GroupedRow(
+                            title = "Encrypted relay only",
+                            subtitle = "For testing: skips direct connections, the way a phone on a strict network reaches your computer.",
+                            subtitleMaxLines = 3,
+                            showDivider = false,
+                            trailing = {
+                                Switch(
+                                    preferences.relayOnly,
+                                    { toggle(preferences.copy(relayOnly = it, localOnly = preferences.localOnly && !it)) },
+                                    colors = colors,
+                                )
+                            },
+                        )
                     }
-                    SettingRow("Developer mode", "Shows the transport's own log on the remote screen, with a button to copy it.") {
-                        Switch(preferences.developer, { store.setPreferences(preferences.copy(developer = it)) }, colors = colors)
+                    GroupedSection(
+                        header = "This phone",
+                        footer = "The private key never leaves this phone. Your computer recognises the phone by this key, not by its name.",
+                    ) {
+                        GroupedRow(
+                            title = "Phone key",
+                            subtitle = phone?.let(::short) ?: "Created on first connection",
+                            icon = SovraIcons.Lock,
+                            showDivider = state.desktop != null,
+                        )
+                        state.desktop?.let {
+                            GroupedRow(
+                                title = "Computer key",
+                                subtitle = short(it.address.device),
+                                icon = SovraIcons.Computer,
+                                showDivider = false,
+                            )
+                        }
                     }
-                    SettingRow("Encrypted relay only", "For testing: skips direct connections, the way a phone on a strict network reaches your computer.") {
-                        Switch(preferences.relayOnly, { toggle(preferences.copy(relayOnly = it, localOnly = preferences.localOnly && !it)) }, colors = colors)
-                    }
-                }
-                Card {
-                    SText("This phone", style = Type.sectionTitle)
-                    SettingRow("Phone key", phone?.let(::short) ?: "Created on first connection")
-                    state.desktop?.let { SettingRow("Computer key", short(it.address.device)) }
-                    SText(
-                        "The private key never leaves this phone. Your computer recognises the phone by this key, not by its name.",
-                        style = Type.caption, tone = TextTone.Muted,
-                    )
                 }
             }
         }

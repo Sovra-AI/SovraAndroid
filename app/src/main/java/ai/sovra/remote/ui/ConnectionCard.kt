@@ -19,6 +19,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -37,6 +38,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -45,18 +47,18 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 
 /** The current time, updated once a second while composed. */
@@ -129,7 +131,6 @@ fun ConnectionScreen(
     onAction: (ConnectionAction) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val p = LocalPalette.current
     var details by remember { mutableStateOf(false) }
     Column(
         modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = Space.large),
@@ -150,7 +151,7 @@ fun ConnectionScreen(
                 SText(
                     view.title,
                     Modifier.semantics { heading() },
-                    style = Type.pageTitle.copy(fontSize = 22.sp, lineHeight = 28.sp, textAlign = TextAlign.Center),
+                    style = Type.title.copy(textAlign = TextAlign.Center),
                 )
                 SText(
                     view.message,
@@ -160,7 +161,7 @@ fun ConnectionScreen(
                 )
             }
             if (view.checks.isNotEmpty()) {
-                Card(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, subtle = true) {
+                Card(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}) {
                     SText("Check that", style = Type.label, tone = TextTone.Secondary)
                     view.checks.forEach { check ->
                         Row(horizontalArrangement = Arrangement.spacedBy(Space.small), verticalAlignment = Alignment.CenterVertically) {
@@ -193,34 +194,47 @@ fun ConnectionScreen(
 @Composable
 fun ConnectionBanner(view: ConnectionView, computer: String, onAction: (ConnectionAction) -> Unit) {
     val p = LocalPalette.current
-    val shape = RoundedCornerShape(Radius.button)
-    BoxWithConstraints(
-        Modifier.fillMaxWidth().heightIn(min = Layout.control).clip(shape)
-            .background(p.surface).border(1.dp, p.border, shape).padding(Space.small),
+    val shape = RoundedCornerShape(Radius.control)
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .shadow(
+                elevation = if (p.dark) 0.dp else 1.dp,
+                shape = shape,
+                ambientColor = p.shadowColor,
+                spotColor = p.shadowColor,
+            ),
+        shape = shape,
+        color = p.surfaceContainerLow,
+        border = BorderStroke(0.5.dp, p.hairline),
     ) {
-        val stacked = maxWidth < 360.dp * LocalDensity.current.fontScale
-        val message: @Composable () -> Unit = {
-            Row(horizontalArrangement = Arrangement.spacedBy(Space.small), verticalAlignment = Alignment.CenterVertically) {
-                if (view.mood == ConnectionMood.Trying) {
-                    CircularProgressIndicator(Modifier.size(16.dp), color = p.ring, strokeWidth = 2.dp)
-                } else {
-                    SIcon(SovraIcons.WifiOff, null, size = 16.dp, tint = p.warning)
+        BoxWithConstraints(
+            Modifier.fillMaxWidth().heightIn(min = Layout.control).padding(horizontal = 12.dp, vertical = 10.dp),
+        ) {
+            val stacked = maxWidth < 360.dp * LocalDensity.current.fontScale
+            val message: @Composable () -> Unit = {
+                Row(horizontalArrangement = Arrangement.spacedBy(Space.small), verticalAlignment = Alignment.CenterVertically) {
+                    if (view.mood == ConnectionMood.Trying) {
+                        CircularProgressIndicator(Modifier.size(16.dp), color = p.ring, strokeWidth = 2.dp)
+                    } else {
+                        SIcon(SovraIcons.WifiOff, null, size = 16.dp, tint = p.warning)
+                    }
+                    SText(connectionBanner(view, computer), Modifier.weight(1f), style = Type.caption, tone = TextTone.Secondary)
                 }
-                SText(connectionBanner(view, computer), Modifier.weight(1f), style = Type.caption, tone = TextTone.Secondary)
             }
-        }
-        val action: @Composable () -> Unit = {
-            view.primary?.let { SButton(actionLabel(it), { onAction(it) }, compact = true, variant = ButtonVariant.Ghost) }
-        }
-        if (stacked) {
-            Column(verticalArrangement = Arrangement.spacedBy(Space.compact)) {
-                message()
-                action()
+            val action: @Composable () -> Unit = {
+                view.primary?.let { SButton(actionLabel(it), { onAction(it) }, compact = true, variant = ButtonVariant.Ghost) }
             }
-        } else {
-            Row(horizontalArrangement = Arrangement.spacedBy(Space.small), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(1f)) { message() }
-                action()
+            if (stacked) {
+                Column(verticalArrangement = Arrangement.spacedBy(Space.compact)) {
+                    message()
+                    action()
+                }
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(Space.small), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f)) { message() }
+                    action()
+                }
             }
         }
     }

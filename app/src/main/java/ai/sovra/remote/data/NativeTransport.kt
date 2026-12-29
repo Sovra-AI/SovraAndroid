@@ -50,6 +50,7 @@ private class Connection(private val inner: NativeConnection) : DesktopConnectio
         "relay" -> Route.Relay
         else -> Route.Unknown
     }
+    override fun rttMs(): UInt? = inner.rttMs()
     override fun wasRevoked() = inner.wasRevoked()
     override fun isClosed() = inner.isClosed()
     override suspend fun request(json: String, replyWaitSeconds: UInt): String = try {
@@ -79,6 +80,8 @@ suspend fun createNativeTransport(storage: Storage, reach: Reach): PhoneTranspor
         } catch (error: TransportException) {
             throw translate(error)
         }
+        override suspend fun networkChanged() = endpoint.networkChanged()
+        override fun relayConnected(): Boolean = endpoint.relayConnected()
         override suspend fun close() {
             endpoint.shutdown()
             // Free the Rust object as well.

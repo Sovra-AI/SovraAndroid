@@ -14,11 +14,14 @@
  */
 package ai.sovra.remote.protocol
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
+import kotlin.coroutines.AbstractCoroutineContextElement
+import kotlin.coroutines.CoroutineContext
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
@@ -40,6 +43,142 @@ fun fail(code: ErrorCode, message: String): Outcome.Failed = Outcome.Failed(code
 
 /** A mutation is retried only on `stale_observation`, which the desktop rejects before delivery. */
 private const val MAX_STALE_RETRIES = 4
+private const val ATOMIC_SEND_UNSUPPORTED = "Update Sovra on your computer to send messages in one step."
+// The legacy transport replies before admitting an unknown action to its session.
+// Other invalid_request replies include deliberate refusals from a current computer.
+private const val LEGACY_DECODE_ERROR = "Malformed remote request."
+
+enum class Priority { User, Background }
+
+/**
+ * 2-tier non-reentrant lock:
+ * - [Priority.User] waiters always preempt queued [Priority.Background] waiters.
+ * - Queued [Priority.Background] waiters with the same non-null `key` coalesce so
+ *   polling timers never pile up behind a slow relay.
+ */
+internal class PriorityLock {
+    private val state = Any()
+    private var locked = false
+    private val userQueue = ArrayDeque<Waiter>()
+    private val backgroundQueue = ArrayDeque<Waiter>()
+
+    private class Waiter(
+        val key: String?,
+        val ready: CompletableDeferred<Boolean> = CompletableDeferred(),
+        val outcome: CompletableDeferred<Any?> = CompletableDeferred(),
+    )
+
+    suspend fun <T> withLock(
+        priority: Priority = Priority.User,
+        key: String? = null,
+        block: suspend () -> T,
+    ): T? {
+        val waiter: Waiter? = synchronized(state) {
+            if (!locked) {
+                locked = true
+                null
+            } else {
+                if (priority == Priority.Background && key != null &&
+                    backgroundQueue.any { it.key == key && it.ready.isActive }
+                ) {
+                    return null
+                }
+                Waiter(key).also {
+                    if (priority == Priority.User) userQueue.addLast(it)
+                    else backgroundQueue.addLast(it)
+                }
+            }
+        }
+        return runWithWaiter(waiter, block)
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    suspend fun <T> withLockJoining(
+        priority: Priority = Priority.User,
+        key: String? = null,
+        block: suspend () -> T,
+    ): T {
+        while (true) {
+            var joinTarget: Waiter? = null
+            val waiter: Waiter? = synchronized(state) {
+                if (!locked) {
+                    locked = true
+                    null
+                } else if (priority == Priority.Background && key != null) {
+                    val existing = backgroundQueue.firstOrNull { it.key == key && it.ready.isActive }
+                    if (existing != null) {
+                        joinTarget = existing
+                        null
+                    } else {
+                        Waiter(key).also { backgroundQueue.addLast(it) }
+                    }
+                } else {
+                    Waiter(key).also {
+                        if (priority == Priority.User) userQueue.addLast(it)
+                        else backgroundQueue.addLast(it)
+                    }
+                }
+            }
+            val joining = joinTarget
+            if (joining != null) {
+                try {
+                    return joining.outcome.await() as T
+                } catch (_: CancellationException) {
+                    currentCoroutineContext().ensureActive()
+                    continue
+                }
+            }
+            return runWithWaiter(waiter, block)
+        }
+    }
+
+    private suspend fun <T> runWithWaiter(waiter: Waiter?, block: suspend () -> T): T {
+        if (waiter != null) {
+            try {
+                waiter.ready.await()
+            } catch (cancelled: CancellationException) {
+                val acquired = synchronized(state) {
+                    // Dequeue transfers ownership, even if cancellation beats ready.complete().
+                    !userQueue.remove(waiter) && !backgroundQueue.remove(waiter)
+                }
+                waiter.outcome.completeExceptionally(cancelled)
+                if (acquired) release()
+                throw cancelled
+            }
+        }
+        return try {
+            val value = block()
+            waiter?.outcome?.complete(value)
+            value
+        } catch (error: Throwable) {
+            waiter?.outcome?.completeExceptionally(error)
+            throw error
+        } finally {
+            release()
+        }
+    }
+
+    private fun release() {
+        while (true) {
+            val next = synchronized(state) {
+                val candidate = if (userQueue.isNotEmpty()) userQueue.removeFirst()
+                else if (backgroundQueue.isNotEmpty()) backgroundQueue.removeFirst()
+                else {
+                    locked = false
+                    return
+                }
+                candidate
+            }
+            if (next.ready.complete(true)) return
+        }
+    }
+}
+
+private class HoldingLock(val owner: Any) : AbstractCoroutineContextElement(HoldingLock) {
+    companion object Key : CoroutineContext.Key<HoldingLock>
+}
+
+data class SendResult(val session: String?, val notice: String?)
 
 /** Identifies a control across inspections. The target is opaque and session-scoped. */
 data class ElementRef(val target: String, val label: String?, val role: String?)
@@ -91,15 +230,38 @@ class RemoteClient(
     private val transport: PhoneTransport,
     private var desktop: PeerAddress?,
     private val onReady: ((RemoteClient, String?) -> Unit)? = null,
+    private val ownsTransport: Boolean = true,
 ) {
     private var session: Session? = null
 
     /** The last whole view the computer sent, kept while it keeps answering "unchanged". */
     private var held: InspectResult? = null
-    private val lock = Mutex()
+    private var heldInSession = false
+    private val lock = PriorityLock()
     private var closed = false
     private var recordsGeneration: String? = null
     private var recordsKnown = false
+    private var atomicSendGeneration: String? = null
+    private var atomicSendKnown = false
+
+    @Volatile
+    var lastInspectUnchanged: Boolean = false
+        private set
+
+    private suspend fun <T> withClientLock(
+        priority: Priority = Priority.User,
+        key: String? = null,
+        block: suspend () -> T,
+    ): T {
+        if (currentCoroutineContext()[HoldingLock]?.owner === this) return block()
+        return lock.withLockJoining(priority, key) {
+            withContext(HoldingLock(this)) { block() }
+        }
+    }
+
+    /** Run a multi-step flow (such as legacy fallback typing) under one User-priority turn. */
+    internal suspend fun <T> withUserPriority(block: suspend () -> T): T =
+        withClientLock(Priority.User, null, block)
 
     /**
      * A computer too old to say its window is closed refuses a look at it exactly as it
@@ -120,6 +282,12 @@ class RemoteClient(
         return recordsKnown.takeIf { recordsGeneration == generation }
     }
 
+    /** Learned per activation; an updated computer gets another chance after Hello. */
+    val supportsAtomicSend: Boolean? get() {
+        val generation = session?.generation ?: atomicSendGeneration ?: return null
+        return atomicSendKnown.takeIf { atomicSendGeneration == generation }
+    }
+
     val connected: Boolean get() = session?.connection?.isClosed() == false
 
     /** Where the computer was at the last Hello. Save it: the next dial starts from here. */
@@ -132,10 +300,10 @@ class RemoteClient(
      * Pair with a scanned invitation. Tries Hello first so a lost Paired reply can be
      * recovered without a new QR. Returns the address to persist on success.
      */
-    suspend fun pair(ticket: PairingTicket, name: String): Outcome<PeerAddress> = lock.withLock {
+    suspend fun pair(ticket: PairingTicket, name: String): Outcome<PeerAddress> = withClientLock(Priority.User) {
         disconnect()
         val connection = when (val connected = connect(ticket.address)) {
-            is Outcome.Failed -> return@withLock connected
+            is Outcome.Failed -> return@withClientLock connected
             is Outcome.Ok -> connected.value
         }
         try {
@@ -150,13 +318,13 @@ class RemoteClient(
                     RemoteResponse.Paired
                 }
                 hello is RemoteResponse.Error && hello.code == ErrorCode.NotPaired ->
-                    exchange(connection, pair) ?: return@withLock fail(
+                    exchange(connection, pair) ?: return@withClientLock fail(
                         ErrorCode.OutcomeUnknown,
                         "The pairing reply was lost. Scan again: Sovra checks first whether this phone is already paired.",
                     )
-                hello is RemoteResponse.Error -> return@withLock fail(hello.code, hello.message)
-                hello == null -> return@withLock fail(ErrorCode.OutcomeUnknown, "Your computer did not answer. Try again when it is reachable.")
-                else -> return@withLock fail(ErrorCode.UnsupportedVersion, "Your computer runs a different Sovra version. Update both apps.")
+                hello is RemoteResponse.Error -> return@withClientLock fail(hello.code, hello.message)
+                hello == null -> return@withClientLock fail(ErrorCode.OutcomeUnknown, "Your computer did not answer. Try again when it is reachable.")
+                else -> return@withClientLock fail(ErrorCode.UnsupportedVersion, "Your computer runs a different Sovra version. Update both apps.")
             }
             when (response) {
                 RemoteResponse.Paired -> {
@@ -172,12 +340,12 @@ class RemoteClient(
     }
 
     /** Settings may have closed the live session. No need to claim control with Hello. */
-    suspend fun disconnectPhone(): Boolean = lock.withLock {
-        if (session?.connection?.wasRevoked() == true) return@withLock true
-        val address = desktop ?: return@withLock false
+    suspend fun disconnectPhone(): Boolean = withClientLock(Priority.User) {
+        if (session?.connection?.wasRevoked() == true) return@withClientLock true
+        val address = desktop ?: return@withClientLock false
         val connection = when (val result = connect(address)) {
             is Outcome.Ok -> result.value
-            is Outcome.Failed -> return@withLock false
+            is Outcome.Failed -> return@withClientLock false
         }
         try {
             val reply = exchange(connection, RemoteOperation.Disconnect)
@@ -187,9 +355,9 @@ class RemoteClient(
         }
     }
 
-    suspend fun inspect(): Outcome<InspectResult> = lock.withLock { inspectLocked() }
+    suspend fun inspect(): Outcome<InspectResult> = withClientLock(Priority.Background, "inspect") { inspectLocked() }
 
-    suspend fun workspaceSkills(): Outcome<List<Skill>> = lock.withLock {
+    suspend fun workspaceSkills(): Outcome<List<Skill>> = withClientLock(Priority.Background, "skills") {
         when (val result = dataLocked(DataQuery.Skills)) {
             is Outcome.Failed -> result
             is Outcome.Ok -> parseWorkspaceSkills(result.value)?.let(::ok) ?: fail(ErrorCode.InvalidRequest, "Your computer sent unreadable skills.")
@@ -204,32 +372,32 @@ class RemoteClient(
     }
 
     /** Current setup status for one skill's helper or connector. Safe to retry on reconnect. */
-    suspend fun connectorStatus(connector: String, skill: String): Outcome<ConnectorSetup> = lock.withLock {
+    suspend fun connectorStatus(connector: String, skill: String): Outcome<ConnectorSetup> = withClientLock(Priority.User) {
         connectorLocked(connector, skill, install = false)
     }
 
     /** Read and act under the same lock. A reopened card may still show an old Install button. */
-    suspend fun installConnector(connector: String, skill: String): Outcome<ConnectorSetup> = lock.withLock {
+    suspend fun installConnector(connector: String, skill: String): Outcome<ConnectorSetup> = withClientLock(Priority.User) {
         val fresh = connectorLocked(connector, skill, install = false)
-        if (fresh is Outcome.Failed) return@withLock fresh
+        if (fresh is Outcome.Failed) return@withClientLock fresh
         val setup = (fresh as Outcome.Ok).value
         if (setup.ready || setup.phase == ConnectorPhase.Connected ||
             setup.phase == ConnectorPhase.Installing || !setup.canInstallInChat
-        ) return@withLock fresh
+        ) return@withClientLock fresh
         // Status is a record read and can succeed after the window closes. The
         // install record has no revision field. Require a current view from the
         // same connection here and never carry this tap across a reconnect.
         val checkedSession = session
         val view = inspectLocked()
-        if (view is Outcome.Failed) return@withLock view
+        if (view is Outcome.Failed) return@withClientLock view
         if (checkedSession == null || session !== checkedSession || (view as Outcome.Ok).value.revision.isBlank()) {
-            return@withLock fail(ErrorCode.StaleSession, "The connection changed. Check setup again.")
+            return@withClientLock fail(ErrorCode.StaleSession, "The connection changed. Check setup again.")
         }
         connectorLocked(connector, skill, install = true)
     }
 
     private suspend fun connectorLocked(connector: String, skill: String, install: Boolean): Outcome<ConnectorSetup> {
-        if (!idIsSendable(connector) || !idIsSendable(skill)) {
+        if (!isValidId(connector) || !isValidId(skill)) {
             return fail(ErrorCode.InvalidRequest, "This connector setup is not available.")
         }
         val query = if (install) installConnectorQuery(connector, skill) else connectorStatusQuery(connector, skill)
@@ -243,9 +411,180 @@ class RemoteClient(
         }
     }
 
-    private suspend fun readRecord(query: JsonObject): Outcome<JsonElement> = lock.withLock {
+    private suspend fun readRecord(
+        query: JsonObject,
+        priority: Priority = Priority.User,
+        key: String? = null,
+    ): Outcome<JsonElement> = withClientLock(priority, key) {
         val kind = query.textField("kind")
-        sendLocked(kind != "approval" && kind != "install_connector") { RemoteOperation.Data(it.generation, it.nonce, it.next, query) }
+        sendLocked(kind != "approval" && kind != "install_connector" && kind != "group_mutate") {
+            RemoteOperation.Data(it.generation, it.nonce, it.next, query)
+        }
+    }
+
+    internal suspend fun groupsOverview(): Outcome<GroupsOverview> =
+        when (val result = readRecord(groupsOverviewQuery())) {
+            is Outcome.Failed -> if (result.code == ErrorCode.InvalidRequest) {
+                fail(result.code, "Update Sovra on your computer to use Groups.")
+            } else result
+            is Outcome.Ok -> parseGroupsOverview(result.value)?.let(::ok)
+                ?: fail(ErrorCode.InvalidRequest, "Couldn’t read your groups. Update Sovra on both devices and try again.")
+        }
+
+    internal suspend fun groupDetail(
+        group: String,
+        filter: String = "all",
+        limit: Int = 20,
+        before: Int? = null,
+    ): Outcome<GroupDetail> {
+        if (!isHex32(group) || filter !in GROUP_FILTERS || limit !in 1..MAX_DATA_PAGE || (before != null && before < 0)) {
+            return fail(ErrorCode.InvalidRequest, "Open the group again and try once more.")
+        }
+        return when (val result = readRecord(groupDetailQuery(group, filter, limit, before))) {
+            is Outcome.Failed -> result
+            is Outcome.Ok -> parseGroupDetail(result.value, group)?.let(::ok)
+                ?: fail(ErrorCode.InvalidRequest, "Couldn’t read this group. Update Sovra on both devices and try again.")
+        }
+    }
+
+    /** Group mutations never auto-reconnect and are never replayed. */
+    internal suspend fun groupMutate(action: PhoneGroupAction): Outcome<GroupMutateResult> {
+        action.validate()?.let { return fail(ErrorCode.InvalidRequest, it) }
+        return when (val result = readRecord(groupMutateQuery(action))) {
+            is Outcome.Failed -> result
+            is Outcome.Ok -> parseGroupMutateResult(result.value)?.let(::ok)
+                ?: fail(ErrorCode.OutcomeUnknown, "Couldn’t confirm this group update. Refresh to check before trying again.")
+        }
+    }
+
+    internal suspend fun groupFileChunk(group: String, op: String, offset: Long): Outcome<GroupFileChunk> {
+        if (!isHex32(group) || !isHex32(op) || offset < 0L || offset > MAX_GROUP_SHARED_FILE_BYTES) {
+            return fail(ErrorCode.InvalidRequest, "That shared file reference is not valid.")
+        }
+        return when (val result = readRecord(groupFileChunkQuery(group, op, offset))) {
+            is Outcome.Failed -> result
+            is Outcome.Ok -> parseGroupFileChunk(result.value, op, offset)?.let(::ok)
+                ?: fail(ErrorCode.InvalidRequest, "The shared file transfer could not be verified.")
+        }
+    }
+
+    internal suspend fun downloadGroupFile(
+        group: String,
+        op: String,
+        maxBytes: Long = MAX_GROUP_DOWNLOAD_BYTES,
+    ): Outcome<Pair<String, ByteArray>> {
+        val bytes = java.io.ByteArrayOutputStream()
+        var fileName: String? = null
+        while (true) {
+            val chunk = when (val result = groupFileChunk(group, op, bytes.size().toLong())) {
+                is Outcome.Failed -> return result
+                is Outcome.Ok -> result.value
+            }
+            if (fileName != null && fileName != chunk.name) {
+                return fail(ErrorCode.InvalidRequest, "The shared file transfer could not be verified.")
+            }
+            if (bytes.size().toLong() + chunk.data.size.toLong() > maxBytes) {
+                return fail(ErrorCode.InvalidRequest, "This file is too large to open on your phone.")
+            }
+            fileName = chunk.name
+            bytes.write(chunk.data)
+            if (chunk.next == null) return ok(chunk.name to bytes.toByteArray())
+            if (chunk.data.isEmpty() || chunk.next != bytes.size().toLong()) {
+                return fail(ErrorCode.InvalidRequest, "The shared file transfer was incomplete.")
+            }
+        }
+    }
+
+    private fun unreadableLibrary() = fail(ErrorCode.InvalidRequest, "Couldn’t read this part of the library. Update Sovra on both devices and try again.")
+
+    internal suspend fun library(query: LibraryQuery): Outcome<LibraryPage> = withClientLock(Priority.User) {
+        libraryLocked(query)
+    }
+
+    private suspend fun libraryLocked(query: LibraryQuery): Outcome<LibraryPage> {
+        if (query.offset < 0 || query.search.codePointCount(0, query.search.length) > 128 ||
+            query.search.any(Char::isISOControl) || query.project?.let { !validProjectId(it) } == true) return unreadableLibrary()
+        return when (val result = sendLocked(true) { RemoteOperation.Data(it.generation, it.nonce, it.next, query.json()) }) {
+            is Outcome.Ok -> libraryPage(result.value, query)?.let(::ok) ?: unreadableLibrary()
+            is Outcome.Failed -> if (result.code == ErrorCode.InvalidRequest && result.message == LEGACY_DECODE_ERROR) {
+                // A version that cannot decode this query hasn't consumed its sequence.
+                disconnect()
+                fail(result.code, "Update Sovra on your computer to browse your project library here.")
+            } else result
+        }
+    }
+
+    internal suspend fun libraryItem(item: LibraryItem, offset: Long, scope: String? = null): Outcome<LibraryText> {
+        val query = item.reader(offset, scope) ?: return fail(ErrorCode.InvalidRequest, "Open this item on your computer.")
+        return when (val result = readRecord(query)) {
+            is Outcome.Ok -> libraryText(result.value, offset)?.let(::ok) ?: unreadableLibrary()
+            is Outcome.Failed -> result
+        }
+    }
+
+    /** Re-read the exact page the person reviewed under the lock. Never substitute a newer revision. */
+    internal suspend fun linkWork(
+        page: LibraryQuery, item: LibraryItem, project: LibraryProject, linked: Boolean,
+    ): Outcome<Unit> = withClientLock(Priority.User) {
+        val changed = fail(ErrorCode.StaleObservation, "The project or saved work changed. Refresh and review it again.")
+        val query = item.link(project, linked) ?: return@withClientLock changed
+        when (val fresh = libraryLocked(page)) {
+            is Outcome.Failed -> return@withClientLock fresh
+            is Outcome.Ok -> if (item !in fresh.value.items || project !in fresh.value.projects) return@withClientLock changed
+        }
+        val checked = session
+        val view = inspectLocked()
+        if (view is Outcome.Failed) return@withClientLock view
+        if (session !== checked || (view as Outcome.Ok).value.revision.isBlank()) return@withClientLock changed
+        when (val result = sendLocked(false) { RemoteOperation.Data(it.generation, it.nonce, it.next, query) }) {
+            is Outcome.Failed -> result
+            is Outcome.Ok -> {
+                val row = result.value as? JsonObject
+                if (row?.textField("project") == project.id && row.textField("id") == item.id &&
+                    row.flag("linked") == linked && (row.numberField("revision") ?: 0) > project.revision
+                ) ok(Unit) else fail(ErrorCode.OutcomeUnknown, "Check the project before changing the link again.")
+            }
+        }
+    }
+
+    internal suspend fun projectChats(project: String): Outcome<ChatList> {
+        if (!validProjectId(project)) return unreadableLibrary()
+        val query = projectChatsQuery(project)
+        return when (val result = readRecord(query)) {
+            is Outcome.Failed -> result
+            is Outcome.Ok -> parseChats(result.value)?.takeIf { it.chats.all { chat -> chat.project == project } }
+                ?.let(::ok) ?: unreadableLibrary()
+        }
+    }
+
+    internal suspend fun openProjectChat(project: String, chat: String?): Outcome<String> = withClientLock(Priority.User) {
+        var lastError: Outcome.Failed? = null
+        repeat(MAX_STALE_RETRIES) {
+            val view = when (val read = inspectLocked()) {
+                is Outcome.Failed -> return@withClientLock read
+                is Outcome.Ok -> read.value
+            }
+            when (val result = controlLocked(UiRequest.OpenProjectChat(project, chat), view.revision)) {
+                is Outcome.Failed -> {
+                    if (result.code == ErrorCode.StaleObservation) {
+                        lastError = result
+                        return@repeat
+                    }
+                    return@withClientLock result
+                }
+                is Outcome.Ok -> {
+                    heldInSession = false
+                    val row = result.value as? JsonObject
+                    val id = row?.textField("chat_session")?.takeIf(::isValidId)
+                    return@withClientLock if (id != null && (chat == null || id == chat) && row.textField("project") == project) {
+                        ok(id)
+                    } else {
+                        fail(ErrorCode.OutcomeUnknown, "Check your project chats before opening another one.")
+                    }
+                }
+            }
+        }
+        lastError ?: fail(ErrorCode.StaleObservation, "The window kept changing. Try again.")
     }
 
     internal suspend fun meetingProjects(): Outcome<List<MeetingProject>> =
@@ -271,17 +610,17 @@ class RemoteClient(
         }
 
     /** Read and save in one session. An uncertain save is checked by ID, never sent again here. */
-    internal suspend fun saveMeeting(draft: MeetingDraft): Outcome<Meeting> = lock.withLock {
-        draft.problem()?.let { return@withLock fail(ErrorCode.InvalidRequest, it) }
+    internal suspend fun saveMeeting(draft: MeetingDraft): Outcome<Meeting> = withClientLock(Priority.User) {
+        draft.problem()?.let { return@withClientLock fail(ErrorCode.InvalidRequest, it) }
         val list = when (val read = sendLocked(true) {
             RemoteOperation.Data(it.generation, it.nonce, it.next, meetingsQuery(draft.project))
         }) {
-            is Outcome.Failed -> return@withLock read
-            is Outcome.Ok -> meetingList(read.value, draft.project) ?: return@withLock unreadableMeeting()
+            is Outcome.Failed -> return@withClientLock read
+            is Outcome.Ok -> meetingList(read.value, draft.project) ?: return@withClientLock unreadableMeeting()
         }
         val current = list.meetings.singleOrNull { it.id == draft.id }
         if ((current?.revision ?: 0L) != draft.revision) {
-            return@withLock fail(ErrorCode.StaleObservation, "This meeting changed on your computer.")
+            return@withClientLock fail(ErrorCode.StaleObservation, "This meeting changed on your computer.")
         }
         when (val result = sendLocked(false) {
             RemoteOperation.Data(it.generation, it.nonce, it.next, draft.query())
@@ -294,7 +633,7 @@ class RemoteClient(
     }
 
     /** Every coding agent on the computer. `invalid_request` from a Sovra that predates them. */
-    suspend fun agents(): Outcome<AgentBoard> = when (val result = readRecord(agentsQuery())) {
+    suspend fun agents(): Outcome<AgentBoard> = when (val result = readRecord(agentsQuery(), Priority.Background, "agents")) {
         is Outcome.Failed -> result
         is Outcome.Ok -> parseAgents(result.value)?.let(::ok) ?: fail(ErrorCode.InvalidRequest, "Your computer sent an unreadable list of sessions.")
     }
@@ -305,7 +644,7 @@ class RemoteClient(
         is Outcome.Ok -> parseFolders(result.value)?.let(::ok) ?: fail(ErrorCode.InvalidRequest, "Your computer sent an unreadable list of folders.")
     }
 
-    suspend fun notifications(): Outcome<DesktopInbox> = when (val result = readRecord(notificationsQuery())) {
+    suspend fun notifications(): Outcome<DesktopInbox> = when (val result = readRecord(notificationsQuery(), Priority.Background, "notifications")) {
         is Outcome.Failed -> result
         is Outcome.Ok -> parseNotifications(result.value)?.let(::ok) ?: fail(ErrorCode.InvalidRequest, "Your computer sent unreadable notifications.")
     }
@@ -315,12 +654,12 @@ class RemoteClient(
      * names its agent and step and not a place on screen, so a fresh connection may be made
      * first: nothing seen in the old session has to still be true.
      */
-    suspend fun agent(request: AgentRequest): Outcome<AgentReply> = lock.withLock {
-        validateAgentRequest(request)?.let { return@withLock fail(ErrorCode.InvalidRequest, it) }
+    suspend fun agent(request: AgentRequest): Outcome<AgentReply> = withClientLock(Priority.User) {
+        validateAgentRequest(request)?.let { return@withClientLock fail(ErrorCode.InvalidRequest, it) }
         if (session?.let { it.next > MAX_SESSION_REQUESTS || it.connection.isClosed() } == true) disconnect()
         if (session == null) {
             val hello = hello()
-            if (hello is Outcome.Failed) return@withLock hello
+            if (hello is Outcome.Failed) return@withClientLock hello
         }
         when (val result = sendLocked(false) { RemoteOperation.Agent(it.generation, it.nonce, it.next, request) }) {
             is Outcome.Failed ->
@@ -332,9 +671,10 @@ class RemoteClient(
 
     /** Every page includes approvals, so the same read can recover clipped replies. */
     suspend fun messages(chat: String, view: InspectResult? = null): Outcome<ChatUpdate> {
-        if (!idIsSendable(chat)) return fail(ErrorCode.InvalidRequest, "Pick a chat from the list first.")
+        if (!isValidId(chat)) return fail(ErrorCode.InvalidRequest, "Pick a chat from the list first.")
         val query = chatUpdateQuery(chat, view)
-        return when (val result = readRecord(query.toJson())) {
+        val key = "messages:${query.before}:${query.limit}:$chat"
+        return when (val result = readRecord(query.toJson(), Priority.Background, key)) {
             is Outcome.Failed -> result
             is Outcome.Ok -> parseChatUpdate(chat, result.value)?.let(::ok)
                 ?: fail(ErrorCode.InvalidRequest, "Your computer sent an unreadable chat.")
@@ -343,11 +683,11 @@ class RemoteClient(
 
     /** Answer one waiting card. True only when that card was still waiting and offered the choice. */
     suspend fun answerApproval(chat: String, id: String, choice: String): Outcome<Boolean> {
-        if (!idIsSendable(chat) || !idIsSendable(id)) return fail(ErrorCode.InvalidRequest, "Pick a chat from the list first.")
+        if (!isValidId(chat) || !isValidId(id)) return fail(ErrorCode.InvalidRequest, "Pick a chat from the list first.")
         if (choice != CHOICE_ALLOW_ONCE && choice != CHOICE_ALWAYS_ALLOW && choice != CHOICE_DENY) {
             return fail(ErrorCode.InvalidRequest, "That choice is not on this card.")
         }
-        return when (val result = readRecord(approvalQuery(chat, id, choice))) {
+        return when (val result = readRecord(approvalQuery(chat, id, choice), Priority.User)) {
             is Outcome.Failed -> result
             is Outcome.Ok -> (result.value as? JsonObject)?.get("applied").let { it as? JsonPrimitive }?.booleanOrNull?.let(::ok)
                 ?: fail(ErrorCode.InvalidRequest, "Your computer sent an unreadable answer.")
@@ -423,12 +763,112 @@ class RemoteClient(
         }
     }
 
-    suspend fun chats(limit: Int? = null): Outcome<ChatList> = lock.withLock {
+    /**
+     * Stream a media item (recording, artifact, project source, or attachment) in 512 KiB
+     * chunks directly to [writeChunk], reporting `(downloaded, total)` progress and honoring
+     * coroutine cancellation between chunks.
+     */
+    suspend fun fetchMedia(
+        source: ChatMediaSource,
+        thumbnail: Boolean = false,
+        onProgress: (downloaded: Long, total: Long) -> Unit = { _, _ -> },
+        writeChunk: (ByteArray) -> Unit,
+    ): Outcome<MediaMeta> {
+        val maxBytes = if (thumbnail) MAX_MEDIA_THUMBNAIL_BYTES else MAX_MEDIA_FULL_BYTES
+        var offset = 0L
+        var meta: MediaMeta? = null
+        while (true) {
+            currentCoroutineContext().ensureActive()
+            if (offset > Int.MAX_VALUE) {
+                return fail(ErrorCode.InvalidRequest, "This media file is too large to open on your phone.")
+            }
+            val query = DataQuery.Media(source, offset = offset.toInt(), thumbnail = thumbnail)
+            validateDataQuery(query)?.let { return fail(ErrorCode.InvalidRequest, it) }
+            val result = readRecord(query.toJson(), Priority.User)
+            val row = when (result) {
+                is Outcome.Failed -> {
+                    val msg = result.message
+                    val looksUnsupported = result.code == ErrorCode.InvalidRequest && (
+                        msg.equals(LEGACY_DECODE_ERROR, ignoreCase = true) ||
+                            msg.contains("unknown variant", ignoreCase = true) ||
+                            msg.contains("unknown data", ignoreCase = true) ||
+                            msg.contains("unknown kind", ignoreCase = true) ||
+                            msg.contains("unsupported query", ignoreCase = true)
+                        )
+                    return if (looksUnsupported) {
+                        fail(ErrorCode.InvalidRequest, "Update Sovra on your computer to open this media on your phone.")
+                    } else result
+                }
+                is Outcome.Ok -> parseMediaChunk(result.value)
+                    ?: return fail(ErrorCode.InvalidRequest, "The media transfer could not be verified.")
+            }
+            if (row.sourceKind != source.sourceKind ||
+                row.id != source.itemId ||
+                row.offset != offset ||
+                row.totalBytes > maxBytes ||
+                row.dataBase64.length > MAX_MEDIA_CHUNK_BASE64_CHARS
+            ) {
+                return fail(ErrorCode.InvalidRequest, "The media transfer could not be verified.")
+            }
+            val part = try {
+                java.util.Base64.getDecoder().decode(row.dataBase64)
+            } catch (_: IllegalArgumentException) {
+                return fail(ErrorCode.InvalidRequest, "The media transfer was corrupted.")
+            }
+            if (offset + part.size > maxBytes) {
+                return fail(ErrorCode.InvalidRequest, "This media file is too large to open on your phone.")
+            }
+            val currentMeta = meta
+            if (currentMeta != null && (currentMeta.fileName != row.fileName || currentMeta.totalBytes != row.totalBytes)) {
+                return fail(ErrorCode.InvalidRequest, "This file changed while downloading. Try again.")
+            }
+            val resolvedMeta = currentMeta ?: MediaMeta(
+                sourceKind = row.sourceKind,
+                id = row.id,
+                fileName = row.fileName,
+                mime = row.mime,
+                mediaKind = row.mediaKind,
+                totalBytes = row.totalBytes,
+                durationMs = row.durationMs,
+            ).also { meta = it }
+            if (part.isNotEmpty()) {
+                writeChunk(part)
+                offset += part.size
+            }
+            onProgress(offset, resolvedMeta.totalBytes)
+            val next = row.next
+            if (next == null) {
+                if (resolvedMeta.totalBytes > 0L && offset != resolvedMeta.totalBytes) {
+                    return fail(ErrorCode.InvalidRequest, "The media transfer was incomplete.")
+                }
+                return ok(resolvedMeta)
+            }
+            if (part.isEmpty() || next != offset) {
+                return fail(ErrorCode.InvalidRequest, "The media transfer was incomplete.")
+            }
+        }
+    }
+
+    suspend fun library(project: String? = null, query: String? = null, offset: Int = 0): Outcome<List<MediaLibraryRow>> {
+        val dataQuery = DataQuery.Library(project, query, offset)
+        validateDataQuery(dataQuery)?.let { return fail(ErrorCode.InvalidRequest, it) }
+        return when (val result = readRecord(dataQuery.toJson(), Priority.Background, "library:$project:$query:$offset")) {
+            is Outcome.Failed -> result
+            is Outcome.Ok -> parseLibraryItems(result.value)?.let(::ok)
+                ?: fail(ErrorCode.InvalidRequest, "Your computer sent an unreadable library.")
+        }
+    }
+
+    suspend fun chats(limit: Int? = null): Outcome<ChatList> = withClientLock(Priority.Background, "chats:$limit") {
         val query = DataQuery.Chats(limit)
-        validateDataQuery(query)?.let { return@withLock fail(ErrorCode.InvalidRequest, it) }
+        validateDataQuery(query)?.let { return@withClientLock fail(ErrorCode.InvalidRequest, it) }
         when (val result = dataLocked(query)) {
             is Outcome.Failed -> result
-            is Outcome.Ok -> parseChats(result.value)?.let(::ok)
+            is Outcome.Ok -> parseChats(result.value)?.let { list ->
+                // An older computer can include project records in the general list.
+                val personal = list.chats.filter { it.project == null }
+                ok(list.copy(chats = personal, total = (list.total - list.chats.size + personal.size).coerceAtLeast(personal.size)))
+            }
                 ?: fail(ErrorCode.InvalidRequest, "Your computer sent unreadable chats.")
         }
     }
@@ -454,8 +894,8 @@ class RemoteClient(
         return result
     }
 
-    suspend fun openWorkspace(plugin: String): Outcome<PluginWorkspace> = lock.withLock {
-        if (!validWorkspacePlugin(plugin)) return@withLock fail(ErrorCode.InvalidRequest, "Choose an installed workspace from Skills.")
+    suspend fun openWorkspace(plugin: String): Outcome<PluginWorkspace> = withClientLock(Priority.User) {
+        if (!validWorkspacePlugin(plugin)) return@withClientLock fail(ErrorCode.InvalidRequest, "Choose an installed workspace from Skills.")
         when (val result = workspaceLocked(WorkspaceOperation.Open(plugin), true)) {
             is Outcome.Failed -> result
             is Outcome.Ok -> parseWorkspace(result.value)?.takeIf { it.plugin == plugin }?.let(::ok)
@@ -463,33 +903,118 @@ class RemoteClient(
         }
     }
 
-    suspend fun workspaceMessage(workspace: PluginWorkspace, message: String): Outcome<JsonElement> = lock.withLock {
-        if (utf8Length(message) > 66560) return@withLock fail(ErrorCode.InvalidRequest, "This workspace action contains too much data.")
+    suspend fun workspaceMessage(workspace: PluginWorkspace, message: String): Outcome<JsonElement> = withClientLock(Priority.User) {
+        if (utf8Length(message) > 66560) return@withClientLock fail(ErrorCode.InvalidRequest, "This workspace action contains too much data.")
         repeat(MAX_STALE_RETRIES) {
             val inspected = workspaceLocked(WorkspaceOperation.Inspect(workspace.id), false)
-            if (inspected is Outcome.Failed) return@withLock inspected
+            if (inspected is Outcome.Failed) return@withClientLock inspected
             val value = (inspected as Outcome.Ok).value as? JsonObject
             val revision = (value?.get("revision") as? JsonPrimitive)?.content
             if (revision == null || (value?.get("package_sha256") as? JsonPrimitive)?.content != workspace.packageHash) {
-                return@withLock fail(ErrorCode.InvalidRequest, "This plugin changed. Your draft is kept; reopen after reviewing its update.")
+                return@withClientLock fail(ErrorCode.InvalidRequest, "This plugin changed. Your draft is kept; reopen after reviewing its update.")
             }
             val result = workspaceLocked(WorkspaceOperation.Message(workspace.id, revision, message), false)
-            if (result !is Outcome.Failed || result.code != ErrorCode.StaleObservation) return@withLock result
+            if (result !is Outcome.Failed || result.code != ErrorCode.StaleObservation) return@withClientLock result
         }
         fail(ErrorCode.StaleObservation, "The workspace kept changing. Try again shortly.")
     }
 
-    suspend fun closeWorkspace(id: Long) { lock.withLock { workspaceLocked(WorkspaceOperation.Close(id), false) } }
+    suspend fun closeWorkspace(id: Long) { withClientLock(Priority.User) { workspaceLocked(WorkspaceOperation.Close(id), false) } }
 
     private suspend fun workspaceLocked(request: WorkspaceOperation, read: Boolean): Outcome<JsonElement> =
         sendLocked(read) { RemoteOperation.Workspace(it.generation, it.nonce, it.next, request) }
 
-    suspend fun screenshot(): Outcome<String> = lock.withLock {
+    suspend fun screenshot(): Outcome<String> = withClientLock(Priority.User) {
         when (val response = controlLocked(UiRequest.Screenshot, null)) {
             is Outcome.Failed -> response
             is Outcome.Ok -> parseScreenshot(response.value)?.let(::ok)
                 ?: fail(ErrorCode.InvalidRequest, "Your computer sent an unreadable screenshot.")
         }
+    }
+
+    /**
+     * Send a chat message in one round-trip using the desktop's atomic `send_chat` action.
+     * Reuses the held snapshot when already connected; refreshes once on `stale_observation`.
+     * If an older desktop cannot decode `send_chat` before atomic send is
+     * confirmed for this generation, caches `false` and disconnects so the caller can fall
+     * back cleanly to the legacy multi-step typing flow.
+     */
+    suspend fun sendChat(
+        text: String,
+        chat: String? = null,
+        expectAttachments: Boolean = false,
+    ): Outcome<SendResult> = withClientLock(Priority.User) {
+        val request = UiRequest.SendChat(chat, text, expectAttachments)
+        validateUiRequest(request)?.let { return@withClientLock fail(ErrorCode.InvalidRequest, it) }
+        if (supportsAtomicSend == false) {
+            return@withClientLock fail(ErrorCode.InvalidRequest, ATOMIC_SEND_UNSUPPORTED)
+        }
+        sendAtomicLocked(request, "chat_session")
+    }
+
+    /** Send a Code request in one round-trip using the desktop's atomic `send_code` action. */
+    suspend fun sendCode(
+        text: String,
+        session: String? = null,
+    ): Outcome<SendResult> = withClientLock(Priority.User) {
+        val request = UiRequest.SendCode(session, text)
+        validateUiRequest(request)?.let { return@withClientLock fail(ErrorCode.InvalidRequest, it) }
+        if (supportsAtomicSend == false) {
+            return@withClientLock fail(ErrorCode.InvalidRequest, ATOMIC_SEND_UNSUPPORTED)
+        }
+        sendAtomicLocked(request, "code_session")
+    }
+
+    private suspend fun sendAtomicLocked(request: UiRequest, sessionKey: String): Outcome<SendResult> {
+        repeat(MAX_STALE_RETRIES) {
+            val snapshot = if (connected && held != null && heldInSession) {
+                held!!
+            } else {
+                when (val inspected = inspectLocked()) {
+                    is Outcome.Failed -> return inspected
+                    is Outcome.Ok -> inspected.value
+                }
+            }
+            if (request is UiRequest.SendChat && request.chat != null && snapshot.chatSession != request.chat) {
+                return fail(ErrorCode.StaleObservation, "The chat changed. Reopen the conversation before sending.")
+            }
+            if (request is UiRequest.SendChat &&
+                !snapshot.matchesAttachments(request.chat.takeIf { request.expectAttachments })
+            ) {
+                return fail(ErrorCode.InvalidRequest, "The attachments changed. Check the draft before sending.")
+            }
+            when (val response = controlLocked(request, snapshot.revision)) {
+                is Outcome.Failed -> {
+                    if (response.code == ErrorCode.StaleObservation) {
+                        heldInSession = false
+                        return@repeat
+                    }
+                    if (response.code == ErrorCode.InvalidRequest && response.message == LEGACY_DECODE_ERROR &&
+                        supportsAtomicSend != true
+                    ) {
+                        atomicSendGeneration = session?.generation
+                        atomicSendKnown = false
+                        // Older servers could not decode `send_chat` / `send_code`, so the
+                        // sequence is out of step. Reconnect before falling back.
+                        disconnect()
+                    }
+                    return response
+                }
+                is Outcome.Ok -> {
+                    atomicSendGeneration = session?.generation
+                    atomicSendKnown = true
+                    heldInSession = false
+                    val obj = response.value as? JsonObject
+                    if (obj == null || obj["delivered"] != JsonPrimitive(true)) {
+                        return fail(ErrorCode.OutcomeUnknown, "Check the conversation before sending again. Your computer did not confirm delivery.")
+                    }
+                    val returnedSession = obj.textField(sessionKey)
+                    val notice = obj.textField("notice")?.takeIf(String::isNotBlank)
+                    return ok(SendResult(returnedSession, notice))
+                }
+            }
+        }
+        return fail(ErrorCode.StaleObservation, "Sovra kept changing on your computer. Wait a moment and try again.")
     }
 
     /**
@@ -501,40 +1026,43 @@ class RemoteClient(
 
     /** A page shortcut must never submit files that appeared since the phone last looked. */
     internal suspend fun actInChat(intent: Intent, attachmentChat: String?): Outcome<Delivered> =
-        actChecked(intent) { view ->
-            val hasFiles = view.elements.any { it.composerAction == "remove" }
-            view.attachmentNotice == null && when (attachmentChat) {
-                null -> !hasFiles
-                else -> hasFiles && view.chatSession == attachmentChat
-            }
+        actChecked(intent) { it.matchesAttachments(attachmentChat) }
+
+    private fun InspectResult.matchesAttachments(attachmentChat: String?): Boolean {
+        val hasFiles = elements.any { it.composerAction == "remove" }
+        return attachmentNotice == null && when (attachmentChat) {
+            null -> !hasFiles
+            else -> hasFiles && chatSession == attachmentChat
         }
+    }
 
     private suspend fun actChecked(
         intent: Intent,
         modelSearch: ElementRef? = null,
         attachmentsMatch: (InspectResult) -> Boolean,
-    ): Outcome<Delivered> = lock.withLock {
+    ): Outcome<Delivered> = withClientLock(Priority.User) {
         repeat(MAX_STALE_RETRIES) {
             val snapshot = when (val inspected = inspectLocked()) {
-                is Outcome.Failed -> return@withLock inspected
+                is Outcome.Failed -> return@withClientLock inspected
                 is Outcome.Ok -> inspected.value
             }
             // A computer user may have closed the picker between focusing search and editing it.
             if (modelSearch != null && chatModelChoices(snapshot.elements)?.search?.ref() != modelSearch) {
-                return@withLock fail(ErrorCode.StaleObservation, "Reopen the chat model list to search again.")
+                return@withClientLock fail(ErrorCode.StaleObservation, "Reopen the chat model list to search again.")
             }
             if (!attachmentsMatch(snapshot)) {
-                return@withLock fail(ErrorCode.InvalidRequest, "The attachments changed. Check the draft before sending.")
+                return@withClientLock fail(ErrorCode.InvalidRequest, "The attachments changed. Check the draft before sending.")
             }
             val request = when (val built = requestFor(intent, snapshot)) {
-                is Outcome.Failed -> return@withLock built
+                is Outcome.Failed -> return@withClientLock built
                 is Outcome.Ok -> built.value
             }
             when (val response = controlLocked(request, snapshot.revision)) {
-                is Outcome.Failed -> if (response.code != ErrorCode.StaleObservation) return@withLock response
+                is Outcome.Failed -> if (response.code != ErrorCode.StaleObservation) return@withClientLock response
                 is Outcome.Ok -> {
+                    heldInSession = false
                     val next = ((response.value as? JsonObject)?.get("next") as? JsonPrimitive)?.takeIf { it.isString }?.content
-                    return@withLock ok(Delivered(snapshot, next))
+                    return@withClientLock ok(Delivered(snapshot, next))
                 }
             }
         }
@@ -573,12 +1101,20 @@ class RemoteClient(
      * computer that predates this ignores the value and sends the whole view, as before.
      */
     private suspend fun inspectLocked(): Outcome<InspectResult> = when (val response = controlLocked(UiRequest.Inspect, held?.view)) {
-        is Outcome.Failed -> response
+        is Outcome.Failed -> {
+            lastInspectUnchanged = false
+            response
+        }
         is Outcome.Ok -> {
             val kept = held?.takeIf { isUnchanged(response.value, it) }
-            if (kept != null) ok(kept)
-            else {
+            if (kept != null) {
+                lastInspectUnchanged = true
+                heldInSession = true
+                ok(kept)
+            } else {
+                lastInspectUnchanged = false
                 held = parseInspect(response.value)
+                heldInSession = held != null
                 held?.let(::ok) ?: fail(ErrorCode.InvalidRequest, "Your computer sent an unreadable view.")
             }
         }
@@ -708,19 +1244,16 @@ class RemoteClient(
         }
     }
 
-    /** A chat or card id the desktop will accept: non-empty, no controls, at most 128 bytes. */
-    private fun idIsSendable(id: String): Boolean =
-        id.isNotEmpty() && id.toByteArray(Charsets.UTF_8).size <= 128 && id.none { it.code < 0x20 || it.code == 0x7F }
-
     private fun disconnect() {
         session?.connection?.close()
         session = null
+        heldInSession = false
     }
 
     /** Stop all traffic (app suspended or leaving). A new client is needed afterwards. */
     suspend fun close() {
         closed = true
         disconnect()
-        transport.close()
+        if (ownsTransport) transport.close()
     }
 }

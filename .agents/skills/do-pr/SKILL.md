@@ -37,8 +37,11 @@ or unverified dependency. Never stop shared sessions or run desktop tests.
    result against the diff and Desktop dependency in AGENTS.md. Record the
    returned value. Repeat before merge and reassess if it changed. Missing,
    ambiguous, stale or inconsistent dependencies block approval.
-   Run `python3 scripts/pr_transport.py` in the reviewed candidate before
-   booking a slot. Finish mobile builds before starting a long-running
+   Run `python3 scripts/pr-ci --preflight` in the reviewed candidate before
+   booking a slot. On Windows use `py -3` for Python scripts. Pin an already
+   running owned emulator with SOVRA_ANDROID_DEVICE, or set ABIS for a
+   planned emulator if it differs from the host. Keep the same selection
+   for the build. Finish mobile builds before starting a long-running
    companion so it cannot occupy the only free build slot. For linked work
    reuse an authorized session at the exact verified SHA across both phones,
    with one agent interacting at a time. Never queue an independent desktop
