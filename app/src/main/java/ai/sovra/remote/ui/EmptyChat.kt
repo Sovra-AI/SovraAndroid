@@ -57,25 +57,32 @@ import java.time.LocalTime
 private const val TRY_IT = "Try it"
 private const val SOMETHING_ELSE = "Something else"
 
-/** How large Sovra speaks and how large the bird is, largest first. */
-private enum class Speaking(val style: TextStyle, val bird: Dp) {
+/**
+ * How large Sovra speaks and how large the bird is, largest first. The last one is for where not
+ * everything has room: it leaves the greeting out, so that what is said and **Try it** are in view
+ * before anybody scrolls, also at 200% text in a window of 320 by 640 dp.
+ */
+private enum class Speaking(
+    val style: TextStyle, val bird: Dp, val pad: Dp = 24.dp, val overButtons: Dp = 20.dp,
+    /** Under the greeting and under the bird. */
+    val around: Dp = 14.dp,
+    val greets: Boolean = true,
+) {
     Large(Type.speech, 60.dp),
     Medium(Type.speechMedium, 44.dp),
     Small(Type.speechSmall, 36.dp),
+    Tight(Type.speechLeast, 28.dp, pad = Space.medium, overButtons = 12.dp, around = Space.small),
+    Least(Type.speechLeast, 28.dp, pad = Space.medium, overButtons = 12.dp, around = Space.small, greets = false),
 }
 
-private val BUBBLE_PAD = 24.dp
+private val BUTTON_PAD = 24.dp
 private val BUBBLE_FOOT = 16.dp
-private val OVER_BUTTONS = 20.dp
-private val UNDER_GREETING = 14.dp
 private val OVER_BIRD = 8.dp
-private val UNDER_BIRD = 14.dp
 
 /**
  * @param chat which chat this is. It comes in once, and not again when the phone is turned.
- * @param hint what Sovra says. Null when nothing it could say works here or now: then there is no
+ * @param hint what Sovra says. Null when nothing it could say works here: then there is no
  *   bubble, only the greeting and the ways to begin.
- * @param offered every hint that can follow, so the size suits the longest and the buttons stay where they are.
  * @param forYou what waits for the person; said in place of the hint.
  * @param enabled the message box can be used now.
  * @param topRoom what floats above and must not be over the words.
@@ -85,7 +92,7 @@ private val UNDER_BIRD = 14.dp
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun EmptyChat(
-    chat: String, hint: Hint?, offered: List<Hint>, forYou: ForYou?, enabled: Boolean, topRoom: Dp, endRoom: () -> Dp, low: Boolean,
+    chat: String, hint: Hint?, forYou: ForYou?, enabled: Boolean, topRoom: Dp, endRoom: () -> Dp, low: Boolean,
     onDraft: (String) -> Unit, onNext: () -> Unit, onAnswer: () -> Unit, onLater: () -> Unit,
 ) {
     val p = LocalPalette.current
@@ -103,8 +110,10 @@ fun EmptyChat(
         val under = endRoom()
         val room = maxHeight - topRoom - under
         // Measured once and then only compared: the room changes on every frame while the keyboard comes or goes.
-        val needed = remember(maxWidth, density, measurer, forYou?.says, offered) {
-            val words = offered.map { it.says } + listOfNotNull(forYou?.says)
+        // It suits the longest hint there is, so nothing changes its size or its place when another is
+        // said, or when the computer says which skills are off.
+        val needed = remember(maxWidth, density, measurer, forYou?.says) {
+            val words = Hint.entries.map { it.says } + listOfNotNull(forYou?.says)
             Speaking.entries.map { size -> lazy(LazyThreadSafetyMode.NONE) { measurer.heightNeeded(size, words, density, maxWidth) } }
         }
         val speaking = Speaking.entries[largestThatFits(needed.size, room) { needed[it].value }]
@@ -120,14 +129,14 @@ fun EmptyChat(
                 },
             verticalArrangement = if (low) Arrangement.Bottom else Arrangement.Center,
         ) {
-            SText(hello, Modifier.padding(start = Space.compact, bottom = UNDER_GREETING), style = Type.greeting, tone = TextTone.Secondary)
+            if (speaking.greets || says == null) SText(hello, Modifier.padding(start = Space.compact, bottom = speaking.around), style = Type.greeting, tone = TextTone.Secondary)
             if (says != null) Column(
                 Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(topStart = Radius.bubble, topEnd = Radius.bubble, bottomEnd = Radius.bubble, bottomStart = Radius.tail))
                     .background(p.speech)
-                    .padding(start = BUBBLE_PAD, end = BUBBLE_PAD, top = BUBBLE_PAD, bottom = BUBBLE_FOOT),
-                verticalArrangement = Arrangement.spacedBy(OVER_BUTTONS),
+                    .padding(start = speaking.pad, end = speaking.pad, top = speaking.pad, bottom = BUBBLE_FOOT),
+                verticalArrangement = Arrangement.spacedBy(speaking.overButtons),
             ) {
                 // Ordinary words: what changes on asking is read when the person goes to it, not called out.
                 SText(says, style = speaking.style.copy(color = p.speechText))
@@ -141,7 +150,7 @@ fun EmptyChat(
                     }
                 }
             }
-            if (says != null) NoddingBird(speaking.bird, says, Modifier.padding(start = Space.hair, top = OVER_BIRD, bottom = UNDER_BIRD))
+            if (says != null) NoddingBird(speaking.bird, says, Modifier.padding(start = Space.hair, top = OVER_BIRD, bottom = speaking.around))
             Starter.entries.forEach { starter ->
                 StarterRow(starter.label, starter.icon(), enabled) { onDraft(starter.draft) }
             }
@@ -168,16 +177,16 @@ internal fun largestThatFits(count: Int, room: Dp, needed: (Int) -> Dp): Int =
 private fun TextMeasurer.heightNeeded(speaking: Speaking, words: List<String>, density: Density, width: Dp): Dp = with(density) {
     fun height(text: String, style: TextStyle, width: Dp) =
         measure(text, style, constraints = Constraints(maxWidth = width.roundToPx().coerceAtLeast(1)), density = density).size.height.toDp()
-    val inside = width - BUBBLE_PAD * 2
+    val inside = width - speaking.pad * 2
+    val hello = if (speaking.greets) height("A", Type.greeting, inside) + speaking.around else 0.dp
     val buttons = measure(TRY_IT, Type.label, density = density).size.width.toDp() + 48.dp + Space.small +
         measure(SOMETHING_ELSE, Type.label, density = density).size.width.toDp() + 60.dp
     val said = words.maxOfOrNull { height(it, speaking.style, inside) } ?: 0.dp
     val line = height("A", Type.label, inside) + Space.medium
     val button = maxOf(Layout.control, line)
     val starter = maxOf(Layout.control, height("A", Type.body, inside) + Space.medium)
-    height("A", Type.greeting, inside) + UNDER_GREETING +
-        BUBBLE_PAD + said + OVER_BUTTONS + (if (buttons > inside) button * 2 + Space.small else button) + BUBBLE_FOOT +
-        OVER_BIRD + speaking.bird + UNDER_BIRD + starter * Starter.entries.size
+    hello + speaking.pad + said + speaking.overButtons + (if (buttons > inside) button * 2 + Space.small else button) + BUBBLE_FOOT +
+        OVER_BIRD + speaking.bird + speaking.around + starter * Starter.entries.size
 }
 
 /** In the bubble's own two colours: the one to press has them the other way round. */
@@ -192,7 +201,7 @@ private fun SpeechButton(label: String, icon: ImageVector?, filled: Boolean, ena
             .clip(RoundedCornerShape(Radius.field))
             .background(if (filled) p.speechText else Color.Transparent)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(start = if (icon != null) 12.dp else BUBBLE_PAD, end = if (filled) BUBBLE_PAD else Space.medium, top = Space.small, bottom = Space.small),
+            .padding(start = if (icon != null) 12.dp else BUTTON_PAD, end = if (filled) BUTTON_PAD else Space.medium, top = Space.small, bottom = Space.small),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Space.small, Alignment.CenterHorizontally),
     ) {

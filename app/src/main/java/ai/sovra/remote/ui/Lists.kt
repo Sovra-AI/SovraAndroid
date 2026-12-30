@@ -60,7 +60,7 @@ private const val SEARCH_DELAY_MS = 700L
 /** The first row of a page that begins with its search: the bird, the search, and New chat where the page has it. */
 @Composable
 private fun SearchRow(newChat: (@Composable () -> Unit)? = null, search: @Composable () -> Unit = {}) =
-    HeadingRow(Modifier.fillMaxWidth(), lead = { PageBird() }, end = newChat ?: {}, gap = Space.small, title = search)
+    HeadingRow(Modifier.fillMaxWidth(), lead = { PageBird() }, end = newChat ?: {}, gap = Space.small, staysBeside = true, title = search)
 
 @Composable
 fun ChatsView(

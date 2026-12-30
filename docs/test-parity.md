@@ -217,8 +217,8 @@ through them with Development MCP, see [Native development](development.md).
 `HintsTest` keeps the hints and their order the same as in the iPhone app, and checks that none
 repeats before all were said, that a new chat goes on to the next one, also after a restart, and
 that a hint this computer cannot follow, or whose skill is switched off there, is left out. `BirdWordsTest` checks what the bird button
-says, how it counts what needs the person, what is said when one or several sessions wait, that
-**Later** counts only until the chat has begun, and that a lost connection is called out in words
+says, how it counts what is new and how much of that needs the person, what is said when one or several sessions wait, that
+**Later** counts only until the chat has begun and only for what waited then, when the next try is, and that a lost connection is called out in words
 that hold through every try. `EmptyChatSizeTest` checks which size of words is chosen for a height.
 `ReadingScrollTest` checks when the buttons over the conversation go and come back. `HeadingTest`
 checks when a page's title goes under its buttons and the bird, and that a name beside them is never cut
@@ -237,10 +237,15 @@ window, from right to left and while the draft grows. `ArtifactBarsTest` checks 
 Artifacts floats or goes with the words. On a device, `ArtifactBarsLayoutTest` checks that no line stays
 behind one and that the search box keeps the keyboard in a low window. `EmptyChatTest` checks that hints and starters only fill the message
 box, that typed words are not replaced without asking, that Settings and Add a computer are two
-taps away at every width, that nothing is cut at 200% text on a 320 dp window, and
-that a hint leaves only when the connection is really lost and comes back with it. `ChatModelPickerTest`
+taps away at every width, that nothing is cut at 200% text on a 320 dp window, that **Try it** is above the message box there,
+that a window of 360 by 640 dp at ordinary text has the greeting and all three starters in view,
+that New chat goes on to the next hint where the computer does not name its chats, that the number on the bird never takes the place of the connection dot, and
+that a hint leaves only when the connection is really lost, that the page then says what to check, and that the hint comes back with it. `ChatModelPickerTest`
 checks that **AI model** behind the bird waits, and says why, while another request runs. `NeedsYouTest`
-opens Sessions and Notifications through the bird.
+opens Sessions and Notifications through the bird, and checks that the sheet has all of what waits when it is opened from Chat and that **Later** lasts through Settings but
+not for the next question. `GlassLayoutTest` also checks that the list after `/` ends below the buttons and a project's bar.
+`AdaptiveLayoutTest` checks that a long search does not move its box, that the title and the bird of
+**More** stay while its list moves, and that no name there is split at up to 200% text.
 
 ## More directory and desktop pages
 

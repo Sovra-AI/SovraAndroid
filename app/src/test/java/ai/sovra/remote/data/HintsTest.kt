@@ -31,6 +31,13 @@ class HintsTest {
         assertTrue(Starter.entries.all { it.draft.endsWith(" ") && !it.draft.endsWith("  ") })
     }
 
+    /** The computer begins its research team for these words and for no others: `research_words` in the desktop's `skills.rs`. */
+    @Test
+    fun theHintThatPromisesAReportAsksForOne() {
+        assertEquals("Do deep research on ", Hint.Research.draft)
+        assertEquals("Ask a hard question. I’ll look into it and bring back a report with its sources.", Hint.Research.says)
+    }
+
     @Test
     fun aHintIsShortAndShowsNoShortcut() {
         for (hint in Hint.entries) {

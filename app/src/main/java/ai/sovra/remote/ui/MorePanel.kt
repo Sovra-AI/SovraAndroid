@@ -44,6 +44,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -334,7 +335,8 @@ fun MorePanel(
                         meetings = openMeetings,
                         onOpen = openEntry,
                         tightKeyboard = tightKeyboard,
-                        compact = listWidth < 210.dp,
+                        // Beside its picture the longest word is whole only where the list is this wide.
+                        compact = listWidth < 110.dp + 100.dp * LocalDensity.current.fontScale,
                         groupsUnread = groupsState.totalUnread,
                     )
                 }
@@ -416,23 +418,37 @@ internal fun MoreDirectory(
         } + desktop.filterNot { page -> nativeIds.any { same(page, it) } }
     }
     val showDescriptions = !tightKeyboard && !compact
+    val title: @Composable (Modifier) -> Unit = { where ->
+        PageHeading(where.padding(horizontal = Space.compact)) {
+            SText("Everything in Sovra", Modifier.semantics { heading() }, style = if (showDescriptions) Type.pageTitle else Type.sectionTitle)
+        }
+    }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        // The title and the bird stay in sight while the list moves. Where there is little room they go with it.
+        val stays = !tightKeyboard && maxHeight >= 320.dp + 80.dp * LocalDensity.current.fontScale
+        Column(Modifier.fillMaxSize()) {
+            if (stays) title(Modifier.padding(top = Space.small, bottom = Space.compact))
+            MoreList(entries, title.takeUnless { stays }, disabled, meetingsSelected, meetingsUnsaved, meetings, onOpen, tightKeyboard, compact)
+        }
+    }
+}
+
+/** @param title the heading, where it moves with the list. */
+@Composable
+private fun ColumnScope.MoreList(
+    entries: List<DirectoryEntry>, title: (@Composable (Modifier) -> Unit)?, disabled: Boolean, meetingsSelected: Boolean, meetingsUnsaved: Boolean,
+    meetings: () -> Unit, onOpen: (DirectoryEntry) -> Unit, tightKeyboard: Boolean, compact: Boolean,
+) {
+    val showDescriptions = !tightKeyboard && !compact
     LazyColumn(
         contentPadding = PaddingValues(bottom = Space.large),
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.weight(1f).fillMaxWidth(),
     ) {
         item {
-            Column(
-                Modifier.padding(
-                    start = Space.compact,
-                    end = Space.compact,
-                    top = if (tightKeyboard) Space.compact else Space.small,
-                    bottom = Space.small,
-                ),
-                verticalArrangement = Arrangement.spacedBy(Space.compact),
-            ) {
-                PageHeading { SText("Everything in Sovra", Modifier.semantics { heading() }, style = if (showDescriptions) Type.pageTitle else Type.sectionTitle) }
+            Column(Modifier.padding(bottom = Space.small)) {
+                title?.invoke(Modifier.padding(top = if (tightKeyboard) Space.compact else Space.small, bottom = if (showDescriptions) Space.compact else 0.dp))
                 if (showDescriptions) {
-                    SText("Open any part of Sovra. It shows up here, made for your phone.", tone = TextTone.Secondary)
+                    SText("Open any part of Sovra. It shows up here, made for your phone.", Modifier.padding(horizontal = Space.compact), tone = TextTone.Secondary)
                 }
             }
         }

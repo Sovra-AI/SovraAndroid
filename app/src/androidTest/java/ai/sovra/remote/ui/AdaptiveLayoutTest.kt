@@ -3,6 +3,7 @@ package ai.sovra.remote.ui
 import ai.sovra.remote.data.Appearance
 import ai.sovra.remote.data.ConnectionAction
 import ai.sovra.remote.data.ConnectionProgress
+import ai.sovra.remote.data.Link
 import ai.sovra.remote.data.connectionBanner
 import ai.sovra.remote.data.describeConnection
 import ai.sovra.remote.data.RemoteStore
@@ -37,12 +38,15 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.assertTextEquals
@@ -305,6 +309,107 @@ class AdaptiveLayoutTest {
             compose.onNodeWithText(next).performClick()
             for (page in pages) assertEquals(page, if (page == next) active else inactive, background(page))
         }
+    }
+
+    private val everyPage = listOf(
+        "Chat", "Code", "Team", "Plugins", "Schedules", "Workflows", "Models", "Training", "Knowledge", "Connections", "Skills", "Settings",
+    ).map { NavTabEntry(it, it) }
+
+    private fun assertStandsOverTheList(title: String) {
+        compose.onNodeWithText(title).assertIsDisplayed()
+        compose.onNodeWithContentDescription("bird").assertIsDisplayed()
+    }
+
+    /** More, and beside an open page on a narrow unfolded phone, has the only bird there is. */
+    @Test fun theTitleAndTheBirdStayWhileTheListOfPagesMoves() {
+        var height by mutableStateOf(520)
+        var text by mutableStateOf(1f)
+        val snapshot = FakeDesktop().snapshot().copy(navTabs = everyPage)
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, text), LocalBird provides { BirdButton("bird", Link.Connected, 0, false) {} }) {
+                SovraTheme(Appearance.Light) {
+                    Box(Modifier.requiredWidth(320.dp).requiredHeight(height.dp)) {
+                        MoreDirectory(snapshot, disabled = false, meetingsSelected = false, meetings = {}, onOpen = {})
+                    }
+                }
+            }
+        }
+        for (size in listOf(1f, 2f)) {
+            compose.runOnUiThread { text = size }
+            assertStandsOverTheList("Everything in Sovra")
+            compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Settings"))
+            compose.onNodeWithText("Settings").assertIsDisplayed()
+            assertStandsOverTheList("Everything in Sovra")
+        }
+        // A window this low has more use for the room.
+        compose.runOnUiThread { text = 1f; height = 300 }
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Settings"))
+        compose.onNodeWithText("Everything in Sovra").assertDoesNotExist()
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(0)
+        assertStandsOverTheList("Everything in Sovra")
+    }
+
+    /** 560 and 580 dp are what is left of a window 592 and 700 dp wide. */
+    @Test fun theListOfPagesBesideAnOpenOneSplitsNoWord() {
+        val base = InstrumentationRegistry.getInstrumentation().targetContext
+        val name = "adaptive-words-${UUID.randomUUID()}"
+        val context = object : ContextWrapper(base) {
+            override fun getSharedPreferences(ignored: String, mode: Int) = super.getSharedPreferences(name, mode)
+        }
+        var width by mutableStateOf(560)
+        var text by mutableStateOf(1f)
+        val desktop = FakeDesktop().apply { element("composer", "Message Sovra", "MultilineTextInput") }
+        val store = runBlocking(Dispatchers.Main) { RemoteStore(Storage(context)) { desktop.transport() } }
+        val snapshot = desktop.snapshot().copy(navTabs = everyPage, activeTab = "Chat")
+        try {
+            compose.setContent {
+                CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, text)) {
+                    SovraTheme(Appearance.Light) {
+                        Box(Modifier.requiredWidth(width.dp).requiredHeight(700.dp)) {
+                            MorePanel(store, snapshot, disabled = false, onChat = {}, onScroll = { _, _ -> }, twoPane = true, directoryWidth = 296.dp)
+                        }
+                    }
+                }
+            }
+            for (each in listOf(560, 580)) for (size in listOf(1f, 1.15f, 1.3f, 1.5f, 2f)) {
+                compose.runOnUiThread { width = each; text = size }
+                for (page in listOf("Connections", "Knowledge", "Workflows")) {
+                    compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText(page))
+                    val layouts = mutableListOf<TextLayoutResult>()
+                    compose.onNodeWithText(page, useUnmergedTree = true).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+                    assertEquals("$page is one word, at $each dp and text $size", 1, layouts.single().lineCount)
+                }
+            }
+        } finally {
+            compose.runOnUiThread { store.stopLive() }
+            base.getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear().commit()
+        }
+    }
+
+    /** A field of one line says that it needs the width of all that is typed. The page under it must not jump for that. */
+    @Test fun theSearchStaysInItsPlaceWhateverIsTyped() {
+        compose.setContent {
+            CompositionLocalProvider(LocalBird provides { BirdButton("bird", Link.Connected, 0, false) {} }) {
+                SovraTheme(Appearance.Light) {
+                    Box(Modifier.requiredWidth(328.dp).requiredHeight(600.dp)) {
+                        ChatsView(
+                            FakeDesktop().snapshot(), disabled = false, onOpen = {}, onSearch = {}, onMore = {}, onRefresh = {},
+                            newChat = { IconAction(SovraIcons.Compose, "New chat", {}) },
+                        )
+                    }
+                }
+            }
+        }
+        val box = compose.onNode(hasSetTextAction())
+        val before = box.getUnclippedBoundsInRoot()
+        val typed = "The letter about the garden fence that we wrote together in spring"
+        box.performTextInput(typed)
+        compose.waitForIdle()
+        val after = box.assertTextEquals(typed).getUnclippedBoundsInRoot()
+        assertEquals(before.top, after.top)
+        assertEquals(before.left, after.left)
+        assertEquals("It stands between the two buttons", compose.onNodeWithContentDescription("bird").getUnclippedBoundsInRoot().top, compose.onNodeWithContentDescription("New chat").getUnclippedBoundsInRoot().top)
+        assertTrue(after.left >= compose.onNodeWithContentDescription("bird").getUnclippedBoundsInRoot().right)
     }
 
     @Test fun moreKeepsTheScrollPositionOnRefreshButStartsANewPageAtTheTop() {
