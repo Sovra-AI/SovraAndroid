@@ -637,15 +637,16 @@ fun RemoteScreen(
         // Where the bird stands on a page that is dimmed because it waits: it still works, so it stays bright.
         // The same object each time it moves, so every report counts as a change.
         var birdAt by remember { mutableStateOf<LayoutCoordinates?>(null, neverEqualPolicy()) }
+        // In Chat a few words say what waits. All of it is here; the other pages have it at the top.
+        val shown = if (chatShown && agents.inbox != null) waiting else emptyList()
         if (birdOpen) BirdSheet(
             state,
             BirdPlaces(
                 unread = if (offersBell(state, agents)) agents.inbox?.unread ?: 0 else null,
                 sessionsNeedYou = if (offersAgents(state, agents)) agents.board?.needsYou ?: 0 else null,
-                sessionsNote = sessionsNote(agents.board),
+                sessionsNote = sessionsNote(agents.board, shown),
                 model = if (live && models?.opener != null && !models.open) models.current ?: "Choose one" else null,
-                // In Chat a few words say what waits. All of it is here; the other pages have it at the top.
-                waiting = if (chatShown && agents.inbox != null) waiting else emptyList(),
+                waiting = shown,
                 goal = goalOf(agents.board, waiting.singleOrNull()?.agent),
             ),
             remember { store.computers }, wide, onSwitch = store::selectComputer,
