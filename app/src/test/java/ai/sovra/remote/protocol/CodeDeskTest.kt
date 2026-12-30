@@ -302,6 +302,53 @@ class CodeDeskTest {
         assertTrue(desk.fake.delivered.any { it.key == "escape" })
     }
 
+    /** The button that closes a part opens it too. Somebody at the computer is quicker. */
+    @Test
+    fun closingAPartNeverOpensIt() = runTest {
+        for (part in PARTS.drop(1)) {
+            suspend fun closes(at: Int?): Int {
+                val desk = CodeWindow(Page.Session).apply { board = BOARD; draw() }
+                part.way(desk.client(), CodeWayBack())
+                assertNotNull(part.name, desk.strip)
+                val line = CodeWire(desk)
+                line.before = { if (it == at) desk.closesPart() }
+                part.close?.invoke(line.client())
+                assertNull("${part.name}, closed there at request $at ${desk.pressed}", desk.strip)
+                return line.count
+            }
+            // The last request is the press itself. What happens before it is seen.
+            for (at in 0..<closes(null) - 1) closes(at)
+        }
+    }
+
+    @Test
+    fun moreThatComesLateWithoutABoardClosesToo() = runTest {
+        for (slow in 0..6) {
+            val desk = CodeWindow(Page.Session).apply { board = BOARD; draw() }
+            val client = desk.client()
+            openCodeConnect(client)
+            desk.board = null
+            desk.draw()
+            desk.slow = slow
+            closeCodeConnect(client)
+            repeat(12) { client.inspect() }
+            assertNull("slow=$slow ${desk.pressed}", desk.strip)
+        }
+    }
+
+    @Test
+    fun filesThatComeLateAreNotClosedAgain() = runTest {
+        for (small in listOf(true, false)) for (slow in 0..8) {
+            val desk = CodeWindow(Page.Session, small, listOpen = false).apply { this.slow = slow }
+            val client = desk.client()
+            val name = "small=$small slow=$slow"
+            val shown = showCodeFiles(client)
+            assertNotNull(name, (shown as? Outcome.Ok)?.value?.let(::codeScreen)?.files)
+            repeat(12) { client.inspect() }
+            assertNotNull("$name ${desk.pressed}", desk.screen().files)
+        }
+    }
+
     /** Point 4: the bar of a very narrow window has no button for it. It is in More, and More closes for it. */
     @Test
     fun testS4ReviewChangesIsFoundInMore() = runTest {

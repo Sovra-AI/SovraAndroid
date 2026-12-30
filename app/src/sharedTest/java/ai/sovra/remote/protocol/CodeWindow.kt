@@ -318,6 +318,12 @@ class CodeWindow(
         settle()
     }
 
+    /** Somebody at the computer closes the part that lies over the conversation. */
+    fun closesPart() {
+        strip = null
+        draw()
+    }
+
     /** Somebody at the computer goes to another page there. */
     fun show(page: Page, listOpen: Boolean? = false) {
         this.page = page

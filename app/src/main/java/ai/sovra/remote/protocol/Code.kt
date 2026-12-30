@@ -603,6 +603,28 @@ data class CodeFolderReview(val folder: String, val request: String?, val create
         if (codeScreen(snapshot)?.start == null) PAGE_TURNED else "The folder or request changed. Check it again before continuing."
 }
 
+/**
+ * What opens over the conversation and closes from the phone. The button that closes it opens it too,
+ * so it is pressed only while this is open.
+ */
+enum class CodeOver : CodeReview {
+    More, Modes, Review, Connect;
+
+    /** What closes it, while it is open. */
+    fun button(screen: CodeScreen): UiElement? = when (this) {
+        More -> screen.bar.more.takeIf { screen.more != null }
+        Modes -> screen.composer?.run { modeButton.takeIf { modes.isNotEmpty() } }
+        Review -> screen.review?.close
+        // The button that opened it goes when `No board` was chosen. Then More takes its place.
+        Connect -> if (screen.whereRuns == null) null else screen.bar.runsOn?.element ?: screen.bar.more
+    }
+
+    override fun matches(snapshot: InspectResult, button: UiElement, label: String?) =
+        codeScreen(snapshot)?.let(::button) != null && button.label == label
+
+    override fun changed(snapshot: InspectResult) = PAGE_TURNED
+}
+
 data class CodeProject(val title: String, val element: UiElement, val working: Boolean, val archived: Boolean, val open: Boolean, val remove: UiElement?)
 
 data class CodeProjects(

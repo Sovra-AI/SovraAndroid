@@ -28,17 +28,21 @@ internal const val OPEN_WHERE = "Open it"
 internal const val BOARD_NAME = "Board name"
 internal const val SET_ADDRESS = "Set the address"
 
-/** @param offered the computer has a button that opens it there, which [onShow] presses once more. */
+/**
+ * @param offered the computer has a button that opens it there, which [onShow] presses once more.
+ * @param runsOn `Pi 5 · pi@kitchen.local`: the list there has a fixed name and does not say what is chosen in it. Null without a board.
+ */
 @Composable
-internal fun ConnectPart(store: RemoteStore, place: PartPlace, where: CodeWhereRuns?, offered: Boolean, busy: Boolean, onShow: () -> Unit) {
+internal fun ConnectPart(store: RemoteStore, place: PartPlace, where: CodeWhereRuns?, runsOn: String?, offered: Boolean, busy: Boolean, onShow: () -> Unit) {
     if (where == null) return PartPage(place) {
         CodeWaiting(OPENING_WHERE, Modifier.padding(bottom = place.endRoom), spinning = busy) {
             if (offered) SButton(OPEN_WHERE, onShow, pill = true, enabled = !busy)
         }
     }
     ScrollingPartPage(place) {
-        where.target?.let { WhichBoard(store, it, where.targetValue, busy) }
-        where.address?.let { ItsAddress(store, it, busy) }
+        where.target?.let { WhichBoard(store, it, where.targetValue ?: runsOn, busy) }
+        // The computer takes no address without a board.
+        where.address?.let { ItsAddress(store, it, runsOn != null, busy) }
     }
 }
 
@@ -73,9 +77,9 @@ private fun WhichBoard(store: RemoteStore, picker: UiElement, value: String?, bu
 }
 
 @Composable
-private fun ItsAddress(store: RemoteStore, box: UiElement, busy: Boolean) = Column(Modifier.padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(Space.small)) {
+private fun ItsAddress(store: RemoteStore, box: UiElement, forABoard: Boolean, busy: Boolean) = Column(Modifier.padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(Space.small)) {
     var address by rememberSaveable { mutableStateOf("") }
-    val ready = !busy && box.disabled != true
+    val ready = forABoard && !busy && box.disabled != true
     val set = {
         val words = address
         if (words.isNotBlank()) store.launch { store.perform { setBoardAddress(it, box.ref(), words) } }

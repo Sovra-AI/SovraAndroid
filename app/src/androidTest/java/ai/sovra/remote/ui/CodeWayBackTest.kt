@@ -34,11 +34,14 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.Dp
@@ -106,6 +109,14 @@ class CodeWayBackTest {
         it.config.getOrNull(SemanticsProperties.Role) == Role.Tab &&
             (it.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty() + it.config.getOrNull(SemanticsProperties.Text).orEmpty().map { text -> text.text }).any { said -> said.startsWith(name) }
     })
+
+    /** Open on a session. With large text on a small phone it is further down the list. */
+    private fun opensASession() {
+        val opens = hasText("Open") and SemanticsMatcher.keyIsDefined(SemanticsActions.OnClick)
+        wait("the sessions", hasScrollToNodeAction())
+        if (!shows(opens)) compose.onAllNodes(hasScrollToNodeAction()).onLast().performScrollToNode(opens)
+        tap(opens)
+    }
 
     /** The next look at the computer, and what comes of it. */
     private fun look() {
@@ -189,7 +200,7 @@ class CodeWayBackTest {
         tap(hasText("Choose one of your projects"))
         tap(SemanticsMatcher("Shop") { it.config.getOrNull(SemanticsActions.OnClick)?.label?.contains("Shop") == true })
         tap(hasText("See its sessions"))
-        tap(hasText("Open") and SemanticsMatcher.keyIsDefined(SemanticsActions.OnClick))
+        opensASession()
         wait("the conversation", hasText("The opening hours are on the page now."))
         wait("where the request is", hasText("Your request waits in the message box on your computer."))
         assertEquals(mapOf("session-7" to "A shop for bulbs"), window.boxes.toMap())
@@ -214,7 +225,7 @@ class CodeWayBackTest {
         tap(hasText("Choose one of your projects"))
         tap(SemanticsMatcher("Shop") { it.config.getOrNull(SemanticsActions.OnClick)?.label?.contains("Shop") == true })
         tap(hasText("See its sessions"))
-        tap(hasText("Open") and SemanticsMatcher.keyIsDefined(SemanticsActions.OnClick))
+        opensASession()
         wait("what comes first", hasText(PLACE_FIRST))
         wait("the page once more", hasText("For your Raspberry Pi 5 at pi@kitchen.local"))
         assertEquals(Page.Start, window.page)
@@ -437,7 +448,7 @@ class CodeWayBackTest {
         tap(hasText("Choose one of your projects"))
         tap(SemanticsMatcher("Shop") { it.config.getOrNull(SemanticsActions.OnClick)?.label?.contains("Shop") == true })
         tap(hasText("See its sessions"))
-        tap(hasText("Open") and SemanticsMatcher.keyIsDefined(SemanticsActions.OnClick))
+        opensASession()
         wait("what comes first", hasText(PLACE_FIRST))
         assertEquals(Page.Start, window.page)
         assertTrue(window.boards.isEmpty() && window.boxes.isEmpty() && window.sent.isEmpty())
@@ -497,6 +508,9 @@ class CodeWayBackTest {
         tab("Chat")
         tab("Code")
         wait("the answer again", hasText("Keep the old hours too"))
+        // With large text on a small phone the card has the place of the message box.
+        val later = hasContentDescription("Answer later")
+        if (shows(later)) tap(later)
         compose.onNodeWithContentDescription(BOX).assertTextContains("And make the logo larger")
 
         // Somebody answers it at the computer: the words go under the message, on a line of their own.
@@ -565,7 +579,7 @@ class CodeWayBackTest {
             draw()
         })
         whereItRuns()
-        wait("the board", hasText("Board or computer"))
+        wait("the board", hasText("Board or computer") and hasText("Pi 5 · pi@kitchen.local"))
         assertTrue(shows(hasText("Where this project runs") or hasContentDescription("Where this project runs", substring = true)))
         repeat(3) { look() }
         assertEquals("It is brought forward once", listOf("runs-on"), window.pressed)
@@ -575,6 +589,7 @@ class CodeWayBackTest {
         tap(hasText("Set the address"))
         look()
         assertEquals("Pi 5 · pi@garden.local", window.board)
+        wait("the new address", hasText("Board or computer") and hasText("Pi 5 · pi@garden.local"))
         tap(hasText("Board or computer"))
         tap(hasText("Cancel"))
         assertTrue("Nothing is chosen", window.pressed.none { it == "device" })

@@ -473,7 +473,7 @@ fun CodePanel(
                 else GitPart(store, place, code.gitMap, code.bar.git != null, busy, press, again)
                 CodePane.Terminal -> TerminalPart(place, code.terminal, busy, press)
                 CodePane.Live -> RunningPart(place, code.liveOutput, code.bar.seeRunning, code.runsAt, code.bar.run, busy, press)
-                CodePane.Connect -> ConnectPart(store, place, code.whereRuns, offersConnect(code, comes), busy, again)
+                CodePane.Connect -> ConnectPart(store, place, code.whereRuns, code.bar.runsOn?.let(::boardName), offersConnect(code, comes), busy, again)
                 CodePane.More -> {
                     val group = code.more
                     if (group == null) PartPage(place) {

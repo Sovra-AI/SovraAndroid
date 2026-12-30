@@ -256,6 +256,9 @@ suspend fun showCodeProjects(client: RemoteClient): Outcome<InspectResult> {
     return client.inspect()
 }
 
+/** What a press on the way to the files can change. */
+private fun whatShows(screen: CodeScreen) = listOf(screen.files != null, screen.viewer != null, screen.projects != null, screen.bar.files?.checked == true)
+
 /** Show the open project's files. */
 suspend fun showCodeFiles(client: RemoteClient, back: CodeWayBack = CodeWayBack()): Outcome<InspectResult> {
     var view = codeSessionPage(client, back, uncovered = false).orStop { return it }
@@ -268,8 +271,9 @@ suspend fun showCodeFiles(client: RemoteClient, back: CodeWayBack = CodeWayBack(
             // In a narrow window the projects list or an open file covers the files.
             ?: screen.projects?.close ?: screen.projects?.let { screen.bar.projects } ?: screen.bar.files
             ?: return fail(ErrorCode.InvalidRequest, "Open a project on your computer first.")
-        client.act(Intent.Click(way.ref())).orStop { return it }
-        view = client.inspect().orStop { return it }
+        // The same button closes them, so it is not pressed again before something has changed there.
+        val before = whatShows(screen)
+        view = openInCode(client, way) { now -> now.takeIf { whatShows(it) != before } }.orStop { return it }
     }
     return if (codeScreen(view)?.files != null) ok(view) else fail(ErrorCode.InvalidRequest, "The files did not open on your computer.")
 }
@@ -598,20 +602,38 @@ suspend fun openCodeReview(client: RemoteClient, back: CodeWayBack = CodeWayBack
     return openInCode(client, button ?: return fail(ErrorCode.InvalidRequest, "Review changes is not reachable from this screen on your computer.")) { it.review }
 }
 
-/** Looks up to three times for what was asked for here and left again, as it can come up there only now. */
-private suspend fun <T : Any> comesLate(client: RemoteClient, find: (CodeScreen) -> T?): Outcome<T?> {
-    repeat(3) { look ->
+/** How often it is looked for what was asked for here and left again, as it can come up there only now. */
+private const val CLOSE_LOOKS = 3
+
+/**
+ * The button that closed [part] on the computer, or null when it was not open: nothing is pressed when
+ * somebody there was quicker. [chooser]: a list that is open in it closes first.
+ */
+private suspend fun pressedToClose(client: RemoteClient, part: CodeOver, chooser: Boolean = false, looks: Int = CLOSE_LOOKS): Outcome<UiElement?> {
+    var refused: Outcome.Failed? = null
+    repeat(looks) { look ->
         if (look > 0) delay(LOOK_MS)
-        codeScreen(client.inspect().orStop { return it })?.let(find)?.let { return ok(it) }
+        val button = codeScreen(client.inspect().orStop { return it })?.let(part::button)
+        refused = null
+        if (button != null) {
+            if (chooser) closePickerInCode(client).orStop { return it }
+            when (val pressed = pressInCode(client, button.ref(), part)) {
+                is Outcome.Ok -> return ok(button)
+                // Something changed there. It is closed, or the next look finds it.
+                is Outcome.Failed -> if (pressed.code == ErrorCode.StaleObservation) refused = pressed else return pressed
+            }
+        }
     }
-    return ok(null)
+    return refused ?: ok(null)
+}
+
+private suspend fun closeCodePart(client: RemoteClient, part: CodeOver): Outcome<Unit> {
+    pressedToClose(client, part).orStop { return it }
+    return ok(Unit)
 }
 
 /** Close Review changes on the computer, so that it does not cover what comes next. What is closed there already stays closed. */
-suspend fun closeCodeReview(client: RemoteClient): Outcome<Unit> {
-    val button = comesLate(client) { it.review?.close }.orStop { return it } ?: return ok(Unit)
-    return pressInCode(client, button.ref())
-}
+suspend fun closeCodeReview(client: RemoteClient): Outcome<Unit> = closeCodePart(client, CodeOver.Review)
 
 /**
  * Compare the open project with [base], a branch or a commit. Empty is the last commit, and says so
@@ -640,9 +662,7 @@ suspend fun openCodeMore(client: RemoteClient, back: CodeWayBack = CodeWayBack()
 suspend fun closeCodeMore(client: RemoteClient, chooser: Boolean, modes: Boolean): Outcome<Unit> {
     if (chooser) closePickerInCode(client).orStop { return it }
     if (modes) closeCodeModes(client).orStop { return it }
-    val button = comesLate(client) { screen -> screen.bar.more.takeIf { screen.more != null } }.orStop { return it } ?: return ok(Unit)
-    client.act(Intent.Click(button.ref())).orStop { return it }
-    return ok(Unit)
+    return closeCodePart(client, CodeOver.More)
 }
 
 /** Show where the open project runs, when that is a board. */
@@ -660,11 +680,10 @@ suspend fun openCodeConnect(client: RemoteClient, back: CodeWayBack = CodeWayBac
  * closes it too. That one goes when `No board` was chosen, and then More takes its place and closes.
  */
 suspend fun closeCodeConnect(client: RemoteClient): Outcome<Unit> {
-    val shown = comesLate(client) { screen -> screen.bar.takeIf { screen.whereRuns != null } }.orStop { return it } ?: return ok(Unit)
-    closePickerInCode(client).orStop { return it }
-    shown.runsOn?.let { return pressInCode(client, it.element.ref()) }
-    openInCode(client, shown.more ?: return ok(Unit)) { it.more }.orStop { return it }
-    return closeCodeMore(client, chooser = false, modes = false)
+    val button = pressedToClose(client, CodeOver.Connect, chooser = true).orStop { return it }
+    if (button == null || button.label?.startsWith("Runs on ") == true) return ok(Unit)
+    pressedToClose(client, CodeOver.More, looks = LOOKS).orStop { return it }
+    return ok(Unit)
 }
 
 /** The computer takes the address of the board when Enter is pressed in its box. */
@@ -694,11 +713,7 @@ suspend fun renameCodeSession(client: RemoteClient, session: String?, name: Stri
 }
 
 /** Close the list of how much the helper may do, also when it comes up only now. Chooses nothing. */
-suspend fun closeCodeModes(client: RemoteClient): Outcome<Unit> {
-    val button = comesLate(client) { screen -> screen.composer?.run { modeButton.takeIf { modes.isNotEmpty() } } }.orStop { return it } ?: return ok(Unit)
-    client.act(Intent.Click(button.ref())).orStop { return it }
-    return ok(Unit)
-}
+suspend fun closeCodeModes(client: RemoteClient): Outcome<Unit> = closeCodePart(client, CodeOver.Modes)
 
 /** Show `Git branches, worktrees and history` on the computer. */
 suspend fun openCodeGitMap(client: RemoteClient): Outcome<InspectResult> {
