@@ -21,7 +21,7 @@ enum class Hint(
 ) {
     Letter("Take a photo of a letter and I’ll tell you what it says in plain words.", "Explain this letter in plain words: ", "read-files"),
     Quotes("Give me a few quotes and I’ll read them all, then put them side by side.", "Compare these quotes in a table: ", "table"),
-    Research("Ask a hard question. I’ll look into it and bring back a report with its sources.", "Research this and show me your sources: ", "deep-research"),
+    Research("Ask a hard question. I’ll look into it and bring back a report with its sources.", "Do deep research on ", "deep-research"),
     Remember("Tell me something once, like a birthday, and I’ll remember it.", "Remember that ", "knowledge"),
     Write("I can write the letter you keep putting off. Tell me who it’s to and what you want.", "Write a polite letter to ", "document-author"),
     Schedule("I can do a job on my own every week, at a time you choose.", "Every Monday at 9, remind me to ", "scheduler"),
