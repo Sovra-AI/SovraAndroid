@@ -75,12 +75,11 @@ class CodeTest {
     fun readsTheProjects() {
         val projects = checkNotNull(screen("code-projects").projects)
         assertTrue(projects.separateProjects)
-        // Resume controls open sessions within the selected project.
-        assertEquals(listOf("Garden site"), projects.rows.map { it.title })
-        assertTrue(projects.rows.none { it.archived || it.working })
-        // Nothing is open while Sovra asks where the new project goes.
-        assertTrue(projects.rows.none { it.open })
-        assertEquals("Remove Garden site from the list", projects.rows.first().remove?.label)
+        // The updated desktop fixture shows project rail items without an inline Resume row.
+        assertEquals(listOf("garden-site", "old-blog", "recipe-box"), projects.projectEntries.map { it.name })
+        assertTrue(projects.projectEntries.first().showing)
+        assertEquals("Remove old-blog from the projects list", projects.projectEntries[1].remove?.label)
+        assertTrue(projects.rows.isEmpty())
         assertEquals(CODE_PROJECT_SEARCH_LABEL, projects.search?.label)
         assertNull(projects.recent)
         assertNull(projects.archived)

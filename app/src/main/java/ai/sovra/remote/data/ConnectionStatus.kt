@@ -179,15 +179,23 @@ fun closedLookMs(refreshMs: Long): Long = maxOf(refreshMs, CLOSED_LOOK_MS)
  * @param now the time, for the page itself: a reconnect is not mentioned in its first
  * moment, as on the tabs, so a quick return from another app shows nothing at all.
  */
-fun agentsAwayNote(state: RemoteState, held: Boolean = true, now: Long? = null): String? {
+fun agentsAwayNote(state: RemoteState, held: Boolean = true, now: Long? = null): String? = awayNote(
+    state, now,
+    if (held) "This is how your sessions were when it last answered. The buttons work again once it is connected." else "Your sessions will show here once it is connected.",
+)
+
+/** The same on the workflow pages, which also go on working with Sovra's window closed. */
+fun workflowsAwayNote(state: RemoteState, now: Long? = null): String? =
+    awayNote(state, now, "What you see is from when it last answered. The buttons work again once it is connected.")
+
+private fun awayNote(state: RemoteState, now: Long?, then: String): String? {
     if (state.reachesAgents) return null
     val computer = state.desktop?.name ?: "your computer"
     describeProblem(state.phase, computer, null)?.let { return "${it.title}. Close this page to see what to do." }
     if (now != null && state.progress?.let { showConnectionCard(it, now) } != true) return null
     val waiting = state.phase == Phase.Unreachable || state.progress?.step == ConnectionProgress.Step.Waiting
     val lead = if (waiting) "Can’t reach $computer. Sovra keeps trying." else "Reconnecting to $computer…"
-    return lead + if (held) " This is how your sessions were when it last answered. The buttons work again once it is connected."
-    else " Your sessions will show here once it is connected."
+    return "$lead $then"
 }
 
 /** The label on a connection button. */

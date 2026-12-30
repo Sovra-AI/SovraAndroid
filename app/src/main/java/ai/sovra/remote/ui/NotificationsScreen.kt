@@ -154,6 +154,7 @@ fun NotificationOffer(notifications: NotificationSwitch) {
 /**
  * @param focus the notification that was tapped, if it is not about an agent.
  * @param onAgent one about an agent was tapped.
+ * @param onQuestion one about an open question of a workflow was tapped.
  * @param onRefresh asks the computer for the latest notifications (pull-to-refresh and Refresh button).
  */
 @Composable
@@ -163,6 +164,7 @@ fun NotificationsScreen(
     notifications: NotificationSwitch?,
     onBack: () -> Unit,
     onAgent: (String) -> Unit,
+    onQuestion: (String) -> Unit = {},
     onRefresh: (suspend () -> Unit)? = null,
 ) {
     BackHandler(onBack = onBack)
@@ -243,6 +245,7 @@ fun NotificationsScreen(
                         position = groupPosition(index, notices.size),
                         showDivider = index < notices.lastIndex,
                         onAgent = onAgent,
+                        onQuestion = onQuestion,
                     )
                 }
                 if (notifications?.alerts == Alerts.WhileOpen && !state.inboxTooOld) item("closed") {
@@ -278,10 +281,12 @@ private fun Item(
     position: GroupPosition,
     showDivider: Boolean,
     onAgent: (String) -> Unit,
+    onQuestion: (String) -> Unit,
 ) {
     val p = LocalPalette.current
     val shape = groupShape(position)
     val agent = item.agent
+    val question = item.question
     Column(
         Modifier
             .fillMaxWidth()
@@ -293,7 +298,13 @@ private fun Item(
             Modifier
                 .fillMaxWidth()
                 .heightIn(min = Layout.control)
-                .then(if (agent != null) Modifier.clickable(role = Role.Button, onClickLabel = "Go to this session") { onAgent(agent) } else Modifier)
+                .then(
+                    when {
+                        agent != null -> Modifier.clickable(role = Role.Button, onClickLabel = "Go to this session") { onAgent(agent) }
+                        question != null -> Modifier.clickable(role = Role.Button, onClickLabel = "Go to this question") { onQuestion(question) }
+                        else -> Modifier
+                    }
+                )
                 .semantics(mergeDescendants = true) { stateDescription = if (item.read) "Read" else "Unread" }
                 .padding(horizontal = Space.medium, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -306,7 +317,7 @@ private fun Item(
                 goal?.let { SText(onTheGoal(it), style = Type.caption, tone = TextTone.Secondary, maxLines = 3) }
                 SText(ago(item.atMs, now) + if (item.count > 1) " · ${item.count} times" else "", style = Type.caption, tone = TextTone.Muted, maxLines = 1)
             }
-            if (agent != null) SIcon(SovraIcons.Chevron, null, tint = p.mutedText, size = 18.dp)
+            if (agent != null || question != null) SIcon(SovraIcons.Chevron, null, tint = p.mutedText, size = 18.dp)
         }
         if (showDivider) {
             HorizontalDivider(Modifier.padding(start = Space.medium + 20.dp), thickness = 0.5.dp, color = p.hairline)

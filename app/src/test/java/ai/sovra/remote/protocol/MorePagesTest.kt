@@ -472,7 +472,7 @@ class MorePagesTest {
         // The chat AI is the top of Models, so the computer lists no page of its own for it.
         val expectedTabs = listOf(
             "Projects", "Code", "Skills", "Plugins", "Team", "Artifacts", "Schedules",
-            "Groups", "Models", "Training", "Knowledge", "Connections", "Settings",
+            "Workflows", "Groups", "Models", "Training", "Knowledge", "Connections", "Settings",
         )
         fun load(name: String): InspectResult {
             val text = checkNotNull(MorePagesTest::class.java.getResource("/fixtures/more/$name.json")) { "$name.json is missing" }.readText()
@@ -484,6 +484,7 @@ class MorePagesTest {
 
         val pageFixtures = listOf(
             "more-projects" to "Projects",
+            "more-workflows" to "Workflows",
             "more-skills" to "Skills",
             "more-plugins" to "Plugins",
             "more-team" to "Team",

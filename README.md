@@ -66,7 +66,7 @@
 ## Chat from your phone
 
 Read and write chats as you would on your computer. Add a photo, dictate a message,
-switch models or type `/` to pick a skill.
+switch models or type `/` to pick a skill. Manage workflows from **More → Workflows**.
 
 If the connection drops, keep the app open. It reconnects by itself and never sends
 the same message twice.

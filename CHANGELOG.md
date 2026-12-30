@@ -8,6 +8,9 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ## [Unreleased]
 
+- Synced **Workflows** with `SovraHarness #170` (`52e1e501`): merged `main` (Material 3 adaptive UI, foldables, Groups, Media, Maps, Projects), copied updated core workflow and phone fixtures byte-for-byte, parsed `chat`/`chats` beside workflow questions, hid the **Turn on** switch for manual workflows (`when.at_a_time == false`), and updated unit/UI test expectations (including too-long `not_ready` new-change refusal without `ask`).
+- A message or another press is no longer refused as “stale” because it ended the phone’s own look at the computer a moment before that look was sent.
+
 - The README follows the SovraHarness layout: a short overview with feature icons, three setup steps and the build instructions folded away. The full page-by-page walkthrough moved to [Using the app](docs/using-the-app.md).
 
 - **Modern Material 3 Expressive visual design across every screen:** added tonal surface container tiers (`surfaceContainerLowest`..`surfaceContainerHighest`), subtle `0.5 dp` hairline dividers, ambient light-mode shadows, custom `Typography` optical hierarchy, matching M3 `ColorScheme`/`Shapes`, `48 dp` minimum touch targets, Material ripple feedback on buttons, and inset-grouped `GroupedSection`/`GroupedRow` containers replacing stacked wireframe cards in **Settings**, **More**, **Notifications**, **Sessions**, **Git**, **Code**, **Chat**, **Projects**, **Chats**, **Skills**, **Onboarding**, and **Pair**.
@@ -17,7 +20,6 @@ Add entries under **Unreleased** as part of the change that introduces them.
 - **Project Tools** runs built-in lookups (**Project board**, **Project status**, **Files & sources**, **Project notes**, **Reminders**, **Recordings**) once without auto-retrying and stages quick drafts (**Add a to-do**, **Write a quick note**) into the composer with a confirmation before replacing an existing draft.
 - `MeetingNotebook.openProject` loads a project's meetings directly for the embedded **Meetings** tab without requiring the full project list to be preloaded, while preserving unsaved drafts across project switches.
 - `sendChatMessage` refuses multi-step legacy typing fallback for project chats with guidance to shorten the message or update Sovra on the computer.
-
 - Android PRs check the pinned transport, JDK, NDK and emulator architecture before queueing, then package only that architecture. The PR runner also supports Git for Windows.
 
 - The shared create-pr instructions catch desktop merge conflicts before the owner starts expensive checks.
@@ -51,6 +53,7 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ### Fixed
 
+- Switching to another computer ends everything the phone was still asking the one you left.
 - Recordings listed with saved work still open on the phone. Those rows no longer share a name with an Artifacts library item.
 - Connector setup uses the same ID checks as Chat and Code after the send changes.
 - Android keeps the draft when a computer refuses a send or cannot confirm delivery. It switches to typing only when an older computer cannot read the send action, and checks for unexpected attachments again if the screen changes.
@@ -68,6 +71,7 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ### Added
 
+- **Workflows on your phone.** **More → Workflows** opens pages made for the phone. The list shows what needs you first, what is on, running or not ready yet, and how each one last ended. Open one to read its steps, everything it can do and why a button waits. **Try it**, **Run**, **Turn on**, **Turn off** and **Stop** work from here, and a run or a try is followed step by step. **Stop** acts at once. A workflow with a set time says when it starts next and has **Run now**, and its runs say when they were due and which starts did not happen. A try that is over says first whether it worked, did not work or ended early, and why. One that ended because you said no, nobody answered or you stopped it is not shown as a failure. While a changed workflow still runs as it was turned on, **What runs now** shows that version beside the new steps. A question has everything a yes would do above its buttons, and you can say yes once you have seen its start and its end; **No** never waits, stays in reach under a long question, and can also be pressed when this version of the app cannot show all of what a yes would do. A notification that a workflow needs you opens that question. A plan Sovra’s helper makes in Chat has **Build it**, **Change the plan** and **Not now** on it. When a message you send in Chat has to wait, or was not sent, the phone shows what your computer says about it, until that is over. Your words stay in the box only when they were not sent. If a message that waited is not sent after all, for example because the answer was stopped, **Put them back in the message box** gives you its words again and sends nothing. Send `/` and the name of a workflow to run it. Each press is sent once: if no answer comes, Sovra says so, looks at how things are now and leaves **Try again** to you. On a tablet the list stays beside the open page. Needs a version of Sovra on the computer that offers workflows; an older one is told to update.
 - **Places maps in Chat.** Assistant replies that include `places` now render a clipped, interactive OpenStreetMap card with touch drag panning, pinch-to-zoom, `+`/`−`/`Fit` controls, numbered pins, dark/light styling, OSM attribution, a 7-day disk tile cache, **Ask** buttons, and **Open in Maps** links (`geo:` with OpenStreetMap web fallback). Unlocated places show cleanly in the list without an empty map box.
 - ✨ Native **Groups** support (`More → Groups`, Groups help card, and **Open Groups** when Sovra’s window is closed): start or join a group by link, QR code, or 6-digit code with 4-emoji verification; share notes, photos, files, and chat messages (**Share with Group…**) to everyone, a circle, or a person; manage invites with native QR codes, private clipboard copy, and Android Share Sheet; edit member roles and circles; ask group memories; and toggle AI sharing settings.
 - **Inline chat media cards, full-screen viewer, and phone-local audio playback.** Chat messages on both sides render rich inline cards for audio, video, images, PDFs, documents, tables, code, webpages, diagrams, screen summaries, and files, backed by chunked `DataQuery::Media` streaming into an LRU disk cache (`chat-media/`). Recordings play strictly on the phone via Android `MediaPlayer` with audio focus, headphone-unplug pause, scrubbing, ±15 s skip, and speed controls (`0.75x`–`2x`), including when tapped in **More** pages carrying recording metadata.

@@ -11,18 +11,11 @@ import ai.sovra.remote.protocol.desktopAddress
 import ai.sovra.remote.protocol.textField
 import android.content.ContextWrapper
 import android.content.SharedPreferences
-import java.util.concurrent.Executors
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.asCoroutineDispatcher
-import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
@@ -31,7 +24,7 @@ import kotlinx.serialization.json.put
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 
 private class InMemoryPrefs : SharedPreferences {
@@ -101,18 +94,7 @@ private class SpyTransport(
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class RemoteStoreTest {
-    private val main = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
-    private val lifetime = SupervisorJob()
-
-    @Before
-    fun setUp() = Dispatchers.setMain(main)
-
-    @After
-    fun tearDown() {
-        runBlocking { lifetime.cancelAndJoin() }
-        Dispatchers.resetMain()
-        main.close()
-    }
+    @get:Rule internal val main = StoreThread()
 
     private fun storage(): Storage = Storage(object : ContextWrapper(null) {
         private val prefs = InMemoryPrefs()
@@ -128,7 +110,13 @@ class RemoteStoreTest {
     fun transportHostReusesWarmEndpointAcrossComputerSwitchesWithoutBlockingOnDeadComputer() = onMain {
         val storage = storage()
         val deadDevice = "aa".repeat(32)
-        val healthyDesktop = FakeDesktop().apply { paired = true; address = desktopAddress }
+        val healthyDesktop = FakeDesktop().apply {
+            paired = true
+            address = desktopAddress
+            // Something is still being answered when the test ends. It has to end with the scope
+            // the first store was given, also when it belongs to the store that replaced it.
+            replyDelayMs = { op -> if (op.startsWith("control")) 0 else 60 }
+        }
         val healthy = SavedDesktop(desktopAddress, "Healthy", 1)
         val dead = SavedDesktop(PeerAddress(deadDevice, null, listOf("127.0.0.1:2")), "Dead", 2)
         check(storage.saveDesktop(healthy))
@@ -150,7 +138,7 @@ class RemoteStoreTest {
             ).also { created += it }
         }
 
-        val initial = RemoteStore(storage, host::acquire, CoroutineScope(lifetime + Dispatchers.Main.immediate), host)
+        val initial = RemoteStore(storage, host::acquire, main.scope, host)
         var current: RemoteStore = initial
         initial.replaceSession = { next ->
             current = next
@@ -192,7 +180,7 @@ class RemoteStoreTest {
         val spy = SpyTransport(desktop.transport())
         val host = TransportHost { spy }
         check(storage.saveDesktop(SavedDesktop(desktopAddress, "Work", 1)))
-        val store = RemoteStore(storage, host::acquire, CoroutineScope(lifetime + Dispatchers.Main.immediate), host)
+        val store = RemoteStore(storage, host::acquire, main.scope, host)
         try {
             store.startLive()
             withTimeout(2_000) {
@@ -218,7 +206,7 @@ class RemoteStoreTest {
         val spies = mutableListOf<SpyTransport>()
         val host = TransportHost { SpyTransport(desktop.transport()).also { spies += it } }
         check(storage.saveDesktop(SavedDesktop(desktopAddress, "Work", 1)))
-        val store = RemoteStore(storage, host::acquire, CoroutineScope(lifetime + Dispatchers.Main.immediate), host)
+        val store = RemoteStore(storage, host::acquire, main.scope, host)
         try {
             // 1st unreachable while relay is connected: refresh endpoint, keep it warm.
             store.startLive()
@@ -275,7 +263,7 @@ class RemoteStoreTest {
             }
         }
         check(storage.saveDesktop(SavedDesktop(desktopAddress, "Work", 1)))
-        val store = RemoteStore(storage, { desktop.transport() }, CoroutineScope(lifetime + Dispatchers.Main.immediate))
+        val store = RemoteStore(storage, { desktop.transport() }, main.scope)
         try {
             store.startLive()
             withTimeout(2_000) {

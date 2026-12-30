@@ -144,6 +144,8 @@ object Radius {
 object Layout {
     /** Android accessibility minimum touch target. */
     val control = 48.dp
+    /** Android's own minimum, kept as an alias for screens that name it explicitly. */
+    val touch = 48.dp
     val compactControl = 36.dp
     /** Widest a column of text and controls grows on tablets, foldables and landscape. */
     val readable = 640.dp

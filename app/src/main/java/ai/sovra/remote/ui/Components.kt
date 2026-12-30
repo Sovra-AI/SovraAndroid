@@ -82,10 +82,12 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -444,7 +446,9 @@ fun NoticeBanner(tone: Tone, text: String, onDismiss: (() -> Unit)? = null) {
                     )
                 }
             }
-            SText(text, Modifier.weight(1f), style = Type.caption)
+            // One that can be hidden came up by itself: a screen reader says it without being led to it.
+            val said = if (onDismiss != null) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier
+            SText(text, Modifier.weight(1f).then(said), style = Type.caption)
             if (onDismiss != null) {
                 SIcon(SovraIcons.Close, "Dismiss", size = 16.dp, tint = p.secondaryText)
             }

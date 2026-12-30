@@ -232,9 +232,12 @@ class ChatAiTest {
         assertTrue(texts(page).any { it.startsWith("Laya: ") })
         assertEquals(listOf("How questions are sorted", "Try a question", "Browse all models"), headings(page).takeLast(3))
         // In reading order: the switch comes before the tiers, Sort it after them, and the
-        // full list of models last of all.
-        val last = actions(page).filter { it != "Garden writer" }.takeLast(2)
-        assertEquals(listOf("Sort it", "Open the full list of models"), last)
+        // model list actions last of all.
+        val last = actions(page).filter { it != "Garden writer" }.takeLast(3)
+        assertEquals(
+            listOf("Sort it", "Open the full list of models", "Browse and download Ollama models that fit this computer"),
+            last,
+        )
     }
 
     @Test
