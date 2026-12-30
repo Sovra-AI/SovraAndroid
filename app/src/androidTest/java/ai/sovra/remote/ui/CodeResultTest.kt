@@ -25,7 +25,9 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.graphics.toPixelMap
-import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -159,7 +161,8 @@ class CodeResultTest {
                     }
                 }
             }
-            val button = compose.onNodeWithText("Open website")
+            // "Open it" where the turn ended says its whole name; the pane beside the conversation shows it.
+            val button = compose.onAllNodes(hasText("Open website") or hasContentDescription("Open website")).onFirst()
             compose.waitUntil(15_000) { runCatching { button.fetchSemanticsNode() }.isSuccess }
             if (InstrumentationRegistry.getArguments().getString("driveResult") != "true") button.performClick()
             compose.waitUntil(60_000) { opened.get() != null }

@@ -17,7 +17,6 @@ import ai.sovra.remote.protocol.CodeGoal
 import ai.sovra.remote.protocol.CodeMore
 import ai.sovra.remote.protocol.CodeServices
 import ai.sovra.remote.protocol.CodeWhereRuns
-import ai.sovra.remote.protocol.GoalState
 import ai.sovra.remote.protocol.MORE_ADVANCED
 import ai.sovra.remote.protocol.MORE_ARCHIVE
 import ai.sovra.remote.protocol.MORE_HOW
@@ -37,6 +36,7 @@ import ai.sovra.remote.protocol.codeHelpers
 import ai.sovra.remote.protocol.fillInCode
 import ai.sovra.remote.protocol.ref
 import ai.sovra.remote.protocol.tidyLabel
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -45,16 +45,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.runtime.Composable
@@ -86,6 +80,7 @@ private data class Picking(val setting: MoreItem.Setting, val session: String?)
 @Composable
 internal fun CodeMoreSheet(
     store: RemoteStore,
+    place: PartPlace,
     sheet: CodeMore,
     models: ModelChoices?,
     composer: CodeComposer?,
@@ -96,7 +91,6 @@ internal fun CodeMoreSheet(
     press: (UiElement) -> Unit,
     onClose: () -> Unit,
 ) {
-    val p = LocalPalette.current
     var picking by remember(session) { mutableStateOf<Picking?>(null) }
     val pick: (MoreItem.Setting?) -> Unit = { item -> picking = item?.let { Picking(it, session) } }
     var asking by remember { mutableStateOf(false) }
@@ -123,126 +117,113 @@ internal fun CodeMoreSheet(
         onClose()
     }
 
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
-        Header(name, sheet.rename, busy, press, close)
-        Column(
-            Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(bottom = Space.medium),
-            verticalArrangement = Arrangement.spacedBy(Space.medium),
-        ) {
+    BackHandler(onBack = close)
+    ScrollingPartPage(place) {
+        Column {
+            Header(name, sheet.rename, busy, press, close)
             sheet.folder?.let {
                 SText(it, Modifier.padding(horizontal = Space.small), style = Type.caption, tone = TextTone.Muted)
             }
-            if (sheet.renaming.isNotEmpty()) Renaming(store, sheet.renaming, name, busy, press)
+        }
+        if (sheet.renaming.isNotEmpty()) Renaming(store, sheet.renaming, name, busy, press)
 
-            if (sheet.how.isNotEmpty()) {
-                Column(verticalArrangement = Arrangement.spacedBy(Space.snug)) {
-                    SectionTitle(MORE_HOW, "code-more-how")
-                    GroupedSection {
-                        sheet.how.forEach { item ->
-                            Item(
-                                store, item, busy, press,
-                                picking = picking, onPick = pick,
-                                onCancelPick = closeChooser,
-                                models = models,
-                                asking = asking, composer = composer, onAsk = toggleAsking,
-                                onChose = { asking = false },
-                            )
-                        }
+        if (sheet.how.isNotEmpty()) {
+            Column(verticalArrangement = Arrangement.spacedBy(Space.snug)) {
+                SectionTitle(MORE_HOW, "code-more-how")
+                GroupedSection {
+                    sheet.how.forEach { item ->
+                        Item(
+                            store, item, busy, press,
+                            picking = picking, onPick = pick,
+                            onCancelPick = closeChooser,
+                            models = models,
+                            asking = asking, composer = composer, onAsk = toggleAsking,
+                            onChose = { asking = false },
+                        )
                     }
                 }
             }
+        }
 
-            sheet.goal?.let { goal ->
-                GoalSection(goal, enabled = !busy, press = press)
-            }
+        sheet.goal?.let { goal ->
+            GoalSection(goal, enabled = !busy, press = press)
+        }
 
-            if (sheet.saving.isNotEmpty() || sheet.savingStatus != null) {
-                Column(verticalArrangement = Arrangement.spacedBy(Space.snug)) {
-                    SectionTitle(MORE_SAVING, "code-more-saving-work")
-                    GroupedSection {
-                        sheet.savingStatus?.let { status ->
-                            val files = sheet.savingFiles
-                            GroupedRow(
-                                title = status,
-                                icon = SovraIcons.Stack,
-                                chevron = files != null,
-                                enabled = files == null || !busy,
-                                hint = if (files != null) "Show which files" else null,
-                                onClick = if (files != null) ({ press(files) }) else null,
-                            )
-                        }
-                        sheet.saving.forEach { item ->
-                            val primary = item is MoreItem.Button && item.label == SAVE_CHECKPOINT
-                            Item(
-                                store, item, busy, press, picking, pick, closeChooser,
-                                models, asking, composer, toggleAsking, { asking = false },
-                                primary = primary,
-                            )
-                        }
+        if (sheet.saving.isNotEmpty() || sheet.savingStatus != null) {
+            Column(verticalArrangement = Arrangement.spacedBy(Space.snug)) {
+                SectionTitle(MORE_SAVING, "code-more-saving-work")
+                GroupedSection {
+                    sheet.savingStatus?.let { status ->
+                        val files = sheet.savingFiles
+                        GroupedRow(
+                            title = status,
+                            icon = SovraIcons.Stack,
+                            chevron = files != null,
+                            enabled = files == null || !busy,
+                            hint = if (files != null) "Show which files" else null,
+                            onClick = if (files != null) ({ press(files) }) else null,
+                        )
+                    }
+                    sheet.saving.forEach { item ->
+                        val primary = item is MoreItem.Button && item.label == SAVE_CHECKPOINT
+                        Item(
+                            store, item, busy, press, picking, pick, closeChooser,
+                            models, asking, composer, toggleAsking, { asking = false },
+                            primary = primary,
+                        )
                     }
                 }
             }
+        }
 
-            sheet.whereRuns?.let { where ->
-                WhereRunsSection(store, where, busy, press, picking, pick, closeChooser)
+        sheet.whereRuns?.let { where ->
+            WhereRunsSection(store, where, busy, press, picking, pick, closeChooser)
+        }
+
+        sheet.services?.let { services ->
+            if (services.services.isNotEmpty()) {
+                ServicesSection(services, busy, press)
             }
+        }
 
-            sheet.services?.let { services ->
-                if (services.services.isNotEmpty()) {
-                    ServicesSection(services, busy, press)
+        if (sheet.advanced.isNotEmpty() || sheet.advancedToggle != null) {
+            GroupedSection {
+                AdvancedTitle(advancedOpen, busy) {
+                    val toggle = sheet.advancedToggle
+                    if (toggle != null) press(toggle) else localAdvanced = !localAdvanced
                 }
-            }
-
-            if (sheet.advanced.isNotEmpty() || sheet.advancedToggle != null) {
-                Column(verticalArrangement = Arrangement.spacedBy(Space.snug)) {
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(Radius.card),
-                        color = p.surfaceContainerLow,
-                    ) {
-                        Column(Modifier.fillMaxWidth()) {
-                            AdvancedTitle(advancedOpen, busy) {
-                                val toggle = sheet.advancedToggle
-                                if (toggle != null) press(toggle) else localAdvanced = !localAdvanced
-                            }
-                            if (!advancedOpen) {
-                                SText(
-                                    ADVANCED_HINT,
-                                    Modifier.padding(start = Space.medium, end = Space.medium, bottom = 12.dp),
-                                    style = Type.caption,
-                                    tone = TextTone.Muted,
-                                )
-                            } else if (sheet.advanced.isNotEmpty()) {
-                                sheet.advanced.forEach { item ->
-                                    Item(
-                                        store, item, busy, press, picking, pick, closeChooser,
-                                        models, asking, composer, toggleAsking, { asking = false },
-                                    )
-                                }
-                            }
-                        }
+                if (!advancedOpen) {
+                    SText(
+                        ADVANCED_HINT,
+                        Modifier.padding(start = Space.medium, end = Space.medium, bottom = 12.dp),
+                        style = Type.caption,
+                        tone = TextTone.Muted,
+                    )
+                } else {
+                    sheet.advanced.forEach { item ->
+                        Item(
+                            store, item, busy, press, picking, pick, closeChooser,
+                            models, asking, composer, toggleAsking, { asking = false },
+                        )
                     }
                 }
             }
+        }
 
-            sheet.archive?.let { archive ->
-                Column(verticalArrangement = Arrangement.spacedBy(Space.snug)) {
-                    SectionTitle(MORE_ARCHIVE, "code-more-archive")
-                    GroupedSection(footer = ARCHIVE_KEEPS) {
-                        Box(Modifier.padding(Space.small)) {
-                            SButton(
-                                ARCHIVE_SESSION,
-                                { press(archive) },
-                                Modifier.fillMaxWidth(),
-                                variant = ButtonVariant.Danger,
-                                enabled = !busy && archive.disabled != true,
-                                whyNot = NOT_NOW,
-                            )
-                        }
+        sheet.archive?.let { archive ->
+            Column(verticalArrangement = Arrangement.spacedBy(Space.snug)) {
+                SectionTitle(MORE_ARCHIVE, "code-more-archive")
+                GroupedSection(footer = ARCHIVE_KEEPS) {
+                    Box(Modifier.padding(Space.small)) {
+                        SButton(
+                            ARCHIVE_SESSION,
+                            { press(archive) },
+                            Modifier.fillMaxWidth(),
+                            variant = ButtonVariant.Danger,
+                            enabled = !busy && archive.disabled != true,
+                            whyNot = NOT_NOW,
+                            pill = true,
+                        )
                     }
                 }
             }
@@ -252,36 +233,11 @@ internal fun CodeMoreSheet(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun GoalSection(goal: CodeGoal, enabled: Boolean, press: (UiElement) -> Unit) {
-    val p = LocalPalette.current
-    val tint = when (goal.state) {
-        GoalState.Active -> p.link
-        GoalState.Paused -> p.warning
-        GoalState.Met -> p.success
-    }
-    GroupedSection(header = "Goal") {
-        Column(
-            Modifier.fillMaxWidth().padding(Space.medium),
-            verticalArrangement = Arrangement.spacedBy(Space.small),
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(Space.small),
-            ) {
-                SIcon(SovraIcons.Check, null, tint = tint, size = 18.dp)
-                SText(goal.status, Modifier.weight(1f), style = Type.body)
-            }
-            if (goal.pause != null || goal.resume != null || goal.clear != null || goal.details != null) {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(Space.small),
-                    verticalArrangement = Arrangement.spacedBy(Space.small),
-                ) {
-                    goal.pause?.let { SButton("Pause", { press(it) }, compact = true, enabled = enabled, says = "Pause goal") }
-                    goal.resume?.let { SButton("Resume", { press(it) }, variant = ButtonVariant.Primary, compact = true, enabled = enabled, says = "Resume goal") }
-                    goal.details?.let { SButton("Details", { press(it) }, variant = ButtonVariant.Ghost, compact = true, enabled = enabled, says = "Show goal details") }
-                    goal.clear?.let { SButton("Clear", { press(it) }, variant = ButtonVariant.Ghost, compact = true, enabled = enabled, says = "Clear goal") }
-                }
-            }
+private fun GoalSection(goal: CodeGoal, enabled: Boolean, press: (UiElement) -> Unit) = GroupedSection(header = "Goal") {
+    Column(Modifier.padding(Space.medium), verticalArrangement = Arrangement.spacedBy(Space.small)) {
+        GoalWords(goal)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.small), verticalArrangement = Arrangement.spacedBy(Space.small)) {
+            GoalButtons(goal, enabled, press)
         }
     }
 }
@@ -318,7 +274,6 @@ private fun WhereRunsSection(
     onPick: (MoreItem.Setting?) -> Unit,
     onCancelPick: () -> Unit,
 ) {
-    val p = LocalPalette.current
     var address by rememberSaveable(where.address?.target) { mutableStateOf("") }
     GroupedSection(header = "Where this project runs") {
         where.target?.let { target ->
@@ -372,8 +327,8 @@ private fun WhereRunsSection(
                         }
                     },
                     Modifier.fillMaxWidth(),
-                    variant = ButtonVariant.Primary,
                     enabled = !busy && addr.disabled != true && address.isNotBlank(),
+                    pill = true,
                 )
             }
         }
@@ -508,6 +463,7 @@ private fun Item(
                         variant = if (primary) ButtonVariant.Primary else ButtonVariant.Secondary,
                         enabled = !busy && !off,
                         whyNot = NOT_NOW,
+                        pill = true,
                     )
                 }
             }
@@ -548,50 +504,16 @@ private fun Item(
     }
 }
 
-/** The same choices as the button under the message box, each with its one-line meaning. */
+/** The same choices as behind the message box's +, each with its one-line meaning. */
 @Composable
-private fun AskChoices(composer: CodeComposer, busy: Boolean, press: (UiElement) -> Unit, onClose: () -> Unit, onChose: () -> Unit) {
-    val p = LocalPalette.current
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(Radius.control),
-        color = p.surfaceContainerHigh,
-    ) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(Space.compact)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                SText("How much may the helper do without asking?", Modifier.weight(1f).semantics { heading() }, style = Type.label)
-                IconAction(SovraIcons.Close, "Close the choices", onClose)
-            }
-            if (composer.modes.isEmpty()) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.small)) {
-                    CircularProgressIndicator(Modifier.size(16.dp), color = p.ring, strokeWidth = 2.dp)
-                    SText("Getting the choices from your computer…", style = Type.caption, tone = TextTone.Secondary)
-                }
-            }
-            composer.modes.forEach { choice ->
-                val shape = RoundedCornerShape(Radius.control)
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = Layout.control)
-                        .clip(shape)
-                        .background(if (choice.chosen) p.selection else Color.Transparent)
-                        .clickable(enabled = !busy, role = Role.RadioButton, onClickLabel = "Choose ${choice.label}") {
-                            onChose()
-                            press(choice.element)
-                        }
-                        .padding(horizontal = 12.dp, vertical = Space.snug),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(Space.small),
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        SText(choice.label, style = Type.label)
-                        choice.meaning?.let { SText(it, style = Type.caption, tone = TextTone.Secondary) }
-                    }
-                    if (choice.chosen) SIcon(SovraIcons.Check, "Chosen", tint = p.link, size = 18.dp)
-                }
-            }
-        }
+private fun AskChoices(composer: CodeComposer, busy: Boolean, press: (UiElement) -> Unit, onClose: () -> Unit, onChose: () -> Unit) = Column {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        SText("How much may the helper do without asking?", Modifier.weight(1f).semantics { heading() }, style = Type.label)
+        IconAction(SovraIcons.Close, "Close the choices", onClose)
+    }
+    ModeChoices(composer, busy) { choice ->
+        onChose()
+        press(choice.element)
     }
 }
 
@@ -600,61 +522,55 @@ private fun AskChoices(composer: CodeComposer, busy: Boolean, press: (UiElement)
 private fun TypeChoice(store: RemoteStore, setting: MoreItem.Setting, session: String?, busy: Boolean, onDone: () -> Unit, onCancel: () -> Unit) {
     val p = LocalPalette.current
     val element = setting.element ?: return
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(Radius.control),
-        color = p.surfaceContainerHigh,
-    ) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(Space.small)) {
-            if (setting.name == ROW_WHO) {
-                val agents by store.agents.state.collectAsState()
-                val board = agents.board
-                if (board == null || session.isNullOrBlank() || board.helpers.isEmpty()) {
-                    SText("Choose the helper on your computer, or update Sovra there.", tone = TextTone.Secondary)
-                    SButton("Cancel", onDone, variant = ButtonVariant.Ghost)
-                } else {
-                    val choices = board.codeHelpers()
-                    if (choices.isEmpty()) SText("Choose a helper on your computer.", tone = TextTone.Secondary)
-                    choices.forEach { helper ->
-                        val current = helper.name == setting.value
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = Layout.control)
-                                .clip(RoundedCornerShape(Radius.control))
-                                .background(if (current) p.selection else Color.Transparent)
-                                .clickable(enabled = !busy && !board.loading && element.disabled != true, role = Role.RadioButton) {
-                                    onDone()
-                                    if (!current) {
-                                        store.launch { store.perform { chooseCodeHelper(it, element.ref(), helper, session) } }
-                                    }
-                                }
-                                .semantics { selected = current }
-                                .padding(horizontal = Space.medium, vertical = Space.small),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            SText(helper.name, Modifier.weight(1f), style = Type.label)
-                            if (current) SIcon(SovraIcons.Check, "Chosen", tint = p.link, size = 18.dp)
-                        }
-                    }
-                    SButton("Cancel", onDone, variant = ButtonVariant.Ghost)
-                }
+    Column(verticalArrangement = Arrangement.spacedBy(Space.small)) {
+        if (setting.name == ROW_WHO) {
+            val agents by store.agents.state.collectAsState()
+            val board = agents.board
+            if (board == null || session.isNullOrBlank() || board.helpers.isEmpty()) {
+                SText("Choose the helper on your computer, or update Sovra there.", tone = TextTone.Secondary)
+                SButton("Cancel", onDone, variant = ButtonVariant.Ghost)
             } else {
-                var words by rememberSaveable(element.target) { mutableStateOf("") }
-                val choose: () -> Unit = {
-                    val text = words
-                    if (text.isNotBlank()) {
-                        words = ""
-                        onDone()
-                        store.launch { store.perform { chooseInCode(it, element.ref(), text) } }
+                val choices = board.codeHelpers()
+                if (choices.isEmpty()) SText("Choose a helper on your computer.", tone = TextTone.Secondary)
+                choices.forEach { helper ->
+                    val current = helper.name == setting.value
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = Layout.control)
+                            .clip(RoundedCornerShape(Radius.control))
+                            .background(if (current) p.selection else Color.Transparent)
+                            .clickable(enabled = !busy && !board.loading && element.disabled != true, role = Role.RadioButton) {
+                                onDone()
+                                if (!current) {
+                                    store.launch { store.perform { chooseCodeHelper(it, element.ref(), helper, session) } }
+                                }
+                            }
+                            .semantics { selected = current }
+                            .padding(horizontal = Space.medium, vertical = Space.small),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        SText(helper.name, Modifier.weight(1f), style = Type.label)
+                        if (current) SIcon(SovraIcons.Check, "Chosen", tint = p.link, size = 18.dp)
                     }
                 }
-                SText("Type the choice you want, or the start of it. The list of choices is open on your computer.", style = Type.caption, tone = TextTone.Secondary)
-                SearchBox(words, { words = it }, "For example: ${setting.value ?: "the name"}", onSearch = choose)
-                Row(horizontalArrangement = Arrangement.spacedBy(Space.small)) {
-                    SButton("Cancel", onCancel, Modifier.weight(1f), variant = ButtonVariant.Ghost)
-                    SButton("Choose", choose, Modifier.weight(1f), variant = ButtonVariant.Primary, enabled = !busy && words.isNotBlank())
+                SButton("Cancel", onDone, variant = ButtonVariant.Ghost)
+            }
+        } else {
+            var words by rememberSaveable(element.target) { mutableStateOf("") }
+            val choose: () -> Unit = {
+                val text = words
+                if (text.isNotBlank()) {
+                    words = ""
+                    onDone()
+                    store.launch { store.perform { chooseInCode(it, element.ref(), text) } }
                 }
+            }
+            SText("Type the choice you want, or the start of it. The list of choices is open on your computer.", style = Type.caption, tone = TextTone.Secondary)
+            SearchBox(words, { words = it }, "For example: ${setting.value ?: "the name"}", onSearch = choose)
+            Row(horizontalArrangement = Arrangement.spacedBy(Space.small)) {
+                SButton("Cancel", onCancel, Modifier.weight(1f), variant = ButtonVariant.Ghost)
+                SButton("Choose", choose, Modifier.weight(1f), variant = ButtonVariant.Primary, enabled = !busy && words.isNotBlank(), pill = true)
             }
         }
     }
@@ -667,18 +583,19 @@ private fun Renaming(store: RemoteStore, items: List<MoreItem>, name: String, bu
     val save = items.filterIsInstance<MoreItem.Button>().firstOrNull { it.label == "Save name" }?.element
     val cancel = items.filterIsInstance<MoreItem.Button>().firstOrNull { it.label == "Cancel" }?.element
     var words by rememberSaveable(field?.target) { mutableStateOf(name) }
-    Card {
-        SText("Rename", Modifier.semantics { heading() }, style = Type.label)
-        if (field != null) SearchBox(words, { words = it }, "A name for this session", icon = SovraIcons.Compose, clearLabel = "Clear the name")
-        Row(horizontalArrangement = Arrangement.spacedBy(Space.small)) {
-            cancel?.let { SButton("Cancel", { press(it) }, Modifier.weight(1f), variant = ButtonVariant.Ghost, enabled = !busy) }
-            if (field != null && save != null) {
-                SButton(
+    OneGround {
+        Column(Modifier.padding(Space.medium), verticalArrangement = Arrangement.spacedBy(Space.small)) {
+            SText("Rename", Modifier.semantics { heading() }, style = Type.label)
+            if (field != null) SearchBox(words, { words = it }, "A name for this session", icon = SovraIcons.Compose, clearLabel = "Clear the name")
+            Row(horizontalArrangement = Arrangement.spacedBy(Space.small)) {
+                cancel?.let { SButton("Cancel", { press(it) }, Modifier.weight(1f), variant = ButtonVariant.Ghost, enabled = !busy, pill = true) }
+                if (field != null && save != null) SButton(
                     "Save name",
                     { val text = words; store.launch { store.perform { fillInCode(it, field.ref(), text, save.ref()) } } },
                     Modifier.weight(1f),
                     variant = ButtonVariant.Primary,
                     enabled = !busy && words.isNotBlank(),
+                    pill = true,
                 )
             }
         }
@@ -688,31 +605,24 @@ private fun Renaming(store: RemoteStore, items: List<MoreItem>, name: String, bu
 /** Any other box in More (what changed, a name for a try, new worktree branch): typed here, then its button is pressed. */
 @Composable
 private fun FieldRow(store: RemoteStore, field: MoreItem.Field, busy: Boolean) {
-    val p = LocalPalette.current
     val element = field.element
     val label = element.label?.trim().orEmpty()
     val submit = field.submit
     var words by rememberSaveable(element.target) { mutableStateOf("") }
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(Radius.control),
-        color = p.surfaceContainerHigh,
-    ) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(Space.small)) {
-            SText(label.ifEmpty { "Write here" }, style = Type.label)
-            SearchBox(words, { words = it }, label.ifEmpty { "Write here" }, Modifier.fillMaxWidth(), icon = SovraIcons.Keyboard, clearLabel = "Clear")
-            SButton(
-                submit?.let { tidyLabel(it.label) } ?: "Save on computer",
-                {
-                    val text = words
-                    store.launch {
-                        if (store.perform { fillInCode(it, element.ref(), text, submit?.element?.ref()) }) words = ""
-                    }
-                },
-                Modifier.fillMaxWidth(),
-                variant = ButtonVariant.Primary,
-                enabled = !busy && words.isNotBlank(),
-            )
-        }
+    Column(verticalArrangement = Arrangement.spacedBy(Space.small)) {
+        SText(label.ifEmpty { "Write here" }, style = Type.label)
+        SearchBox(words, { words = it }, label.ifEmpty { "Write here" }, Modifier.fillMaxWidth(), icon = SovraIcons.Keyboard, clearLabel = "Clear")
+        SButton(
+            submit?.let { tidyLabel(it.label) } ?: "Save on computer",
+            {
+                val text = words
+                store.launch {
+                    if (store.perform { fillInCode(it, element.ref(), text, submit?.element?.ref()) }) words = ""
+                }
+            },
+            Modifier.fillMaxWidth(),
+            enabled = !busy && words.isNotBlank(),
+            pill = true,
+        )
     }
 }

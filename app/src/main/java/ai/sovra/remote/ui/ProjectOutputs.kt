@@ -35,6 +35,21 @@ import java.util.zip.ZipOutputStream
 /** A pull on the conversation asks saved files to be read again, even when the message count did not change. */
 internal val LocalReloadOutputs = staticCompositionLocalOf<(() -> Unit)?> { null }
 
+/**
+ * The newest saved result, for a conversation that shows it itself where its turn ended.
+ *
+ * @param says the whole name of the button that opens it: "Open website".
+ * @param openMore null while there is only this one.
+ * @param picture null when there is none, or when the pane beside the conversation shows it.
+ * @param beside that pane is open. It has the same buttons.
+ */
+internal class NewestResult(
+    val says: String, val open: () -> Unit, val openMore: (() -> Unit)?,
+    val picture: (@Composable (Modifier) -> Unit)?, val beside: Boolean,
+)
+
+internal val LocalNewestResult = compositionLocalOf<NewestResult?> { null }
+
 /** Fixed geometry threshold so large fontScale on tablets never disables side-by-side panes. */
 internal val CODE_SPLIT_WIDTH = 660.dp
 
@@ -49,6 +64,8 @@ internal fun ProjectOutputs(
     revision: Int?,
     livePreview: String? = null,
     externalReload: Int = 0,
+    /** The conversation shows the newest result itself, from [LocalNewestResult], and not a row above it. */
+    inConversation: Boolean = false,
     conversation: @Composable (List<SavedOutput>) -> Unit,
 ) {
     val p = LocalPalette.current
@@ -81,8 +98,10 @@ internal fun ProjectOutputs(
     CompositionLocalProvider(LocalReloadOutputs provides { reload += 1 }) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val split = latest != null && maxWidth >= CODE_SPLIT_WIDTH
-            LaunchedEffect(split, latest, session) {
-                if (split && latest != null && latest.kind != "file" && session != null) {
+            val pictured = latest != null && (latest.isWebsite || latest.kind == "picture")
+            val previewed = split || (inConversation && pictured)
+            LaunchedEffect(previewed, latest, session) {
+                if (previewed && latest.kind != "file" && session != null) {
                     val mediaKind = latest.toMediaItem(session).mediaKind
                     if (mediaKind in setOf(ChatMediaKind.Document, ChatMediaKind.Code, ChatMediaKind.Table, ChatMediaKind.Webpage, ChatMediaKind.Diagram, ChatMediaKind.Screen)) {
                         val result = store.fetchOutput(session, latest)
@@ -96,12 +115,22 @@ internal fun ProjectOutputs(
             }
             CodePanes(
                 Modifier.fillMaxSize(),
-                hasDetail = latest != null,
+                hasDetail = latest != null && (split || !inConversation),
                 split = split,
-                conversation = { conversation(items.filter { it.isProgressPreview }) },
+                conversation = {
+                    val newest = latest?.takeIf { inConversation }?.let {
+                        val text = preview
+                        NewestResult(
+                            says = openName(it), open = { selected = it }, openMore = if (files.size > 1) ({ choosing = true }) else null,
+                            picture = if (split || text == null || !pictured) null else { where -> WebsiteThumbnail(text, where, bundled = it.kind == "static_website") },
+                            beside = split,
+                        )
+                    }
+                    CompositionLocalProvider(LocalNewestResult provides newest) { conversation(items.filter { it.isProgressPreview }) }
+                },
                 detailAbove = true,
             ) {
-                if (latest != null) {
+                if (latest != null && (split || !inConversation)) {
                     val body: @Composable ColumnScope.() -> Unit = {
                         if (split) {
                             SText("Result", Modifier.semantics { heading() }, style = Type.sectionTitle)
@@ -112,7 +141,7 @@ internal fun ProjectOutputs(
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             SButton(
-                                if (latest.isWebsite) "Open website" else "Open ${latest.title}",
+                                openName(latest),
                                 { selected = latest },
                                 modifier = Modifier.weight(1f),
                                 variant = ButtonVariant.Primary,
@@ -142,7 +171,7 @@ internal fun ProjectOutputs(
                             modifier = Modifier.fillMaxHeight().fillMaxWidth(),
                             shape = RoundedCornerShape(Radius.card),
                             color = p.surfaceContainerLow,
-                            border = BorderStroke(0.5.dp, p.hairline),
+                            border = if (inConversation) null else BorderStroke(0.5.dp, p.hairline),
                         ) {
                             Column(
                                 Modifier.fillMaxSize().padding(Space.medium),
@@ -188,6 +217,8 @@ internal fun ProjectOutputs(
         }
     }
 }
+
+private fun openName(result: SavedOutput) = if (result.isWebsite) "Open website" else "Open ${result.title}"
 
 @Composable
 internal fun FileArtifact(store: RemoteStore, session: String, file: ChatAttachment, close: () -> Unit) {

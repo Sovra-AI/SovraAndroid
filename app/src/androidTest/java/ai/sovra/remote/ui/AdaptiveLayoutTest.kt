@@ -35,10 +35,12 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onAllNodesWithText
@@ -50,6 +52,8 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.text.TextLayoutResult
@@ -149,6 +153,62 @@ class AdaptiveLayoutTest {
                 .assertIsDisplayed().assertHeightIsAtLeast(Layout.control)
             compose.onNodeWithText("Tell it what to do instead")
                 .performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(Layout.control)
+        } finally {
+            compose.runOnUiThread { store.stopLive() }
+            base.getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear().commit()
+        }
+    }
+
+    /** Opening a fold, and closing it: the part, the words, an unfolded line and the place stay, and nothing is pressed for it. */
+    @Test fun codeKeepsWhatIsOpenWhenTheWindowGrowsAndShrinks() {
+        val base = InstrumentationRegistry.getInstrumentation().targetContext
+        val name = "adaptive-fold-${UUID.randomUUID()}"
+        val context = object : ContextWrapper(base) {
+            override fun getSharedPreferences(ignored: String, mode: Int) = super.getSharedPreferences(name, mode)
+        }
+        val desktop = FakeDesktop().apply {
+            paired = true
+            show(CodeFixtures.observed(CodeFixtures.DONE))
+        }
+        val storage = Storage(context)
+        assertTrue(storage.saveDesktop(SavedDesktop(desktopAddress, "Layout test", 1)))
+        val store = runBlocking(Dispatchers.Main) { RemoteStore(storage) { desktop.transport() } }
+        var paneWidth by mutableStateOf(360)
+        fun does(label: String) = SemanticsMatcher("does $label") { it.config.getOrNull(SemanticsActions.OnClick)?.label == label }
+        fun there(matcher: SemanticsMatcher) = compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty()
+        try {
+            runBlocking(Dispatchers.Main) { store.pullConnection() }
+            val snapshot = checkNotNull(store.state.value.snapshot)
+            compose.setContent {
+                SovraTheme(Appearance.Light) {
+                    Box(Modifier.requiredWidth(paneWidth.dp).fillMaxHeight()) {
+                        CodePanel(store, snapshot, live = true, onScroll = { _, _ -> })
+                    }
+                }
+            }
+            compose.onNodeWithContentDescription("Request for the coding helper").performTextInput("Keep this request")
+            val shut = does("Show these steps")
+            val open = does("Hide these steps")
+            compose.onNode(hasScrollToNodeAction()).performScrollToNode(shut)
+            compose.onAllNodes(shut).onFirst().performClick()
+            compose.waitUntil(5_000) { there(open) }
+
+            compose.onNodeWithContentDescription("Everything in this project").performClick()
+            compose.waitUntil(5_000) { there(does("Open Terminal")) }
+            compose.onNode(does("Open Terminal")).performScrollTo().performClick()
+            val terminal = hasText("Terminal isn’t open on your computer")
+            compose.waitUntil(5_000) { there(terminal) }
+
+            compose.runOnUiThread { paneWidth = 800 }
+            compose.waitUntil(5_000) { there(terminal) && there(open) }
+            compose.onNodeWithContentDescription("Request for the coding helper").assertTextEquals("Keep this request")
+
+            compose.runOnUiThread { paneWidth = 360 }
+            compose.waitUntil(5_000) { there(terminal) && !there(open) }
+            compose.onNodeWithContentDescription("Terminal. Back to the conversation").performClick()
+            compose.waitUntil(5_000) { there(open) }
+            compose.onNodeWithContentDescription("Request for the coding helper").assertTextEquals("Keep this request")
+            assertTrue("Only the phone's own page changed", desktop.delivered.isEmpty())
         } finally {
             compose.runOnUiThread { store.stopLive() }
             base.getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear().commit()

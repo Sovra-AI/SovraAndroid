@@ -1,0 +1,196 @@
+/* What every part of a project that opens over or beside the conversation has in common. */
+package ai.sovra.remote.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+
+/** A part of the project that opens from the sheet and from the switcher. Its name is the same everywhere. */
+internal enum class CodePart(
+    val pane: CodePane, val title: String,
+    /** The one word that fits under its picture in the switcher. */
+    val short: String,
+    val about: String, val icon: ImageVector,
+    /** Which of the theme's tile tones it has. */
+    val tone: Int,
+) {
+    Files(CodePane.Files, "Files", "Files", "Read what’s in the project", SovraIcons.Folder, 1),
+    Review(CodePane.Review, "Review changes", "Changes", "Every file that is different", SovraIcons.Compose, 0),
+    Running(CodePane.Live, "See it running", "Running", "Try it on your computer", SovraIcons.Play, 2),
+    Git(CodePane.Git, "Git", "Git", "Saved versions and branches", CodeIcons.Branch, 3),
+    Terminal(CodePane.Terminal, "Terminal", "Terminal", "What commands are printing", CodeIcons.Terminal, 5),
+    More(CodePane.More, "More", "More", "AI model, saving, name", SovraIcons.Settings, 4),
+}
+
+internal val Mono get() = Type.caption.copy(fontFamily = FontFamily.Monospace)
+
+/** What an open part is called, a second line about it, and where its way back goes. */
+internal data class PartHead(val title: String, val detail: String? = null, val back: String = BACK_TO_TALK)
+
+internal const val BACK_TO_TALK = "Back to the conversation"
+
+/**
+ * @param topRoom how much of the top is under the row that floats there; what scrolls runs under it.
+ * @param titled the part says its own name: in a wide window, where no pill says it.
+ */
+internal class PartPlace(val topRoom: Dp, val titled: Boolean, val head: PartHead, val onBack: () -> Unit)
+
+/** A part whose search or choices stay in sight, with a list under them. */
+@Composable
+internal fun PartPage(place: PartPlace, content: @Composable ColumnScope.() -> Unit) =
+    Column(Modifier.fillMaxSize().padding(top = place.topRoom), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        PartTitle(place)
+        content()
+    }
+
+/** A part that scrolls as a whole. */
+@Composable
+internal fun ScrollingPartPage(place: PartPlace, content: @Composable ColumnScope.() -> Unit) =
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = place.topRoom, bottom = Space.medium),
+        verticalArrangement = Arrangement.spacedBy(Space.medium),
+    ) {
+        PartTitle(place)
+        content()
+    }
+
+/** On a phone the pill in the row on top says all of this. */
+@Composable
+private fun PartTitle(place: PartPlace) {
+    if (!place.titled) return
+    val head = place.head
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.compact)) {
+        if (head.back != BACK_TO_TALK) IconAction(SovraIcons.Back, head.back, place.onBack)
+        Column(Modifier.weight(1f).padding(start = if (head.back == BACK_TO_TALK) Space.small else 0.dp)) {
+            SText(head.title, Modifier.semantics { heading() }, style = Type.title.copy(fontWeight = FontWeight.SemiBold), maxLines = 2)
+            head.detail?.let { SText(it, style = Type.caption, tone = TextTone.Secondary, maxLines = 2) }
+        }
+        if (head.back == BACK_TO_TALK) IconAction(SovraIcons.Close, "Close ${head.title}", place.onBack)
+    }
+}
+
+/** Something is on its way from the computer. */
+@Composable
+internal fun CodeWaiting(text: String, modifier: Modifier = Modifier, spinning: Boolean = true, action: (@Composable () -> Unit)? = null) = Column(
+    modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Space.large),
+    verticalArrangement = Arrangement.spacedBy(Space.medium, Alignment.CenterVertically),
+    horizontalAlignment = Alignment.CenterHorizontally,
+) {
+    if (spinning) CircularProgressIndicator(color = LocalPalette.current.ring)
+    SText(text, style = Type.body.copy(textAlign = TextAlign.Center), tone = TextTone.Secondary)
+    action?.invoke()
+}
+
+/** Nothing to show here: what that means, and what to do about it. */
+@Composable
+internal fun NothingHere(title: String, about: String, modifier: Modifier = Modifier) = Column(
+    modifier.fillMaxWidth().padding(horizontal = Space.small, vertical = Space.large),
+    verticalArrangement = Arrangement.spacedBy(Space.small),
+) {
+    SText(title, style = Type.sectionTitle)
+    SText(about, tone = TextTone.Secondary)
+}
+
+/** One ground for things that belong together. */
+@Composable
+internal fun OneGround(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) = Surface(
+    modifier = modifier.fillMaxWidth(),
+    shape = RoundedCornerShape(20.dp),
+    color = LocalPalette.current.surface,
+) { Column(Modifier.fillMaxWidth(), content = content) }
+
+/** The name over a group of rows. */
+@Composable
+internal fun GroupTitle(text: String, modifier: Modifier = Modifier) =
+    SText(text, modifier.padding(start = Space.small, top = Space.small).semantics { heading() }, style = Type.label, tone = TextTone.Secondary)
+
+/**
+ * A row on the page itself. The chosen one is on the raised tone, and says so.
+ *
+ * @param lead what stands before the words; [end] what stands after them.
+ */
+@Composable
+internal fun PageRow(
+    onClick: () -> Unit, hint: String, modifier: Modifier = Modifier, chosen: Boolean = false, enabled: Boolean = true,
+    lead: @Composable () -> Unit = {}, end: @Composable RowScope.() -> Unit = {}, words: @Composable ColumnScope.() -> Unit,
+) = Row(
+    modifier.fillMaxWidth().clip(RoundedCornerShape(Space.medium)).background(if (chosen) LocalPalette.current.hover else Color.Transparent),
+    verticalAlignment = Alignment.CenterVertically,
+) {
+    Row(
+        Modifier
+            .weight(1f)
+            .heightIn(min = Layout.control)
+            .alpha(if (enabled) 1f else 0.6f)
+            .clickable(enabled = enabled, role = Role.Button, onClickLabel = hint, onClick = onClick)
+            .semantics { if (chosen) selected = true }
+            .padding(horizontal = 12.dp, vertical = Space.small),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        lead()
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.hair), content = words)
+    }
+    end()
+}
+
+/** Choices of which one is taken, as pills beside each other that scroll sideways. */
+@Composable
+internal fun PillRow(content: @Composable RowScope.() -> Unit) = Row(
+    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(Space.small),
+    content = content,
+)
+
+@Composable
+internal fun ChoicePill(label: String, chosen: Boolean, enabled: Boolean, hint: String = label, onClick: () -> Unit) {
+    val p = LocalPalette.current
+    Box(
+        Modifier
+            .heightIn(min = Layout.control)
+            .clip(RoundedCornerShape(Radius.pill))
+            .background(if (chosen) p.selection else p.surface)
+            .clickable(enabled = enabled, role = Role.Tab, onClickLabel = hint, onClick = onClick)
+            .semantics { selected = chosen }
+            .padding(horizontal = Space.medium),
+        contentAlignment = Alignment.Center,
+    ) { SText(label, style = Type.label, tone = if (chosen) TextTone.Link else TextTone.Secondary, maxLines = 1) }
+}
+
+/** A small turning circle beside words. */
+@Composable
+internal fun Spinner(size: Dp = Space.medium) =
+    CircularProgressIndicator(Modifier.size(size), color = LocalPalette.current.ring, strokeWidth = 2.dp)

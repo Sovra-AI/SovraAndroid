@@ -593,6 +593,9 @@ fun RemoteScreen(
         val chatShown = pages && !windowClosed && over == null && tab == Tab.Chat
         // On a phone the buttons are over the conversation. The list of models is a page of its own.
         val floats = !wide && chatShown && models?.open != true
+        val codeFloats = !wide && pages && !windowClosed && over == null && tab == Tab.Code
+        // Then what stands above the other pages stands with those buttons.
+        val onTop = floats || codeFloats
         val needs = if (offersBell(state, agents) || offersAgents(state, agents)) thingsForYou(agents.inbox, agents.board) else 0
         val meetings by store.meetings.state.collectAsState()
         // These have no heading row that carries the bird (yet): it gets a row of its own above them.
@@ -651,12 +654,12 @@ fun RemoteScreen(
             ) {
                 Readable(Modifier.weight(1f), maxWidth = readableMax) {
                     Column(
-                        Modifier.fillMaxSize().padding(start = outerPadding, end = outerPadding, top = if (floats) 0.dp else inset + edge, bottom = edge),
+                        Modifier.fillMaxSize().padding(start = outerPadding, end = outerPadding, top = if (onTop) 0.dp else inset + edge, bottom = edge),
                         verticalArrangement = Arrangement.spacedBy(if (tightKeyboard) Space.compact else 12.dp),
                     ) {
                         if (birdAbove && !noRoomForButtons) bird(Modifier, p.canvas)
                         val notice: @Composable () -> Unit = { state.notice?.let { NoticeBanner(it.tone, it.text) { store.setNotice(null) } } }
-                        if (!floats) notice()
+                        if (!onTop) notice()
 
                         val act: (ConnectionAction) -> Unit = { action ->
                             when (action) {
@@ -686,15 +689,22 @@ fun RemoteScreen(
                             val developer: @Composable () -> Unit = {
                                 if (state.preferences.developer) DeveloperPanel(state.phase.name.lowercase(), state.route?.name?.lowercase(), ::developerLog)
                             }
+                            val loss: (@Composable () -> Unit)? = gone?.let {
+                                {
+                                    // These two take turns with every try. `CallOutLoss` has said it once.
+                                    if (it.mood == ConnectionMood.Trying) TopPill("Reconnecting…", null, {}, busy = true, aloud = false)
+                                    else TopPill("Can’t reach $computer", it.primary?.let { "Try again" }, { it.primary?.let(act) }, aloud = false)
+                                }
+                            }
                             if (windowClosed) {
                                 needsYou()
                                 // Said once on every page: as the page itself, or above the agents and the bell.
                                 if (over != null && !tightKeyboard) NoticeBanner(Tone.Info, WINDOW_CLOSED)
                             } else {
-                                if (!floats) gone?.let { ConnectionBanner(it, computer, act) }
+                                if (!onTop) gone?.let { ConnectionBanner(it, computer, act) }
                                 // In a wide window's chat the bird says it while the chat is empty, until the person puts it off there.
-                                if (!floats && (!chatShown || (top.empty == false && asksNow != null))) needsYou()
-                                if (!floats) developer()
+                                if (!onTop && (!chatShown || (top.empty == false && asksNow != null))) needsYou()
+                                if (!onTop) developer()
                             }
                             // One place for the agents and one for the bell, whatever the computer's window does:
                             // the window closing or opening while one is in use must not start it afresh and lose
@@ -704,11 +714,12 @@ fun RemoteScreen(
                             val pageBird: @Composable () -> Unit = { bird(Modifier.onGloballyPositioned { birdAt = it }, p.canvas) }
                             Box(Modifier.weight(1f)) {
                                 var page by remember { mutableStateOf<LayoutCoordinates?>(null) }
-                                CompositionLocalProvider(LocalBird provides if (wide || floats || birdAbove) null else pageBird) {
+                                CompositionLocalProvider(LocalBird provides if (wide || onTop || birdAbove) null else pageBird) {
                                     Box(
                                         Modifier.fillMaxSize().onGloballyPositioned { page = it }.drawWithContent {
                                             drawContent()
-                                            if (dimmed) dimAround(p.canvas, birdAt.takeIf { !wide && !floats }?.within(page))
+                                            // Code dims itself, under its own row.
+                                            if (dimmed && !codeFloats) dimAround(p.canvas, birdAt.takeIf { !wide && !floats }?.within(page))
                                         },
                                     ) {
                                         when {
@@ -865,6 +876,14 @@ fun RemoteScreen(
                                                         focus = null
                                                         showAgents()
                                                     },
+                                                    over = if (codeFloats) OverCode(
+                                                        inset, stay = needs > 0 || gone != null || asks != null || state.notice != null || state.preferences.developer,
+                                                        dimmed = dimmed, bird = { bird(Modifier, p.canvas) },
+                                                        pill = loss ?: asks?.let { { TopPill(it.short, it.action, openWaiting, onHide = hideWaiting) } },
+                                                    ) {
+                                                        notice()
+                                                        developer()
+                                                    } else null,
                                                 )
                                                 Tab.Chats -> ChatsView(
                                                     snapshot = snapshot,
@@ -956,14 +975,7 @@ fun RemoteScreen(
                                     buttons = !noRoomForButtons, inset = inset, onRoom = { chatRoom = it },
                                     bird = { bird(Modifier, p.canvas) },
                                     newChat = { there -> NewChatButton(there && !busy && !startingChat, newChat) },
-                                    pill = when {
-                                        gone != null -> {
-                                            {
-                                                // These two take turns with every try. `CallOutLoss` has said it once.
-                                                if (gone.mood == ConnectionMood.Trying) TopPill("Reconnecting…", null, {}, busy = true, aloud = false)
-                                                else TopPill("Can’t reach $computer", gone.primary?.let { "Try again" }, { gone.primary?.let(act) }, aloud = false)
-                                            }
-                                        }
+                                    pill = loss ?: when {
                                         // The empty chat says it itself, in full.
                                         asksNow != null && top.empty == false -> {
                                             { TopPill(asksNow.short, asksNow.action, openWaiting, onHide = hideWaiting) }

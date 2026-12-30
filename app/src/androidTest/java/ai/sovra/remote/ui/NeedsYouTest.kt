@@ -18,6 +18,10 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.assertIsOff
@@ -421,6 +425,18 @@ class NeedsYouTest {
         assertEquals("""{"act":"start","project":"/home/me/code","text":"Add a search box","helper":"antigravity","own_copy":false}""", asked.single().toString())
     }
 
+    /** On a phone More is in the sheet with everything in the project; in a wide window it is in the switcher. */
+    private fun openCodeMore() {
+        val everything = compose.onAllNodesWithContentDescription("Everything in this project")
+        val more = SemanticsMatcher("opens More") { it.config.getOrNull(SemanticsActions.OnClick)?.label == "Open More" }
+        if (everything.fetchSemanticsNodes().isNotEmpty()) {
+            everything.onFirst().performClick()
+            compose.waitUntil(15_000) { compose.onAllNodes(more).fetchSemanticsNodes().isNotEmpty() }
+            compose.onNode(more).performScrollTo()
+        }
+        compose.onNode(more).assertIsDisplayed().performClick()
+    }
+
     @Test
     fun choosesAntigravityInCodeWithoutTyping() {
         readyHelpers = """[{"id":null,"name":"Sovra"},{"id":"antigravity","name":"Antigravity"}]"""
@@ -443,7 +459,7 @@ class NeedsYouTest {
             File(folder, "ready").writeText("")
             compose.waitUntil(120_000) { File(folder, "finished").exists() }
         } else {
-            compose.onNodeWithContentDescription("More: name, model, how much it thinks and asks, and saving your work").performClick()
+            openCodeMore()
             appears("Who does the coding")
             compose.onNodeWithText("Who does the coding").performClick()
             appears("Antigravity")
@@ -459,16 +475,13 @@ class NeedsYouTest {
     fun codeMoreShowsTheWorkingFolder() {
         desktop.show(CodeFixtures.observed(CodeFixtures.MORE))
         open(Tab.Code)
-        val label = "More: name, model, how much it thinks and asks, and saving your work"
-        val button = compose.onNodeWithContentDescription(label)
-        button.assertIsDisplayed()
         if (InstrumentationRegistry.getArguments().getString("location-mcp") == "true") {
             val folder = File(context.filesDir, "history-mcp")
             folder.mkdirs()
             File(folder, "ready").writeText("")
             compose.waitUntil(120_000) { File(folder, "finished").exists() }
         } else {
-            button.performClick()
+            openCodeMore()
         }
         appears("Project folder\n/Users/sam/Projects/garden-site")
         compose.onNodeWithText("How it works").assertIsDisplayed()
