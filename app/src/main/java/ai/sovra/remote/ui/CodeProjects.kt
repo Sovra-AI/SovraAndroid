@@ -7,6 +7,7 @@ package ai.sovra.remote.ui
 import ai.sovra.remote.data.RemoteStore
 import ai.sovra.remote.protocol.AgentBoard
 import ai.sovra.remote.protocol.AgentRequest
+import ai.sovra.remote.protocol.CodeOpenProject
 import ai.sovra.remote.protocol.CodeProjectEntry
 import ai.sovra.remote.protocol.CodeProjectLine
 import ai.sovra.remote.protocol.CodeProjects
@@ -16,6 +17,7 @@ import ai.sovra.remote.protocol.agentsIn
 import ai.sovra.remote.protocol.codeProjectLines
 import ai.sovra.remote.protocol.fillCodeBox
 import ai.sovra.remote.protocol.projectLabel
+import ai.sovra.remote.protocol.projectAt
 import ai.sovra.remote.protocol.ref
 import ai.sovra.remote.protocol.startIsBehind
 import androidx.compose.foundation.layout.Arrangement
@@ -49,8 +51,8 @@ internal fun ProjectsPart(
     onShow: () -> Unit,
     /** Shows the sessions of a project here. Nothing is pressed on the computer for it. */
     onSessions: ((String?) -> Unit)?,
-    /** The project with this name is open on the computer now. */
-    onOpened: (String) -> Unit,
+    /** This project is open on the computer now. */
+    onOpened: (CodeOpenProject) -> Unit,
     /** The computer's own way to a new project. */
     onStart: (UiElement) -> Unit,
     /** Chooses the project with this name on the computer. */
@@ -67,7 +69,7 @@ internal fun ProjectsPart(
                 is Outcome.Failed -> result.message
                 is Outcome.Ok -> {
                     browsing = false
-                    onOpened(chosen.path.trimEnd('/', '\\').substringAfterLast('/').substringAfterLast('\\'))
+                    onOpened(projectAt(chosen.path))
                     onSessions(chosen.path)
                     null
                 }
@@ -111,7 +113,7 @@ internal fun ProjectsPart(
             else -> projects.startNew?.let { { onStart(it) } }
         }
         val row = @Composable { line: CodeProjectLine ->
-            // While a request waits, the project is chosen on the computer, and the request goes there with it.
+            // While a request waits, the project is chosen on the computer: its words go to the message box there.
             val folder = line.listed?.folder?.takeUnless { board == null || requestWaits && line.element != null }
             ProjectLine(line, board, open, folder != null, busy, onRemove = { removing = it }) {
                 if (folder != null) onSessions?.invoke(folder) else line.element?.let { onChoose(line.name, it) }

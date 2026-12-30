@@ -282,11 +282,12 @@ fun RemoteScreen(
     val chatState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     var picturePickerShown by rememberSaveable { mutableStateOf(false) }
     var pageTitle by rememberSaveable { mutableStateOf<String?>(null) }
-    // Code turns the computer's page only for these: the tab was tapped, or something was opened to be seen in its conversation.
-    var codeVisits by rememberSaveable { mutableIntStateOf(0) }
-    var codeArrivals by rememberSaveable { mutableIntStateOf(0) }
-    val arriveInCode = {
-        codeArrivals += 1
+    // What brought the person to Code the last time, and when. The app can open on its tab.
+    var codeWayIn by rememberSaveable { mutableStateOf(CodeWayIn.Tab) }
+    var codeCameAt by rememberSaveable { mutableLongStateOf(System.currentTimeMillis()) }
+    val goToCode: (CodeWayIn) -> Unit = {
+        codeWayIn = it
+        codeCameAt = System.currentTimeMillis()
         tab = Tab.Code
     }
     // Lifted above the `if (!pages)` branch so reconnects and resizes never wipe More navigation.
@@ -396,7 +397,7 @@ fun RemoteScreen(
     var wasOnCode by remember { mutableStateOf(onCode) }
     val follow = onCode && !wasOnCode && tab == Tab.Chat
     LaunchedEffect(onCode) {
-        if (follow && over == null) arriveInCode()
+        if (follow && over == null) goToCode(CodeWayIn.Follow)
         wasOnCode = onCode
     }
 
@@ -469,10 +470,8 @@ fun RemoteScreen(
                 moreBrowsingDirectory = true
                 moreActiveField = null
             }
-            else -> {
-                if (destination == Tab.Code) codeVisits += 1
-                tab = destination
-            }
+            destination == Tab.Code -> goToCode(CodeWayIn.Tab)
+            else -> tab = destination
         }
     }
     val close: () -> Unit = { over = null; focus = null; forgetAgents() }
@@ -766,7 +765,7 @@ fun RemoteScreen(
                                                     // Back returns to the page the person came from.
                                                     onBack = close,
                                                     // With the window closed there is nothing to show an opened agent in: Open waits.
-                                                    onOpened = { if (!windowClosed) { close(); arriveInCode() } },
+                                                    onOpened = { if (!windowClosed) { close(); goToCode(CodeWayIn.Session) } },
                                                     alerts = { notifications?.let { NotificationOffer(it) } },
                                                     windowClosed = windowClosed,
                                                     // The computer does not answer just now: said in words, not only with grey buttons.
@@ -916,7 +915,7 @@ fun RemoteScreen(
                                                         notice()
                                                         developer()
                                                     } else null,
-                                                    visits = codeVisits, arrivals = codeArrivals,
+                                                    wayIn = codeWayIn, cameAt = codeCameAt,
                                                 ) }
                                                 Tab.Chats -> ChatsView(
                                                     snapshot = snapshot,
@@ -977,7 +976,7 @@ fun RemoteScreen(
                                                     onScroll = scroll,
                                                     title = pageTitle,
                                                     onOpened = { pageTitle = it },
-                                                    onCode = arriveInCode,
+                                                    onCode = { goToCode(CodeWayIn.Page) },
                                                     onOpenWorkspace = { pluginId ->
                                                         workspaceSkill = state.skills?.firstOrNull { it.workspace == pluginId } ?: Skill(
                                                             name = pluginId.substringAfterLast('.'),

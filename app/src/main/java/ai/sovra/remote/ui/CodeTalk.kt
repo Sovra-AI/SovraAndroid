@@ -140,7 +140,7 @@ internal fun Talk(
         SideEffect { top.empty = true }
         val start = code.start
         UnderGlass(under, bottomRoom) {
-            if (start != null) Start(store, start, busy, press, topRoom, bottomRoom, onProjects = { onPart(CodePane.Projects) })
+            if (start != null) Start(store, start, busy, press, topRoom, bottomRoom, onFolder = { back.open(it, start.request) }, onProjects = { onPart(CodePane.Projects) })
             else Elsewhere(code, back, busy, topRoom, bottomRoom) { onPart(CodePane.Projects) }
         }
         return
@@ -385,13 +385,14 @@ private fun EmptyTalk(project: String?, wide: Boolean, topRoom: Dp, bottomRoom: 
  * @property failed it was tried, and the conversation did not come.
  * @property chosen the project that was chosen there. The open session is one of the project before, so nothing leads back to it.
  * @property sessions shows the sessions of that project here.
+ * @property open opens a folder there, for the request that waits, if there is one.
  */
-internal class CodeReturn(val session: String?, val failed: Boolean, val chosen: String?, val sessions: (() -> Unit)?, val go: () -> Unit)
+internal class CodeReturn(val session: String?, val failed: Boolean, val chosen: String?, val sessions: (() -> Unit)?, val open: (String, String?) -> Unit, val go: () -> Unit)
 
 /** The computer shows something that it keeps to itself. Only somebody there can leave it. */
 @Composable
 internal fun ComputerIsClosed(modifier: Modifier, onLook: () -> Unit) = CodeWaiting(
-    "Your computer is showing its own terminal, or something else that stays private. Leave that page at your computer, and Code is here again.",
+    "Your computer is on a private page, such as its own terminal. Leave that page there, and Code comes back.",
     modifier, spinning = false,
 ) { SButton("Look again", onLook, pill = true) }
 
@@ -401,6 +402,7 @@ private fun Elsewhere(code: CodeScreen, back: CodeReturn, busy: Boolean, topRoom
     when {
         back.failed -> NOT_BACK
         back.chosen != null && code.overview != null -> "Your computer is showing the sessions of ${back.chosen}."
+        back.chosen != null && code.gitMap != null -> "Your computer is showing the Git history of ${back.chosen}."
         else -> codeElsewhere(code)
     },
     Modifier.padding(top = topRoom, bottom = clearOf(bottomRoom)), spinning = busy,

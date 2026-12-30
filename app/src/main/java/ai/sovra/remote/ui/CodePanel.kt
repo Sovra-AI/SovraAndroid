@@ -10,10 +10,15 @@
 package ai.sovra.remote.ui
 
 import ai.sovra.remote.data.RemoteStore
+import ai.sovra.remote.protocol.CodeAsk
 import ai.sovra.remote.protocol.CodeEntry
+import ai.sovra.remote.protocol.CodeFolderDraft
 import ai.sovra.remote.protocol.CodeGitPage
+import ai.sovra.remote.protocol.CodeLeft
 import ai.sovra.remote.protocol.CodeOpenProject
 import ai.sovra.remote.protocol.CodeScreen
+import ai.sovra.remote.protocol.CodeVisit
+import ai.sovra.remote.protocol.ErrorCode
 import ai.sovra.remote.protocol.GitAction
 import ai.sovra.remote.protocol.GitOperation
 import ai.sovra.remote.protocol.InspectResult
@@ -36,15 +41,16 @@ import ai.sovra.remote.protocol.offersFiles
 import ai.sovra.remote.protocol.offersMore
 import ai.sovra.remote.protocol.offersReview
 import ai.sovra.remote.protocol.ok
+import ai.sovra.remote.protocol.openCodeFolder
 import ai.sovra.remote.protocol.openCodeGitMap
 import ai.sovra.remote.protocol.openCodeMore
 import ai.sovra.remote.protocol.openCodePage
 import ai.sovra.remote.protocol.openCodeProject
 import ai.sovra.remote.protocol.openCodeReview
 import ai.sovra.remote.protocol.pressInCode
+import ai.sovra.remote.protocol.projectAt
 import ai.sovra.remote.protocol.projectNamed
 import ai.sovra.remote.protocol.ref
-import ai.sovra.remote.protocol.requestWaits
 import ai.sovra.remote.protocol.showCodeConversation
 import ai.sovra.remote.protocol.showCodeFiles
 import ai.sovra.remote.protocol.showCodeProjects
@@ -62,15 +68,14 @@ import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
@@ -82,6 +87,43 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 enum class CodePane { Talk, Projects, Files, File, Review, Git, Terminal, Live, More }
+
+/** What brings the person to Code. */
+enum class CodeWayIn {
+    /** The tab: the part that was open here stays. */
+    Tab,
+    /** Something on a page of More that leads here. */
+    Page,
+    /** Open, on one of the sessions. */
+    Session,
+    /** Code came up on the computer while Chat was in view here. Nothing was asked of it on this phone. */
+    Follow,
+}
+
+private fun CodeVisit.by(way: CodeWayIn, at: Long) = when (way) {
+    CodeWayIn.Tab, CodeWayIn.Page -> came(at)
+    CodeWayIn.Session -> opened(at)
+    CodeWayIn.Follow -> this
+}
+
+private val VisitSaver = listSaver<CodeVisit, Any?>(
+    save = { visit ->
+        val asked = visit.asked
+        fun of(left: CodeLeft?) = listOf(left != null, left?.session, left?.project, left?.folder, left?.seen == true)
+        listOf(if (asked == null) 0 else if (asked is CodeAsk.Opened) 2 else 1, visit.askedAt, visit.asks, visit.requestWaits) + of(visit.left) + of((asked as? CodeAsk.Opened)?.left)
+    },
+    restore = { saved ->
+        fun left(from: Int) = if (saved[from] == true) CodeLeft(saved[from + 1] as String?, saved[from + 2] as String?, saved[from + 3] as String?, saved[from + 4] == true) else null
+        CodeVisit(
+            asked = when (saved[0]) {
+                1 -> CodeAsk.Came
+                2 -> CodeAsk.Opened(left(9))
+                else -> null
+            },
+            askedAt = saved[1] as Long, asks = saved[2] as Int, left = left(4), requestWaits = saved[3] == true,
+        )
+    },
+)
 
 /** How far one way counts as reading on, as in Chat. */
 private val READING_ON = 12.dp
@@ -104,9 +146,9 @@ fun CodePanel(
     agentTitle: String? = null,
     /** Shows the sessions of the project in this folder here, or all of them. */
     onProjectAgents: ((String?) -> Unit)? = null,
-    /** How often the person opened Code, and how often something for its conversation: a session, or a request from Chat. */
-    visits: Int = 0,
-    arrivals: Int = 0,
+    /** What brought the person here the last time, and when. */
+    wayIn: CodeWayIn = CodeWayIn.Tab,
+    cameAt: Long? = null,
     /** On a phone: the bird and the words that share the floating row, and the status bar the page runs under. */
     over: OverCode? = null,
 ) {
@@ -117,26 +159,14 @@ fun CodePanel(
     val code = remember(snapshot) { codeScreen(snapshot) }
     var pane by rememberSaveable { mutableStateOf(startPane) }
     var everything by rememberSaveable { mutableStateOf(false) }
-    // The computer's page is only turned for something the person did here just now, and once for
-    // each: not after a reconnect, nor when somebody at the computer goes to another page.
-    var asks by rememberSaveable { mutableIntStateOf(1) }
-    var answered by rememberSaveable { mutableIntStateOf(0) }
-    var visited by rememberSaveable { mutableIntStateOf(visits) }
-    var arrived by rememberSaveable { mutableIntStateOf(arrivals) }
+    var visit by rememberSaveable(stateSaver = VisitSaver) { mutableStateOf(CodeVisit().by(wayIn, cameAt ?: System.currentTimeMillis())) }
+    var lastCame by rememberSaveable { mutableStateOf(cameAt) }
     val go: (CodePane) -> Unit = {
         pane = it
-        asks += 1
+        visit = visit.came(System.currentTimeMillis())
     }
-    // The project that was chosen on the computer, and the session that was open then. The computer
-    // goes on naming that one, so while it does, nothing leads back to it by itself.
-    var chosen by rememberSaveable { mutableStateOf<String?>(null) }
-    var left by rememberSaveable { mutableStateOf<String?>(null) }
-    // From when on a look at the computer is newer than that choice.
-    var leftAt by remember { mutableLongStateOf(0L) }
     // The conversation was asked for and did not come.
     var notBack by rememberSaveable { mutableStateOf(false) }
-    // A request waits on the Start page there, also while the list of projects covers it.
-    var requestWaits by rememberSaveable { mutableStateOf(false) }
     // The project whose Git shows. The page stays, and a review on it too, when the computer stops saying which one is open.
     var lastGit by rememberSaveable { mutableStateOf<String?>(null) }
     // More and Review changes were opened here and are still to be closed there.
@@ -155,21 +185,22 @@ fun CodePanel(
     // The Code tab always shows Code: open it on the computer when another page is showing.
     var opened by remember { mutableStateOf(false) }
     var outputReload by remember { mutableIntStateOf(0) }
-    LaunchedEffect(visits, arrivals) {
-        if (arrivals != arrived) {
-            pane = CodePane.Talk
-            left = null
-        }
-        if (arrivals != arrived || visits != visited) asks += 1
-        arrived = arrivals
-        visited = visits
+    LaunchedEffect(cameAt) {
+        if (cameAt == null || cameAt == lastCame) return@LaunchedEffect
+        lastCame = cameAt
+        if (wayIn != CodeWayIn.Tab) pane = CodePane.Talk
+        visit = visit.by(wayIn, cameAt)
     }
-    LaunchedEffect(code == null, live, state.working, asks) {
+    LaunchedEffect(code == null, live, closed, state.working, visit.asks) {
         if (code != null) {
             opened = false
             return@LaunchedEffect
         }
-        if (!live || state.working || opened || asks == answered) return@LaunchedEffect
+        if (!live || state.working || opened || visit.asked == null) return@LaunchedEffect
+        if (closed || visit.due(System.currentTimeMillis()) == null) {
+            visit = visit.answered()
+            return@LaunchedEffect
+        }
         opened = true
         store.perform { openCodePage(it) }
     }
@@ -177,7 +208,7 @@ fun CodePanel(
     if (code == null) return Box(Modifier.fillMaxSize()) {
         PullToUpdate({ store.pullScreen() }, Modifier.fillMaxSize(), topRoom) {
             val where = Modifier.padding(top = topRoom, bottom = clearOf(hidden))
-            val asked = asks != answered
+            val asked = visit.asked != null
             if (closed) ComputerIsClosed(where) { store.launch { store.pullScreen() } }
             else CodeWaiting(
                 when {
@@ -189,21 +220,23 @@ fun CodePanel(
             ) {
                 if (!asked || opened && !state.working) SButton(if (asked) "Try again" else "Show Code there", {
                     opened = false
-                    asks += 1
+                    visit = visit.came(System.currentTimeMillis())
                 }, variant = ButtonVariant.Primary, pill = true, enabled = !busy)
             }
         }
         if (over != null) CodeTop(over, top, stay = true, buttons = true, onRoom = { rowRoom = it }, row = {}) {}
     }
 
-    val another = left != null && left == snapshot.codeSession.orEmpty()
-    LaunchedEffect(state.updatedAt, leftAt) { if (code.conversation != null && state.updatedAt > leftAt) left = null }
+    // The computer goes on naming the session that was open when another project was chosen there, so
+    // while it does, nothing leads back to it by itself.
+    val now = visit.look(code, snapshot.codeSession)
+    LaunchedEffect(now) { if (visit != now) visit = visit.look(code, snapshot.codeSession) }
+    val left = now.left
     LaunchedEffect(code.conversation == null && code.start == null) { if (code.conversation != null || code.start != null) notBack = false }
-    val waitsThere = requestWaits(requestWaits, code)
-    SideEffect { requestWaits = waitsThere }
-    val openSession = snapshot.codeSession.takeUnless { another }
-    val open = codeOpenProject(code, board, openSession)
-        ?: chosen?.takeIf { another }?.let { name -> board?.projectNamed(name)?.let { CodeOpenProject(it.name, it.folder) } ?: CodeOpenProject(name) }
+    val openSession = snapshot.codeSession.takeIf { left == null }
+    val open = codeOpenProject(code, board, openSession) ?: left?.project?.let { name ->
+        (board?.projects?.firstOrNull { it.folder == left.folder } ?: board?.projectNamed(name))?.let { CodeOpenProject(it.name, it.folder) } ?: CodeOpenProject(name)
+    }
 
     val git by store.agents.git.state.collectAsState()
     var otherGit by rememberSaveable(snapshot.codeSession) { mutableStateOf<String?>(null) }
@@ -240,9 +273,9 @@ fun CodePanel(
     }
 
     // What the computer does not offer is not asked for, and its page says so.
-    suspend fun bring() {
+    suspend fun bring(ask: CodeAsk) {
         when (pane) {
-            CodePane.Talk -> if (code.conversation == null && code.start == null) turn { showCodeConversation(it, stays = another) }
+            CodePane.Talk -> if (code.conversation == null && (code.start == null || ask is CodeAsk.Opened)) turn { showCodeConversation(it, stays = left != null, ask) }
             CodePane.Projects -> if (code.projects == null) store.perform { showCodeProjects(it) }
             CodePane.Files -> if (code.files == null && offersFiles(code, openSession)) turn { showCodeFiles(it) }
             CodePane.File -> Unit
@@ -255,9 +288,9 @@ fun CodePanel(
     }
 
     // Bring the part that was asked for here to the front on the computer, and close there what was left here.
-    LaunchedEffect(pane, live, closed, asks, pane == CodePane.Git && gitPage == CodeGitPage.NotKnown) {
+    LaunchedEffect(pane, live, closed, visit.asks, pane == CodePane.Git && gitPage == CodeGitPage.NotKnown) {
         // It is seen when the person has left what is private there, and nothing is made up for then.
-        if (closed) answered = asks
+        if (closed) visit = visit.answered()
         if (!live || closed) return@LaunchedEffect
         if (pane == CodePane.More) moreIsOpen = true
         else if (moreIsOpen) {
@@ -271,9 +304,10 @@ fun CodePanel(
             store.perform { closeCodeReview(it) }
             reviewIsOpen = false
         }
-        if (answered == asks || (pane == CodePane.Git && gitPage == CodeGitPage.NotKnown)) return@LaunchedEffect
-        answered = asks
-        bring()
+        if (visit.asked == null || (pane == CodePane.Git && gitPage == CodeGitPage.NotKnown)) return@LaunchedEffect
+        val ask = visit.due(System.currentTimeMillis())
+        visit = visit.answered()
+        if (ask != null) bring(ask)
     }
     // A part that closes on the computer closes here too, and the last file goes back to the files.
     // What somebody opened there instead is not taken away again.
@@ -289,17 +323,16 @@ fun CodePanel(
         else if (wasThere) pane = if (pane == CodePane.File) CodePane.Files else CodePane.Talk
     }
     // What is chosen there leads to another project, and the session that was open is not brought back over it.
-    val leaveFor: (String?, (suspend (RemoteClient) -> Outcome<*>)?) -> Unit = { name, way ->
-        left = snapshot.codeSession.orEmpty()
-        chosen = name
+    val leaveFor: (CodeOpenProject, (suspend (RemoteClient) -> Outcome<*>)?) -> Unit = { project, way ->
+        val before = visit.left
+        visit = visit.chose(project, snapshot.codeSession)
         otherGit = null
-        leftAt = if (way == null) System.currentTimeMillis() else Long.MAX_VALUE
         pane = CodePane.Talk
-        way?.let {
-            store.launch {
-                store.perform(it)
-                leftAt = System.currentTimeMillis()
-            }
+        if (way != null) store.launch {
+            var refused = false
+            store.perform { client -> way(client).also { refused = it is Outcome.Failed && it.code != ErrorCode.OutcomeUnknown } }
+            // Then nothing was chosen, and what was open there still is.
+            if (refused) visit = visit.copy(left = before)
         }
     }
     val back: () -> Unit = {
@@ -323,7 +356,7 @@ fun CodePanel(
     val project = open?.name
     val session = code.sessionHeading?.title
     // The computer's list of sessions can be the one of another project by now.
-    val line = agent.takeUnless { another || code.overview != null }
+    val line = agent.takeUnless { left != null || code.overview != null || code.start != null }
     val rename = code.sessionHeading?.rename
     val onRename: () -> Unit = {
         rename?.let(press)
@@ -350,8 +383,13 @@ fun CodePanel(
                 else Talk(
                     store, code, live, busy, snapshot.codeSession, previews, room, end, top, wide, press,
                     back = CodeReturn(
-                        session = openSession, failed = notBack, chosen = open?.name.takeIf { another },
-                        sessions = onProjectAgents?.takeIf { another }?.let { show -> { show(open?.folder) } },
+                        session = openSession, failed = notBack, chosen = open?.name.takeIf { left != null },
+                        sessions = onProjectAgents?.takeIf { left != null }?.let { show -> { show(open?.folder) } },
+                        open = { path, request ->
+                            leaveFor(projectAt(path)) { client ->
+                                openCodeFolder(client, path).also { if (it is Outcome.Ok) CodeFolderDraft(store.drafts, request).folder = null }
+                            }
+                        },
                     ) { go(CodePane.Talk) },
                     onPart = go,
                 )
@@ -366,7 +404,7 @@ fun CodePanel(
     val partNow by rememberUpdatedState<@Composable (Dp, Dp, Boolean) -> Unit> { room, end, titled ->
         val place = PartPlace(room, end, titled, head, back)
         kept.SaveableStateProvider("$pane of ${currentAgent?.project?.ifBlank { null } ?: code.bar.project}") {
-            val again: () -> Unit = { asks += 1 }
+            val again: () -> Unit = { visit = visit.came(System.currentTimeMillis()) }
             if (closed && (pane != CodePane.Git || gitFolder == null)) PartPage(place) { ComputerIsClosed(Modifier.padding(bottom = place.endRoom)) { store.launch { store.pullScreen() } } }
             else if (away) PartPage(place) {
                 CodeWaiting(if (notBack) NOT_BACK else codeElsewhere(code) + " The conversation comes back there first.", Modifier.padding(bottom = place.endRoom), spinning = busy) {
@@ -381,12 +419,15 @@ fun CodePanel(
             } else when (pane) {
                 CodePane.Talk -> Unit
                 CodePane.Projects -> ProjectsPart(
-                    store, place, code.projects, open?.folder, requestWaits = waitsThere, busy, press, onShow = again,
+                    store, place, code.projects, open?.folder, requestWaits = now.requestWaits, busy, press, onShow = again,
                     // The list is still here when the person comes back from them.
                     onSessions = onProjectAgents,
-                    onOpened = { name -> leaveFor(name, null) },
-                    onStart = { button -> leaveFor(null) { pressInCode(it, button.ref()) } },
-                ) { name, element -> leaveFor(name) { openCodeProject(it, name, element.target) } }
+                    onOpened = { leaveFor(it, null) },
+                    onStart = { button ->
+                        pane = CodePane.Talk
+                        press(button)
+                    },
+                ) { name, element -> leaveFor(CodeOpenProject(name)) { openCodeProject(it, name, element.target) } }
                 CodePane.Files -> FilesPart(store, place, code.files, offersFiles(code, openSession), busy, press) { element ->
                     go(CodePane.File)
                     press(element)

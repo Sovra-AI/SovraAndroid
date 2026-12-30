@@ -113,40 +113,56 @@ const val NOT_BACK = "The conversation did not come back on your computer. Open 
  * its Git page, every session, New session or a terminal there. A projects list that only stands
  * beside it is left alone.
  *
- * Every press is decided by a look at the computer, also after a lost answer. It ends on the Start
- * page when no session is open there or a request waits on it. When it does not come, that is said.
+ * Every press is decided by a look at the computer and counts only for the page that was seen, also
+ * after a lost answer. It ends on the Start page when no session is open there or a request waits on
+ * it. When it does not come, that is said.
  */
 suspend fun showCodeConversation(
     client: RemoteClient,
     /** What covers the conversation closes, but the list of sessions and the pages of Git and a terminal stay. */
     stays: Boolean = false,
+    ask: CodeAsk = CodeAsk.Came,
 ): Outcome<InspectResult> {
     var view = openCodePage(client).orStop { return it }
-    val back = CodeWayBack()
-    repeat(MAX_PRESSES + 1) { presses ->
-        val screen = codeScreen(view) ?: return fail(ErrorCode.InvalidRequest, "Code is not showing on your computer.")
+    val back = CodeWayBack(ask)
+    var presses = 0
+    repeat(MAX_STEPS) {
+        val screen = codeScreen(view)
+        val page = codePage(view)
+        if (screen == null || page == null) return fail(ErrorCode.InvalidRequest, "Code is not showing on your computer.")
         if (stays && screen.elsewhere) return ok(view)
         val button = when (val way = back.next(screen, view.codeSession)) {
-            CodeWay.Here -> return ok(view)
+            CodeWay.Here -> {
+                if (!back.waits(screen, view.codeSession)) return ok(view)
+                val next = whenTurned(client, page).orStop { return it }
+                if (codePage(next) == page) return ok(next)
+                view = next
+                return@repeat
+            }
             CodeWay.None -> return if (back.elsewhere) fail(ErrorCode.InvalidRequest, NOT_BACK) else ok(view)
             is CodeWay.Press -> way.button
         }
-        if (presses == MAX_PRESSES) return@repeat
-        val answer = client.act(Intent.Click(button.ref()))
-        val lost = answer is Outcome.Failed && answer.code == ErrorCode.OutcomeUnknown
-        if (answer is Outcome.Failed && !lost) return answer
-        view = whenTurned(client, screen).orStop { return it }
-        // It took the press and shows the same: another one would do no more.
-        if (!lost && codeScreen(view)?.face() == screen.face()) return fail(ErrorCode.InvalidRequest, NOT_BACK)
+        if (++presses > MAX_PRESSES) return fail(ErrorCode.InvalidRequest, NOT_BACK)
+        val answer = client.act(Intent.Click(button.ref(), page))
+        if (answer is Outcome.Failed && answer.code == ErrorCode.StaleObservation) {
+            // Not pressed: somebody turned the page meanwhile.
+            view = client.inspect().orStop { return it }
+            return@repeat
+        }
+        // Without an answer it may have been pressed.
+        if (answer is Outcome.Failed && answer.code != ErrorCode.OutcomeUnknown) return answer
+        view = whenTurned(client, page).orStop { return it }
+        // It shows the same: another press would do no more.
+        if (codePage(view) == page) return fail(ErrorCode.InvalidRequest, NOT_BACK)
     }
     return fail(ErrorCode.InvalidRequest, NOT_BACK)
 }
 
-/** The page after a press, as soon as it is another one. */
-private suspend fun whenTurned(client: RemoteClient, before: CodeScreen): Outcome<InspectResult> {
+/** The computer's window as soon as it is on another page than [before], or as it is after a while. */
+private suspend fun whenTurned(client: RemoteClient, before: CodePage): Outcome<InspectResult> {
     var view = client.inspect().orStop { return it }
     repeat(LOOKS) {
-        if (codeScreen(view)?.face() != before.face()) return ok(view)
+        if (codePage(view) != before) return ok(view)
         delay(LOOK_MS)
         view = client.inspect().orStop { return it }
     }
@@ -263,10 +279,10 @@ suspend fun openCodeProject(client: RemoteClient, title: String, target: String?
         if (rows.size > 1) return fail(ErrorCode.InvalidRequest, "Several sessions have that name. Choose one from Sessions.")
         if (rows.size == 1) {
             pressInCode(client, rows.single().ref()).orStop { return it }
-            if (searched) {
-                // Show every project again next time; the one chosen stays open.
-                (client.inspect() as? Outcome.Ok)?.value?.let(::codeScreen)?.projects?.search?.let { fill(client, it, "") }
-            }
+            // What still shows for a moment is the project before.
+            val turned = codePage(view)?.let { whenTurned(client, it) }
+            // Show every project again next time; the one chosen stays open.
+            if (searched) (turned as? Outcome.Ok)?.value?.let(::codeScreen)?.projects?.search?.let { fill(client, it, "") }
             showCodeConversation(client, stays = true).orStop { return it }
             return ok(Unit)
         }

@@ -9,7 +9,6 @@ import ai.sovra.remote.protocol.CodeFolderDraft
 import ai.sovra.remote.protocol.CodeFolderReview
 import ai.sovra.remote.protocol.CodeStart
 import ai.sovra.remote.protocol.UiElement
-import ai.sovra.remote.protocol.openCodeFolder
 import ai.sovra.remote.protocol.pressInCode
 import ai.sovra.remote.protocol.ref
 import androidx.compose.foundation.layout.Arrangement
@@ -35,7 +34,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 
 @Composable
-internal fun Start(store: RemoteStore, start: CodeStart, busy: Boolean, press: (UiElement) -> Unit, topRoom: Dp, bottomRoom: Dp, onProjects: () -> Unit) {
+internal fun Start(store: RemoteStore, start: CodeStart, busy: Boolean, press: (UiElement) -> Unit, topRoom: Dp, bottomRoom: Dp, onFolder: (String) -> Unit, onProjects: () -> Unit) {
     // What was typed or chosen here stays with the request it is for, also after another page.
     val draft = remember(store, start.request) { CodeFolderDraft(store.drafts, start.request) }
     var folder by rememberSaveable(start.request) { mutableStateOf(draft.folder.orEmpty()) }
@@ -64,10 +63,7 @@ internal fun Start(store: RemoteStore, start: CodeStart, busy: Boolean, press: (
             null
         }
     }
-    val open: () -> Unit = {
-        val path = folder
-        if (path.isNotBlank()) store.launch { if (store.perform { openCodeFolder(it, path) }) draft.folder = null }
-    }
+    val open: () -> Unit = { if (folder.isNotBlank()) onFolder(folder) }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(
             Modifier.widthIn(max = Layout.readable).fillMaxSize().verticalScroll(rememberScrollState())
