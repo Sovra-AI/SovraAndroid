@@ -210,7 +210,10 @@ that hold through every try. `EmptyChatSizeTest` checks which size of words is c
 checks in both themes that words reach 4.5:1 on every tone they are put on, that the edge of a
 box to type in reaches 3:1, and that surfaces and quiet buttons differ in tone from what is
 behind them. Words on a tint are checked place by place, from a list in the test: a new place
-has to be added there. Words over a map, a picture or the camera are not checked. On a device, `EmptyChatTest` checks that hints and starters only fill the message
+has to be added there. Words over a map, a picture or the camera are not checked. `GlassTest`
+puts the tint of glass over a white and a black photo, the violet of the app and everything Chat
+shows, in both themes, and checks that the words on it still reach 4.5:1 and the signs 3:1, that
+there is no more tint than those words need, and when glass is solid. On a device, `EmptyChatTest` checks that hints and starters only fill the message
 box, that typed words are not replaced without asking, that Settings and Add a computer are two
 taps away at every width, that nothing is cut at 200% text on a 320 dp window, and
 that a hint leaves only when the connection is really lost and comes back with it. `ChatModelPickerTest`
