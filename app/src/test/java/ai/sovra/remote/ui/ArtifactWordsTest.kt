@@ -27,6 +27,14 @@ class ArtifactWordsTest {
         for (width in 0..2000 step 5) galleryColumns(width.toFloat(), 1f).let { assertTrue(it >= before && (it == 1 || it % 2 == 0)); before = it }
     }
 
+    @Test fun aHeadingThatRepeatsTheTitleIsLeftOut() {
+        assertEquals("\nDay one.", withoutTitle("# Order of work\n\nDay one.", "Order of work"))
+        assertEquals("Day one.", withoutTitle("\n## **order** of work ##\r\nDay one.", "Order of work "))
+        for (kept in listOf("# Other\nDay one.", "Order of work\nDay one.", "Day one.\n# Order of work", "#Order of work\nDay", "# Order of work", "# Order of work\n\n", "")) {
+            assertEquals(kept, withoutTitle(kept, "Order of work"))
+        }
+    }
+
     @Test fun rowsBesideAReaderAndInANarrowPane() {
         assertFalse(showsRows(selected = false, pane = 288f))
         assertTrue(showsRows(selected = true, pane = 360f))
