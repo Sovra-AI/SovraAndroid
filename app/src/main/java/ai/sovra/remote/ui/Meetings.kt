@@ -26,7 +26,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.runtime.Composable
@@ -67,16 +66,16 @@ internal fun Meetings(book: MeetingNotebook, page: NotebookState, connected: Boo
     BackHandler { if (!page.busy) book.back() }
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
         ProjectHeader(
-            if (list == null) "Meetings" else list.name, back = if (list != null) "Back to projects" else "Back to More", onBack = book::back,
+            "Meetings", back = if (list != null) "Back to projects" else "Back to More", onBack = book::back,
             backEnabled = !page.busy, working = page.busy && (list != null || page.projects.isNotEmpty()),
         ) {
             IconAction(SovraIcons.Refresh, "Refresh meetings", book::refresh, enabled = connected && !page.busy)
         }
         if (list != null) key(list.project) {
+            ProjectSectionTitle(list.name)
             // The rows that are left stay readable under the reason.
-            page.error?.let { Retry(it, !connected || page.busy, book::refresh) }
             MeetingRows(
-                list, page.busy, connected, problem = null, retry = book::refresh, scroll = rememberLazyListState(), main = true,
+                list, page.busy, connected, problem = page.error, retry = book::refresh, scroll = rememberLazyListState(), main = true,
                 create = book::create, open = book::read,
             )
         } else LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(bottom = Space.medium)) {
@@ -102,6 +101,7 @@ internal fun Meetings(book: MeetingNotebook, page: NotebookState, connected: Boo
  *
  * @param list null until the computer sent it.
  * @param main the new meeting is the main thing to do here, not a second one beside another.
+ * @param unsaved the title of this project's meeting that is not saved yet, which [toUnsaved] opens.
  */
 @Composable
 internal fun MeetingRows(
@@ -114,7 +114,10 @@ internal fun MeetingRows(
     main: Boolean,
     create: () -> Unit,
     open: (String) -> Unit,
+    unsaved: String? = null,
+    toUnsaved: () -> Unit = {},
 ) {
+    StayAtTop(scroll, joined = problem != null)
     LazyColumn(Modifier.fillMaxSize(), state = scroll, contentPadding = PaddingValues(bottom = Space.medium)) {
         if (problem != null) item(key = "problem") { Retry(problem, !connected || busy, retry) }
         if (list == null) {
@@ -127,7 +130,13 @@ internal fun MeetingRows(
                 if (main) ButtonVariant.Primary else ButtonVariant.Secondary, enabled = !busy,
             )
         }
-        if (list.meetings.isEmpty()) item(key = "none") { ProjectHint("Take notes and turn follow-ups into tasks.") }
+        if (unsaved != null) item(key = "own-draft") {
+            ProjectRow(
+                unsaved, "Not saved yet", SovraIcons.Compose,
+                hint = "Go back to what you were writing", subtitleTone = TextTone.Warning, onClick = toUnsaved,
+            )
+        }
+        if (list.meetings.isEmpty() && unsaved == null) item(key = "none") { ProjectHint("Take notes and turn follow-ups into tasks.") }
         items(list.meetings, key = { "meeting-${it.id}" }) {
             ProjectRow(
                 it.title, "${whenSaved(it.updated)} · ${counted(it.actionCount, "card")}", SovraIcons.Calendar,
@@ -140,6 +149,7 @@ internal fun MeetingRows(
 /**
  * One meeting. Leaving it with words that are not saved asks first.
  *
+ * @param later leaves the meeting and keeps its words; null where they could not be found again.
  * @param onClosed after the notebook has put the meeting away.
  */
 @Composable
@@ -149,6 +159,7 @@ internal fun MeetingEditor(
     connected: Boolean,
     back: String,
     backIcon: ImageVector = SovraIcons.Back,
+    later: (() -> Unit)? = null,
     onClosed: () -> Unit,
 ) {
     val draft = page.draft ?: return
@@ -159,22 +170,20 @@ internal fun MeetingEditor(
     }
     val leave = { if (page.unsaved) discarding = true else close() }
     BackHandler { if (!page.busy) leave() }
-    if (discarding) AlertDialog(
-        onDismissRequest = { discarding = false },
-        containerColor = LocalPalette.current.surface,
-        title = { SText("Discard this draft?", style = Type.sectionTitle) },
-        text = { SText("Only the saved meeting and its board cards will remain.") },
-        confirmButton = { SButton("Discard draft", { discarding = false; close() }, variant = ButtonVariant.Danger, enabled = !page.busy) },
-        dismissButton = { SButton("Keep editing", { discarding = false }) },
+    if (discarding) DiscardDialog(
+        page, dismiss = { discarding = false }, keep = { discarding = false },
+        discard = { discarding = false; close() },
+        later = later?.let { keepAndLeave -> { discarding = false; keepAndLeave() } },
     )
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
-        ProjectHeader(if (page.saved == null) "New meeting" else "Meeting", back, leave, backIcon, backEnabled = !page.busy) {
-            if (!page.unsaved && page.saved != null) {
-                IconAction(SovraIcons.Refresh, "Refresh meetings", book::refresh, enabled = connected && !page.busy)
+    ProjectColumn(
+        header = {
+            ProjectHeader(if (page.saved == null) "New meeting" else "Meeting", back, leave, backIcon, backEnabled = !page.busy) {
+                if (!page.unsaved && page.saved != null) {
+                    IconAction(SovraIcons.Refresh, "Refresh meetings", book::refresh, enabled = connected && !page.busy)
+                }
             }
-        }
-        key(draft.id) { MeetingFields(book, page, draft, connected) }
-    }
+        },
+    ) { key(draft.id) { MeetingFields(book, page, draft, connected) } }
 }
 
 @Composable

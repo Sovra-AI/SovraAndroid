@@ -9,15 +9,14 @@ import ai.sovra.remote.data.MeetingNotebook
 import ai.sovra.remote.data.NotebookState
 import ai.sovra.remote.data.Phase
 import ai.sovra.remote.data.RemoteStore
+import ai.sovra.remote.protocol.LibraryItem
 import ai.sovra.remote.protocol.LibraryKind
 import ai.sovra.remote.protocol.LibraryProject
 import ai.sovra.remote.protocol.LibraryQuery
 import ai.sovra.remote.protocol.Outcome
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -37,7 +36,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
+import kotlinx.coroutines.ensureActive
 
 internal enum class StudioMode { Projects, Artifacts }
 
@@ -137,9 +138,9 @@ internal class StudioState {
         readerOffsets = listOf(0L)
     }
 
-    /** Saved work was linked or unlinked, so the list is read again. */
-    fun libraryChanged(message: String) {
-        selectWork(null)
+    /** [item] was linked or unlinked, so the list is read again. Something else opened meanwhile stays open. */
+    fun libraryChanged(item: LibraryItem, message: String) {
+        if (selectedWork?.item?.key == item.key) selectWork(null)
         libraryNotice = message
         libraryRefresh++
     }
@@ -183,6 +184,7 @@ internal fun ProjectStudio(
             )
             else -> {
                 val page = remember(state, project.id) { state.studioPage(project.id) }
+                LaunchedEffect(page) { page.closeOthersMeeting(store.meetings.state.value) }
                 ProjectWorkspace(
                     store = store,
                     project = project,
@@ -222,7 +224,7 @@ internal fun ProjectChatSidePane(
     SideEffect { state.notebook = store.meetings }
     DisposableEffect(page) {
         // More opens on the notebook while it is in use. An open meeting waits there, a list does not.
-        onDispose { if (page.meeting == null) store.meetings.closeIfSaved() }
+        onDispose { if (!page.usesNotebook(store.meetings.state.value.draft?.id)) store.meetings.closeIfSaved() }
     }
     Box(modifier) {
         ProjectWorkspace(
@@ -261,10 +263,13 @@ private fun ArtifactStudio(
     ProjectPanes(
         split = split && work != null, listWidth = listWidth, open = work != null,
         list = {
-            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
-                ProjectHeader("Artifacts", "Back to More", back, main = true) {
-                    IconAction(SovraIcons.Computer, OPEN_ON_COMPUTER, computer, enabled = !disabled)
-                }
+            ProjectColumn(
+                header = {
+                    ProjectHeader("Artifacts", "Back to More", back, main = true) {
+                        IconAction(SovraIcons.Computer, OPEN_ON_COMPUTER, computer, enabled = !disabled)
+                    }
+                },
+            ) {
                 LibraryBrowser(
                     store = store,
                     project = null,
@@ -296,7 +301,7 @@ private fun ArtifactStudio(
                 projects = state.projects.orEmpty(),
                 disabled = disabled,
                 close = { state.selectWork(null) },
-                changed = state::libraryChanged,
+                changed = { state.libraryChanged(work.item, it) },
                 embedded = split,
                 savedOffsets = state.readerOffsets,
                 onOffsetsChange = { state.readerOffsets = it },
@@ -314,9 +319,15 @@ private fun ProjectList(store: RemoteStore, state: StudioState, disabled: Boolea
     var problem by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(true) }
     LaunchedEffect(refresh, connected) {
-        if (!connected && state.projects != null) return@LaunchedEffect
+        if (!connected && state.projects != null) {
+            loading = false
+            return@LaunchedEffect
+        }
         loading = true
-        when (val reply = store.library(LibraryQuery(filter = LibraryKind.Saved, search = ""))) {
+        val reply = store.library(LibraryQuery(filter = LibraryKind.Saved, search = ""))
+        // The store answers a read that was given up as if the computer were away.
+        ensureActive()
+        when (reply) {
             is Outcome.Ok -> {
                 state.projects = reply.value.projects
                 problem = null
@@ -326,24 +337,31 @@ private fun ProjectList(store: RemoteStore, state: StudioState, disabled: Boolea
         loading = false
     }
     BackHandler(onBack = back)
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
-        ProjectHeader("Projects", "Back to More", back, main = true, working = loading && projects != null) {
-            IconAction(SovraIcons.Refresh, "Refresh projects", { refresh++ }, enabled = !disabled && !loading)
-        }
+    StayAtTop(state.projectScroll, joined = problem != null)
+    val fontScale = LocalDensity.current.fontScale
+    val onComputer: @Composable () -> Unit = {
+        SButton(OPEN_ON_COMPUTER, computer, Modifier.fillMaxWidth(), variant = ButtonVariant.Ghost, enabled = !disabled)
+    }
+    ProjectColumn(
+        header = {
+            ProjectHeader("Projects", "Back to More", back, main = true, working = loading && projects != null) {
+                IconAction(SovraIcons.Refresh, "Refresh projects", { refresh++ }, enabled = !disabled && !loading)
+            }
+        },
+    ) { height ->
+        val fixed = fixedParts(height, fontScale).top
         SearchBox(
             state.projectSearch,
             { if (it.codePointCount(0, it.length) <= 128 && it.none(Char::isISOControl)) state.projectSearch = it },
             "Search projects",
             Modifier.fillMaxWidth(),
         )
-        problem?.let { Retry(it, disabled || loading) { refresh++ } }
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = state.projectScroll, contentPadding = PaddingValues(bottom = Space.medium)) {
+            val choices = projects.orEmpty().filter { it.name.contains(state.projectSearch.trim(), true) }.distinctBy { it.id }
+            problem?.let { item(key = "problem") { Retry(it, disabled || loading) { refresh++ } } }
             if (projects == null) {
                 if (loading) item(key = "waiting") { ProjectWaiting("Loading…") }
-                return@LazyColumn
-            }
-            val choices = projects.filter { it.name.contains(state.projectSearch.trim(), true) }.distinctBy { it.id }
-            if (choices.isEmpty()) item(key = "none") {
+            } else if (choices.isEmpty()) item(key = "none") {
                 ProjectHint(if (projects.isEmpty()) "Create a project on your computer, then refresh here." else "No matching projects.")
             }
             items(choices, key = { "project-${it.id}" }) { row ->
@@ -353,7 +371,8 @@ private fun ProjectList(store: RemoteStore, state: StudioState, disabled: Boolea
                     subtitleTone = TextTone.Warning, hint = "Open this project",
                 ) { state.choose(row) }
             }
+            if (!fixed) item(key = "computer") { onComputer() }
         }
-        SButton(OPEN_ON_COMPUTER, computer, Modifier.fillMaxWidth(), variant = ButtonVariant.Ghost, enabled = !disabled)
+        if (fixed) onComputer()
     }
 }

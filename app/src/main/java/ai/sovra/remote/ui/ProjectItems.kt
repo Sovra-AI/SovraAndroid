@@ -33,6 +33,8 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.time.temporal.ChronoUnit
 import java.util.Locale
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
 
 /** The parts of a project's page, in the order they are shown. Every one is always there. */
@@ -265,6 +267,8 @@ internal fun projectLines(
                 newest.forEach { add(PageLine.Work(it)) }
                 add(PageLine.Kinds(section, items.present(kinds)))
             }
+            // The list itself could not be read again. That is said above, over the rows that are left.
+            itemsFailed && kinds.any { it in items.unread } -> add(PageLine.Failed(section, saidAbove = true))
             kinds.any { it in items.unread } -> unknown(section, items.problem != null)
             else -> add(PageLine.Empty(section))
         }
@@ -461,23 +465,38 @@ internal class ProjectPageState(val project: String) {
             book.error != null -> meetingProblem = book.error
             else -> {
                 closeMeeting()
-                if (id != NEW_MEETING && !book.unsaved) notice = Notice(Tone.Warning, "That meeting is no longer in this project.")
+                // Only this project's own list can tell. The notebook may have gone to another project meanwhile.
+                if (id != NEW_MEETING && !book.unsaved && book.list?.project == project) {
+                    notice = Notice(Tone.Warning, "That meeting is no longer in this project.")
+                }
             }
         }
     }
 
-    /** Saved work was linked or unlinked: what was read before is out of date. */
-    fun changed(message: String) {
-        closeWork()
+    /** [item] was linked or unlinked: what was read before is out of date. Something else opened meanwhile stays open. */
+    fun changed(item: LibraryItem, message: String) {
+        if (work?.item?.key == item.key) closeWork()
         notice = Notice(Tone.Success, message)
         refresh++
+    }
+
+    /** The notebook is in use here: a meeting is open, or on its way. */
+    fun usesNotebook(draft: String?): Boolean = meeting != null && (openingMeeting || meeting == draft)
+
+    /** Beside a chat another project's draft can be opened over this page. In Projects it shows under its own project only. */
+    fun closeOthersMeeting(book: NotebookState) {
+        val draft = book.draft ?: return
+        if (draft.project != project && draft.id == meeting) closeMeeting()
     }
 
     /** What was read before stays on screen until the answer is here, and when there is none. */
     suspend fun readChats(ask: suspend (String) -> Outcome<ChatList>) {
         reads++
         try {
-            when (val reply = ask(project)) {
+            val reply = ask(project)
+            // The store answers a read that was given up as if the computer were away.
+            currentCoroutineContext().ensureActive()
+            when (reply) {
                 is Outcome.Ok -> {
                     chats = reply.value
                     chatsProblem = null
@@ -489,16 +508,19 @@ internal class ProjectPageState(val project: String) {
         }
     }
 
+    /** Every section of the page was looked through once. */
+    val itemsComplete: Boolean get() = items?.unread?.isEmpty() == true
+
     suspend fun readItems(ask: suspend (LibraryQuery) -> Outcome<LibraryPage>) {
-        val firstTime = items == null
+        val keep = itemsComplete
         reads++
         try {
             var late: String? = null
             val failed = readProjectItems(project, show = { known ->
                 projects = known.projects
-                // A second look replaces the rows once, when it is complete. Until then they stay.
-                if (firstTime || known.unread.isEmpty()) items = known else late = known.problem
-            }, ask = ask)
+                // A second look replaces complete rows once, when it is complete too. Until then they stay.
+                if (!keep || known.unread.isEmpty()) items = known else late = known.problem
+            }) { query -> ask(query).also { currentCoroutineContext().ensureActive() } }
             itemsProblem = failed ?: late
         } finally {
             reads--
@@ -512,6 +534,10 @@ internal class ProjectPageState(val project: String) {
 
 /** The notebook holds words, or a save nobody confirmed, that only this phone knows of. */
 internal val NotebookState.unsaved: Boolean get() = draft != null && (dirty || checking || newer != null)
+
+/** What this project's unsaved meeting is called, null without one. */
+internal fun NotebookState.ownDraft(project: String): String? =
+    draft?.takeIf { unsaved && it.project == project }?.let { it.title.trim().ifEmpty { "New meeting" } }
 
 internal val NotebookState.shownProject: String get() = list?.name ?: projectName ?: "another project"
 
@@ -581,14 +607,19 @@ internal suspend fun MeetingNotebook.openMeeting(project: LibraryProject, id: St
     }
     openProject(project.id, project.name)
     state.first { !it.busy }
-    if (!wanted()) return
+    // Another page may have turned the notebook to its own project while this one waited.
+    if (!wanted() || state.value.list.let { it != null && it.project != project.id }) return
     if (id == NEW_MEETING) create() else read(id)
     state.first { !it.busy }
 }
 
-/** Puts the notebook away when leaving. Unsaved words stay in it. */
+/**
+ * Puts the notebook away when leaving. Unsaved words stay in it, and so does a meeting the
+ * computer has not answered about: the answer may be that its cards were not added.
+ */
 internal fun MeetingNotebook.closeIfSaved() {
-    if (!state.value.unsaved) reset()
+    val now = state.value
+    if (!now.unsaved && !(now.busy && now.draft != null)) reset()
 }
 
 // ---------------------------------------------------------------------------------------
@@ -608,3 +639,13 @@ internal val PROJECT_GUTTER = 18.dp
  */
 internal fun projectListWidth(available: Dp): Dp =
     ((available - Layout.navigationRail - PROJECT_GUTTER) / 2).coerceIn(220.dp, 360.dp)
+
+/** What keeps its place around a project's scrolling list. The rest scrolls along with the rows. */
+internal data class FixedParts(val top: Boolean, val bottom: Boolean)
+
+/**
+ * With too little height (a phone on its side, very large text) the header, and then the button
+ * under the list too, would leave no room for the rows between them.
+ */
+internal fun fixedParts(height: Dp, fontScale: Float): FixedParts =
+    FixedParts(top = height >= 320.dp * fontScale, bottom = height >= 160.dp * fontScale)

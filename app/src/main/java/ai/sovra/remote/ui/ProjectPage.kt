@@ -15,6 +15,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -26,12 +27,16 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 
 /** What the rows, menus and buttons of a project do. */
@@ -88,7 +93,7 @@ internal fun ProjectWorkspace(
         if (connected || page.chats == null) page.readChats { store.projectChats(it) }
     }
     LaunchedEffect(page, page.refresh, connected) {
-        if (connected || page.items == null) page.readItems { store.library(it) }
+        if (connected || !page.itemsComplete) page.readItems { store.library(it) }
     }
     LaunchedEffect(page, page.refresh, connected) {
         val now = store.meetings.state.value
@@ -163,7 +168,7 @@ internal fun ProjectWorkspace(
         chats = page.chats, chatsFailed = page.chatsProblem != null, openChat = currentChatId,
         items = page.items, itemsFailed = page.itemsProblem != null,
         meetings = own?.meetings, meetingsFailed = meetings.problem != null,
-        ownDraft = book.draft?.takeIf { book.unsaved && it.project == project.id }?.let { it.title.trim().ifEmpty { "New meeting" } },
+        ownDraft = book.ownDraft(project.id),
         otherDraft = otherDraft, saidAbove = nothingRead(parts),
     )
     val notices: @Composable () -> Unit = {
@@ -199,15 +204,24 @@ private fun ProjectNotices(
     actions: ProjectActions,
     closeMeeting: () -> Unit,
 ) {
-    if (page.openingChat) ProjectWaiting("Opening chat…")
-    if (problem != null) Retry(problem, disabled || page.reading, actions.refresh)
-    page.notice?.let { ProjectNote(it.tone, it.text, onDismiss = { page.notice = null }) }
-    if (meeting != null) ProjectNote(
-        meeting.tone, meeting.text,
-        action = if (meeting.opens) "Go to the meeting" else null,
-        onDismiss = if (meeting.opens) null else closeMeeting,
-        onAction = actions.draft,
-    )
+    if (!page.openingChat && problem == null && page.notice == null && meeting == null) return
+    Column(Modifier.atMostHalf().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.small)) {
+        if (page.openingChat) ProjectWaiting("Opening chat…")
+        if (problem != null) Retry(problem, disabled || page.reading, actions.refresh)
+        page.notice?.let { ProjectNote(it.tone, it.text, onDismiss = { page.notice = null }) }
+        if (meeting != null) ProjectNote(
+            meeting.tone, meeting.text,
+            action = if (meeting.opens) "Go to the meeting" else null,
+            onDismiss = if (meeting.opens) null else closeMeeting,
+            onAction = actions.draft,
+        )
+    }
+}
+
+/** What is said above a page takes at most half of the height, so that it never covers the page itself. */
+private fun Modifier.atMostHalf(): Modifier = layout { measurable, room ->
+    val words = measurable.measure(if (room.hasBoundedHeight) room.copy(minHeight = 0, maxHeight = room.maxHeight / 2) else room)
+    layout(words.width, words.height) { words.place(0, 0) }
 }
 
 @Composable
@@ -224,21 +238,7 @@ private fun ProjectOverview(
     actions: ProjectActions,
 ) {
     val now = rememberNow(60_000)
-    val before = if (allChats == null) 0 else 1
-
-    // Brought to the section another screen asked for, and again when rows arrive above it.
-    // The person's own scrolling ends that.
-    LaunchedEffect(page, page.jump, lines) {
-        val section = page.jump ?: return@LaunchedEffect
-        val at = lines.indexOfFirst { it is PageLine.Title && it.section == section }
-        page.scroll.scrollToItem(if (at <= 0) 0 else at + before)
-        if (lines.none { it is PageLine.Loading }) page.jump = null
-    }
-    LaunchedEffect(page) {
-        page.scroll.interactionSource.interactions.collect { if (it is DragInteraction.Start) page.jump = null }
-    }
-
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
+    val header: @Composable () -> Unit = {
         ProjectHeader(
             project.name, back = if (back == null) null else "Back to projects", onBack = { back?.invoke() },
             working = page.reading && page.chats != null, main = true,
@@ -261,16 +261,40 @@ private fun ProjectOverview(
                 ),
             )
         }
-        notices()
-        LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = page.scroll, contentPadding = PaddingValues(bottom = Space.medium)) {
-            if (allChats != null) item(key = "all-chats") {
-                SButton("All chats", allChats, compact = true, variant = ButtonVariant.Ghost, hint = "Shows the chats outside this project too")
-            }
-            items(lines, key = { it.key }, contentType = { it::class }) { line ->
-                ProjectLine(line, page, book, showing, now, disabled, actions)
-            }
+    }
+    LaunchedEffect(page) {
+        page.scroll.interactionSource.interactions.collect { if (it is DragInteraction.Start) page.jump = null }
+    }
+
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val fixed = fixedParts(maxHeight, LocalDensity.current.fontScale)
+        val before = listOf(!fixed.top, allChats != null).count { it }
+
+        StayAtTop(page.scroll, joined = !fixed.top && page.jump == null)
+        // Brought to the section another screen asked for, and again when rows arrive above it.
+        // The person's own scrolling ends that.
+        LaunchedEffect(page, page.jump, lines) {
+            val section = page.jump ?: return@LaunchedEffect
+            val at = lines.indexOfFirst { it is PageLine.Title && it.section == section }
+            page.scroll.scrollToItem(if (at <= 0) 0 else at + before)
+            if (lines.none { it is PageLine.Loading }) page.jump = null
         }
-        AskAboutProject(page, disabled, actions)
+
+        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
+            if (fixed.top) header()
+            notices()
+            LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = page.scroll, contentPadding = PaddingValues(bottom = Space.medium)) {
+                if (!fixed.top) item(key = "header") { header() }
+                if (allChats != null) item(key = "all-chats") {
+                    SButton("All chats", allChats, compact = true, variant = ButtonVariant.Ghost, hint = "Shows the chats outside this project too")
+                }
+                items(lines, key = { it.key }, contentType = { it::class }) { line ->
+                    ProjectLine(line, page, book, showing, now, disabled, actions)
+                }
+                if (!fixed.bottom) item(key = "ask") { AskAboutProject(page, disabled, actions) }
+            }
+            if (fixed.bottom) AskAboutProject(page, disabled, actions)
+        }
     }
 }
 
@@ -343,6 +367,9 @@ private fun ProjectLine(
             if (line.section == ProjectSection.Meetings) {
                 SButton("New meeting", { actions.meeting(NEW_MEETING, false) }, compact = true, variant = ButtonVariant.Ghost)
             }
+            if (line.section == ProjectSection.Files) {
+                SButton(OPEN_ON_COMPUTER, actions.computer, compact = true, variant = ButtonVariant.Ghost, enabled = !disabled)
+            }
         }
         is PageLine.Loading -> ProjectWaiting("Loading…")
         is PageLine.Failed -> {
@@ -396,8 +423,7 @@ private fun ProjectOpenPart(
             ProjectChats(page, currentChatId, disabled, back, icon, close, actions, main = !split)
         }
         // The browser measures its own space, so it gets all there is.
-        ProjectDetail.Library -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
-            ProjectHeader(page.filter?.label ?: "Artifacts", back, close, icon)
+        ProjectDetail.Library -> ProjectColumn(header = { ProjectHeader(page.filter?.label ?: "Artifacts", back, close, icon) }) {
             LibraryBrowser(
                 store = store,
                 project = project.id,
@@ -439,6 +465,8 @@ private fun ProjectOpenPart(
                     main = !split,
                     create = { actions.meeting(NEW_MEETING, true) },
                     open = { actions.meeting(it, true) },
+                    unsaved = book.ownDraft(project.id),
+                    toUnsaved = { book.draft?.let { page.openMeeting(it.id, overList = true, opening = false) } },
                 )
             }
         }
@@ -449,7 +477,7 @@ private fun ProjectOpenPart(
                 projects = page.projects,
                 disabled = disabled,
                 close = close,
-                changed = page::changed,
+                changed = { page.changed(work.item, it) },
                 embedded = split,
                 savedOffsets = page.readerOffsets,
                 onOffsetsChange = { page.readerOffsets = it },
@@ -468,7 +496,8 @@ private fun ProjectOpenPart(
                     else Retry(problem, disabled) { if (asked != null) actions.meeting(asked, page.meetingFromList) }
                 }
             } else {
-                MeetingEditor(store.meetings, book, connected = !disabled, back = backWords, backIcon = icon) {
+                // The words stay in the notebook, and a row of the page leads back to them.
+                MeetingEditor(store.meetings, book, connected = !disabled, back = backWords, backIcon = icon, later = page::closeMeeting) {
                     page.closeMeeting()
                     store.meetings.reloadMeetings(project, shown = false)
                 }
@@ -490,10 +519,16 @@ private fun ProjectChats(
     main: Boolean,
 ) {
     val list = page.chats
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
-        ProjectHeader("Chats", back, close, backIcon, working = page.reading && list != null) {
-            IconAction(SovraIcons.Refresh, "Refresh project chats", actions.refresh, enabled = !disabled && !page.reading)
-        }
+    val fontScale = LocalDensity.current.fontScale
+    ProjectColumn(
+        header = {
+            ProjectHeader("Chats", back, close, backIcon, working = page.reading && list != null) {
+                IconAction(SovraIcons.Refresh, "Refresh project chats", actions.refresh, enabled = !disabled && !page.reading)
+            }
+        },
+    ) { height ->
+        // The search box is above the rows already. With little height left, they get the button's place.
+        val fixed = fixedParts(height, fontScale).top
         SearchBox(page.chatSearch, { page.chatSearch = it }, "Search project chats", Modifier.fillMaxWidth())
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = page.chatScroll, contentPadding = PaddingValues(bottom = Space.medium)) {
             val problem = page.chatsProblem
@@ -514,7 +549,8 @@ private fun ProjectChats(
                     ProjectHint("Search covers the latest ${list.chats.size} project chats. Older chats are on your computer.")
                 }
             }
+            if (main && !fixed) item(key = "ask") { AskAboutProject(page, disabled, actions) }
         }
-        if (main) AskAboutProject(page, disabled, actions)
+        if (main && fixed) AskAboutProject(page, disabled, actions)
     }
 }

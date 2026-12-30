@@ -24,8 +24,13 @@ import androidx.compose.ui.unit.dp
 import java.time.Instant
 import java.time.ZoneOffset
 import java.util.Locale
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.yield
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -56,8 +61,9 @@ class ProjectPageTest {
     private fun lines(
         chats: ChatList? = ChatList(emptyList(), 0, null, true), items: ProjectItems? = found(null),
         meetings: List<MeetingSummary>? = emptyList(), openChat: String? = null, ownDraft: String? = null, otherDraft: Boolean = false,
+        itemsFailed: Boolean = false,
     ) = projectLines(
-        chats, chatsFailed = false, openChat = openChat, items = items, itemsFailed = false,
+        chats, chatsFailed = false, openChat = openChat, items = items, itemsFailed = itemsFailed,
         meetings = meetings, meetingsFailed = false, ownDraft = ownDraft, otherDraft = otherDraft,
     )
 
@@ -195,6 +201,48 @@ class ProjectPageTest {
         assertTrue(state.items!!.rows.isEmpty())
     }
 
+    @Test fun aReadThatWasGivenUpReportsNothing() = runTest {
+        val state = ProjectPageState("kitchen")
+        // The store answers a cancelled wait for the connection with "Reconnect…".
+        suspend fun givenUp() = try {
+            awaitCancellation()
+        } catch (_: CancellationException) {
+            fail(ErrorCode.Unreachable, "Reconnect.")
+        }
+        val reads = listOf(launch { state.readChats { givenUp() } }, launch { state.readItems { givenUp() } })
+        yield()
+        assertTrue(state.reading)
+        reads.forEach { it.cancelAndJoin() }
+        assertNull(state.chatsProblem)
+        assertNull(state.itemsProblem)
+        assertFalse(state.reading)
+    }
+
+    @Test fun aSectionLeftHalfReadNeverWaitsForever() = runTest {
+        val state = ProjectPageState("kitchen")
+        fun artifacts() = lines(items = state.items, itemsFailed = state.itemsProblem != null).under(ProjectSection.Artifacts)
+        val first = page(40, item("f", LibraryKind.File))
+        val given = launch { state.readItems { if (it.filter == null) ok(first) else awaitCancellation() } }
+        yield()
+        given.cancelAndJoin()
+        assertEquals(listOf(PageLine.Loading(ProjectSection.Artifacts)), artifacts())
+        assertFalse(state.itemsComplete)
+        // The list cannot be read again: the reason stands above, over the rows that are left.
+        state.readItems { fail(ErrorCode.Unreachable, "No answer.") }
+        assertEquals(listOf(PageLine.Failed(ProjectSection.Artifacts, saidAbove = true)), artifacts())
+        assertEquals("f", state.items!!.rows.single().item.id)
+        // The list can be read, the section's own kinds cannot.
+        state.readItems { if (it.filter == null) ok(first) else fail(ErrorCode.Unreachable, "No answer.") }
+        assertEquals(listOf(PageLine.Failed(ProjectSection.Artifacts, saidAbove = false)), artifacts())
+        state.readItems { ok(if (it.filter == null) first else page(null)) }
+        assertEquals(listOf(PageLine.Empty(ProjectSection.Artifacts)), artifacts())
+        assertTrue(state.itemsComplete)
+        // From here on complete rows stay until the next complete answer.
+        state.readItems { if (it.filter == null) ok(page(40, item("new", LibraryKind.File))) else fail(ErrorCode.Unreachable, "No answer.") }
+        assertEquals("f", state.items!!.rows.single().item.id)
+        assertEquals("No answer.", state.itemsProblem)
+    }
+
     @Test fun oneReasonForEverythingIsSaidOnce() {
         val failed = PagePart(false, "No answer.")
         assertTrue(nothingRead(listOf(failed, failed)))
@@ -273,12 +321,31 @@ class ProjectPageTest {
 
     @Test fun aChangeIsSaidWhereverThePersonIs() {
         val page = ProjectPageState("kitchen")
-        page.openWork(SelectedWork(item("s", LibraryKind.Saved), LibraryQuery("kitchen")), overList = false)
-        page.changed("Removed from Kitchen.")
+        val saved = item("s", LibraryKind.Saved)
+        page.openWork(SelectedWork(saved, LibraryQuery("kitchen")), overList = false)
+        page.changed(saved, "Removed from Kitchen.")
+        assertEquals(ProjectDetail.Page, page.showing(null))
         assertEquals("Removed from Kitchen.", page.notice!!.text)
         assertEquals(1, page.refresh)
         page.openList(ProjectDetail.Meetings)
         assertEquals("Removed from Kitchen.", page.notice!!.text)
+    }
+
+    @Test fun aLateAnswerAboutOneItemDoesNotCloseAnother() {
+        val saved = item("s", LibraryKind.Saved)
+        val other = SelectedWork(item("other", LibraryKind.Saved), LibraryQuery("kitchen"))
+        val page = ProjectPageState("kitchen")
+        page.openWork(other, overList = false)
+        page.changed(saved, "Added to Garden.")
+        assertEquals(other, page.work)
+        assertEquals("Added to Garden.", page.notice!!.text)
+        val state = StudioState()
+        state.selectWork(other)
+        state.libraryChanged(saved, "Added to Garden.")
+        assertEquals(other, state.selectedWork)
+        state.libraryChanged(other.item, "Added to Garden.")
+        assertNull(state.selectedWork)
+        assertEquals(2, state.libraryRefresh)
     }
 
     // ---- The meeting draft ----
@@ -307,6 +374,42 @@ class ProjectPageTest {
         assertEquals(ProjectDetail.Meeting, state.studioPage("kitchen").showing("visit"))
         // Once that meeting is put away, nothing is left open.
         assertEquals(ProjectDetail.Page, state.studioPage("kitchen").showing(null))
+    }
+
+    @Test fun wordsKeptForLaterAreARowOfTheirProjectOnly() {
+        assertEquals("Site visit", dirty.ownDraft("kitchen"))
+        assertNull(dirty.ownDraft("garden"))
+        assertEquals("New meeting", dirty.copy(draft = MeetingDraft("kitchen", "visit", 0, " ", "Measured.")).ownDraft("kitchen"))
+        assertNull(dirty.copy(draft = MeetingDraft("kitchen", "visit", 0, "", "")).ownDraft("kitchen"))
+        val page = ProjectPageState("kitchen")
+        page.openList(ProjectDetail.Meetings)
+        page.openMeeting("visit", overList = true, opening = false)
+        page.closeMeeting()
+        assertEquals(ProjectDetail.Meetings, page.showing("visit"))
+    }
+
+    @Test fun anotherProjectsDraftIsNotLeftOpenUnderThisOne() {
+        // Opened beside a chat in Garden, then Garden is opened in Projects.
+        val page = ProjectPageState("garden")
+        page.openMeeting("visit", overList = false, opening = false)
+        page.closeOthersMeeting(dirty)
+        assertEquals(ProjectDetail.Page, page.showing("visit"))
+        val own = ProjectPageState("kitchen")
+        own.openMeeting("visit", overList = false, opening = false)
+        own.closeOthersMeeting(dirty)
+        assertEquals(ProjectDetail.Meeting, own.showing("visit"))
+    }
+
+    @Test fun theNotebookIsPutAwayUnlessAMeetingIsOpenOrOnItsWay() {
+        val page = ProjectPageState("kitchen")
+        assertFalse(page.usesNotebook(null))
+        assertFalse(page.usesNotebook("visit"))
+        page.openMeeting("visit", overList = false, opening = true)
+        assertTrue(page.usesNotebook(null))
+        page.openMeeting("visit", overList = false, opening = false)
+        assertTrue(page.usesNotebook("visit"))
+        // Closed under More since: only the list is left in the notebook.
+        assertFalse(page.usesNotebook(null))
     }
 
     @Test fun meetingsAreAskedForOnceAndNeverOverADraft() {
@@ -380,6 +483,44 @@ class ProjectPageTest {
         assertFalse(book.state.value.open)
     }
 
+    @Test fun aMeetingStillBeingSavedIsNotPutAway() = runTest {
+        val book = MeetingNotebook(this) { client }
+        book.openMeeting(kitchen, NEW_MEETING) { true }
+        book.edit("Site visit", "Action: Call Malik", addActions = false)
+        book.save()
+        book.state.first { !it.busy }
+        // Every word is saved. The cards are on their way, and the answer may be that they were not added.
+        book.edit(addActions = true)
+        book.save()
+        assertFalse(book.state.value.unsaved)
+        book.closeIfSaved()
+        assertEquals("Site visit", book.state.value.draft!!.title)
+        book.state.first { !it.busy }
+        assertEquals("Saved and added 1 card to the board.", book.state.value.confirmation)
+        book.closeIfSaved()
+        assertNull(book.state.value.draft)
+    }
+
+    @Test fun aMeetingIsNotStartedInAProjectThatTookTheNotebookMeanwhile() = runTest {
+        for (id in listOf(NEW_MEETING, "visit")) {
+            val book = MeetingNotebook(this) { client }
+            val page = ProjectPageState("kitchen")
+            page.openMeeting(id, overList = false, opening = true)
+            val opening = launch {
+                book.openMeeting(kitchen, id) { page.openingMeeting }
+                page.meetingArrived(id, book.state.value)
+            }
+            book.state.first { it.busy }
+            book.showMeetings(garden)
+            opening.join()
+            assertEquals("garden", book.state.value.list!!.project)
+            assertNull(book.state.value.draft)
+            assertEquals(ProjectDetail.Page, page.showing(null))
+            // Garden's list says nothing about Kitchen's meetings.
+            assertNull(page.notice)
+        }
+    }
+
     @Test fun aMeetingThatDoesNotOpenSaysWhy() = runTest {
         val book = MeetingNotebook(this) { null }
         val page = ProjectPageState("kitchen")
@@ -418,5 +559,13 @@ class ProjectPageTest {
         }
         assertEquals(360f, projectListWidth(1280.dp).value, 0f)
         assertTrue(projectListWidth(PROJECT_SPLIT_WIDTH) + PROJECT_GUTTER < PROJECT_SPLIT_WIDTH / 2)
+    }
+
+    @Test fun rowsKeepTheirRoomWhenThereIsLittleHeight() {
+        // A phone held upright, one on its side, and the same with text twice as large.
+        assertEquals(FixedParts(top = true, bottom = true), fixedParts(408.dp, 1f))
+        assertEquals(FixedParts(top = false, bottom = true), fixedParts(232.dp, 1f))
+        assertEquals(FixedParts(top = false, bottom = true), fixedParts(362.dp, 2f))
+        assertEquals(FixedParts(top = false, bottom = false), fixedParts(190.dp, 2f))
     }
 }

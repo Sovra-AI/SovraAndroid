@@ -181,8 +181,8 @@ updating the project if it can move forward without a merge. Neither action push
   - Searches and the chosen type belong to one project. They are cleared when you open
     another one.
   - The phone keeps one unsaved meeting. Its project shows it as **Not saved yet**, and
-    any other project tells you where it is and takes you there. Leaving Projects asks
-    before discarding it.
+    any other project tells you where it is and takes you there. Leaving the meeting asks
+    first: **Keep for later** leaves it in its project, **Discard changes** drops it.
 - Open **More → Artifacts** for the whole library as a gallery. A tile shows an
   item's first lines, or an icon for files, folders, recordings, pictures and web
   pages. Search by name, or swipe the tabs under the search box to see one kind:

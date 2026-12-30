@@ -5,6 +5,7 @@
 package ai.sovra.remote.ui
 
 import ai.sovra.remote.data.MeetingNotebook
+import ai.sovra.remote.data.NotebookState
 import ai.sovra.remote.data.Tone
 import ai.sovra.remote.protocol.LibraryKind
 import androidx.compose.foundation.background
@@ -13,11 +14,18 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -48,6 +56,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /** The one name for the computer's own page, wherever it is offered. */
@@ -93,6 +102,8 @@ internal fun ProjectRow(
     onClick: () -> Unit,
 ) {
     val p = LocalPalette.current
+    // Very large text gets more lines instead of a name cut to a word.
+    val lines = if (LocalDensity.current.fontScale >= 1.5f) 3 else 1
     Row(
         Modifier
             .fillMaxWidth()
@@ -111,22 +122,51 @@ internal fun ProjectRow(
             contentAlignment = Alignment.Center,
         ) { SIcon(icon, null, tint = p.link, size = 19.dp) }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.hair)) {
-            SText(title, style = Type.body.copy(fontWeight = FontWeight.Medium), maxLines = 1)
-            if (!subtitle.isNullOrBlank()) SText(subtitle, style = Type.caption, tone = subtitleTone, maxLines = 1)
+            SText(title, style = Type.body.copy(fontWeight = FontWeight.Medium), maxLines = lines)
+            if (!subtitle.isNullOrBlank()) SText(subtitle, style = Type.caption, tone = subtitleTone, maxLines = lines)
         }
     }
 }
 
-/** A section's heading, with the way to all of it at the end of the line. */
+/** A section's heading, with the way to all of it at the end of the line, or under it when both do not fit. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ProjectSectionTitle(title: String, action: String? = null, says: String? = null, onAction: () -> Unit = {}) {
-    Row(
+    FlowRow(
         Modifier.fillMaxWidth().heightIn(min = Layout.control).padding(start = Space.small),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Space.small),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalArrangement = Arrangement.Center,
+        itemVerticalAlignment = Alignment.CenterVertically,
     ) {
-        SText(title, Modifier.weight(1f).semantics { heading() }, style = Type.sectionTitle)
+        SText(title, Modifier.padding(end = Space.small).semantics { heading() }, style = Type.sectionTitle)
         if (action != null) SButton(action, onAction, compact = true, variant = ButtonVariant.Ghost, says = says)
+    }
+}
+
+/**
+ * A page under its header. With the keyboard up in a short window the header makes room for what
+ * is being typed and found. It is back as soon as the keyboard is closed.
+ *
+ * @param content is told how high the whole page is.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun ProjectColumn(header: @Composable () -> Unit, content: @Composable ColumnScope.(height: Dp) -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val height = maxHeight
+        val headed = !WindowInsets.isImeVisible || height >= Layout.control * 4
+        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
+            if (headed) header()
+            content(height)
+        }
+    }
+}
+
+/** A list keeps its first row in place when something joins above it. At the top, that would hide what joined. */
+@Composable
+internal fun StayAtTop(list: LazyListState, joined: Boolean) {
+    LaunchedEffect(list, joined) {
+        if (joined && list.firstVisibleItemIndex <= 1 && list.firstVisibleItemScrollOffset == 0) list.scrollToItem(0)
     }
 }
 
@@ -279,24 +319,35 @@ internal fun rememberDraftGate(book: MeetingNotebook, onDraft: () -> Unit): (() 
     val held = page.unsaved
     LaunchedEffect(held) { if (!held) waiting = null }
     val next = waiting
-    if (next != null && held) AlertDialog(
-        onDismissRequest = { waiting = null },
-        containerColor = LocalPalette.current.surface,
-        title = { SText("Discard your unsaved changes?", style = Type.sectionTitle) },
-        text = { SText("Your meeting in ${page.shownProject} has words you have not saved.") },
-        confirmButton = {
-            SButton("Discard changes", {
-                waiting = null
-                book.back()
-                next()
-            }, variant = ButtonVariant.Danger, enabled = !page.busy)
+    if (next != null && held) DiscardDialog(
+        page, dismiss = { waiting = null },
+        keep = {
+            waiting = null
+            onDraft()
         },
-        dismissButton = {
-            SButton("Keep writing", {
-                waiting = null
-                onDraft()
-            })
+        discard = {
+            waiting = null
+            book.back()
+            next()
         },
     )
     return { action -> if (book.state.value.unsaved) waiting = action else action() }
 }
+
+/**
+ * Asked before words that are not saved are dropped.
+ *
+ * @param later leaves the meeting and keeps its words; null where they could not be found again.
+ */
+@Composable
+internal fun DiscardDialog(page: NotebookState, dismiss: () -> Unit, keep: () -> Unit, discard: () -> Unit, later: (() -> Unit)? = null) = AlertDialog(
+    onDismissRequest = dismiss,
+    containerColor = LocalPalette.current.surface,
+    title = { SText("Discard your unsaved changes?", style = Type.sectionTitle) },
+    text = { SText("Your meeting in ${page.shownProject} has words you have not saved.") },
+    confirmButton = { SButton("Discard changes", discard, variant = ButtonVariant.Danger, enabled = !page.busy) },
+    dismissButton = {
+        if (later != null) SButton("Keep for later", later)
+        SButton("Keep writing", keep)
+    },
+)
