@@ -293,6 +293,7 @@ fun GroupedRow(
     title: String,
     modifier: Modifier = Modifier,
     subtitle: String? = null,
+    subtitleTone: TextTone = TextTone.Secondary,
     icon: ImageVector? = null,
     iconTint: Color? = null,
     iconBackground: Color? = null,
@@ -355,7 +356,7 @@ fun GroupedRow(
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 SText(title, style = Type.body.copy(fontWeight = FontWeight.Medium), maxLines = titleMaxLines)
                 if (!subtitle.isNullOrBlank()) {
-                    SText(subtitle, style = Type.caption, tone = TextTone.Secondary, maxLines = subtitleMaxLines)
+                    SText(subtitle, style = Type.caption, tone = subtitleTone, maxLines = subtitleMaxLines)
                 }
             }
             if (!badge.isNullOrBlank()) {

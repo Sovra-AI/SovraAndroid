@@ -549,8 +549,12 @@ including each element's label, role, state and bounds.
   - **Meetings in a project** use the one `MeetingNotebook`. `openProject(id, name)` loads a
     project's meetings without the projects directory. A draft that is not saved is never
     replaced: its own project lists it, another project names the one it belongs to and leads
-    there, and `rememberDraftGate` asks before anything that would drop it. Tapping **More** again
-    puts the notebook away with `closeIfSaved`, so More then shows a draft that is not saved.
+    there, and `rememberDraftGate` asks before another meeting takes its place.
+    `NotebookState.open` only says that More shows the notebook; a project's page never sets it.
+    `putAway` closes the notebook and keeps what is `unsaved` or still waits for the computer, and
+    an answer that comes later does not open it again. `StudioState.reset` puts it away, so More
+    shows its list, or the page a `/` command opened. **Meetings** in More then says **Not saved
+    yet** and opens the draft again. In More, leaving an open draft asks, with **Keep for later**.
   - **Questions and drafts:** **Tasks** and **Ask about this project** send a built-in command
     through `store.send` once without retries. **Add** stages a draft into `ChatPanel` (asking
     before replacing a non-empty draft).

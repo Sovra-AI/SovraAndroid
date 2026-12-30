@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
+/** @property open More shows the notebook. A project's own page shows its meetings by itself, whether this is set or not. */
 internal data class NotebookState(
     val open: Boolean = false,
     val projects: List<MeetingProject> = emptyList(),
@@ -31,6 +32,12 @@ internal data class NotebookState(
         draft.title != saved?.summary?.title.orEmpty() || draft.notes != saved?.notes.orEmpty()
     )
     val preview get() = draft?.let { meetingActions(it.notes, saved?.cards.orEmpty()) }.orEmpty()
+
+    /** Every word is saved, but the cards the person asked for were not added. */
+    private val cardsMissing get() = error != null && draft?.addActions == true && preview.isNotEmpty()
+
+    /** It holds words, or a save that failed or that nobody confirmed, that only this phone knows of. */
+    val unsaved get() = draft != null && (dirty || checking || newer != null || cardsMissing)
     val canSave get() = draft != null && !busy && !checking && newer == null && draft.problem() == null &&
         (dirty || draft.addActions && preview.isNotEmpty())
 }
@@ -49,6 +56,16 @@ internal class MeetingNotebook(private val scope: CoroutineScope, private val cl
         current.value = NotebookState()
     }
 
+    /**
+     * Closes the notebook and drops nothing: words that are not saved stay in it, and so does a
+     * meeting the computer has not answered about, as the answer may be that its cards were not
+     * added. [open] shows them again.
+     */
+    fun putAway() {
+        val page = current.value
+        if (page.draft != null && (page.busy || page.unsaved)) current.value = page.copy(open = false) else reset()
+    }
+
     private fun load(action: suspend (RemoteClient, NotebookState) -> NotebookState) {
         val before = current.value
         if (before.busy) return
@@ -59,32 +76,44 @@ internal class MeetingNotebook(private val scope: CoroutineScope, private val cl
             val remote = client()
             val result = if (remote == null) before.copy(error = "Reconnect to your computer and try again.")
             else action(remote, before.copy(error = null, confirmation = null))
-            if (version == generation) current.value = result
+            // It may have been put away or opened again since: an answer changes neither.
+            if (version == generation) current.value = result.copy(open = current.value.open)
         }
     }
 
+    /** Opens it in More: at what was kept when it was put away, or else at the projects. */
     fun open() {
-        if (current.value.busy) return
+        val page = current.value
+        if (page.draft != null && (page.busy || page.unsaved)) {
+            current.value = page.copy(open = true)
+            return
+        }
+        if (page.busy) {
+            if (page.open) return
+            generation++
+        }
         targetProject = null
         current.value = NotebookState(open = true)
         refresh()
     }
 
-    /** Open one project's meetings directly without requiring the projects directory to be preloaded. */
+    /**
+     * One project's meetings for its own page, which shows them itself: More no longer does.
+     * Does not require the projects directory to be preloaded, and leaves a draft alone.
+     */
     fun openProject(id: String, name: String) {
         val page = current.value
-        if (page.draft != null && page.list?.project != id) return
         if (page.draft != null) return
-        if (page.list?.project == id && !page.busy) {
+        if (page.list?.project == id) {
+            if (page.open) current.value = page.copy(open = false)
+            if (page.busy) return
             targetProject = id
-            if (!page.open) current.value = page.copy(open = true)
             if (page.error != null) refreshProject(id)
             return
         }
-        if (page.list?.project == id && page.busy) return
         if (page.busy) generation++
         targetProject = id
-        current.value = NotebookState(open = true, projects = page.projects, projectName = name)
+        current.value = NotebookState(projects = page.projects, projectName = name)
         refreshProject(id)
     }
 
@@ -219,14 +248,15 @@ internal class MeetingNotebook(private val scope: CoroutineScope, private val cl
         ) else updated
     }
 
+    /** One step back. It drops the draft, so whoever calls it asks first. */
     fun back() {
         val page = current.value
         if (page.busy) return
         when {
-            page.draft != null -> current.value = NotebookState(open = true, projects = page.projects, projectName = page.projectName, list = page.list)
+            page.draft != null -> current.value = NotebookState(page.open, page.projects, page.projectName, page.list)
             page.list != null -> {
                 targetProject = null
-                current.value = NotebookState(open = true, projects = page.projects)
+                current.value = NotebookState(page.open, page.projects)
             }
             else -> return reset()
         }

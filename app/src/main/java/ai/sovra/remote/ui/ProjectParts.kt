@@ -310,9 +310,10 @@ internal fun ProjectWaiting(words: String, modifier: Modifier = Modifier) {
  * asks first; the action follows only when the person discards the draft.
  *
  * @param onDraft shows the draft, so the person can go on with it.
+ * @param later the action itself drops nothing, so it may also follow with the words kept.
  */
 @Composable
-internal fun rememberDraftGate(book: MeetingNotebook, onDraft: () -> Unit): (() -> Unit) -> Unit {
+internal fun rememberDraftGate(book: MeetingNotebook, onDraft: () -> Unit, later: Boolean = false): (() -> Unit) -> Unit {
     val page by book.state.collectAsState()
     var waiting by remember(book) { mutableStateOf<(() -> Unit)?>(null) }
     val held = page.unsaved
@@ -329,6 +330,12 @@ internal fun rememberDraftGate(book: MeetingNotebook, onDraft: () -> Unit): (() 
             book.back()
             next()
         },
+        later = if (later) {
+            {
+                waiting = null
+                next()
+            }
+        } else null,
     )
     return { action -> if (book.state.value.unsaved) waiting = action else action() }
 }
@@ -336,14 +343,14 @@ internal fun rememberDraftGate(book: MeetingNotebook, onDraft: () -> Unit): (() 
 /**
  * Asked before words that are not saved are dropped.
  *
- * @param later leaves the meeting and keeps its words; null where they could not be found again.
+ * @param later leaves the meeting and keeps its words; null where what comes next would replace them.
  */
 @Composable
 internal fun DiscardDialog(page: NotebookState, dismiss: () -> Unit, keep: () -> Unit, discard: () -> Unit, later: (() -> Unit)? = null) = AlertDialog(
     onDismissRequest = dismiss,
     containerColor = LocalPalette.current.surface,
     title = { SText("Discard your unsaved changes?", style = Type.sectionTitle) },
-    text = { SText("Your meeting in ${page.shownProject} has words you have not saved.") },
+    text = { SText("Your meeting in ${page.shownProject} has changes you have not saved.") },
     confirmButton = { SButton("Discard changes", discard, variant = ButtonVariant.Danger, enabled = !page.busy) },
     dismissButton = {
         if (later != null) SButton("Keep for later", later)

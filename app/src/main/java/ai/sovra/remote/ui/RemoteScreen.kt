@@ -273,7 +273,7 @@ fun RemoteScreen(
     var picturePickerShown by rememberSaveable { mutableStateOf(false) }
     var pageTitle by rememberSaveable { mutableStateOf<String?>(null) }
     // Lifted above the `if (!pages)` branch so reconnects and resizes never wipe More navigation.
-    val studioState = remember(store) { StudioState() }
+    val studioState = remember(store) { StudioState(store.meetings) }
     var stagedDraft by remember { mutableStateOf<String?>(null) }
     var runningProjectCommand by remember { mutableStateOf(false) }
     var moreBrowsingDirectory by rememberSaveable { mutableStateOf(true) }
@@ -448,7 +448,6 @@ fun RemoteScreen(
             destination == Tab.Chat && live -> newChat()
             destination == Tab.More && tab == Tab.More -> {
                 studioState.reset()
-                store.meetings.closeIfSaved()
                 moreBrowsingDirectory = true
                 moreActiveField = null
             }

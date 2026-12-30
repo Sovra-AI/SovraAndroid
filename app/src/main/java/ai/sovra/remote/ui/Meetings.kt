@@ -57,7 +57,7 @@ private fun whenSaved(ms: Long) = DateFormat.getDateTimeInstance(DateFormat.MEDI
 internal fun Meetings(book: MeetingNotebook, page: NotebookState, connected: Boolean) {
     val list = page.list
     if (page.draft != null) {
-        MeetingEditor(book, page, connected, back = "Back to meetings", onClosed = {})
+        MeetingEditor(book, page, connected, back = "Back to meetings", later = book::putAway, onClosed = {})
         return
     }
     BackHandler { if (!page.busy) book.back() }
@@ -146,8 +146,8 @@ internal fun MeetingRows(
 /**
  * One meeting. Leaving it with words that are not saved asks first.
  *
- * @param later leaves the meeting and keeps its words; null where they could not be found again.
- * @param onClosed after the notebook has put the meeting away.
+ * @param later leaves the meeting and keeps its words.
+ * @param onClosed after the notebook has closed the meeting.
  */
 @Composable
 internal fun MeetingEditor(
@@ -156,7 +156,7 @@ internal fun MeetingEditor(
     connected: Boolean,
     back: String,
     backIcon: ImageVector = SovraIcons.Back,
-    later: (() -> Unit)? = null,
+    later: () -> Unit,
     onClosed: () -> Unit,
 ) {
     val draft = page.draft ?: return
@@ -170,7 +170,7 @@ internal fun MeetingEditor(
     if (discarding) DiscardDialog(
         page, dismiss = { discarding = false }, keep = { discarding = false },
         discard = { discarding = false; close() },
-        later = later?.let { keepAndLeave -> { discarding = false; keepAndLeave() } },
+        later = { discarding = false; later() },
     )
     ProjectColumn(
         header = {

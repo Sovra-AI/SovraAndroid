@@ -20,7 +20,7 @@ Add entries under **Unreleased** as part of the change that introduces them.
 - **Artifacts** keeps its place when you fold or turn the phone, and when you come back from an item.
 - In **Projects**, **Artifacts** and **Meetings** the bird is in the heading row, as on the other pages with a heading. A long project name goes under the buttons, where more of it can be read.
 - The bar over a project's chat says **Tasks** where it said **Tools**.
-- Tapping **More** again no longer drops a meeting you have not saved. **More** shows that meeting instead.
+- A meeting you have not saved no longer stands in the way in **More**. Tapping **More** again, or a command like `/help`, shows the list or the page you asked for and keeps your words. **Meetings** in **More** says **Not saved yet** and takes you back to them, and leaving the meeting there offers **Keep for later** too.
 
 - Synced **Workflows** with `SovraHarness #170` (`52e1e501`): merged `main` (Material 3 adaptive UI, foldables, Groups, Media, Maps, Projects), copied updated core workflow and phone fixtures byte-for-byte, parsed `chat`/`chats` beside workflow questions, hid the **Turn on** switch for manual workflows (`when.at_a_time == false`), and updated unit/UI test expectations (including too-long `not_ready` new-change refusal without `ask`).
 - A message or another press is no longer refused as “stale” because it ended the phone’s own look at the computer a moment before that look was sent.

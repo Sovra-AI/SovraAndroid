@@ -455,7 +455,7 @@ class ProjectPageTest {
         book.reloadMeetings(kitchen, shown = false)
         book.openMeeting(garden, NEW_MEETING) { true }
         book.openMeeting(kitchen, NEW_MEETING) { true }
-        book.closeIfSaved()
+        book.putAway()
         assertEquals(draft, book.state.value.draft)
         assertTrue(book.state.value.unsaved)
         assertTrue(computer.writes.isEmpty())
@@ -478,7 +478,7 @@ class ProjectPageTest {
         assertEquals("Site visit", book.state.value.draft!!.title)
         assertEquals(ProjectDetail.Meeting, page.showing(book.state.value.draft?.id))
         assertEquals(1, computer.writes.size)
-        book.closeIfSaved()
+        book.putAway()
         assertNull(book.state.value.draft)
         assertFalse(book.state.value.open)
     }
@@ -493,12 +493,83 @@ class ProjectPageTest {
         book.edit(addActions = true)
         book.save()
         assertFalse(book.state.value.unsaved)
-        book.closeIfSaved()
+        book.putAway()
         assertEquals("Site visit", book.state.value.draft!!.title)
         book.state.first { !it.busy }
         assertEquals("Saved and added 1 card to the board.", book.state.value.confirmation)
-        book.closeIfSaved()
+        book.putAway()
         assertNull(book.state.value.draft)
+    }
+
+    /** `/help` in the chat: what RemoteScreen does before it shows the page in More. */
+    @Test fun aPageOpenedByACommandIsNotHiddenByAMeetingKeptForLater() = runTest {
+        val book = MeetingNotebook(this) { client }
+        val state = StudioState(book)
+        state.open(StudioMode.Projects, kitchen)
+        val page = state.studioPage("kitchen")
+        page.openMeeting(NEW_MEETING, overList = false, opening = true)
+        book.openMeeting(kitchen, NEW_MEETING) { true }
+        page.meetingArrived(NEW_MEETING, book.state.value)
+        book.edit("Site visit", "Measured.")
+        val draft = book.state.value.draft!!
+        assertEquals(ProjectDetail.Meeting, page.showing(draft.id))
+        // Keep for later. More never had the notebook open, so nothing stands in place of its list.
+        page.closeMeeting()
+        book.putAway()
+        assertFalse(book.state.value.open)
+        state.reset()
+        assertFalse(book.state.value.open)
+        assertNull(state.active)
+        assertEquals("Site visit", book.state.value.ownDraft("kitchen"))
+        // Its project still leads to it.
+        state.toDraft(book.state.value)
+        assertEquals(ProjectDetail.Meeting, state.studioPage("kitchen").showing(draft.id))
+        // More does too, and there a command puts it away again.
+        book.open()
+        assertTrue(book.state.value.open)
+        assertEquals(draft, book.state.value.draft)
+        state.reset()
+        assertFalse(book.state.value.open)
+        assertEquals(draft, book.state.value.draft)
+    }
+
+    @Test fun leavingTheChatKeepsAnOpenMeetingWithoutShowingItInMore() = runTest {
+        val book = MeetingNotebook(this) { client }
+        val page = ProjectPageState("kitchen")
+        // Only the list was read.
+        book.showMeetings(kitchen)
+        book.state.first { !it.busy }
+        book.leaveChatPage(page)
+        assertEquals(NotebookState(), book.state.value)
+        // A meeting is open: More shows its list, and the chat finds the meeting again.
+        page.openMeeting(NEW_MEETING, overList = false, opening = true)
+        book.openMeeting(kitchen, NEW_MEETING) { true }
+        page.meetingArrived(NEW_MEETING, book.state.value)
+        book.edit("Site visit", "Measured.")
+        book.save()
+        book.state.first { !it.busy }
+        book.leaveChatPage(page)
+        assertFalse(book.state.value.open)
+        assertEquals(ProjectDetail.Meeting, page.showing(book.state.value.draft?.id))
+        // Opened in More, it is still open there after a look at the chat, where it only is a row.
+        book.edit(notes = "Measured again.")
+        page.closeMeeting()
+        book.open()
+        book.reloadMeetings(kitchen, shown = false)
+        book.leaveChatPage(page)
+        assertTrue(book.state.value.open)
+        assertEquals("Measured again.", book.state.value.draft!!.notes)
+    }
+
+    @Test fun aReasonAboutTheUnsavedMeetingIsNotSaidOfAnotherOne() {
+        val page = ProjectPageState("kitchen")
+        page.openMeeting("other", overList = true, opening = true)
+        val failed = dirty.copy(error = "Could not save.")
+        page.meetingArrived("other", failed)
+        assertNull(page.meetingProblem)
+        assertNull(page.notice)
+        assertEquals(ProjectDetail.Page, page.showing("visit"))
+        assertEquals("“Site visit”: Could not save.", hiddenMeeting(failed, "kitchen", onScreen = false)!!.text)
     }
 
     @Test fun aMeetingIsNotStartedInAProjectThatTookTheNotebookMeanwhile() = runTest {

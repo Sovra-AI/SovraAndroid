@@ -461,7 +461,8 @@ internal class ProjectPageState(val project: String) {
         val draft = book.draft
         when {
             draft != null && draft.project == project && (id == NEW_MEETING || draft.id == id) -> meeting = draft.id
-            book.error != null -> meetingProblem = book.error
+            // With unsaved words in the notebook the reason is about those, and is said with them.
+            book.error != null && !book.unsaved -> meetingProblem = book.error
             else -> {
                 closeMeeting()
                 // Only this project's own list can tell. The notebook may have gone to another project meanwhile.
@@ -530,9 +531,6 @@ internal class ProjectPageState(val project: String) {
 // ---------------------------------------------------------------------------------------
 // The meeting draft
 // ---------------------------------------------------------------------------------------
-
-/** The notebook holds words, or a save nobody confirmed, that only this phone knows of. */
-internal val NotebookState.unsaved: Boolean get() = draft != null && (dirty || checking || newer != null)
 
 /** What this project's unsaved meeting is called, null without one. */
 internal fun NotebookState.ownDraft(project: String): String? =
@@ -613,12 +611,12 @@ internal suspend fun MeetingNotebook.openMeeting(project: LibraryProject, id: St
 }
 
 /**
- * Puts the notebook away when leaving. Unsaved words stay in it, and so does a meeting the
- * computer has not answered about: the answer may be that its cards were not added.
+ * The page beside a chat is gone. A meeting that is open on it waits for the return, and what is
+ * open in More stays open there.
  */
-internal fun MeetingNotebook.closeIfSaved() {
+internal fun MeetingNotebook.leaveChatPage(page: ProjectPageState) {
     val now = state.value
-    if (!now.unsaved && !(now.busy && now.draft != null)) reset()
+    if (!now.open && !page.usesNotebook(now.draft?.id)) putAway()
 }
 
 // ---------------------------------------------------------------------------------------

@@ -151,4 +151,170 @@ class MeetingNotebookTest {
         assertTrue(book.state.value.error!!.contains("Update Sovra"))
         assertTrue(computer.writes.isEmpty())
     }
+
+    // ---- Put away, with words that are not saved ----
+
+    @Test fun puttingItAwayKeepsUnsavedWordsForTheNextTime() = runTest {
+        val page = setup()
+        val draft = page.state.value.draft
+        page.putAway()
+        assertFalse(page.state.value.open)
+        assertEquals(draft, page.state.value.draft)
+        assertTrue(page.state.value.unsaved)
+        val asked = desktop.requests.size
+        page.open()
+        assertTrue(page.state.value.open)
+        assertEquals(draft, page.state.value.draft)
+        page.edit(notes = "Measured again.")
+        assertEquals("Measured again.", page.state.value.draft!!.notes)
+        assertEquals(asked, desktop.requests.size)
+        assertTrue(computer.writes.isEmpty())
+    }
+
+    @Test fun nothingIsKeptOfAnEmptyOrASavedMeeting() = runTest {
+        val empty = setup()
+        empty.edit("", "")
+        empty.putAway()
+        assertEquals(NotebookState(), empty.state.value)
+        val saved = setup()
+        saved.save()
+        saved.state.first { !it.busy }
+        saved.putAway()
+        assertEquals(NotebookState(), saved.state.value)
+    }
+
+    @Test fun aSaveThatSucceedsAfterItWasPutAwayLeavesNothingUnsaved() = runTest {
+        val page = setup()
+        page.save()
+        page.putAway()
+        assertFalse(page.state.value.open)
+        assertEquals("Site visit", page.state.value.draft!!.title)
+        page.state.first { !it.busy }
+        assertEquals("Site visit", computer.title)
+        assertFalse(page.state.value.open)
+        assertFalse(page.state.value.unsaved)
+        // Nothing waits there any more, so Meetings starts at the projects.
+        page.open()
+        page.state.first { !it.busy }
+        assertTrue(page.state.value.open)
+        assertNull(page.state.value.draft)
+        assertEquals("Kitchen", page.state.value.projects.single().name)
+        assertEquals(1, computer.writes.size)
+    }
+
+    @Test fun aSaveThatFailsAfterItWasPutAwayKeepsTheWordsAndTheReason() = runTest {
+        for (answer in listOf("refused", "lost", "changed on the computer")) {
+            computer.revision = 0
+            computer.actions.clear()
+            desktop.onRead = computer::answer
+            val page = setup()
+            page.save()
+            page.state.first { !it.busy }
+            page.edit(notes = "My edits")
+            when (answer) {
+                "refused" -> desktop.onRead = null
+                "lost" -> desktop.dropReplyFor = "save_meeting"
+                else -> {
+                    computer.notes = "Edited elsewhere"
+                    computer.revision++
+                }
+            }
+            page.save()
+            page.putAway()
+            page.state.first { !it.busy }
+            assertFalse(answer, page.state.value.open)
+            assertTrue(answer, page.state.value.unsaved)
+            assertEquals(answer, "My edits", page.state.value.draft!!.notes)
+            assertTrue(answer, page.state.value.error != null || page.state.value.newer != null)
+            val left = page.state.value
+            page.open()
+            assertEquals(answer, left.copy(open = true), page.state.value)
+        }
+    }
+
+    @Test fun openedAgainBeforeTheAnswerItStaysOpen() = runTest {
+        val page = setup()
+        page.save()
+        page.putAway()
+        page.open()
+        assertTrue(page.state.value.open)
+        assertTrue(page.state.value.busy)
+        page.state.first { !it.busy }
+        assertTrue(page.state.value.open)
+        assertEquals("Saved and added 1 card to the board.", page.state.value.confirmation)
+    }
+
+    @Test fun cardsThatWereNotAddedAreNotForgotten() = runTest {
+        val page = setup()
+        page.edit(addActions = false)
+        page.save()
+        page.state.first { !it.busy }
+        page.edit(addActions = true)
+        // Every word is on the computer. The person asked for the cards, and leaves before the answer.
+        assertFalse(page.state.value.unsaved)
+        desktop.onRead = null
+        page.save()
+        page.putAway()
+        page.state.first { !it.busy }
+        assertFalse(page.state.value.open)
+        assertTrue(page.state.value.unsaved)
+        page.open()
+        assertNotNull(page.state.value.error)
+        desktop.onRead = computer::answer
+        page.save()
+        page.state.first { !it.busy }
+        assertEquals(listOf("Call Malik"), computer.actions)
+        assertFalse(page.state.value.unsaved)
+    }
+
+    // ---- Open in More, or used by a project's own page ----
+
+    @Test fun aProjectsPageNeverOpensItInMore() = runTest {
+        val page = MeetingNotebook(this) { client }
+        page.openProject("kitchen", "Kitchen")
+        page.state.first { !it.busy }
+        assertFalse(page.state.value.open)
+        page.create()
+        page.edit("Site visit", "Measured.")
+        page.save()
+        page.state.first { !it.busy }
+        assertFalse(page.state.value.open)
+        page.back()
+        page.state.first { !it.busy }
+        assertFalse(page.state.value.open)
+        assertEquals("Site visit", page.state.value.list!!.meetings.single().title)
+    }
+
+    @Test fun aProjectsPageTakesItOverFromMore() = runTest {
+        val page = MeetingNotebook(this) { client }
+        page.open()
+        page.state.first { !it.busy }
+        page.choose("kitchen")
+        page.state.first { !it.busy }
+        assertTrue(page.state.value.open)
+        page.openProject("kitchen", "Kitchen")
+        assertFalse(page.state.value.open)
+        assertEquals("Kitchen", page.state.value.list!!.name)
+        // And More takes it back, also while that page still waits for an answer.
+        page.refresh()
+        page.open()
+        assertTrue(page.state.value.open)
+        page.state.first { !it.busy }
+        assertNull(page.state.value.list)
+        assertEquals("Kitchen", page.state.value.projects.single().name)
+    }
+
+    @Test fun backInMoreStaysInMore() = runTest {
+        val page = setup()
+        page.back()
+        page.state.first { !it.busy }
+        assertTrue(page.state.value.open)
+        assertNotNull(page.state.value.list)
+        page.back()
+        page.state.first { !it.busy }
+        assertTrue(page.state.value.open)
+        assertNull(page.state.value.list)
+        page.back()
+        assertEquals(NotebookState(), page.state.value)
+    }
 }

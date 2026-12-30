@@ -27,7 +27,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -42,9 +41,13 @@ import kotlinx.coroutines.ensureActive
 
 internal enum class StudioMode { Projects, Artifacts }
 
-/** Where the person is in Projects and Artifacts, and beside a project's chat. Held above every layout. */
+/**
+ * Where the person is in Projects and Artifacts, and beside a project's chat. Held above every layout.
+ *
+ * @param notebook put away by [reset], so that More shows its list or the page a command opened.
+ */
 @Stable
-internal class StudioState {
+internal class StudioState(private val notebook: MeetingNotebook? = null) {
     var active by mutableStateOf<StudioMode?>(null)
         private set
     var selectedProject by mutableStateOf<LibraryProject?>(null)
@@ -65,9 +68,6 @@ internal class StudioState {
     var libraryRefresh by mutableIntStateOf(0)
 
     var chatSidebarShowingAllChats by mutableStateOf(false)
-
-    /** Put away with the page, so that More opens on its list again. */
-    var notebook: MeetingNotebook? = null
 
     // One page for the project opened here and one for the project of the chat; they may be the same.
     private val pages = mutableMapOf<String, ProjectPageState>()
@@ -102,7 +102,7 @@ internal class StudioState {
         libraryNotice = null
         chatSidebarShowingAllChats = false
         pages.values.forEach { it.leave() }
-        notebook?.closeIfSaved()
+        notebook?.putAway()
     }
 
     /** Opens Projects or Artifacts. A project opens on its page, at the section that took the place of [tab]. */
@@ -159,25 +159,21 @@ internal fun ProjectStudio(
 ) {
     val project = state.selectedProject
     val currentChatId = store.state.collectAsState().value.snapshot?.chatSession
-    SideEffect { state.notebook = store.meetings }
 
     val toDraft = { state.toDraft(store.meetings.state.value) }
-    // Behind these pages More shows the notebook while it holds a meeting, so the person decides first.
-    val ask = rememberDraftGate(store.meetings, toDraft)
-    val leave = { ask(back) }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val split = maxWidth >= PROJECT_SPLIT_WIDTH
         val listWidth = projectListWidth(maxWidth)
         when {
             state.active == StudioMode.Artifacts -> ArtifactStudio(
-                store, state, split, listWidth, disabled, leave, computer = { ask { computer(StudioMode.Artifacts) } },
+                store, state, split, listWidth, disabled, back, computer = { computer(StudioMode.Artifacts) },
             )
             project == null -> ProjectPanes(
                 split, listWidth, open = false,
                 list = {
                     Readable(Modifier.fillMaxHeight()) {
-                        ProjectList(store, state, disabled, leave, computer = { ask { computer(StudioMode.Projects) } })
+                        ProjectList(store, state, disabled, back, computer = { computer(StudioMode.Projects) })
                     }
                 },
                 detail = { Quiet("Pick a project on the left to open it.", title = "Choose a project") },
@@ -221,10 +217,8 @@ internal fun ProjectChatSidePane(
     modifier: Modifier = Modifier,
 ) {
     val page = remember(state, project.id) { state.chatPage(project.id) }
-    SideEffect { state.notebook = store.meetings }
     DisposableEffect(page) {
-        // More opens on the notebook while it is in use. An open meeting waits there, a list does not.
-        onDispose { if (!page.usesNotebook(store.meetings.state.value.draft?.id)) store.meetings.closeIfSaved() }
+        onDispose { store.meetings.leaveChatPage(page) }
     }
     Box(modifier) {
         ProjectWorkspace(

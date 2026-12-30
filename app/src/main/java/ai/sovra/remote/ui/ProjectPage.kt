@@ -150,7 +150,7 @@ internal fun ProjectWorkspace(
         draft = toDraft,
         run = run,
         stage = stage,
-        computer = { ask(computer) },
+        computer = computer,
         refresh = {
             page.notice = null
             page.refresh++
@@ -503,11 +503,18 @@ private fun ProjectOpenPart(
                     else Retry(problem, disabled) { if (asked != null) actions.meeting(asked, page.meetingFromList) }
                 }
             } else {
-                // The words stay in the notebook, and a row of the page leads back to them.
-                MeetingEditor(store.meetings, book, connected = !disabled, back = backWords, backIcon = icon, later = page::closeMeeting) {
-                    page.closeMeeting()
-                    store.meetings.reloadMeetings(project, shown = false)
-                }
+                MeetingEditor(
+                    store.meetings, book, connected = !disabled, back = backWords, backIcon = icon,
+                    // The words stay in the notebook. A row of this page and one of More lead back to them.
+                    later = {
+                        page.closeMeeting()
+                        store.meetings.putAway()
+                    },
+                    onClosed = {
+                        page.closeMeeting()
+                        store.meetings.reloadMeetings(project, shown = false)
+                    },
+                )
             }
         }
     }

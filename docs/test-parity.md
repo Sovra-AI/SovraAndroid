@@ -166,7 +166,8 @@ suggestions. It also checks that an `@` message gets one Enter even when the
 computer declines the request or becomes unreachable. `WindowClosedStoreTest`
 checks the warning and original chat draft through a corrected project send.
 `MeetingNotebookTest` covers duplicate actions, notes-only saves,
-edits, older desktops, conflicting changes and recovery after a lost reply.
+edits, older desktops, conflicting changes, recovery after a lost reply, and what is kept when
+an unsaved meeting is put away before or after the computer answers.
 `NotificationsTest` checks that a high-priority project reminder alerts once
 and stays readable when its desktop action has no native equivalent.
 Run the [meeting journey](development-mcp.md#reproduce-history-navigation-without-personal-data)
@@ -175,8 +176,8 @@ with `--meetings` to exercise the native controls.
 `ProjectPageTest` covers a project's page without a device: which item belongs in which
 section, when a second request is needed, that a section is called empty only after it was
 looked through, counts, rows that stay after a failed refresh, searches that do not reach
-another project, Back, an unsaved meeting seen from its own and from another project, and the
-commands sent, unchanged. How the page looks and scrolls, folding and unfolding, TalkBack and
+another project, Back, an unsaved meeting seen from its own and from another project, that a
+page opened by a command is not hidden by one kept for later, and the commands sent, unchanged. How the page looks and scrolls, folding and unfolding, TalkBack and
 large text need a device.
 
 ## Workflows
