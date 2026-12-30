@@ -32,13 +32,13 @@ internal fun ReviewPart(
 ) = PartPage(place) {
     if (review == null) {
         if (!available) NothingHere("Nothing to review yet", "Open a project with changes on your computer to compare and mark files reviewed here.")
-        else CodeWaiting("Opening Review changes on your computer…") {
+        else CodeWaiting("Opening Review changes on your computer…", Modifier.padding(bottom = place.bottomRoom)) {
             SButton("Open Review changes", onOpenOnComputer, pill = true, enabled = !busy)
         }
         return@PartPage
     }
     CompareBox(store, review, busy)
-    LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(bottom = Space.medium), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+    LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(bottom = place.bottomRoom + Space.medium), verticalArrangement = Arrangement.spacedBy(20.dp)) {
         if (review.files.isEmpty()) item { SText("No changed files to review.", Modifier.padding(Space.small), tone = TextTone.Secondary) }
         items(review.files, key = { it.mark.target }) { ReviewedFile(it, busy, press) }
     }

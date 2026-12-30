@@ -44,5 +44,5 @@ internal fun TerminalPart(place: PartPlace, terminal: CodeTerminalPanel?, busy: 
             }
         }
     }
-    SText("You can read here. Type commands on your computer.", Modifier.padding(start = Space.small, end = Space.small, bottom = Space.small), style = Type.caption, tone = TextTone.Secondary)
+    SText("You can read here. Type commands on your computer.", Modifier.padding(start = Space.small, end = Space.small, bottom = place.bottomRoom + Space.small), style = Type.caption, tone = TextTone.Secondary)
 }

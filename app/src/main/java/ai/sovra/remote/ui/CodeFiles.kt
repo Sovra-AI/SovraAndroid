@@ -37,7 +37,7 @@ import androidx.compose.ui.unit.dp
 internal fun FilesPart(store: RemoteStore, place: PartPlace, files: CodeFiles?, busy: Boolean, press: (UiElement) -> Unit, onOpen: (UiElement) -> Unit) = PartPage(place) {
     var words by rememberSaveable { mutableStateOf("") }
     if (files == null) {
-        CodeWaiting("Getting the files from your computer…")
+        CodeWaiting("Getting the files from your computer…", Modifier.padding(bottom = place.bottomRoom))
         return@PartPage
     }
     val p = LocalPalette.current
@@ -48,7 +48,7 @@ internal fun FilesPart(store: RemoteStore, place: PartPlace, files: CodeFiles?, 
         })
     }
     files.problem?.let { SText(it, Modifier.padding(horizontal = Space.small), style = Type.caption, tone = TextTone.Danger) }
-    LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(bottom = Space.medium), verticalArrangement = Arrangement.spacedBy(Space.hair)) {
+    LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(bottom = place.bottomRoom + Space.medium), verticalArrangement = Arrangement.spacedBy(Space.hair)) {
         files.changed?.let { changed ->
             item(key = "changed") {
                 PageRow(
@@ -89,7 +89,7 @@ internal fun fileHead(viewer: CodeViewer?): PartHead {
 @Composable
 internal fun FilePart(place: PartPlace, viewer: CodeViewer?, busy: Boolean, press: (UiElement) -> Unit) = PartPage(place) {
     if (viewer == null || viewer.empty) {
-        CodeWaiting(if (viewer == null) "Opening the file on your computer…" else "Choose a file to read it here.", spinning = viewer == null)
+        CodeWaiting(if (viewer == null) "Opening the file on your computer…" else "Choose a file to read it here.", Modifier.padding(bottom = place.bottomRoom), spinning = viewer == null)
         return@PartPage
     }
     if (viewer.tabs.size > 1) PillRow {
@@ -103,7 +103,7 @@ internal fun FilePart(place: PartPlace, viewer: CodeViewer?, busy: Boolean, pres
     val document = viewer.document
     // Another file starts at its beginning.
     key(document?.path ?: change?.path) {
-        Box(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = Space.medium)) {
+        Box(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = place.bottomRoom + Space.medium)) {
             when {
                 change != null -> OneGround { ChangeView(change, tall = true) }
                 document != null -> Document(document)

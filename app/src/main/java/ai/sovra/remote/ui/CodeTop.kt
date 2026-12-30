@@ -55,6 +55,10 @@ class OverCode(
     val stay: Boolean,
     /** The computer does not answer: the page is dimmed, and this is not. */
     val dimmed: Boolean,
+    /** How far the page goes on behind the system's own bar, below where everything else ends. */
+    val runsOn: Dp,
+    /** How much of the page's end the tabs stand over, in pixels. */
+    val barRoom: () -> Int,
     val bird: @Composable () -> Unit,
     val pill: (@Composable () -> Unit)?,
     val below: @Composable ColumnScope.() -> Unit,
@@ -65,11 +69,15 @@ class OverCode(
 internal fun largeText() = LocalDensity.current.fontScale >= 1.5f
 
 /**
- * What scrolls under the row on top and under the message box. All of it is in this one container,
- * so that a surface that shows what is behind it has one thing to look at.
+ * What scrolls under the row on top, the message box and the tabs. All of it is in this one
+ * container, so that the glass over it has one thing to look at.
+ *
+ * @param top the row on top, when it floats over this.
+ * @param covered how much of the end something stands over.
  */
 @Composable
-internal fun UnderGlass(modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) = Box(modifier.fillMaxSize(), content = content)
+internal fun UnderGlass(top: ChatTopState? = null, covered: Dp = 0.dp, content: @Composable BoxScope.() -> Unit) =
+    Box(Modifier.fillMaxSize().underGlass(fadeTop = { top?.fade() ?: 0.dp }, fadeBottom = { covered }), content = content)
 
 /** The floating row: [row] takes the width that the bird leaves. The rest goes under it, as in Chat. */
 @Composable
@@ -109,12 +117,12 @@ internal fun ProjectPill(project: String?, session: String?, line: String?, onCl
     }
     TopRowPill(says, "Choose a project", onClick, modifier) {
         val name = @Composable { SText(project ?: "Choose a project", style = PillName, maxLines = 1) }
-        val under = @Composable { if (second != null && !largeText()) SText(second, style = PillDetail, tone = TextTone.Secondary, maxLines = 1) }
+        val under = @Composable { if (second != null && !largeText()) SText(second, style = PillDetail.copy(color = LocalPalette.current.glassQuiet), maxLines = 1) }
         if (beside) Row(Modifier.weight(1f, fill = false), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Box(Modifier.weight(1f, fill = false)) { name() }
             Box(Modifier.weight(1f, fill = false)) { under() }
         } else Column(Modifier.weight(1f)) { name(); under() }
-        SIcon(SovraIcons.Chevron, null, Modifier.rotate(90f), tint = LocalPalette.current.secondaryText, size = 17.dp)
+        SIcon(SovraIcons.Chevron, null, Modifier.rotate(90f), tint = LocalPalette.current.glassQuiet, size = 17.dp)
     }
 }
 
@@ -122,10 +130,10 @@ internal fun ProjectPill(project: String?, session: String?, line: String?, onCl
 @Composable
 internal fun PartPill(head: PartHead, onBack: () -> Unit, modifier: Modifier = Modifier) {
     TopRowPill("${head.title}. ${head.back}", head.back, onBack, modifier) {
-        SIcon(SovraIcons.Back, null, tint = LocalPalette.current.secondaryText, size = 18.dp)
+        SIcon(SovraIcons.Back, null, tint = LocalPalette.current.glassQuiet, size = 18.dp)
         Column(Modifier.weight(1f)) {
             SText(head.title, style = PillName, maxLines = 1)
-            if (head.detail != null && !largeText()) SText(head.detail, style = PillDetail, tone = TextTone.Secondary, maxLines = 1)
+            if (head.detail != null && !largeText()) SText(head.detail, style = PillDetail.copy(color = LocalPalette.current.glassQuiet), maxLines = 1)
         }
     }
 }
@@ -202,7 +210,7 @@ internal fun PartSwitcher(open: CodePane, onPart: (CodePart) -> Unit, modifier: 
                     verticalArrangement = Arrangement.spacedBy(Space.hair, Alignment.CenterVertically),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    val ink = if (chosen) p.link else p.secondaryText
+                    val ink = if (chosen) p.glassLink else p.glassQuiet
                     SIcon(part.icon, null, tint = ink, size = 18.dp)
                     SText(part.short, style = Type.navigation.copy(fontSize = 11.5.sp, lineHeight = 14.sp, letterSpacing = 0.sp, color = ink), maxLines = 1)
                 }

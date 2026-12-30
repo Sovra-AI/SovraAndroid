@@ -33,7 +33,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 
 @Composable
-internal fun Start(store: RemoteStore, start: CodeStart, busy: Boolean, press: (UiElement) -> Unit, topRoom: Dp, onProjects: () -> Unit) {
+internal fun Start(store: RemoteStore, start: CodeStart, busy: Boolean, press: (UiElement) -> Unit, topRoom: Dp, bottomRoom: Dp, onProjects: () -> Unit) {
     var folder by rememberSaveable { mutableStateOf("") }
     var browsing by rememberSaveable { mutableStateOf(false) }
     var filled by rememberSaveable { mutableStateOf<String?>(null) }
@@ -48,7 +48,7 @@ internal fun Start(store: RemoteStore, start: CodeStart, busy: Boolean, press: (
             filled = offered
         }
     }
-    if (browsing && start.review == null) return Box(Modifier.fillMaxSize().padding(top = topRoom)) {
+    if (browsing && start.review == null) return Box(Modifier.fillMaxSize().padding(top = topRoom, bottom = bottomRoom)) {
         FolderPicker(store, live = !busy, madeLater = true, onClose = { browsing = false }) {
             folder = it.path
             filled = null
@@ -63,7 +63,7 @@ internal fun Start(store: RemoteStore, start: CodeStart, busy: Boolean, press: (
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(
             Modifier.widthIn(max = Layout.readable).fillMaxSize().verticalScroll(rememberScrollState())
-                .padding(start = Space.compact, end = Space.compact, top = topRoom + Space.small, bottom = Space.large),
+                .padding(start = Space.compact, end = Space.compact, top = topRoom + Space.small, bottom = bottomRoom + Space.large),
             verticalArrangement = Arrangement.spacedBy(Space.medium),
         ) {
             SText(

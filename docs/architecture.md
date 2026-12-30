@@ -486,7 +486,8 @@ including each element's label, role, state and bounds.
   `ui/BirdSheet.kt` is what it opens. In Chat on a phone, `ChatTop` (`ui/ChatTop.kt`) floats the bird
   and **New chat** over the conversation, with a pill between them only for what needs the person or
   a lost connection; the project bar, a notice and the developer panel stand under them. The
-  conversation starts below all of it (`topRoom`) and runs up behind the status bar.
+  conversation starts below all of it (`topRoom`) and runs up behind the status bar, where it
+  fades (`ChatTopState.fade`).
   `ReadingScroll` (pure) decides when reading sends them away. They stay for a screen reader, a
   keyboard in use, the top of the conversation, an empty chat, and anything that needs the person.
   With the keyboard open in a very low window only the two buttons go (`noRoomForButtons`): the
@@ -499,6 +500,26 @@ including each element's label, role, state and bounds.
   carry it gets the bird above it (`birdAbove` in `RemoteScreen`: the connection page, the
   closed-window page, Projects and Artifacts, and Meetings on a narrow window). On wide windows
   `NavRail` holds both buttons and `LocalBird` is null.
+- **Glass** (`ui/Glass.kt`) is the ground of what floats over a page: the round buttons, the
+  pill, the project bar and the message box in Chat, the project's name, its button and the message
+  box in Code, and the tab bar. A page puts
+  `Modifier.underGlass()` on what scrolls and `Modifier.glass(shape)` on what stands over it, and
+  never asks which version it gets. `underGlass` draws the page through a `GraphicsLayer`; `glass`
+  draws that layer again, moved into place, blurred and under the tint `Palette.glass`. It records
+  this again before each frame that the window draws anyway, so scrolling composes nothing and a
+  still page costs nothing. It is solid, in the tone of a card, before Android 12, while Android
+  draws no blur between windows (battery saver, a slow graphics chip, the person's own setting),
+  on a phone that Android marks as having little memory, with high-contrast text on Android 16 and
+  later (`glassMayBlur`), where no page runs under it,
+  and in menus, sheets and dialogs, which are windows of their own. Words on glass use `text`,
+  `glassQuiet` and `glassLink` only. A page's words, cards and lists are never glass.
+  In Chat the message box (`OverTheEnd`) stands over the conversation and is measured first, so
+  the list knows in the same frame how much of its end is covered and its last message can always
+  be scrolled clear. Under the box the conversation runs on behind the tab bar on a phone
+  (`WithTabs`) and behind the system's own bar, and fades there. What stands above the box (a
+  notice, the skills list, the projects after `@`) has a solid ground. Code on a phone runs on in the
+  same way, and every part of a project leaves room at its end (`PartPlace.bottomRoom`). On the other
+  pages the tab bar has the same shape and the page ends above it.
 - **An empty chat** shows `ui/EmptyChat.kt`: a hint, what waits for the person in its place, and
   three starters. The hints, their order and which one comes next are plain Kotlin
   (`data/Hints.kt`); the last one said is stored, so each new chat goes on to the next and none
@@ -620,8 +641,8 @@ How the page is laid out:
   The finish card says only what the turn's own ending says (`Changed 2 files · +10 −3`), and there
   is none while the helper works, waits or had a problem. The iPhone app has the same rules: both are
   tested with the same cases, `fixtures/code-steps.json`. Change it in both repositories.
-- **What runs under the row and the message box** sits in `UnderGlass`, one place for the effect that
-  lets it show through.
+- **What runs under the row, the message box and the tabs** sits in `UnderGlass`. What the helper does
+  now, a goal, and what needs an OK stand over it on a solid ground: they are read, so they are not glass.
 
 Phones get a bottom tab bar (Chat, Code, Chats, Skills, More) that steps aside while typing. Wider
 windows get a side rail with the bird and **New chat** above the tabs, and content keeps a readable width of at most 640 dp. A

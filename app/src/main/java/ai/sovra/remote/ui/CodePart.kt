@@ -63,9 +63,10 @@ internal const val BACK_TO_TALK = "Back to the conversation"
 
 /**
  * @param topRoom how much of the top is under the row that floats there; what scrolls runs under it.
+ * @param bottomRoom how much of the end is under the tabs: a list leaves it free, so that its last line can be scrolled clear.
  * @param titled the part says its own name: in a wide window, where no pill says it.
  */
-internal class PartPlace(val topRoom: Dp, val titled: Boolean, val head: PartHead, val onBack: () -> Unit)
+internal class PartPlace(val topRoom: Dp, val bottomRoom: Dp, val titled: Boolean, val head: PartHead, val onBack: () -> Unit)
 
 /** A part whose search or choices stay in sight, with a list under them. */
 @Composable
@@ -79,7 +80,7 @@ internal fun PartPage(place: PartPlace, content: @Composable ColumnScope.() -> U
 @Composable
 internal fun ScrollingPartPage(place: PartPlace, content: @Composable ColumnScope.() -> Unit) =
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = place.topRoom, bottom = Space.medium),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = place.topRoom, bottom = place.bottomRoom + Space.medium),
         verticalArrangement = Arrangement.spacedBy(Space.medium),
     ) {
         PartTitle(place)

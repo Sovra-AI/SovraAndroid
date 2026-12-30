@@ -27,7 +27,7 @@ internal fun GitPart(
     press: (UiElement) -> Unit, onOpenOnComputer: () -> Unit,
 ) {
     if (git == null && available) return PartPage(place) {
-        CodeWaiting("Opening Git branches and history…") { SButton("Open Git view", onOpenOnComputer, pill = true, enabled = !busy) }
+        CodeWaiting("Opening Git branches and history…", Modifier.padding(bottom = place.bottomRoom)) { SButton("Open Git view", onOpenOnComputer, pill = true, enabled = !busy) }
     }
     ScrollingPartPage(place) {
         if (git == null) {

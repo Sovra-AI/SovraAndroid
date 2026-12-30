@@ -59,6 +59,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -82,6 +83,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.text.TextRange
 import androidx.compose.foundation.verticalScroll
 import ai.sovra.remote.protocol.ChatAttachment
@@ -94,10 +96,12 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.remember
@@ -110,13 +114,18 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 
 private data class Pending(val text: String, /** `updatedAt` when sending finished. */ val doneAt: Long?)
@@ -148,6 +157,13 @@ fun ChatPanel(
     top: ChatTopState? = null,
     /** How much of the top those buttons need while the conversation rests. */
     topRoom: Dp = 0.dp,
+    /**
+     * What floats under the message box, also over the conversation: the tabs on a phone. In pixels,
+     * and to be read while laying out, so that nothing is composed again when it changes.
+     */
+    barRoom: () -> Int = { 0 },
+    /** How far the conversation runs on below its own place, to the end of the window. */
+    runsOn: Dp = 0.dp,
     /** The empty chat stands low, near the thumb and the message box. In a wide window it stands in the middle. */
     low: Boolean = true,
     /** What waits for the person. The empty chat says it before any hint. */
@@ -510,18 +526,27 @@ fun ChatPanel(
 
     val reloadOutputs = LocalReloadOutputs.current
     val cutOff = rememberCutOff(live, state.progress)
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
+    // How much of the conversation's end the message box and what is with it stand over.
+    val covered = remember { mutableIntStateOf(0) }
+    val density = LocalDensity.current
+    val coveredRoom = remember(density) { { with(density) { covered.intValue.toDp() } } }
+    val endRoom = remember(coveredRoom) { { coveredRoom() + Space.small } }
+    val room = remember(topRoom, endRoom) { EndRoom(topRoom, endRoom) }
+    OverTheEnd(covered, barRoom, runsOn, page = {
         PullToUpdate(
             onUpdate = {
                 store.pullConversation()
                 reloadOutputs?.invoke()
             },
-            modifier = Modifier.weight(1f).fillMaxWidth(),
+            modifier = Modifier.fillMaxSize().underGlass(
+                fadeTop = { if (topRoom > 0.dp) top?.fade() ?: 0.dp else 0.dp },
+                fadeBottom = coveredRoom,
+            ),
             topRoom = topRoom,
         ) {
             val showing = helpName
             when {
-                showing != null -> Box(Modifier.padding(top = topRoom)) {
+                showing != null -> Box(Modifier.padding(room)) {
                     SkillHelpPanel(
                         store = store,
                         name = showing,
@@ -555,7 +580,7 @@ fun ChatPanel(
                     )
                 }
                 opening -> Column(
-                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+                    Modifier.fillMaxSize().padding(room).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.Center,
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
@@ -563,7 +588,7 @@ fun ChatPanel(
                     VSpace(Space.small)
                     SText("Opening the chat…", tone = TextTone.Secondary)
                 }
-                readsWhole -> Box(Modifier.padding(top = topRoom)) { ConversationText(snapshot, area, live && !state.working, onScroll) }
+                readsWhole -> Box(Modifier.padding(room)) { ConversationText(snapshot, area, live && !state.working, onScroll) }
                 empty && !noModel -> {
                     // Only what the phone has read anyway. The computer is asked for nothing more.
                     val skillsOn = skills?.takeIf { state.skillsComplete }
@@ -571,14 +596,14 @@ fun ChatPanel(
                     var hint by remember(thisChat, offered) { mutableStateOf(store.hints.inChat(thisChat, offered)) }
                     // Nothing it could say can be done without the computer. The same hint is back with the connection.
                     EmptyChat(
-                        thisChat, hint.takeUnless { cutOff }, offered, forYou.takeUnless { cutOff }, enabled = live, topRoom = topRoom, low = low,
+                        thisChat, hint.takeUnless { cutOff }, offered, forYou.takeUnless { cutOff }, enabled = live, topRoom = topRoom, endRoom = endRoom, low = low,
                         onDraft = ::begin,
                         onNext = { hint = store.hints.next(thisChat, offered) },
                         onAnswer = onAnswer, onLater = onLater,
                     )
                 }
                 empty -> Column(
-                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = topRoom).padding(horizontal = Space.small),
+                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(room).padding(horizontal = Space.small),
                     verticalArrangement = Arrangement.spacedBy(Space.medium, Alignment.CenterVertically),
                 ) {
                     SText("What can Sovra do for you?", style = Type.pageTitle)
@@ -591,10 +616,10 @@ fun ChatPanel(
                     }
                     SButton("See all skills", onBrowseSkills, variant = ButtonVariant.Ghost, compact = true)
                 }
-                else -> ClearOfTheButtons(topRoom) {
+                else -> ClearOfWhatFloats(topRoom, endRoom) {
                     LazyColumn(
                         Modifier.fillMaxSize().then(if (top != null) Modifier.nestedScroll(top) else Modifier).nestedScroll(follow),
-                        state = list, contentPadding = PaddingValues(top = topRoom), verticalArrangement = Arrangement.spacedBy(Space.medium),
+                        state = list, contentPadding = room, verticalArrangement = Arrangement.spacedBy(Space.medium),
                     ) {
                         if (area != null && chat.earlier) {
                             item {
@@ -730,8 +755,8 @@ fun ChatPanel(
                 }
             }
         }
-
-        if (notice != null && asked) SText(explainNotice(notice), Modifier.padding(horizontal = Space.small), style = Type.caption, tone = TextTone.Warning)
+    }) {
+        if (notice != null && asked) OverNote(explainNotice(notice), TextTone.Warning)
 
         if (query != null) {
             Surface(
@@ -793,28 +818,22 @@ fun ChatPanel(
             LaunchedEffect(store) { projects = store.projectNames() }
             val names = projectSuggestions(draft, projects)
             if (names.isNotEmpty()) Row(
-                Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Space.small),
+                Modifier.overThePage(p).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Space.small),
             ) {
                 names.forEach { name ->
                     SButton("@$name", { draft = "@project $name: " }, compact = true, hint = "Ask in the project $name")
                 }
             } else if (projects.any { draft == "@project ${it.name}: " }) {
-                SText("Try “Add todo to call Malik tomorrow at 9am”", style = Type.caption, tone = TextTone.Secondary)
+                OverNote("Try “Add todo to call Malik tomorrow at 9am”", TextTone.Secondary)
             }
         }
 
         if (models != null && noModel) ModelChoiceCard(store, models, CHAT_MODELS, busy = !live || state.working)
 
-        (snapshot.attachmentNotice ?: inputNotice ?: if (attaching) "Adding photo…" else null)?.let { SText(it, style = Type.caption, tone = TextTone.Warning) }
+        (snapshot.attachmentNotice ?: inputNotice ?: if (attaching) "Adding photo…" else null)?.let { OverNote(it, TextTone.Warning) }
         pictureModel?.let { item ->
-            SButton("Choose a picture model", { press(item) }, Modifier.fillMaxWidth(),
+            SButton("Choose a picture model", { press(item) }, Modifier.fillMaxWidth().overThePage(p),
                 variant = ButtonVariant.Primary, enabled = live && !state.working)
-        }
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Space.small)) {
-            controls.filter { it.composerAction in listOf("helpers", "thinking", "files", "remove") }.forEach { item ->
-                SButton(if (item.composerAction == "files") "Choose files on computer" else item.label.orEmpty(),
-                    { press(item) }, compact = true, enabled = live && !state.working && item.disabled != true)
-            }
         }
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             // Room for the model's name beside the words that are being written. It is always behind the bird.
@@ -822,11 +841,17 @@ fun ChatPanel(
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(Radius.bubble))
-                    .background(p.composerBackground)
+                    .glass(RoundedCornerShape(Radius.bubble))
                     .padding(Space.snug),
                 verticalArrangement = Arrangement.spacedBy(Space.compact),
             ) {
+                val attached = controls.filter { it.composerAction in listOf("helpers", "thinking", "files", "remove") }
+                if (attached.isNotEmpty()) Row(Modifier.clip(RoundedCornerShape(Radius.field)).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Space.small)) {
+                    attached.forEach { item ->
+                        SButton(if (item.composerAction == "files") "Choose files on computer" else item.label.orEmpty(),
+                            { press(item) }, compact = true, enabled = live && !state.working && item.disabled != true)
+                    }
+                }
                 current?.let { chip ->
                     Row(Modifier.padding(start = Space.small, top = Space.compact), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.small)) {
                         Row(
@@ -840,11 +865,11 @@ fun ChatPanel(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(Space.snug),
                         ) {
-                            SIcon(SovraIcons.Skills, null, tint = p.link, size = 14.dp)
-                            SText(chip.title, Modifier.weight(1f, fill = false), style = Type.label, tone = TextTone.Link, maxLines = 2)
-                            SIcon(SovraIcons.Close, null, tint = p.secondaryText, size = 14.dp)
+                            SIcon(SovraIcons.Skills, null, tint = p.glassLink, size = 14.dp)
+                            SText(chip.title, Modifier.weight(1f, fill = false), style = Type.label, maxLines = 2)
+                            SIcon(SovraIcons.Close, null, tint = p.glassQuiet, size = 14.dp)
                         }
-                        if (helpName == null) SButton("Help", { showHelp(chip.name) }, compact = true, variant = ButtonVariant.Ghost)
+                        if (helpName == null) SButton("Help", { showHelp(chip.name) }, compact = true)
                     }
                 }
                 Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(Space.hair)) {
@@ -871,7 +896,7 @@ fun ChatPanel(
                     ) {
                         Box(Modifier.weight(1f).heightIn(min = Layout.control).padding(vertical = 10.dp), contentAlignment = Alignment.CenterStart) {
                             val placeholder = current?.examplePlaceholder() ?: "Message Sovra"
-                            if (draft.isEmpty()) SText(placeholder, tone = TextTone.Muted, maxLines = 2)
+                            if (draft.isEmpty()) SText(placeholder, style = Type.body.copy(color = p.glassQuiet), maxLines = 2)
                             // Inserting a project or capability draft leaves the cursor after the inserted words.
                             var typing by remember(draftKey) { mutableStateOf(TextFieldValue(draft, TextRange(draft.length))) }
                             val field = if (typing.text == draft) typing else TextFieldValue(draft, TextRange(draft.length))
@@ -892,7 +917,7 @@ fun ChatPanel(
                                 keyboardOptions = if (helpRequest != null) KeyboardOptions(imeAction = ImeAction.Send) else KeyboardOptions.Default,
                                 keyboardActions = KeyboardActions(onSend = { send() }),
                                 textStyle = Type.body.copy(color = p.text),
-                                cursorBrush = SolidColor(p.ring),
+                                cursorBrush = SolidColor(p.glassLink),
                             )
                         }
                         if (namesModel && !noModel && openModels != null) models.current?.let { name ->
@@ -905,7 +930,7 @@ fun ChatPanel(
                                     .semantics { contentDescription = "AI model, $name" }
                                     .padding(horizontal = 12.dp),
                                 contentAlignment = Alignment.Center,
-                            ) { SText(name, style = Type.caption, tone = TextTone.Muted, maxLines = 1) }
+                            ) { SText(name, style = Type.caption.copy(color = p.glassQuiet), maxLines = 1) }
                         }
                     }
                     if (stop != null) {
@@ -956,19 +981,63 @@ private fun ChatActivityCard(activity: ActivityCard) {
     }
 }
 
+/** The room that is free at the two ends of the conversation. It is read while laying out: a message box that grows does not compose the conversation again. */
+private class EndRoom(private val above: Dp, private val below: () -> Dp) : PaddingValues {
+    override fun calculateTopPadding() = above
+    override fun calculateBottomPadding() = below()
+    override fun calculateLeftPadding(layoutDirection: LayoutDirection) = 0.dp
+    override fun calculateRightPadding(layoutDirection: LayoutDirection) = 0.dp
+}
+
 /**
- * What a keyboard or a screen reader goes to scrolls into view under the buttons that stand
- * over the conversation, and not behind them.
+ * The [page] over the whole height, and over its end the message box with what belongs to it.
+ * The box is measured first, so the page knows in the same frame how much of its end is
+ * [covered], also while a keyboard comes up or the box grows.
+ */
+@Composable
+private fun OverTheEnd(covered: MutableIntState, barRoom: () -> Int, runsOn: Dp, page: @Composable () -> Unit, box: @Composable ColumnScope.() -> Unit) = Layout(
+    contents = listOf(
+        page,
+        {
+            // Read aloud after the conversation that it stands over.
+            Column(Modifier.semantics { isTraversalGroup = true; traversalIndex = 1f }, Arrangement.spacedBy(Space.small), content = box)
+        },
+    ),
+    modifier = Modifier.fillMaxSize(),
+) { (pages, boxes), bounds ->
+    val bar = barRoom().coerceIn(0, bounds.maxHeight)
+    val beyond = runsOn.roundToPx()
+    val over = boxes.map { it.measure(Constraints(bounds.maxWidth, bounds.maxWidth, 0, bounds.maxHeight - bar)) }
+    val tall = over.sumOf { it.height }
+    covered.intValue = beyond + bar + tall
+    val under = pages.map { it.measure(Constraints.fixed(bounds.maxWidth, bounds.maxHeight + beyond)) }
+    layout(bounds.maxWidth, bounds.maxHeight) {
+        under.forEach { it.place(0, 0) }
+        over.forEach { it.place(0, bounds.maxHeight - bar - tall) }
+    }
+}
+
+/** Solid ground for what stands over the conversation beside the message box. Only the box itself is glass. */
+internal fun Modifier.overThePage(p: Palette) = clip(RoundedCornerShape(Radius.field)).background(p.surface).pointerInput(Unit) {}
+
+/** A few words over the conversation, above the message box. */
+@Composable
+private fun OverNote(text: String, tone: TextTone) =
+    SText(text, Modifier.overThePage(LocalPalette.current).padding(horizontal = Space.medium, vertical = 10.dp), style = Type.caption, tone = tone)
+
+/**
+ * What a keyboard goes to scrolls into view between what stands over the two ends of the
+ * conversation, and not behind it.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ClearOfTheButtons(room: Dp, list: @Composable () -> Unit) {
-    val above = with(LocalDensity.current) { room.toPx() }
-    val spec = remember(above) {
+internal fun ClearOfWhatFloats(top: Dp, end: () -> Dp, list: @Composable () -> Unit) {
+    val density = LocalDensity.current
+    val spec = remember(density, top, end) {
         object : BringIntoViewSpec {
             override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
-                val up = offset - above
-                val down = offset + size - containerSize
+                val up = offset - with(density) { top.toPx() }
+                val down = offset + size - (containerSize - with(density) { end().toPx() })
                 // In view, or too tall to be: it stays. Otherwise the shorter way.
                 return if ((up >= 0) == (down <= 0)) 0f else if (kotlin.math.abs(up) < kotlin.math.abs(down)) up else down
             }

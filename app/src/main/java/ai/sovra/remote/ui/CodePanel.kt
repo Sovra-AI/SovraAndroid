@@ -54,6 +54,7 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -114,7 +115,7 @@ fun CodePanel(
         PullToUpdate({ store.pullScreen() }, Modifier.fillMaxSize(), topRoom) {
             CodeWaiting(
                 if (opened && !state.working) "Code did not open on your computer. Make sure Sovra’s main window is open there." else "Opening Code on your computer…",
-                Modifier.padding(top = topRoom), spinning = !opened || state.working,
+                Modifier.padding(top = topRoom, bottom = with(LocalDensity.current) { (over?.barRoom?.invoke() ?: 0).toDp() }), spinning = !opened || state.working,
             )
         }
         if (over != null) CodeTop(over, top, stay = true, buttons = true, onRoom = { rowRoom = it }, row = {}) {}
@@ -170,7 +171,7 @@ fun CodePanel(
     // Each part keeps its place, its folds and its words while another one is open; and the same
     // part, not a new one, moves beside the conversation when the window gets wide enough.
     val kept = rememberSaveableStateHolder()
-    val talkNow by rememberUpdatedState<@Composable (Dp, Boolean) -> Unit> { room, wide ->
+    val talkNow by rememberUpdatedState<@Composable (Dp, Dp, Boolean) -> Unit> { room, end, wide ->
         kept.SaveableStateProvider("talk") {
             ProjectOutputs(
                 store, snapshot.codeSession,
@@ -179,13 +180,13 @@ fun CodePanel(
                 livePreview = code.conversation?.entries?.asReversed()?.takeWhile { it !is CodeEntry.Request }
                     ?.filterIsInstance<CodeEntry.Note>()?.firstOrNull { live && it.text.startsWith("Visual preview · step ") }?.text,
                 externalReload = outputReload, inConversation = true,
-            ) { previews -> Talk(store, code, live, busy, snapshot.codeSession, previews, room, top, wide, press) { pane = it } }
+            ) { previews -> Talk(store, code, live, busy, snapshot.codeSession, previews, room, end, top, wide, press) { pane = it } }
         }
     }
-    val talk = remember { movableContentOf<Dp, Boolean> { room, wide -> talkNow(room, wide) } }
+    val talk = remember { movableContentOf<Dp, Dp, Boolean> { room, end, wide -> talkNow(room, end, wide) } }
     val head = partHead(pane, code, project, session ?: agent)
-    val partNow by rememberUpdatedState<@Composable (Dp, Boolean) -> Unit> { room, titled ->
-        val place = PartPlace(room, titled, head, back)
+    val partNow by rememberUpdatedState<@Composable (Dp, Dp, Boolean) -> Unit> { room, end, titled ->
+        val place = PartPlace(room, end, titled, head, back)
         kept.SaveableStateProvider("$pane of $project") {
             when (pane) {
                 CodePane.Talk -> Unit
@@ -220,10 +221,10 @@ fun CodePanel(
                     LaunchedEffect(group == null) {
                         if (group != null) shown = true else if (shown) pane = CodePane.Talk
                     }
-                    if (group == null) CodeWaiting("Opening this project’s settings…", Modifier.padding(top = room))
+                    if (group == null) CodeWaiting("Opening this project’s settings…", Modifier.padding(top = room, bottom = end))
                     // It says the session's name itself, and that is what renames it.
                     else CodeMoreSheet(
-                        store, PartPlace(room, titled = false, head, back), remember(snapshot) { codeMore(snapshot, group) },
+                        store, PartPlace(room, end, titled = false, head, back), remember(snapshot) { codeMore(snapshot, group) },
                         remember(snapshot) { codeModelChoices(snapshot.elements) }, code.composer,
                         session = snapshot.codeSession, fallbackName = agentTitle ?: code.bar.project,
                         busy = busy, press = press, onClose = back,
@@ -232,17 +233,18 @@ fun CodePanel(
             }
         }
     }
-    val part = remember { movableContentOf<Dp, Boolean> { room, titled -> partNow(room, titled) } }
+    val part = remember { movableContentOf<Dp, Dp, Boolean> { room, end, titled -> partNow(room, end, titled) } }
     val update: suspend () -> Unit = {
         store.pullScreen()
         outputReload += 1
     }
 
-    BoxWithConstraints(Modifier.fillMaxSize().imePadding()) {
+    BoxWithConstraints(Modifier.fillMaxSize().imePadding().runsOn(over?.runsOn ?: 0.dp)) {
         val wide = over == null && maxWidth >= CODE_SPLIT_WIDTH
+        val bottomRoom = if (over == null) 0.dp else over.runsOn + with(LocalDensity.current) { over.barRoom().toDp() }
         // In a low window the row leaves, except where nothing else carries the bird or the way back.
         // Typing has the whole height: the row is back when the keyboard closes.
-        val row = maxHeight - inset >= Layout.control * 4.5f || (!WindowInsets.isImeVisible && (over != null || pane != CodePane.Talk))
+        val row = maxHeight - bottomRoom - inset >= Layout.control * 4.5f || (!WindowInsets.isImeVisible && (over != null || pane != CodePane.Talk))
         if (everything) ProjectSheet(
             wide, project, session ?: agent, onRename = if (rename != null) onRename else null, canRename = !busy && rename?.disabled != true,
             runsOn = runsOn, canMove = canMove, onPart = { pane = it.pane }, onRunsOn = { runsOn?.let { press(it.element) } }, onClose = { everything = false },
@@ -260,13 +262,13 @@ fun CodePanel(
                                 runsOn = runsOn, canMove = canMove, onRunsOn = { runsOn?.let { press(it.element) } },
                                 onProjects = { pane = CodePane.Projects }, onPart = if (split || !hasProject(code)) null else openPart,
                             )
-                            Box(Modifier.weight(1f).fillMaxWidth()) { talk(0.dp, true) }
+                            Box(Modifier.weight(1f).fillMaxWidth()) { talk(0.dp, 0.dp, true) }
                         }
                     },
                 ) {
                     if (split) Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.medium)) {
                         if (row && hasProject(code)) PartSwitcher(pane, openPart, Modifier.fillMaxWidth())
-                        Box(Modifier.weight(1f).fillMaxWidth()) { UnderGlass { part(0.dp, true) } }
+                        Box(Modifier.weight(1f).fillMaxWidth()) { UnderGlass { part(0.dp, 0.dp, true) } }
                     }
                 }
             }
@@ -279,7 +281,7 @@ fun CodePanel(
                     if (over?.dimmed == true) drawRect(canvas.copy(alpha = 0.5f))
                 },
                 topRoom,
-            ) { if (pane == CodePane.Talk) talk(topRoom, false) else UnderGlass { part(topRoom, false) } }
+            ) { if (pane == CodePane.Talk) talk(topRoom, bottomRoom, false) else UnderGlass(top, bottomRoom) { part(topRoom, bottomRoom, false) } }
             CodeTop(
                 over, top,
                 // What the person may need now does not go away while they read.
@@ -293,6 +295,13 @@ fun CodePanel(
             ) { CodeStatus(code, busy, press) }
         }
     }
+}
+
+/** The page is [by] taller than its place: it goes on behind the system's own bar. */
+private fun Modifier.runsOn(by: Dp) = layout { page, bounds ->
+    val tall = bounds.maxHeight + by.roundToPx()
+    val it = page.measure(bounds.copy(minHeight = tall, maxHeight = tall))
+    layout(it.width, bounds.maxHeight) { it.place(0, 0) }
 }
 
 /** A project is open, and so there is something to open in it. */

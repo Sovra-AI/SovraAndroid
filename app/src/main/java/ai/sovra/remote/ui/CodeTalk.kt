@@ -19,10 +19,7 @@ import ai.sovra.remote.protocol.ref
 import ai.sovra.remote.protocol.replyInCode
 import ai.sovra.remote.protocol.showCodeConversation
 import ai.sovra.remote.protocol.stopCode
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.BringIntoViewSpec
-import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -45,7 +42,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
@@ -59,10 +55,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -76,7 +69,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlin.math.abs
 
 private data class Sent(val text: String, /** `updatedAt` when sending finished. */ val doneAt: Long?)
 
@@ -86,22 +78,22 @@ private val SHORT = 420.dp
 /** What the message box needs until it has been measured. */
 private val BOX_ROOM = 60.dp
 
-/** How far the words fade over what floats at the bottom. */
-private val FADE = 24.dp
-
 /** What the row on top leaves free under itself. A card that waits may use it. */
 private val UNDER_ROW = 8.dp
 
 /**
  * @param topRoom how much of the top is under the row that floats there.
+ * @param bottomRoom how much of the end is under the tabs.
  * @param top told whether the first line is in sight, and moved by reading, so that the row can give way.
  * @param wide the sheets stand in the middle of the window.
  */
 @Composable
 internal fun Talk(
     store: RemoteStore, code: CodeScreen, live: Boolean, busy: Boolean, session: String?, previews: List<SavedOutput>,
-    topRoom: Dp, top: ChatTopState, wide: Boolean, press: (UiElement) -> Unit, onPart: (CodePane) -> Unit,
+    topRoom: Dp, bottomRoom: Dp, top: ChatTopState, wide: Boolean, press: (UiElement) -> Unit, onPart: (CodePane) -> Unit,
 ) {
+    // In a wide window the row on top has a place of its own.
+    val under = top.takeIf { !wide }
     val state by store.state.collectAsState()
     val talk = code.conversation
     val composer = code.composer
@@ -121,9 +113,9 @@ internal fun Talk(
     if (talk == null) {
         SideEffect { top.empty = true }
         val start = code.start
-        UnderGlass {
-            if (start != null) Start(store, start, busy, press, topRoom, onProjects = { onPart(CodePane.Projects) })
-            else Elsewhere(code, busy, topRoom, onProjects = { onPart(CodePane.Projects) }) { store.launch { store.perform { showCodeConversation(it) } } }
+        UnderGlass(under, bottomRoom) {
+            if (start != null) Start(store, start, busy, press, topRoom, bottomRoom, onProjects = { onPart(CodePane.Projects) })
+            else Elsewhere(code, busy, topRoom, bottomRoom, onProjects = { onPart(CodePane.Projects) }) { store.launch { store.perform { showCodeConversation(it) } } }
         }
         return
     }
@@ -151,7 +143,7 @@ internal fun Talk(
     var composerFocused by remember { mutableStateOf(false) }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val height = maxHeight - (topRoom - UNDER_ROW).coerceAtLeast(0.dp)
+        val height = maxHeight - bottomRoom - (topRoom - UNDER_ROW).coerceAtLeast(0.dp)
         val short = height < SHORT
         val pinned = waiting != null || talk.working != null
         // The rows come after everything else that must fit. Told from the box alone: they would come and go for ever otherwise.
@@ -173,30 +165,31 @@ internal fun Talk(
             )
         }
 
+        // Without any room the words are neither seen nor read aloud behind the card, nor through the glass.
+        val seen = if (tight) Modifier.alpha(0f).clearAndSetSemantics {} else Modifier
         CodePanes(
-            // Without any room the words are neither seen nor read aloud behind the card.
-            Modifier.fillMaxSize().then(if (split) Modifier.padding(top = topRoom, bottom = boxHeight + Space.small) else Modifier)
-                .alpha(if (tight) 0f else 1f).then(if (tight) Modifier.clearAndSetSemantics {} else Modifier),
+            Modifier.fillMaxSize().then(if (split) Modifier.padding(top = topRoom, bottom = bottomRoom + boxHeight + Space.small) else Modifier),
             hasDetail = split, split = split,
             conversation = {
-                UnderGlass {
-                    Conversation(
-                        store, code, talk, session, previews, sent, busy, press, top, wide,
-                        topRoom = if (split) 0.dp else topRoom, bottomRoom = if (split) 0.dp else overHeight, onPart = onPart,
-                    )
+                UnderGlass(under.takeIf { !split }, if (split) 0.dp else overHeight) {
+                    Box(Modifier.fillMaxSize().then(seen)) {
+                        Conversation(
+                            store, code, talk, session, previews, sent, busy, press, top, wide,
+                            topRoom = if (split) 0.dp else topRoom, bottomRoom = if (split) 0.dp else overHeight, onPart = onPart,
+                        )
+                    }
                 }
             },
-        ) { if (split) asking() }
+        ) { if (split) Box(seen) { asking() } }
 
         val enabled = live && !busy
         val rows = rowsLimit >= Layout.control && (code.goalChoice != null || code.goalCard != null || composer?.queued?.isNotEmpty() == true)
         val pills = !(short && pinned)
         val working = talk.working.takeIf { waiting == null && !tight }
-        // Whatever has no ground of its own must not stand on the words behind it.
-        BottomFade(overHeight, solid = working != null || rows || waiting != null || (pills && offersPills(composer)))
+        // Only the box is glass. All else here has a solid ground of its own.
         Column(
             Modifier.align(Alignment.BottomCenter).widthIn(max = Layout.readable).fillMaxWidth()
-                .onSizeChanged { overHeight = with(density) { it.height.toDp() } },
+                .onSizeChanged { overHeight = with(density) { it.height.toDp() } }.padding(bottom = bottomRoom),
             verticalArrangement = Arrangement.spacedBy(Space.small),
         ) {
             if (!split) asking()
@@ -217,24 +210,6 @@ internal fun Talk(
             }
         }
     }
-}
-
-/** The words fade into the page before they reach what stands over them; the box alone lets them run on behind it. */
-@Composable
-private fun BottomFade(over: Dp, solid: Boolean) {
-    val canvas = LocalPalette.current.canvas
-    Box(
-        Modifier.fillMaxSize().drawBehind {
-            val from = (size.height - (over + FADE).toPx()).coerceAtLeast(0f)
-            val height = size.height - from
-            if (height <= 0f) return@drawBehind
-            val full = if (solid) (FADE.toPx() / height).coerceIn(0.01f, 1f) else 0.99f
-            drawRect(
-                Brush.verticalGradient(0f to canvas.copy(alpha = 0f), full to canvas, 1f to canvas, startY = from, endY = size.height),
-                topLeft = Offset(0f, from), size = Size(size.width, height),
-            )
-        },
-    )
 }
 
 @Composable
@@ -261,8 +236,6 @@ private fun Conversation(
         follow.run()
     }
     LaunchedEffect(sent != null) { if (sent != null) follow.resume() }
-    // More or less of the end is covered now: whoever was at the end still is.
-    LaunchedEffect(follow, bottomRoom, placed) { if (placed && follow.following) follow.toEnd() }
     LaunchedEffect(list, top) { snapshotFlow { !list.canScrollBackward }.collect { top.atTop = it } }
     val lines = remember(talk.entries) { codeLines(talk.entries) }
     val finish = remember(talk.entries, talk.plan, working, talk.waiting != null) { codeFinish(talk.entries, talk.plan, working, talk.waiting != null) }
@@ -273,7 +246,7 @@ private fun Conversation(
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // On a large screen the lines stay as long as they are pleasant to read, and the whole width still scrolls.
         val side = ((maxWidth - Layout.readable) / 2).coerceAtLeast(0.dp)
-        ClearOfWhatFloats(topRoom, bottomRoom) {
+        ClearOfWhatFloats(topRoom, { bottomRoom }) {
             LazyColumn(
                 Modifier.fillMaxSize().nestedScroll(top).nestedScroll(follow), list,
                 contentPadding = PaddingValues(start = side, end = side, top = topRoom + Space.small, bottom = bottomRoom + Space.medium),
@@ -315,26 +288,6 @@ private fun Conversation(
     }
 }
 
-/** What a keyboard or a screen reader goes to scrolls into view between the row on top and the box, and not behind them. */
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun ClearOfWhatFloats(top: Dp, bottom: Dp, list: @Composable () -> Unit) {
-    val density = LocalDensity.current
-    val spec = remember(top, bottom, density) {
-        val above = with(density) { top.toPx() }
-        val under = with(density) { bottom.toPx() }
-        object : BringIntoViewSpec {
-            override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
-                val up = offset - above
-                val down = offset + size - (containerSize - under)
-                // In view, or too tall to be: it stays. Otherwise the shorter way.
-                return if ((up >= 0) == (down <= 0)) 0f else if (abs(up) < abs(down)) up else down
-            }
-        }
-    }
-    CompositionLocalProvider(LocalBringIntoViewSpec provides spec, content = list)
-}
-
 @Composable
 private fun EmptyTalk(project: String?, wide: Boolean, topRoom: Dp, bottomRoom: Dp) = Column(
     Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = topRoom + Space.small, bottom = bottomRoom + Space.large, start = Space.small, end = Space.small),
@@ -351,7 +304,7 @@ private fun EmptyTalk(project: String?, wide: Boolean, topRoom: Dp, bottomRoom: 
 
 /** The conversation is not what the computer shows right now: say what is, and offer the way back. */
 @Composable
-private fun Elsewhere(code: CodeScreen, busy: Boolean, topRoom: Dp, onProjects: () -> Unit, onReturn: () -> Unit) {
+private fun Elsewhere(code: CodeScreen, busy: Boolean, topRoom: Dp, bottomRoom: Dp, onProjects: () -> Unit, onReturn: () -> Unit) {
     val choose = code.overview != null && code.bar.agents == null
     CodeWaiting(
         when {
@@ -363,7 +316,7 @@ private fun Elsewhere(code: CodeScreen, busy: Boolean, topRoom: Dp, onProjects: 
             code.gitMap != null -> "Your computer is showing Git history."
             else -> "Your computer is showing another part of Code."
         },
-        Modifier.padding(top = topRoom), spinning = busy,
+        Modifier.padding(top = topRoom, bottom = bottomRoom), spinning = busy,
     ) {
         SButton(if (choose) "Choose a project" else "Show the conversation", if (choose) onProjects else onReturn, variant = ButtonVariant.Primary, pill = true, enabled = !busy)
     }

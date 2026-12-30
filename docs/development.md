@@ -108,6 +108,9 @@ adb shell run-as ai.sovra.remote.native touch files/workflows-mcp/finished
 It then writes every press that reached the test computer to `workflows-mcp.txt` in the app's
 external files folder, so that you can see that each one was sent once.
 
+To see both versions of the glass (`ui/Glass.kt`) by hand, switch battery saver on and off, or
+**Allow window-level blurs** in Android's developer options.
+
 Use these tests for focused development. The connected test installs and then uninstalls the debug app, so pair it again
 afterwards. These checks run locally;
 there is no GitHub pipeline.

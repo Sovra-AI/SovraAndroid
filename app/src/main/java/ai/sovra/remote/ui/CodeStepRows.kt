@@ -219,9 +219,9 @@ internal fun WorkingLine(working: CodeWorking, plan: List<PlanItem>, compact: Bo
         Modifier
             .fillMaxWidth()
             .heightIn(min = if (compact) 0.dp else Layout.control)
-            .clip(RoundedCornerShape(Space.medium))
+            .overThePage(LocalPalette.current)
             .then(if (opens) Modifier.clickable(role = Role.Button, onClickLabel = if (open) "Hide what it is doing" else "Show what it is doing") { open = !open } else Modifier)
-            .padding(vertical = Space.compact),
+            .padding(horizontal = Space.medium, vertical = Space.compact),
         verticalArrangement = Arrangement.Center,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {

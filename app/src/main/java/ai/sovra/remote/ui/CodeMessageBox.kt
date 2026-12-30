@@ -156,12 +156,12 @@ private fun TypingRow(
             horizontalArrangement = Arrangement.spacedBy(Space.hair),
         ) {
             val plus = onPlus.takeIf { !crowded }
-            plus?.let { IconAction(SovraIcons.Add, PLUS_SAYS, it, tint = p.secondaryText) }
+            plus?.let { IconAction(SovraIcons.Add, PLUS_SAYS, it, tint = p.glassQuiet) }
             Box(
                 Modifier.weight(1f).heightIn(min = Layout.control).padding(start = if (plus != null) Space.compact else 12.dp, top = 10.dp, bottom = 10.dp),
                 contentAlignment = Alignment.CenterStart,
             ) {
-                if (draft.isEmpty()) SText(if (working) "Add something while it works" else "Ask for a change", tone = TextTone.Muted, maxLines = 1)
+                if (draft.isEmpty()) SText(if (working) "Add something while it works" else "Ask for a change", style = Type.body.copy(color = p.glassQuiet), maxLines = 1)
                 BasicTextField(
                     draft,
                     onDraft,
@@ -171,12 +171,12 @@ private fun TypingRow(
                     }.semantics { contentDescription = "Request for the coding helper" },
                     enabled = enabled,
                     textStyle = Type.body.copy(color = p.text),
-                    cursorBrush = SolidColor(p.ring),
+                    cursorBrush = SolidColor(p.glassLink),
                 )
             }
             if (typing) {
                 if (reviewRequest) SButton("Review request", hideKeyboard, compact = true)
-                else IconAction(SovraIcons.Keyboard, "Hide keyboard", hideKeyboard, tint = p.secondaryText)
+                else IconAction(SovraIcons.Keyboard, "Hide keyboard", hideKeyboard, tint = p.glassQuiet)
             }
             if (working) IconAction(SovraIcons.Stop, "Stop the helper", onStop, enabled = live, background = p.stopBackground, tint = p.primaryForeground)
             if (sends) IconAction(
