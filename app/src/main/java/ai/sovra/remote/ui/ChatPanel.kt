@@ -509,6 +509,7 @@ fun ChatPanel(
     }
 
     val reloadOutputs = LocalReloadOutputs.current
+    val cutOff = rememberCutOff(live, state.progress)
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
         PullToUpdate(
             onUpdate = {
@@ -568,8 +569,9 @@ fun ChatPanel(
                     val skillsOn = skills?.takeIf { state.skillsComplete }
                     val offered = remember(snapshot.photoInput, skillsOn) { hintsFor(snapshot.photoInput, skillsOn) }
                     var hint by remember(thisChat, offered) { mutableStateOf(store.hints.inChat(thisChat, offered)) }
+                    // Nothing it could say can be done without the computer. The same hint is back with the connection.
                     EmptyChat(
-                        thisChat, hint, offered, forYou, enabled = live, topRoom = topRoom, low = low,
+                        thisChat, hint.takeUnless { cutOff }, offered, forYou.takeUnless { cutOff }, enabled = live, topRoom = topRoom, low = low,
                         onDraft = ::begin,
                         onNext = { hint = store.hints.next(thisChat, offered) },
                         onAnswer = onAnswer, onLater = onLater,

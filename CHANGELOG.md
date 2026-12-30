@@ -9,7 +9,7 @@ Add entries under **Unreleased** as part of the change that introduces them.
 ## [Unreleased]
 
 - **No bar at the top any more, and an empty chat that shows what Sovra can do.** Tap the bird for **Notifications**, **Sessions**, **AI model**, **Add a computer**, **Settings** and **Switch**. The bird shows how the phone is connected and how many things need you. In Chat on a phone it floats at the top with **New chat**, goes away while you read on and comes back when you scroll up a little. On other pages it is beside the heading, and on wide windows at the top of the side rail. When a session needs you or the connection is lost, a short line in Chat says so, with one button.
-- An empty chat says one thing Sovra can do. **Try it** puts the start of a message in the message box and sends nothing. **Something else** shows another idea, and each new chat starts on the next one. Ideas for skills you switched off on your computer are left out. What needs you is said before any idea.
+- An empty chat says one thing Sovra can do. **Try it** puts the start of a message in the message box and sends nothing. **Something else** shows another idea, and each new chat starts on the next one. Ideas for skills you switched off on your computer are left out. What needs you is said before any idea. While the connection is lost only a greeting is left.
 - The model in use no longer takes a card above the message box. Change it with the bird, then **AI model**. Wide windows show its name quietly in the message box.
 - Softer colours and round shapes. Most cards, rows and message boxes stand apart by tone instead of lines and shadows, in light and dark. Search boxes and other boxes to type in keep a clear edge.
 

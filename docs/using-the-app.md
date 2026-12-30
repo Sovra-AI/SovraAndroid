@@ -51,6 +51,9 @@ rail. Tap it for **Notifications**, **Sessions**, **AI model**, **Add a computer
 
 - A green dot means connected, an amber ring that the phone is trying, and a red dot with
   a bar that it cannot reach your computer.
+- “Working…” beside the connection means that your computer is still busy with what this phone
+  asked for. **AI model** waits for that. You can change the model while an answer is being
+  written: the next message goes to the new one.
 - A number means that many things need you.
 
 ## Chat
@@ -61,6 +64,7 @@ rail. Tap it for **Notifications**, **Sessions**, **AI model**, **Add a computer
   **Write an email** and **Sum up a document**. None of these sends anything, and Sovra asks before it replaces words you typed. A skill you picked stays picked.
   When something is waiting for you, Sovra says that first, with **Answer** and **Later**.
   **Later** counts for the empty chat: once you have written in it, a short line at the top may say it again.
+  When the connection is lost for more than a moment, only a greeting is left. The same idea is back with the connection.
 - On a phone the bird and **New chat** are over the conversation. They go away while you read
   on and come back when you scroll up a little. They stay while something needs you, and while
   you use a screen reader or a keyboard. In a very low window they make room for the keyboard;

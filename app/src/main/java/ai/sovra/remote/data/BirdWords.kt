@@ -46,6 +46,17 @@ fun connectionWords(state: RemoteState): String = when {
     }
 }
 
+/** Under the computer's name behind the bird: the connection, and that something was asked of the computer and is not done yet. */
+fun sheetWords(state: RemoteState): String = connectionWords(state) + if (state.working) " · Working…" else ""
+
+/**
+ * Under **AI model** behind the bird: the one in use, or why the row waits. It waits only for what
+ * this phone asked for a moment ago, such as a new chat, which would close the list again on the
+ * computer. While an answer is being written the model can be changed: that answer is finished by
+ * the model that began it, and the next message goes to the new one.
+ */
+fun modelNote(model: String, waits: Boolean): String = if (waits) "Wait a moment. Sovra is working" else model
+
 /** Read aloud once when the connection is lost. True through every try after that, so it is not said again. */
 fun lostAloud(state: RemoteState): String = "No connection to ${state.desktop?.name ?: "your computer"}. Sovra keeps trying."
 

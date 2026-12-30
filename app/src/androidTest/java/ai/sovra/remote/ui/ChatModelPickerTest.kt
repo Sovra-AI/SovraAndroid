@@ -91,7 +91,19 @@ class ChatModelPickerTest {
                 draft.performTextInput("Garden draft")
                 // Two taps from the chat, on a window of any width: the bird, then the model in use.
                 compose.onNodeWithContentDescription("Opens notifications, sessions and settings", substring = true).performClick()
-                compose.onNodeWithText("AI model").performClick()
+                // While the phone waits for something else it asked for, the row waits as well and says why.
+                val asked = CompletableDeferred<Unit>()
+                val other = store.launch { store.perform { asked.await(); Outcome.Ok(Unit) } }
+                try {
+                    compose.waitUntil(15_000) { store.state.value.working }
+                    compose.onNodeWithText("AI model").assertIsNotEnabled()
+                    compose.onNodeWithText("Wait a moment. Sovra is working").assertExists()
+                    compose.onNodeWithText("Working…", substring = true).assertExists()
+                } finally {
+                    asked.complete(Unit)
+                }
+                compose.waitUntil(15_000) { other.isCompleted }
+                compose.onNodeWithText("AI model").assertIsEnabled().performClick()
                 compose.waitUntil(15_000) { store.state.value.snapshot?.elements?.any { it.target == "search" } == true }
                 val field = compose.onNodeWithContentDescription("Search by model or provider")
                 field.performTextInput("writer 64")

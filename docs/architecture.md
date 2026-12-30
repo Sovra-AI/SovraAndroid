@@ -504,7 +504,8 @@ including each element's label, role, state and bounds.
   phone already has, and only when it came from the skill records (`skillsComplete`), which hold
   every enabled skill. Without such a list every hint may be said. **Try it** and the starters only
   fill the message box, and ask before they replace typed words. With no working AI, the page that
-  helps set one up shows instead. The iPhone app has the same hints in the same order.
+  helps set one up shows instead. Without the connection the bubble gives way to the greeting, but
+  only after `QUIET_MS` (`rememberCutOff`), so a quick reconnect moves nothing. The iPhone app has the same hints in the same order.
 - **Chats** and **Skills** list Sovra's sidebar chats and its `/` skills.
 - **More** opens a directory of every non-Chat desktop page (`nav_tabs` from `Inspect`,
   including badges and active state, falling back to `pages` for older desktops) plus native

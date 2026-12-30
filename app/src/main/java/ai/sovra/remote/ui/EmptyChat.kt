@@ -73,7 +73,8 @@ private val UNDER_BIRD = 14.dp
 
 /**
  * @param chat which chat this is. It comes in once, and not again when the phone is turned.
- * @param hint what Sovra says. Null when nothing it could say works here: then there is no bubble.
+ * @param hint what Sovra says. Null when nothing it could say works here or now: then there is no
+ *   bubble, only the greeting and the ways to begin.
  * @param offered every hint that can follow, so the size suits the longest and the buttons stay where they are.
  * @param forYou what waits for the person; said in place of the hint.
  * @param enabled the message box can be used now.

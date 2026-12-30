@@ -7,8 +7,9 @@ package ai.sovra.remote.ui
 
 import ai.sovra.remote.data.SavedDesktop
 import ai.sovra.remote.data.RemoteState
-import ai.sovra.remote.data.connectionWords
 import ai.sovra.remote.data.linkOf
+import ai.sovra.remote.data.modelNote
+import ai.sovra.remote.data.sheetWords
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -37,9 +38,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -81,7 +84,7 @@ fun BirdSheet(
         }
         Dialog(onClose) {
             Surface(Modifier.widthIn(max = 420.dp).fillMaxWidth(), shape = RoundedCornerShape(Radius.sheet), color = p.surface) {
-                BirdSheetRows(state, places, computers, { choose { onSwitch(it) } }, { choose { onOpen(it) } }, Modifier.padding(top = Space.large))
+                BirdSheetRows(state, places, computers, used, { choose { onSwitch(it) } }, { choose { onOpen(it) } }, Modifier.padding(top = Space.large))
             }
         }
         return
@@ -97,12 +100,13 @@ fun BirdSheet(
     ModalBottomSheet(
         onClose, sheetState = sheet, containerColor = p.surface, contentColor = p.text,
         shape = RoundedCornerShape(topStart = Radius.sheet, topEnd = Radius.sheet),
-    ) { BirdSheetRows(state, places, computers, { choose { onSwitch(it) } }, { choose { onOpen(it) } }) }
+    ) { BirdSheetRows(state, places, computers, used, { choose { onSwitch(it) } }, { choose { onOpen(it) } }) }
 }
 
+/** @param used a choice was made and the sheet is going away: what it began must not change a row under the finger. */
 @Composable
 private fun BirdSheetRows(
-    state: RemoteState, places: BirdPlaces, computers: List<SavedDesktop>,
+    state: RemoteState, places: BirdPlaces, computers: List<SavedDesktop>, used: Boolean,
     onSwitch: (String) -> Unit, onOpen: (BirdPlace) -> Unit, modifier: Modifier = Modifier,
 ) {
     val p = LocalPalette.current
@@ -119,8 +123,8 @@ private fun BirdSheetRows(
                 SText(name, Modifier.semantics { heading() }, style = Type.title, maxLines = 2)
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.snug)) {
                     ConnectionDot(linkOf(state), 10.dp, ground = p.surface)
-                    SText(connectionWords(state), Modifier.weight(1f, fill = false), style = Type.caption.copy(fontSize = Type.label.fontSize), tone = TextTone.Secondary)
-                    if (state.working) CircularProgressIndicator(Modifier.size(12.dp).semantics { stateDescription = "Working" }, color = p.ring, strokeWidth = 2.dp)
+                    SText(sheetWords(state), Modifier.weight(1f, fill = false), style = Type.caption.copy(fontSize = Type.label.fontSize), tone = TextTone.Secondary)
+                    if (state.working) CircularProgressIndicator(Modifier.size(12.dp).clearAndSetSemantics {}, color = p.ring, strokeWidth = 2.dp)
                 }
             }
         }
@@ -130,7 +134,10 @@ private fun BirdSheetRows(
         places.sessionsNeedYou?.let { count ->
             SheetRow(SovraIcons.Sessions, "Sessions", places.sessionsNote, count, if (count == 1L) "1 needs you" else "$count need you") { onOpen(BirdPlace.Sessions) }
         }
-        places.model?.let { SheetRow(SovraIcons.Chip, "AI model", it) { onOpen(BirdPlace.Model) } }
+        places.model?.let { model ->
+            val waits = state.working && !used
+            SheetRow(SovraIcons.Chip, "AI model", modelNote(model, waits), enabled = !waits) { onOpen(BirdPlace.Model) }
+        }
         SheetRow(SovraIcons.Computer, "Add a computer") { onOpen(BirdPlace.AddComputer) }
         SheetRow(SovraIcons.Settings, "Settings") { onOpen(BirdPlace.Settings) }
     }
@@ -153,26 +160,30 @@ private fun SwitchButton(name: String, device: String?, computers: List<SavedDes
     }
 }
 
-/** @param counted [count] in words, for a screen reader. */
+/**
+ * @param counted [count] in words, for a screen reader.
+ * @param enabled false while it waits. [note] says why, so it alone is not dimmed.
+ */
 @Composable
-private fun SheetRow(icon: ImageVector, title: String, note: String? = null, count: Long = 0, counted: String = "", onClick: () -> Unit) {
+private fun SheetRow(icon: ImageVector, title: String, note: String? = null, count: Long = 0, counted: String = "", enabled: Boolean = true, onClick: () -> Unit) {
     val p = LocalPalette.current
+    val dim = Modifier.alpha(if (enabled) 1f else 0.5f)
     Row(
         Modifier
             .fillMaxWidth()
             .heightIn(min = 60.dp)
             .clip(RoundedCornerShape(Radius.control))
-            .clickable(role = Role.Button, onClickLabel = "Open $title", onClick = onClick)
+            .clickable(enabled = enabled, role = Role.Button, onClickLabel = "Open $title", onClick = onClick)
             .then(if (count > 0) Modifier.semantics { stateDescription = counted } else Modifier)
             .padding(horizontal = Space.small, vertical = Space.small),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Space.medium),
     ) {
-        SIcon(icon, null, tint = p.link, size = 23.dp)
+        SIcon(icon, null, dim, tint = p.link, size = 23.dp)
         Column(Modifier.weight(1f)) {
-            SText(title, style = Type.body.copy(fontSize = 16.5.sp, fontWeight = FontWeight.Medium))
+            SText(title, dim, style = Type.body.copy(fontSize = 16.5.sp, fontWeight = FontWeight.Medium))
             note?.let { SText(it, style = Type.caption.copy(fontSize = Type.label.fontSize), tone = TextTone.Secondary, maxLines = 2) }
         }
-        if (count > 0) CountBadge(count) else SIcon(SovraIcons.Chevron, null, tint = p.mutedText, size = 18.dp)
+        if (count > 0) CountBadge(count) else SIcon(SovraIcons.Chevron, null, dim, tint = p.mutedText, size = 18.dp)
     }
 }

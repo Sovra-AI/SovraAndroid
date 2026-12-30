@@ -63,6 +63,19 @@ class BirdWordsTest {
         assertTrue(birdSays(RemoteState(), 0).startsWith("Your computer, starting."))
     }
 
+    @Test
+    fun theSheetSaysInWordsThatSovraWorks() {
+        assertEquals("Connected directly", sheetWords(connected))
+        assertEquals("Connected directly · Working…", sheetWords(connected.copy(working = true)))
+        assertEquals("Connected through an encrypted relay · Working…", sheetWords(connected.copy(route = Route.Relay, working = true)))
+    }
+
+    @Test
+    fun theModelRowNamesTheModelOrSaysWhyItWaits() {
+        assertEquals("Garden writer", modelNote("Garden writer", waits = false))
+        assertEquals("Wait a moment. Sovra is working", modelNote("Garden writer", waits = true))
+    }
+
     /** Said once, so the same words must be true while the phone waits and while it tries. */
     @Test
     fun aLostConnectionIsCalledOutInWordsThatHoldThroughEveryTry() {

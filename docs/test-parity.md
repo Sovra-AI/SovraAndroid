@@ -212,7 +212,9 @@ box to type in reaches 3:1, and that surfaces and quiet buttons differ in tone f
 behind them. Words on a tint are checked place by place, from a list in the test: a new place
 has to be added there. Words over a map, a picture or the camera are not checked. On a device, `EmptyChatTest` checks that hints and starters only fill the message
 box, that typed words are not replaced without asking, that Settings and Add a computer are two
-taps away at every width, and that nothing is cut at 200% text on a 320 dp window. `NeedsYouTest`
+taps away at every width, that nothing is cut at 200% text on a 320 dp window, and
+that a hint leaves only when the connection is really lost and comes back with it. `ChatModelPickerTest`
+checks that **AI model** behind the bird waits, and says why, while another request runs. `NeedsYouTest`
 opens Sessions and Notifications through the bird.
 
 ## More directory and desktop pages

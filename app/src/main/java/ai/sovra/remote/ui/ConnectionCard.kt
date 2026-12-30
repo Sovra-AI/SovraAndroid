@@ -7,12 +7,15 @@ package ai.sovra.remote.ui
 
 import ai.sovra.remote.data.ConnectionAction
 import ai.sovra.remote.data.ConnectionMood
+import ai.sovra.remote.data.ConnectionProgress
 import ai.sovra.remote.data.ConnectionView
 import ai.sovra.remote.data.Phase
+import ai.sovra.remote.data.QUIET_MS
 import ai.sovra.remote.data.actionLabel
 import ai.sovra.remote.data.connectionBanner
 import ai.sovra.remote.data.developerLog
 import ai.sovra.remote.data.pairingStatus
+import ai.sovra.remote.data.showConnectionCard
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -70,6 +73,25 @@ fun rememberNow(everyMs: Long = 1000): Long {
         }
     }
     return now
+}
+
+/**
+ * The computer has been out of reach for longer than a quick reconnect takes. What a page takes
+ * away because of that stays for a short blip, so nothing moves for it. True at once where the
+ * loss is older than this page: after turning the phone, or on the way back to it.
+ */
+@Composable
+fun rememberCutOff(live: Boolean, progress: ConnectionProgress?): Boolean {
+    var cutOff by remember { mutableStateOf(!live && progress != null && showConnectionCard(progress, System.currentTimeMillis())) }
+    LaunchedEffect(live) {
+        if (live) cutOff = false
+        else if (!cutOff) {
+            delay(QUIET_MS)
+            cutOff = true
+        }
+    }
+    // The effect runs after the page was drawn: with the answer everything is back at once.
+    return cutOff && !live
 }
 
 /** The picture for a state: what kind of moment this is, at a glance. */

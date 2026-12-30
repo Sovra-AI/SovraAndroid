@@ -1,6 +1,7 @@
 package ai.sovra.remote.ui
 
 import ai.sovra.remote.data.Appearance
+import ai.sovra.remote.data.Phase
 import ai.sovra.remote.data.RemoteStore
 import ai.sovra.remote.data.SavedDesktop
 import ai.sovra.remote.data.Starter
@@ -22,6 +23,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -118,6 +121,28 @@ class EmptyChatTest {
         compose.onNodeWithText("Replace your draft?").assertIsDisplayed()
         compose.onNodeWithText("Keep my draft").performClick()
         box.assertTextEquals("Water the plants")
+        assertTrue(desktop.delivered.isEmpty())
+    }
+
+    /** A short blip moves nothing. After it no hint is shown that cannot be followed, and the same one comes back. */
+    @Test
+    fun aLostConnectionTakesTheHintAwayAndGivesItBack() {
+        open()
+        compose.onNodeWithText("Something else").performClick()
+        val hint = hints()[1]
+        compose.onNodeWithText(hint.says).assertExists()
+        desktop.unreachable = true
+        desktop.closeConnections()
+        compose.waitUntil(15_000) { store.state.value.phase != Phase.Connected }
+        compose.onNodeWithText(hint.says).assertExists()
+        compose.onNodeWithText("Try it").assertIsNotEnabled()
+        compose.waitUntil(15_000) { !shown(hint.says) }
+        assertFalse(shown("Try it") || shown("Something else"))
+        for (starter in Starter.entries) compose.onNodeWithText(starter.label).assertIsNotEnabled()
+        desktop.unreachable = false
+        compose.runOnUiThread { store.retryNow() }
+        compose.waitUntil(15_000) { shown(hint.says) }
+        compose.onNodeWithText("Try it").assertIsEnabled()
         assertTrue(desktop.delivered.isEmpty())
     }
 
