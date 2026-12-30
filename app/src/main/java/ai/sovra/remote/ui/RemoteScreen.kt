@@ -641,7 +641,7 @@ fun RemoteScreen(
             onClose = { birdOpen = false },
         )
         val edge = if (tightKeyboard) Space.compact else Space.small
-        var chatRoom by remember { mutableStateOf(inset + Space.small + Layout.control + 12.dp) }
+        var chatRoom by remember { mutableStateOf(inset + Space.small + Layout.control + Layout.glassGap) }
         // A keyboard in a very low window leaves no room for the two buttons. What somebody must
         // know, such as a lost connection or a message that did not go out, is said there too.
         val noRoomForButtons = tightKeyboard && !assisted

@@ -106,10 +106,7 @@ class ChatTopState(step: Float) : NestedScrollConnection {
      * How far down the words of the page fade: behind the status bar, and behind the buttons while
      * they are there. What rests under the buttons is not touched. To be read while drawing.
      */
-    fun fade(): Dp {
-        val bar = if (inset > 0.dp) inset + 12.dp else 0.dp
-        return lerp(bar, maxOf(bar, tall), there.value)
-    }
+    fun fade(): Dp = lerp(inset, maxOf(inset, tall - Layout.glassGap), there.value)
 
     override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
         scroll.moved(consumed.y)
@@ -175,7 +172,7 @@ fun ChatTop(
                     onRoom(top.tall)
                 }
                 .semantics { isTraversalGroup = true; traversalIndex = -1f }
-                .roomAround(top = inset + Space.small, bottom = 12.dp),
+                .roomAround(top = inset + Space.small, bottom = Layout.glassGap),
             verticalArrangement = Arrangement.spacedBy(Space.small),
         ) {
             if (buttons) ButtonsAndPill(bird, { newChat(shown) }, pill)

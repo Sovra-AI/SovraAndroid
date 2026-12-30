@@ -234,6 +234,8 @@ object Layout {
     val shortNavigationRail = 96.dp
     val history = 280.dp
     val conversationMinimum = 480.dp
+    /** Between glass and what rests beside it on the page. The words that go under the glass are soft over this distance. */
+    val glassGap = 16.dp
     /** From this width (dp) the tabs move to a side rail. */
     const val WIDE = 600
 }

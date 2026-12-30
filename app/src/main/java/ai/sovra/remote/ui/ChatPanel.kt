@@ -530,8 +530,11 @@ fun ChatPanel(
     val covered = remember { mutableIntStateOf(0) }
     val density = LocalDensity.current
     val coveredRoom = remember(density) { { with(density) { covered.intValue.toDp() } } }
-    val endRoom = remember(coveredRoom) { { coveredRoom() + Space.small } }
+    val endRoom = remember(coveredRoom) { { coveredRoom() + Layout.glassGap } }
     val room = remember(topRoom, endRoom) { EndRoom(topRoom, endRoom) }
+    // Where nothing floats above it, the list ends softly at its own edge, and rests just clear of that.
+    val listTop = if (topRoom > 0.dp) topRoom else Space.hair + Layout.glassGap
+    val listRoom = remember(listTop, endRoom) { EndRoom(listTop, endRoom) }
     OverTheEnd(covered, barRoom, runsOn, page = {
         PullToUpdate(
             onUpdate = {
@@ -539,7 +542,7 @@ fun ChatPanel(
                 reloadOutputs?.invoke()
             },
             modifier = Modifier.fillMaxSize().underGlass(
-                fadeTop = { if (topRoom > 0.dp) top?.fade() ?: 0.dp else 0.dp },
+                fadeTop = { if (topRoom > 0.dp) top?.fade() ?: 0.dp else if (listed) Space.hair else 0.dp },
                 fadeBottom = coveredRoom,
             ),
             topRoom = topRoom,
@@ -616,10 +619,10 @@ fun ChatPanel(
                     }
                     SButton("See all skills", onBrowseSkills, variant = ButtonVariant.Ghost, compact = true)
                 }
-                else -> ClearOfWhatFloats(topRoom, endRoom) {
+                else -> ClearOfWhatFloats(listTop, endRoom) {
                     LazyColumn(
                         Modifier.fillMaxSize().then(if (top != null) Modifier.nestedScroll(top) else Modifier).nestedScroll(follow),
-                        state = list, contentPadding = room, verticalArrangement = Arrangement.spacedBy(Space.medium),
+                        state = list, contentPadding = listRoom, verticalArrangement = Arrangement.spacedBy(Space.medium),
                     ) {
                         if (area != null && chat.earlier) {
                             item {
