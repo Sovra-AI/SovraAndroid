@@ -9,7 +9,6 @@ import android.content.Context
 import android.view.accessibility.AccessibilityManager
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,19 +25,19 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -98,6 +97,20 @@ class ChatTopState(step: Float) : NestedScrollConnection {
 
     val readingOn get() = away && !atTop && empty != true
 
+    /** The status bar, all that [ChatTop] takes, and how much of that is there now, from 0 to 1. */
+    internal var inset by mutableStateOf(0.dp)
+    internal var tall by mutableStateOf(0.dp)
+    internal var there: State<Float> by mutableStateOf(mutableFloatStateOf(1f))
+
+    /**
+     * How far down the words of the page fade: behind the status bar, and behind the buttons while
+     * they are there. What rests under the buttons is not touched. To be read while drawing.
+     */
+    fun fade(): Dp {
+        val bar = if (inset > 0.dp) inset + 12.dp else 0.dp
+        return lerp(bar, maxOf(bar, tall), there.value)
+    }
+
     override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
         scroll.moved(consumed.y)
         away = scroll.away
@@ -139,23 +152,16 @@ fun ChatTop(
     bird: @Composable () -> Unit, newChat: @Composable (Boolean) -> Unit, pill: (@Composable () -> Unit)?,
     below: @Composable ColumnScope.() -> Unit,
 ) {
-    val p = LocalPalette.current
     val density = LocalDensity.current
     val shown = stay || !top.readingOn
     // "Remove animations" ends this at once: they are there or they are not.
     val there = animateFloatAsState(if (shown) 1f else 0f, tween(180), label = "chat buttons")
     val drawn by remember { derivedStateOf { there.value > 0f } }
-    var tall by remember { mutableStateOf(0.dp) }
-    Box(
-        Modifier.fillMaxSize().drawBehind {
-            // The words behind the status bar and the buttons fade into the page.
-            val all = if (tall > 0.dp) maxOf(inset + 84.dp, tall + 12.dp) else inset + 12.dp
-            val height = lerp(inset + 12.dp, all, there.value).toPx()
-            if (inset > 0.dp || (there.value > 0f && tall > 0.dp)) {
-                drawRect(Brush.verticalGradient(0f to p.canvas, 0.55f to p.canvas, 1f to p.canvas.copy(alpha = 0f), endY = height), size = Size(size.width, height))
-            }
-        },
-    ) {
+    SideEffect {
+        top.inset = inset
+        top.there = there
+    }
+    Box(Modifier.fillMaxSize()) {
         // While they are away nothing here can be tapped, focused or read aloud.
         if (shown || drawn) Column(
             Modifier
@@ -165,8 +171,8 @@ fun ChatTop(
                     translationY = (there.value - 1f) * 24.dp.toPx()
                 }
                 .onSizeChanged {
-                    tall = with(density) { it.height.toDp() }
-                    onRoom(tall)
+                    top.tall = with(density) { it.height.toDp() }
+                    onRoom(top.tall)
                 }
                 .semantics { isTraversalGroup = true; traversalIndex = -1f }
                 .roomAround(top = inset + Space.small, bottom = 12.dp),
@@ -224,14 +230,13 @@ fun TopPill(words: String, action: String?, onAction: () -> Unit, busy: Boolean 
     Row(
         Modifier
             .heightIn(min = Layout.control)
-            .clip(RoundedCornerShape(Radius.field))
-            .background(p.surface)
+            .glass(RoundedCornerShape(Radius.field))
             // Said without the person being led to it.
             .semantics { if (aloud) liveRegion = LiveRegionMode.Polite }
             .padding(start = Space.medium, end = if (onHide == null && action == null) Space.medium else 0.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (busy) CircularProgressIndicator(Modifier.padding(end = Space.small).size(16.dp), color = p.ring, strokeWidth = 2.dp)
+        if (busy) CircularProgressIndicator(Modifier.padding(end = Space.small).size(16.dp), color = p.glassLink, strokeWidth = 2.dp)
         SText(words, Modifier.weight(1f, fill = false).padding(vertical = Space.small), maxLines = 3)
         if (action != null) Box(
             Modifier
@@ -242,7 +247,7 @@ fun TopPill(words: String, action: String?, onAction: () -> Unit, busy: Boolean 
                 .semantics { contentDescription = "$action, $words" }
                 .padding(start = 10.dp, end = if (onHide == null) Space.medium else 10.dp),
             contentAlignment = Alignment.Center,
-        ) { SText(action, style = Type.body.copy(fontWeight = FontWeight.SemiBold), tone = TextTone.Link) }
-        if (onHide != null) IconAction(SovraIcons.Close, "Hide this", onHide, tint = p.secondaryText, size = Layout.control)
+        ) { SText(action, style = Type.body.copy(fontWeight = FontWeight.SemiBold, color = p.glassLink)) }
+        if (onHide != null) IconAction(SovraIcons.Close, "Hide this", onHide, tint = p.glassQuiet, size = Layout.control)
     }
 }
