@@ -294,6 +294,30 @@ class CodeDeskTest {
         }
     }
 
+    /** Chat brings something on the way there, and somebody opens the list over it. */
+    @Test
+    fun testC1NewProjectNeverDropsWorkThatComesOnTheWay() = runTest {
+        for (page in ELSEWHERE + Page.Session) for (at in 0 until 8) for (words in listOf("", "A shop")) {
+            val desk = CodeWindow(page, small = true, large = false, listOpen = null)
+            val line = CodeWire(desk)
+            var unseen = false
+            line.before = { now ->
+                if (now == at && desk.page != Page.Start) {
+                    unseen = desk.listShown
+                    desk.carry(words, board = words.isEmpty())
+                }
+                if (now == at + 1 && desk.carried != null && !desk.listShown) desk.press("projects")
+            }
+            val result = showCodeStart(line.client())
+            // The list stood there before and after: nothing in the window tells it.
+            if (unseen) continue
+            val name = "$page at $at \"$words\" ${says(result)} ${desk.pressed}"
+            assertTrue(name, desk.boards.isEmpty() && desk.boxes.isEmpty() && desk.sent.isEmpty())
+            assertEquals(name, Page.Start, desk.page)
+            assertTrue(name, result is Outcome.Ok)
+        }
+    }
+
     @Test
     fun testA9ThePartsFromEverywhere() = runTest {
         for ((small, large) in WINDOWS) for (page in ELSEWHERE) for (list in listOf(null, true)) {

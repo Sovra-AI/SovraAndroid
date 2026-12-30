@@ -195,8 +195,10 @@ private suspend fun codeSessionPage(client: RemoteClient, back: CodeWayBack): Ou
  * small window closes first, to see what is under it.
  */
 suspend fun showCodeStart(client: RemoteClient): Outcome<InspectResult> {
-    var view = showCodeConversation(client, stays = true).orStop { return it }
-    repeat(4) {
+    // When the list does not close, it is not known what is under it, and nothing is pressed over it.
+    suspend fun look() = showCodeConversation(client, stays = true).let { if (it is Outcome.Failed && it.message == NOT_BACK) fail(it.code, NO_START) else it }
+    var view = look().orStop { return it }
+    repeat(MAX_PRESSES) {
         val screen = codeScreen(view)
         val page = codePage(view)
         if (screen == null || page == null) return fail(ErrorCode.InvalidRequest, "Code is not showing on your computer.")
@@ -205,6 +207,11 @@ suspend fun showCodeStart(client: RemoteClient): Outcome<InspectResult> {
         val way = screen.bar.newProject ?: screen.projects?.startNew ?: screen.bar.projects
             ?: return fail(ErrorCode.InvalidRequest, "The Start page is not reachable on your computer.")
         val answer = client.act(Intent.Click(way.ref(), page))
+        if (answer is Outcome.Failed && answer.code == ErrorCode.StaleObservation) {
+            // Not pressed: somebody turned the page meanwhile, and a list can cover another one now.
+            view = look().orStop { return it }
+            return@repeat
+        }
         if (answer is Outcome.Failed && answer.code != ErrorCode.OutcomeUnknown) return answer
         view = whenTurned(client, page).orStop { return it }
         if (codePage(view) == page) return fail(ErrorCode.InvalidRequest, NO_START)
