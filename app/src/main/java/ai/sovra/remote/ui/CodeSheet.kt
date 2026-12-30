@@ -6,6 +6,8 @@
 package ai.sovra.remote.ui
 
 import ai.sovra.remote.protocol.CodeAnswer
+import ai.sovra.remote.protocol.SAVE_NAME
+import ai.sovra.remote.protocol.SESSION_NAME
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -27,6 +29,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -35,6 +38,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -110,7 +114,7 @@ internal fun ProjectSheet(
     wide: Boolean, project: String?, session: String?,
     /** Null when the computer does not offer it. */
     onRename: (() -> Unit)?, canRename: Boolean,
-    runsOn: CodeAnswer?, canMove: Boolean,
+    runsOn: CodeAnswer?,
     onPart: (CodePart) -> Unit, onRunsOn: () -> Unit, onClose: () -> Unit,
 ) = CodeSheet(wide, onClose) { choose ->
     HeadingRow(
@@ -143,7 +147,7 @@ internal fun ProjectSheet(
         }
     }
     runsOn?.let {
-        SheetLine(SovraIcons.Chip, "Runs on ${boardName(it)}", "Change where it runs", enabled = canMove) { choose(onRunsOn) }
+        SheetLine(SovraIcons.Chip, "Runs on ${boardName(it)}", "Change where it runs", chevron = true) { choose(onRunsOn) }
     }
 }
 
@@ -209,3 +213,31 @@ internal fun SheetLine(icon: ImageVector, title: String, about: String?, enabled
 
 /** Where the project runs, without the words round its name. */
 internal fun boardName(runsOn: CodeAnswer) = runsOn.label.removePrefix("Runs on ").removeSuffix(". Change where it runs").trim().ifEmpty { "Board" }
+
+/**
+ * Another name for the open session, over whichever page is open. Nothing is pressed on the computer
+ * before it is saved.
+ *
+ * @param open the box for it is open there already. Then **Cancel** closes that too.
+ */
+@Composable
+internal fun RenameDialog(name: String, open: Boolean, busy: Boolean, onSave: (String) -> Unit, onCancel: () -> Unit) {
+    var words by rememberSaveable { mutableStateOf(name) }
+    val save = { if (!busy && words.isNotBlank()) onSave(words) }
+    AlertDialog(
+        onDismissRequest = onCancel,
+        containerColor = LocalPalette.current.surface,
+        title = { SText(RENAME_SESSION, style = Type.sectionTitle) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(Space.small)) {
+                SearchBox(words, { words = it }, SESSION_NAME, icon = SovraIcons.Compose, clearLabel = "Clear the name", onSearch = save)
+                if (!open) SText(RENAME_THERE, style = Type.caption, tone = TextTone.Secondary)
+            }
+        },
+        dismissButton = { SButton("Cancel", onCancel, variant = ButtonVariant.Ghost) },
+        confirmButton = { SButton(SAVE_NAME, save, variant = ButtonVariant.Primary, pill = true, enabled = !busy && words.isNotBlank()) },
+    )
+}
+
+internal const val RENAME_SESSION = "Rename session"
+internal const val RENAME_THERE = "Opens the rename field on your computer and saves this name."

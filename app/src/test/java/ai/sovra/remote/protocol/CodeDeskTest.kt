@@ -19,6 +19,7 @@ private val ELSEWHERE = listOf(Page.Git, Page.Sessions, Page.NewSession)
 private val WINDOWS = listOf(false to true, false to false, true to false)
 
 private const val RUNS = "localhost:5173"
+private const val BOARD = "Pi 5 · pi@kitchen.local"
 
 /** What can have the conversation's place on the page of its session, and what the phone says of it. */
 private class Cover(val words: String, val small: Boolean, val large: Boolean = true, val open: CodeWindow.() -> Unit)
@@ -40,10 +41,21 @@ private val COVERS = listOf(
 
 private fun Cover.window(page: Page = Page.Session, list: Boolean? = false, carried: Carried? = null) = CodeWindow(page, small, listOpen = list, large = large, carried = carried).also {
     it.open()
+    it.board = BOARD
     it.draw()
 }
 
-private val PARTS = listOf<Pair<String, suspend (RemoteClient, CodeWayBack) -> Outcome<InspectResult>>>("files" to ::showCodeFiles, "review" to ::openCodeReview, "more" to ::openCodeMore)
+/** A part of the project: the way to it, whether the computer shows it, and how it is closed there when the person leaves it. */
+private class Part(
+    val name: String, val way: suspend (RemoteClient, CodeWayBack) -> Outcome<InspectResult>, val shows: (CodeScreen) -> Any?, val close: (suspend (RemoteClient) -> Outcome<Unit>)? = null,
+)
+
+private val PARTS = listOf(
+    Part("files", ::showCodeFiles, { it.files }),
+    Part("review", ::openCodeReview, { it.review }, ::closeCodeReview),
+    Part("more", ::openCodeMore, { it.more }) { closeCodeMore(it, chooser = false, modes = false) },
+    Part("where it runs", ::openCodeConnect, { it.whereRuns }, ::closeCodeConnect),
+)
 
 private fun says(result: Outcome<InspectResult>) = when (result) {
     is Outcome.Failed -> "FAILED ${result.message}"
@@ -164,17 +176,16 @@ class CodeDeskTest {
 
     @Test
     fun test8EveryPartFindsTheWay() = runTest {
-        for ((at, cover) in COVERS.withIndex()) for ((part, way) in PARTS) for (list in listOf(false, true)) {
+        for ((at, cover) in COVERS.withIndex()) for (part in PARTS) for (list in listOf(false, true)) {
             val desk = cover.window(list = list)
             val phone = Phone(desk)
-            val result = phone.goes(way = way)
-            val screen = desk.screen()
-            val name = "$at $part over ${cover.words} small=${cover.small} list=$list ${says(result)} ${desk.pressed}"
-            assertNotNull(name, when (part) { "files" -> screen.files; "review" -> screen.review; else -> screen.more })
+            val result = phone.goes(way = part.way)
+            val name = "$at ${part.name} over ${cover.words} small=${cover.small} list=$list ${says(result)} ${desk.pressed}"
+            assertNotNull(name, part.shows(desk.screen()))
             assertTrue(name, desk.declined.isEmpty())
             // And back from it.
-            if (part == "more") closeCodeMore(phone.client, chooser = false, modes = false)
-            if (part == "review") closeCodeReview(phone.client)
+            part.close?.invoke(phone.client)
+            assertNull(name, desk.strip)
             assertEquals(name, "talk", says(phone.goes()))
         }
     }
@@ -229,14 +240,123 @@ class CodeDeskTest {
     /** More that was asked for comes when the person has left it here already. */
     @Test
     fun test12MoreThatComesLateIsClosed() = runTest {
-        for (small in listOf(true, false)) for (slow in listOf(0, 1, 2, 4, 8)) for ((part, way) in PARTS.drop(1)) {
-            val desk = CodeWindow(Page.Session, small).apply { this.slow = slow }
+        for (small in listOf(true, false)) for (slow in listOf(0, 1, 2, 4, 8)) for (part in PARTS.drop(1)) for (tiny in listOf(false, true)) {
+            val desk = CodeWindow(Page.Session, small, tiny = tiny).apply { board = BOARD; draw(); this.slow = slow }
             val client = desk.client()
-            way(client, CodeWayBack())
-            if (part == "more") closeCodeMore(client, chooser = false, modes = false) else closeCodeReview(client)
+            part.way(client, CodeWayBack())
+            val name = "small=$small tiny=$tiny slow=$slow ${part.name} ${desk.pressed}"
+            assertNotNull(name, desk.strip)
+            part.close?.invoke(client)
             repeat(12) { client.inspect() }
-            assertNull("small=$small slow=$slow $part ${desk.pressed}", desk.strip)
+            assertNull("$name ${desk.pressed}", desk.strip)
         }
+    }
+
+    /** Point 3: it is brought forward with one press, and what is there already is not pressed. */
+    @Test
+    fun testS3WhereTheProjectRunsOpensOnceAndClosesAgain() = runTest {
+        for (small in listOf(true, false)) for (page in listOf(Page.Session) + ELSEWHERE) {
+            val desk = CodeWindow(page, small, large = false).apply { board = BOARD; draw() }
+            val client = desk.client()
+            val name = "$page small=$small ${desk.pressed}"
+            assertTrue(name, openCodeConnect(client) is Outcome.Ok)
+            assertTrue(name, openCodeConnect(client) is Outcome.Ok)
+            assertNotNull(name, desk.screen().whereRuns)
+            assertEquals("$name ${desk.pressed}", 1, desk.pressed.count { it == "runs-on" })
+            // Somebody opens More there: that is not closed for it.
+            desk.press("more-btn")
+            assertTrue(closeCodeConnect(client) is Outcome.Ok)
+            assertEquals(name, "more-btn", desk.strip)
+        }
+        // A project that is for no board has no such page.
+        val none = CodeWindow(Page.Session)
+        assertTrue(openCodeConnect(none.client()) is Outcome.Failed)
+        assertTrue("${none.pressed}", none.pressed.isEmpty())
+        assertFalse(offersConnect(none.screen(), comes = false))
+        assertTrue(offersConnect(CodeWindow(Page.Session).apply { board = BOARD; draw() }.screen(), comes = false))
+    }
+
+    @Test
+    fun testS3AnotherBoardAndItsAddress() = runTest {
+        val desk = CodeWindow(Page.Session).apply { board = BOARD; draw() }
+        val client = desk.client()
+        openCodeConnect(client)
+        val where = checkNotNull(desk.screen().whereRuns)
+        assertTrue(setBoardAddress(client, checkNotNull(where.address).ref(), "pi@garden.local") is Outcome.Ok)
+        assertEquals("Pi 5 · pi@garden.local", desk.board)
+        assertTrue(chooseInCode(client, checkNotNull(desk.screen().whereRuns?.target).ref(), "Pi Zero 2") is Outcome.Ok)
+        assertEquals("Pi Zero 2", desk.board)
+        // Without a board the button that opened it is gone. It closes all the same.
+        assertTrue(chooseInCode(client, checkNotNull(desk.screen().whereRuns?.target).ref(), "No board: just this computer") is Outcome.Ok)
+        assertNull(desk.screen().bar.runsOn)
+        assertNotNull(desk.screen().whereRuns)
+        assertTrue(closeCodeConnect(client) is Outcome.Ok)
+        assertNull("${desk.pressed}", desk.strip)
+        // A list of boards that was left open there closes too.
+        desk.board = BOARD
+        desk.draw()
+        openCodeConnect(client)
+        desk.press("device")
+        assertTrue(closeCodeConnect(client) is Outcome.Ok)
+        assertNull("${desk.pressed}", desk.strip)
+        assertTrue(desk.fake.delivered.any { it.key == "escape" })
+    }
+
+    /** Point 4: the bar of a very narrow window has no button for it. It is in More, and More closes for it. */
+    @Test
+    fun testS4ReviewChangesIsFoundInMore() = runTest {
+        for ((at, cover) in listOf(null, *COVERS.filter { it.small }.toTypedArray()).withIndex()) for (page in listOf(Page.Session) + ELSEWHERE) {
+            val desk = CodeWindow(page, small = true, large = false, tiny = true).apply { cover?.open?.invoke(this); draw() }
+            val phone = Phone(desk)
+            assertTrue("$at $page", offersReview(desk.screen(), comes = page != Page.Session || cover != null))
+            val result = phone.goes(way = ::openCodeReview)
+            val name = "$at $page ${cover?.words} ${says(result)} ${desk.pressed}"
+            assertNotNull(name, desk.screen().review)
+            assertNull(name, desk.screen().more)
+            assertEquals(name, listOf("more-btn", "more-review"), desk.pressed.takeLast(2))
+            closeCodeReview(phone.client)
+            assertNull(name, desk.strip)
+        }
+        // See changes stays on the card, and nothing is said not to be there.
+        assertTrue(offersReview(CodeWindow(Page.Session, small = true, tiny = true).screen(), comes = false))
+        assertFalse("Neither is there", offersReview(CodeWindow(Page.Start).screen(), comes = false))
+        // More is open there already.
+        val open = CodeWindow(Page.Session, tiny = true).apply { press("more-btn") }
+        assertTrue(openCodeReview(open.client()) is Outcome.Ok)
+        assertEquals(listOf("more-review"), open.pressed)
+        // An older computer has it in neither: that is said, and More does not stay open for it.
+        for (more in listOf(true, false)) {
+            val older = CodeWindow(Page.Session).apply { knowsReview = false; draw(); if (more) press("more-btn") }
+            assertTrue(openCodeReview(older.client()) is Outcome.Failed)
+            assertEquals("more-btn".takeIf { more }, older.strip)
+        }
+    }
+
+    /** Point 9: nothing is pressed there until the name is saved, and then only for the session it was written for. */
+    @Test
+    fun testS9ANameIsSavedInOneStep() = runTest {
+        val desk = CodeWindow(Page.Session).apply { name = "Opening hours"; draw() }
+        val client = desk.client()
+        assertTrue(renameCodeSession(client, WINDOW_SESSION, "  Winter hours ") is Outcome.Ok)
+        assertEquals("Winter hours", desk.name)
+        assertEquals(listOf("rename", "name-box", null, null, null, "save-name"), desk.pressed)
+        // The box is open there already.
+        desk.press("rename")
+        desk.fake.delivered.clear()
+        assertNotNull(desk.screen().naming)
+        assertTrue(renameCodeSession(client, WINDOW_SESSION, "Summer hours") is Outcome.Ok)
+        assertEquals("Summer hours", desk.name)
+        assertTrue("${desk.pressed}", "rename" !in desk.pressed)
+        // Somebody opened another session meanwhile, or there is nothing to save.
+        desk.fake.delivered.clear()
+        assertTrue(renameCodeSession(client, "session-8", "Seeds") is Outcome.Failed)
+        assertTrue(renameCodeSession(client, WINDOW_SESSION, " ") is Outcome.Failed)
+        assertTrue("${desk.pressed}", desk.pressed.isEmpty())
+        // The box comes late.
+        desk.slow = 3
+        assertTrue(renameCodeSession(client, WINDOW_SESSION, "Easter hours") is Outcome.Ok)
+        repeat(4) { client.inspect() }
+        assertEquals("Easter hours", desk.name)
     }
 
     @Test
@@ -506,9 +626,9 @@ class CodeDeskTest {
             assertEquals("more-btn", desk.pressed.last())
         }
         // The open session is of another project: its parts are not opened, and it is held back.
-        for (way in listOf<suspend (RemoteClient, CodeWayBack) -> Outcome<InspectResult>>(::openCodeMore, ::openCodeReview, ::showCodeFiles)) {
+        for (part in PARTS) {
             val phone = Phone(CodeWindow(Page.Git, front = "Garden"))
-            assertTrue(phone.goes(way = way) is Outcome.Ok)
+            assertTrue(phone.goes(way = part.way) is Outcome.Ok)
             assertEquals("Garden", phone.visit.left?.project)
             assertEquals(Page.Sessions, phone.desk.page)
         }

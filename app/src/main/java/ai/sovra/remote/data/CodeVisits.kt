@@ -40,11 +40,12 @@ class CodeVisits(now: CodeVisit = CodeVisit(), arrivals: Int = 0) {
     /** What the last one was for, when it did not come to the conversation. */
     var failed by mutableStateOf<CodeAsk?>(null)
 
-    /** More and Review changes were opened there from here, and are still to be closed there. */
+    /** More, Review changes and where the project runs were opened there from here, and are still to be closed there. */
     var moreIsOpen = false
     var reviewIsOpen = false
+    var connectIsOpen = false
 
-    /** When one of the two was closed there from here. A slow computer shows that late. */
+    /** When one of them was closed there from here. A slow computer shows that late. */
     var closedAt = 0L
 
     /** What closes there just now is what was closed from here. That holds for one closing. */
@@ -100,6 +101,7 @@ class CodeVisits(now: CodeVisit = CodeVisit(), arrivals: Int = 0) {
                 listOf(
                     visit.asked != null, (visit.asked as? CodeAsk.Opened)?.session, visit.askedAt, visit.asks, visit.waits?.name, visit.startedFor,
                     left != null, left?.session, left?.project, left?.folder, left?.seen == true, visits.arrivals, visits.moreIsOpen, visits.reviewIsOpen,
+                    visits.connectIsOpen,
                 )
             },
             restore = { saved ->
@@ -114,6 +116,7 @@ class CodeVisits(now: CodeVisit = CodeVisit(), arrivals: Int = 0) {
                     arrivals = saved[11] as Int
                     moreIsOpen = saved[12] == true
                     reviewIsOpen = saved[13] == true
+                    connectIsOpen = saved[14] == true
                 }
             },
         )

@@ -18,6 +18,7 @@ import ai.sovra.remote.protocol.UiElement
 import ai.sovra.remote.protocol.closeCodeModes
 import ai.sovra.remote.protocol.codeFinish
 import ai.sovra.remote.protocol.codeLines
+import ai.sovra.remote.protocol.offersReview
 import ai.sovra.remote.protocol.planPlace
 import ai.sovra.remote.protocol.pressInCode
 import ai.sovra.remote.protocol.ref
@@ -326,7 +327,7 @@ private fun Conversation(
                     if (session != null && item != null) CodePreview(store, session, item, previewCaption(talk, entry.id))
                     else if (finish != null && entry == finish.note) FinishCard(
                         finish, result, pictured = !pictured, busy = busy,
-                        onChanges = if (code.bar.review != null) ({ onPart(CodePane.Review) }) else null,
+                        onChanges = if (offersReview(code, comes = false)) ({ onPart(CodePane.Review) }) else null,
                         onUndo = code.composer?.undo?.takeIf { it.disabled != true }?.let { button -> { press(button) } },
                     )
                     else NoteLine(entry)

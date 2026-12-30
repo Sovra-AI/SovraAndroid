@@ -23,8 +23,9 @@ internal val codeRoot = placed("root", CODE_WORKSPACE, "Group", 0.0, 0.0, 1200.0
  * On the page of a session the files, an open file, the pins of a board and the running page cover
  * the conversation in a small window. In a wide one the running page does when it was given all the
  * room, and a file or the pins do while the running page stands beside them. What covers it is still
- * there after a visit to another page, and in the next session. More, Review changes and what waited
- * for a project show only where the conversation does.
+ * there after a visit to another page, and in the next session. More, Review changes, where the project
+ * runs and what waited for a project show only where the conversation does, and of the first three only
+ * one does. In a very narrow window the bar has no room for Review changes, and it is in More.
  *
  * What a phone may not press there is refused with the computer's own words.
  *
@@ -37,6 +38,8 @@ class CodeWindow(
     /** The project in front there. Null shows every session. */
     var front: String? = SHOP,
     carried: Carried? = request?.let { Carried(it, sends = page == Page.Start) },
+    /** So narrow that the bar has no button for Review changes. */
+    private val tiny: Boolean = false,
 ) {
     enum class Page { Session, Start, Git, Sessions, NewSession }
 
@@ -82,9 +85,20 @@ class CodeWindow(
     private var missing: String? = null
     private var typed = ""
 
-    /** The files are open, the settings or the review (by their button), and what has the middle. */
+    /** The files are open, the settings, the review or where it runs (by their button), and what has the middle. */
     var files = false
     var strip: String? = null
+        private set
+    /** Where the open project runs, when that is a board: `Pi 5 · pi@kitchen.local`. */
+    var board: String? = null
+    private var picking = false
+    private var field: String? = null
+    /** A computer from before Review changes. */
+    var knowsReview = true
+    /** What the open session is called, over its conversation, and whether that is being typed there. */
+    var name: String? = null
+    var naming = false
+        private set
     var pane = Pane.Chat
     var live = Live.Closed
     /** Where the project runs, while it does. Null while it does not. */
@@ -117,7 +131,8 @@ class CodeWindow(
         fake.onDeliver = { input ->
             if (input.action == "type") typed = input.text.orEmpty()
             if (input.target != null && input.target !in dead) press(input.target, "phone")
-            if (input.key == "enter" && page == Page.Start) openFolder(typed)
+            if (input.key == "enter") enter()
+            if (input.key == "escape") picking = false
         }
         fake.onInspect = {
             if (private) throw FakeDesktop.Refusal("invalid_request", "Leave the private session, terminal or approval view on the computer before using this window from your phone.")
@@ -194,8 +209,17 @@ class CodeWindow(
             "cancel" -> missing = null
             "files-btn" -> files = !files
             "files-close" -> files = false
-            "review-btn", "more-btn" -> strip = target.takeIf { it != strip }
+            "review-btn", "more-btn", "runs-on" -> strip = target.takeIf { it != strip }
+            "more-review" -> strip = "review-btn"
             "review-close" -> strip = null
+            "device" -> picking = !picking
+            "choices", "address" -> field = target
+            "rename" -> naming = true
+            "save-name" -> {
+                name = typed
+                naming = false
+            }
+            "cancel-name" -> naming = false
             "file", "pins" -> {
                 pane = if (target == "file") Pane.File else Pane.Pins
                 if (small) files = false
@@ -230,6 +254,22 @@ class CodeWindow(
         settle()
     }
 
+    /** The keyboard is in the box that was pressed last. What is typed for a board counts only with Enter. */
+    private fun enter() {
+        val at = field
+        field = null
+        when {
+            page == Page.Start -> return openFolder(typed)
+            at == "choices" && picking -> {
+                picking = false
+                board = typed.takeUnless { it.startsWith("No board") }
+            }
+            at == "address" -> board = "${board?.substringBefore(" · ")} · $typed"
+            else -> return
+        }
+        settle()
+    }
+
     private fun openFolder(folder: String) {
         if (asksToCreate) missing = folder else startIn(folder)
         settle()
@@ -248,6 +288,9 @@ class CodeWindow(
     private fun changeTo(id: String) {
         if (id == session) return
         session = id
+        strip = null
+        board = null
+        naming = false
         live = Live.Closed
         runs = null
         pins = false
@@ -304,11 +347,12 @@ class CodeWindow(
             return
         }
         fake.elements += listOf(codeRoot, placed("projects", "Projects", "Button", 10.0, 10.0, 40.0, 30.0), placed("agents", "Sessions", "Button", 190.0, 10.0, 80.0, 30.0), placed("git-btn", "Git", "Button", 280.0, 10.0, 60.0, 30.0))
-        if (inSession) fake.elements += listOf(
+        if (inSession) fake.elements += listOfNotNull(
             placed("project", "Project ${homes[session]}. Copy its folder path", "Button", 60.0, 10.0, 120.0, 30.0),
             placed("files-btn", "Files", "Button", 350.0, 10.0, 60.0, 30.0),
-            placed("review-btn", REVIEW_BAR_LABEL, "Button", 420.0, 10.0, 120.0, 30.0),
+            placed("review-btn", REVIEW_BAR_LABEL, "Button", 420.0, 10.0, 120.0, 30.0).takeIf { !tiny && knowsReview },
             placed("more-btn", "More: AI model, saving, name", "Button", 550.0, 10.0, 60.0, 30.0),
+            board?.let { placed("runs-on", "Runs on $it. Change where it runs", "Button", 690.0, 10.0, 140.0, 30.0) },
         )
         if (inSession && runs != null) fake.elements += placed("see", if (named) "$SEE_IT_RUNNING: http://$runs/menu" else SEE_IT_RUNNING, "Button", 620.0, 10.0, 60.0, 30.0).copy(checked = liveInFront)
         else if (inSession) starts?.let { fake.elements += placed("run", "$it this project", "Button", 620.0, 10.0, 60.0, 30.0) }
@@ -389,7 +433,17 @@ class CodeWindow(
         carried = null
         val top = if (strip != null) 250.0 else 50.0
         return listOfNotNull(
+            name?.let { placed("name", it, "Heading", x, 42.0, 200.0, 6.0) }.takeIf { !naming },
+            name?.let { placed("rename", "Rename $it", "Button", x + 200, 42.0, 30.0, 6.0) }.takeIf { !naming },
+            placed("name-box", "Session name", "TextInput", x, 42.0, 200.0, 6.0).takeIf { naming },
+            placed("save-name", "Save name", "Button", x + 200, 42.0, 30.0, 6.0).takeIf { naming },
+            placed("cancel-name", "Cancel", "Button", x + 230, 42.0, 30.0, 6.0).takeIf { naming },
             placed("more", "More for this project", "Group", x, 50.0, width, 200.0).takeIf { strip == "more-btn" },
+            placed("more-review", REVIEW_BAR_LABEL, "Button", x + 130, 90.0, 120.0, 30.0).takeIf { strip == "more-btn" && tiny && knowsReview },
+            placed("connect", "Where this project runs", "Group", x, 50.0, width, 200.0).takeIf { strip == "runs-on" },
+            placed("device", WHERE_RUNS_COMBO, "ComboBox", x + 10, 100.0, 180.0, 30.0).takeIf { strip == "runs-on" },
+            placed("address", WHERE_RUNS_ADDRESS, "TextInput", x + 200, 100.0, 180.0, 30.0).takeIf { strip == "runs-on" },
+            placed("choices", PICKER_SEARCH_LABEL, "TextInput", x + 10, 135.0, 180.0, 30.0).takeIf { strip == "runs-on" && picking },
             placed("review", REVIEW_CHANGES, "Group", x, 50.0, width, 200.0).takeIf { strip == "review-btn" },
             placed("review-close", REVIEW_CLOSE, "Button", x + width - 40, 55.0, 30.0, 30.0).takeIf { strip == "review-btn" },
             placed("log", CODE_CONVERSATION, "Log", x, top, width, 650 - top),

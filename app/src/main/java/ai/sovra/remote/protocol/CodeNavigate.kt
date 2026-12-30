@@ -579,14 +579,23 @@ suspend fun stopCode(client: RemoteClient): Outcome<Unit> {
     return ok(Unit)
 }
 
-/** Show the open project's `Review changes` panel. */
+/**
+ * Show the open project's `Review changes` panel. The bar of a very narrow window there has no room
+ * for its button, and then it is in the project's settings, which close for it.
+ */
 suspend fun openCodeReview(client: RemoteClient, back: CodeWayBack = CodeWayBack()): Outcome<InspectResult> {
     val view = codeSessionPage(client, back, uncovered = true).orStop { return it }
     if (back.astray) return ok(view)
     val screen = codeScreen(view) ?: return fail(ErrorCode.InvalidRequest, "Code is not showing on your computer.")
     if (screen.review != null) return ok(view)
-    val button = screen.bar.review ?: return fail(ErrorCode.InvalidRequest, "Review changes is not reachable from this screen on your computer.")
-    return openInCode(client, button) { it.review }
+    var button = screen.bar.review
+    if (button == null && screen.more == null) screen.bar.more?.let { more ->
+        val settings = openInCode(client, more) { it.more }.orStop { return it }
+        button = codeScreen(settings)?.bar?.review
+        // An older computer has it in neither, and what was opened to look for it is closed again.
+        if (button == null) closeCodeMore(client, chooser = false, modes = false).orStop { return it }
+    }
+    return openInCode(client, button ?: return fail(ErrorCode.InvalidRequest, "Review changes is not reachable from this screen on your computer.")) { it.review }
 }
 
 /** Looks up to three times for what was asked for here and left again, as it can come up there only now. */
@@ -634,6 +643,54 @@ suspend fun closeCodeMore(client: RemoteClient, chooser: Boolean, modes: Boolean
     val button = comesLate(client) { screen -> screen.bar.more.takeIf { screen.more != null } }.orStop { return it } ?: return ok(Unit)
     client.act(Intent.Click(button.ref())).orStop { return it }
     return ok(Unit)
+}
+
+/** Show where the open project runs, when that is a board. */
+suspend fun openCodeConnect(client: RemoteClient, back: CodeWayBack = CodeWayBack()): Outcome<InspectResult> {
+    val view = codeSessionPage(client, back, uncovered = true).orStop { return it }
+    if (back.astray) return ok(view)
+    val screen = codeScreen(view) ?: return fail(ErrorCode.InvalidRequest, "Code is not showing on your computer.")
+    if (screen.whereRuns != null) return ok(view)
+    val button = screen.bar.runsOn ?: return fail(ErrorCode.InvalidRequest, "Where this project runs is not reachable from this screen on your computer.")
+    return openInCode(client, button.element) { it.whereRuns }
+}
+
+/**
+ * Close it on the computer, with a list of boards that is open in it. The button that opened it
+ * closes it too. That one goes when `No board` was chosen, and then More takes its place and closes.
+ */
+suspend fun closeCodeConnect(client: RemoteClient): Outcome<Unit> {
+    val shown = comesLate(client) { screen -> screen.bar.takeIf { screen.whereRuns != null } }.orStop { return it } ?: return ok(Unit)
+    closePickerInCode(client).orStop { return it }
+    shown.runsOn?.let { return pressInCode(client, it.element.ref()) }
+    openInCode(client, shown.more ?: return ok(Unit)) { it.more }.orStop { return it }
+    return closeCodeMore(client, chooser = false, modes = false)
+}
+
+/** The computer takes the address of the board when Enter is pressed in its box. */
+suspend fun setBoardAddress(client: RemoteClient, box: ElementRef, address: String): Outcome<Unit> {
+    fillInCode(client, box, address).orStop { return it }
+    client.act(Intent.Key("enter")).orStop { return it }
+    return ok(Unit)
+}
+
+/**
+ * Give the open session a name as a person does there: Rename opens the box over its conversation
+ * (unless it is open already), the name in it is replaced and Save name is pressed.
+ *
+ * @param session the one the name was written for.
+ */
+suspend fun renameCodeSession(client: RemoteClient, session: String?, name: String): Outcome<Unit> {
+    if (name.isBlank()) return fail(ErrorCode.InvalidRequest, "Write a name first.")
+    var view = client.inspect().orStop { return it }
+    val screen = codeScreen(view)
+    if (screen == null || view.codeSession != session) return gone()
+    if (screen.naming == null) {
+        val button = screen.sessionHeading?.rename ?: return fail(ErrorCode.InvalidRequest, "Renaming is not available on your computer right now.")
+        view = openInCode(client, button) { it.naming }.orStop { return it }
+    }
+    val box = codeScreen(view)?.naming ?: return fail(ErrorCode.InvalidRequest, "The name box did not open on your computer.")
+    return fillInCode(client, box.box.ref(), name, box.save.ref())
 }
 
 /** Close the list of how much the helper may do, also when it comes up only now. Chooses nothing. */

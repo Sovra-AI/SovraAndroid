@@ -294,7 +294,11 @@ fun offersFiles(screen: CodeScreen, comes: Boolean) =
 
 fun offersMore(screen: CodeScreen, comes: Boolean) = screen.more != null || screen.bar.more != null || comes
 
-fun offersReview(screen: CodeScreen, comes: Boolean) = screen.review != null || screen.bar.review != null || comes
+/** The bar of a very narrow window there has no button for it: then it is in More. */
+fun offersReview(screen: CodeScreen, comes: Boolean) = screen.review != null || screen.bar.review != null || offersMore(screen, comes)
+
+/** Where the project runs, when it is for a board. */
+fun offersConnect(screen: CodeScreen, comes: Boolean) = screen.whereRuns != null || screen.bar.runsOn != null || comes
 
 /** The project Code is about, and its folder once the computer's records say which one it is. */
 data class CodeOpenProject(val name: String, val folder: String? = null)

@@ -46,6 +46,8 @@ const val GIT_SHOW_FOR_PREFIX = "Show Git for "
 const val GIT_REVIEW_PULL = "Review pull"
 const val GIT_REVIEW_MERGE_PREFIX = "Review merge of "
 const val SERVICES_GROUP = "Services this project uses"
+const val SESSION_NAME = "Session name"
+const val SAVE_NAME = "Save name"
 const val WHERE_RUNS_COMBO = "Board or computer"
 const val WHERE_RUNS_ADDRESS = "Address, such as pi@raspberrypi.local"
 const val GOAL_DETAILS_SUFFIX = ". Show goal details"
@@ -420,6 +422,9 @@ data class CodeTerminalTab(
     val element: UiElement,
 )
 
+/** The box for the open session's name, with the two buttons beside it. */
+data class CodeNaming(val box: UiElement, val save: UiElement, val cancel: UiElement?)
+
 /** Read-only `Terminal` panel beneath the conversation, with its multi-terminal switcher. */
 data class CodeTerminalPanel(
     val frame: UiElement,
@@ -701,6 +706,8 @@ data class CodeScreen(
     val services: CodeServices? = null,
     /** `Where this project runs` group, when present. */
     val whereRuns: CodeWhereRuns? = null,
+    /** The open session's name is being changed on the computer. Its heading is away for as long. */
+    val naming: CodeNaming? = null,
 )
 
 /** The goal's state, as its `Status` names it. */
@@ -1310,6 +1317,13 @@ private fun sessionHeading(inside: List<UiElement>, area: UiElement?): CodeSessi
     return null
 }
 
+private fun naming(inside: List<UiElement>): CodeNaming? {
+    val box = inside.firstOrNull { it.visible && it.label == SESSION_NAME && it.kind == ElementKind.Text } ?: return null
+    val save = button(inside, SAVE_NAME) ?: return null
+    // Another question can have a Cancel of its own. This one stands right after the other two.
+    return CodeNaming(box, save, button(inside.dropWhile { it !== save }, "Cancel"))
+}
+
 /**
  * The Code page as the computer shows it now, or null when another page is open. In a
  * narrow Sovra window only one of the projects, the files, the open file and the
@@ -1368,6 +1382,7 @@ fun codeScreen(snapshot: InspectResult): CodeScreen? {
             ?: gitReviewFrame?.let { gitMapPanel(it, inside, reviewMode = true) },
         services = part(inside, "Group", SERVICES_GROUP)?.let { codeServices(it, inside) },
         whereRuns = part(inside, "Group", CONNECT)?.let { codeWhereRuns(it, inside) },
+        naming = naming(inside),
     )
 }
 

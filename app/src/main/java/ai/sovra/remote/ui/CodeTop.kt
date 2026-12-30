@@ -184,11 +184,11 @@ internal fun EverythingButton(onClick: () -> Unit) =
 @Composable
 internal fun TopOfTalk(
     project: String?, session: String?, line: String?, rename: (() -> Unit)?, canRename: Boolean,
-    runsOn: CodeAnswer?, canMove: Boolean, onRunsOn: () -> Unit, onProjects: () -> Unit,
+    runsOn: CodeAnswer?, onRunsOn: () -> Unit, onProjects: () -> Unit,
 ) = Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.small)) {
     ProjectPill(project, session, line, onProjects, Modifier.weight(1f, fill = false), beside = true)
     if (rename != null) SButton("Rename", rename, variant = ButtonVariant.Ghost, compact = true, enabled = canRename, says = "Rename ${session.orEmpty()}".trim())
-    if (runsOn != null) SButton(boardName(runsOn), onRunsOn, compact = true, enabled = canMove, says = runsOn.label, pill = true)
+    if (runsOn != null) SButton(boardName(runsOn), onRunsOn, compact = true, says = runsOn.label, pill = true)
 }
 
 /** What "Changes" and "Terminal" need under their pictures, and the most that each gets. */

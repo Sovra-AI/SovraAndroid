@@ -30,6 +30,7 @@ import ai.sovra.remote.protocol.Outcome
 import ai.sovra.remote.protocol.PLACE_FIRST
 import ai.sovra.remote.protocol.RemoteClient
 import ai.sovra.remote.protocol.UiElement
+import ai.sovra.remote.protocol.closeCodeConnect
 import ai.sovra.remote.protocol.closeCodeMore
 import ai.sovra.remote.protocol.closeCodeReview
 import ai.sovra.remote.protocol.codeElsewhere
@@ -43,10 +44,12 @@ import ai.sovra.remote.protocol.comesBack
 import ai.sovra.remote.protocol.covered
 import ai.sovra.remote.protocol.hasProject
 import ai.sovra.remote.protocol.keepsPrivate
+import ai.sovra.remote.protocol.offersConnect
 import ai.sovra.remote.protocol.offersFiles
 import ai.sovra.remote.protocol.offersMore
 import ai.sovra.remote.protocol.offersReview
 import ai.sovra.remote.protocol.ok
+import ai.sovra.remote.protocol.openCodeConnect
 import ai.sovra.remote.protocol.openCodeFolder
 import ai.sovra.remote.protocol.openCodeGitMap
 import ai.sovra.remote.protocol.openCodeMore
@@ -57,6 +60,7 @@ import ai.sovra.remote.protocol.pressInCode
 import ai.sovra.remote.protocol.projectAt
 import ai.sovra.remote.protocol.projectNamed
 import ai.sovra.remote.protocol.ref
+import ai.sovra.remote.protocol.renameCodeSession
 import ai.sovra.remote.protocol.showCodeConversation
 import ai.sovra.remote.protocol.showCodeFiles
 import ai.sovra.remote.protocol.showCodeProjects
@@ -93,7 +97,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 
-enum class CodePane { Talk, Projects, Files, File, Review, Git, Terminal, Live, More }
+enum class CodePane { Talk, Projects, Files, File, Review, Git, Terminal, Live, More, Connect }
 
 /** How far one way counts as reading on, as in Chat. */
 private val READING_ON = 12.dp
@@ -223,6 +227,7 @@ fun CodePanel(
         CodePane.Files -> comes && code.files == null
         CodePane.Review -> covered && code.review == null
         CodePane.More -> covered && code.more == null
+        CodePane.Connect -> covered && code.whereRuns == null
         CodePane.Terminal -> covered && code.terminal == null
         CodePane.Live -> covered && code.liveOutput == null
         else -> false
@@ -248,6 +253,7 @@ fun CodePanel(
             // The page can be under what covers the conversation.
             CodePane.Live -> if (away) ({ client, back -> showCodeConversation(client, stays, back) { !opens && it.liveOutput != null } }) else null
             CodePane.More -> if (code.more == null && offersMore(code, comes)) ::openCodeMore else null
+            CodePane.Connect -> if (code.whereRuns == null && offersConnect(code, comes)) ::openCodeConnect else null
         }
     }
 
@@ -309,6 +315,12 @@ fun CodePanel(
             store.perform { closeCodeReview(it) }
             visits.reviewIsOpen = false
         }
+        if (pane == CodePane.Connect) visits.connectIsOpen = true
+        else if (visits.connectIsOpen) {
+            visits.closedAt = System.currentTimeMillis()
+            store.perform { closeCodeConnect(it) }
+            visits.connectIsOpen = false
+        }
         if (pane == CodePane.Git && gitPage == CodeGitPage.NotKnown) return@LaunchedEffect
         if (visits.now.due(System.currentTimeMillis()) == null) visits.now = visits.now.answered()
         visits.now.asked?.let(::walk)
@@ -318,6 +330,7 @@ fun CodePanel(
     val there = when (pane) {
         CodePane.More -> code.more != null
         CodePane.Review -> code.review != null
+        CodePane.Connect -> code.whereRuns != null
         CodePane.File -> code.viewer?.empty == false
         else -> false
     }
@@ -331,8 +344,8 @@ fun CodePanel(
             else -> pane = CodePane.Talk
         }
     }
-    val bothClosed = code.more == null && code.review == null
-    LaunchedEffect(bothClosed) { if (bothClosed) visits.closedAt = 0L }
+    val allClosed = code.more == null && code.review == null && code.whereRuns == null
+    LaunchedEffect(allClosed) { if (allClosed) visits.closedAt = 0L }
     // What is chosen there leads to another project, and the session that was open is not brought back over it.
     val leaveFor: (CodeOpenProject, (suspend (RemoteClient) -> Outcome<*>)?) -> Unit = { project, way ->
         val before = visits.now.left
@@ -369,13 +382,13 @@ fun CodePanel(
     // The computer's list of sessions can be the one of another project by now, and what waits for a project is of none yet.
     val line = agent.takeUnless { left != null || code.overview != null || code.start != null || project == null || now.waits != null }
     val rename = code.sessionHeading?.rename
-    val onRename: () -> Unit = {
-        rename?.let(press)
-        go(CodePane.More)
-    }
+    var naming by rememberSaveable(snapshot.codeSession) { mutableStateOf(false) }
+    // While its box is open there, the computer shows neither the name nor its button.
+    val onRename = if (rename != null || code.naming != null) ({ naming = true }) else null
+    val canRename = !busy && rename?.disabled != true
     val inProject = hasProject(code)
     val runsOn = code.bar.runsOn
-    val canMove = !busy && runsOn?.element?.disabled != true
+    val onRunsOn = { go(if (pane == CodePane.Connect) CodePane.Talk else CodePane.Connect) }
 
     // Each part keeps its place, its folds and its words while another one is open; and the same
     // part, not a new one, moves beside the conversation when the window gets wide enough.
@@ -460,6 +473,7 @@ fun CodePanel(
                 else GitPart(store, place, code.gitMap, code.bar.git != null, busy, press, again)
                 CodePane.Terminal -> TerminalPart(place, code.terminal, busy, press)
                 CodePane.Live -> RunningPart(place, code.liveOutput, code.bar.seeRunning, code.runsAt, code.bar.run, busy, press)
+                CodePane.Connect -> ConnectPart(store, place, code.whereRuns, offersConnect(code, comes), busy, again)
                 CodePane.More -> {
                     val group = code.more
                     if (group == null) PartPage(place) {
@@ -473,7 +487,7 @@ fun CodePanel(
                         store, PartPlace(room, end, titled = false, head, back), remember(snapshot) { codeMore(snapshot, group) },
                         remember(snapshot) { codeModelChoices(snapshot.elements) }, code.composer,
                         session = snapshot.codeSession, fallbackName = agentTitle ?: code.bar.project,
-                        busy = busy, press = press, inside = inMore, onClose = if (titled) back else null,
+                        busy = busy, press = press, inside = inMore, runsOn = runsOn, onRunsOn = onRunsOn, onClose = if (titled) back else null,
                     )
                 }
             }
@@ -492,9 +506,19 @@ fun CodePanel(
         // Typing has the whole height: the row is back when the keyboard closes.
         val row = maxHeight - bottomRoom - inset >= Layout.control * 4.5f || (!WindowInsets.isImeVisible && (over != null || pane != CodePane.Talk))
         if (everything) ProjectSheet(
-            wide, project, session ?: line, onRename = if (rename != null) onRename else null, canRename = !busy && rename?.disabled != true,
-            runsOn = runsOn, canMove = canMove, onPart = { go(it.pane) }, onRunsOn = { runsOn?.let { press(it.element) } }, onClose = { everything = false },
+            wide, project, session ?: line, onRename = onRename, canRename = canRename,
+            runsOn = runsOn, onPart = { go(it.pane) }, onRunsOn = onRunsOn, onClose = { everything = false },
         )
+        if (naming) RenameDialog(
+            session ?: agentTitle.orEmpty(), open = code.naming != null, busy,
+            onSave = { name ->
+                naming = false
+                store.launch { store.perform { renameCodeSession(it, snapshot.codeSession, name) } }
+            },
+        ) {
+            naming = false
+            code.naming?.cancel?.let(press)
+        }
         if (wide) Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
             CodeStatus(code, busy, press)
             PullToUpdate(update, Modifier.weight(1f).fillMaxWidth()) {
@@ -502,8 +526,8 @@ fun CodePanel(
                     switcher = if (row && inProject) ({ PartSwitcher(pane, openPart) }) else null,
                     head = if (!row) null else ({
                         TopOfTalk(
-                            project, session, line, rename = if (rename != null) onRename else null, canRename = !busy && rename?.disabled != true,
-                            runsOn = runsOn, canMove = canMove, onRunsOn = { runsOn?.let { press(it.element) } }, onProjects = { go(CodePane.Projects) },
+                            project, session, line, rename = onRename, canRename = canRename,
+                            runsOn = runsOn, onRunsOn = onRunsOn, onProjects = { go(CodePane.Projects) },
                         )
                     }),
                     part = if (pane == CodePane.Talk) null else ({ UnderGlass { part(0.dp, 0.dp, true) } }),
@@ -553,4 +577,5 @@ private fun partHead(pane: CodePane, code: CodeScreen, project: String?, session
     CodePane.Terminal -> PartHead(CodePart.Terminal.title, "Read-only output")
     CodePane.Live -> PartHead(CodePart.Running.title, project)
     CodePane.More -> PartHead(CodePart.More.title, session)
+    CodePane.Connect -> PartHead(WHERE_IT_RUNS, project)
 }

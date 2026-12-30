@@ -2,7 +2,7 @@
  * Code's More sheet, grouped the way the computer's More panel is: a header with the agent's
  * name (tap to rename) and its folder, "How it works" as a seamless grouped section, "Goal"
  * when active, "Saving your work" with checkpoint/branch/worktree forms, "Where this project
- * runs", "Services this project uses", "Advanced" folded away, and Archive set apart. Every
+ * runs", which has a page of its own, "Services this project uses", "Advanced" folded away, and Archive set apart. Every
  * row presses the computer's own control; the grouping is `codeMore` in protocol/.
  */
 package ai.sovra.remote.ui
@@ -12,11 +12,11 @@ import ai.sovra.remote.protocol.ADVANCED_HINT
 import ai.sovra.remote.protocol.ARCHIVE_KEEPS
 import ai.sovra.remote.protocol.ARCHIVE_SESSION
 import ai.sovra.remote.protocol.CODE_MODELS
+import ai.sovra.remote.protocol.CodeAnswer
 import ai.sovra.remote.protocol.CodeComposer
 import ai.sovra.remote.protocol.CodeGoal
 import ai.sovra.remote.protocol.CodeMore
 import ai.sovra.remote.protocol.CodeServices
-import ai.sovra.remote.protocol.CodeWhereRuns
 import ai.sovra.remote.protocol.MORE_ADVANCED
 import ai.sovra.remote.protocol.MORE_ARCHIVE
 import ai.sovra.remote.protocol.MORE_HOW
@@ -26,9 +26,11 @@ import ai.sovra.remote.protocol.MoreItem
 import ai.sovra.remote.protocol.ROW_STYLE
 import ai.sovra.remote.protocol.ROW_WHO
 import ai.sovra.remote.protocol.SAVE_CHECKPOINT
+import ai.sovra.remote.protocol.SAVE_NAME
 import ai.sovra.remote.protocol.SERVICES_GROUP
 import ai.sovra.remote.protocol.STYLE_MEANING
 import ai.sovra.remote.protocol.UiElement
+import ai.sovra.remote.protocol.WHERE_RUNS_COMBO
 import ai.sovra.remote.protocol.chooseCodeHelper
 import ai.sovra.remote.protocol.chooseInCode
 import ai.sovra.remote.protocol.closePickerInCode
@@ -95,6 +97,9 @@ internal fun CodeMoreSheet(
     press: (UiElement) -> Unit,
     /** Told what is open in here on the computer, for whoever closes this part there. */
     inside: MutableState<InMore>,
+    /** Where the project runs, when that is a board. The computer never shows that and More together. */
+    runsOn: CodeAnswer?,
+    onRunsOn: () -> Unit,
     /** Its own way out. Null on a phone, where the pill on top is that. */
     onClose: (() -> Unit)?,
 ) {
@@ -177,8 +182,10 @@ internal fun CodeMoreSheet(
             }
         }
 
-        sheet.whereRuns?.let { where ->
-            WhereRunsSection(store, where, busy, press, picking, pick, closeChooser)
+        runsOn?.let {
+            GroupedSection(header = WHERE_IT_RUNS) {
+                GroupedRow(title = WHERE_RUNS_COMBO, subtitle = boardName(it), icon = SovraIcons.Chip, chevron = true, hint = "Change where this project runs", onClick = onRunsOn)
+            }
         }
 
         sheet.services?.let { services ->
@@ -261,77 +268,6 @@ private fun ServicesSection(services: CodeServices, busy: Boolean, press: (UiEle
                     )
                 },
             )
-        }
-    }
-}
-
-@Composable
-private fun WhereRunsSection(
-    store: RemoteStore,
-    where: CodeWhereRuns,
-    busy: Boolean,
-    press: (UiElement) -> Unit,
-    picking: Picking?,
-    onPick: (MoreItem.Setting?) -> Unit,
-    onCancelPick: () -> Unit,
-) {
-    var address by rememberSaveable(where.address?.target) { mutableStateOf("") }
-    GroupedSection(header = "Where this project runs") {
-        where.target?.let { target ->
-            val settingItem = MoreItem.Setting(
-                key = target.target,
-                name = "Board or computer",
-                value = where.targetValue ?: "Choose target",
-                element = target,
-            )
-            GroupedRow(
-                title = "Board or computer",
-                subtitle = where.targetValue ?: "Tap to choose",
-                icon = SovraIcons.Chip,
-                chevron = true,
-                enabled = !busy && target.disabled != true,
-                hint = "Change where this project runs",
-                onClick = { onPick(settingItem) },
-            )
-            if (picking?.setting?.element?.ref() == target.ref()) {
-                Box(Modifier.padding(horizontal = Space.medium, vertical = Space.small)) {
-                    TypeChoice(store, settingItem, picking.session, busy, onDone = { onPick(null) }, onCancel = onCancelPick)
-                }
-            }
-        }
-        where.address?.let { addr ->
-            Column(
-                Modifier.fillMaxWidth().padding(Space.medium),
-                verticalArrangement = Arrangement.spacedBy(Space.small),
-            ) {
-                SText("Address", style = Type.caption, tone = TextTone.Secondary)
-                SearchBox(
-                    value = address,
-                    onChange = { address = it },
-                    placeholder = "pi@raspberrypi.local",
-                    icon = SovraIcons.Link,
-                    clearLabel = "Clear address",
-                    enabled = !busy && addr.disabled != true,
-                    onSearch = {
-                        val text = address.trim()
-                        if (text.isNotEmpty()) store.launch {
-                            if (store.perform { fillInCode(it, addr.ref(), text) }) address = ""
-                        }
-                    },
-                )
-                SButton(
-                    "Set address",
-                    {
-                        val text = address.trim()
-                        store.launch {
-                            if (store.perform { fillInCode(it, addr.ref(), text) }) address = ""
-                        }
-                    },
-                    Modifier.fillMaxWidth(),
-                    enabled = !busy && addr.disabled != true && address.isNotBlank(),
-                    pill = true,
-                )
-            }
         }
     }
 }
@@ -509,7 +445,7 @@ private fun Item(
 @Composable
 private fun AskChoices(composer: CodeComposer, busy: Boolean, press: (UiElement) -> Unit, onClose: () -> Unit, onChose: () -> Unit) = Column {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        SText("How much may the helper do without asking?", Modifier.weight(1f).semantics { heading() }, style = Type.label)
+        SText(HOW_MUCH, Modifier.weight(1f).semantics { heading() }, style = Type.label)
         IconAction(SovraIcons.Close, "Close the choices", onClose)
     }
     ModeChoices(composer, busy) { choice ->
@@ -581,7 +517,7 @@ private fun TypeChoice(store: RemoteStore, setting: MoreItem.Setting, session: S
 @Composable
 private fun Renaming(store: RemoteStore, items: List<MoreItem>, name: String, busy: Boolean, press: (UiElement) -> Unit) {
     val field = items.filterIsInstance<MoreItem.Field>().firstOrNull()?.element
-    val save = items.filterIsInstance<MoreItem.Button>().firstOrNull { it.label == "Save name" }?.element
+    val save = items.filterIsInstance<MoreItem.Button>().firstOrNull { it.label == SAVE_NAME }?.element
     val cancel = items.filterIsInstance<MoreItem.Button>().firstOrNull { it.label == "Cancel" }?.element
     var words by rememberSaveable(field?.target) { mutableStateOf(name) }
     OneGround {
@@ -591,7 +527,7 @@ private fun Renaming(store: RemoteStore, items: List<MoreItem>, name: String, bu
             Row(horizontalArrangement = Arrangement.spacedBy(Space.small)) {
                 cancel?.let { SButton("Cancel", { press(it) }, Modifier.weight(1f), variant = ButtonVariant.Ghost, enabled = !busy, pill = true) }
                 if (field != null && save != null) SButton(
-                    "Save name",
+                    SAVE_NAME,
                     { val text = words; store.launch { store.perform { fillInCode(it, field.ref(), text, save.ref()) } } },
                     Modifier.weight(1f),
                     variant = ButtonVariant.Primary,

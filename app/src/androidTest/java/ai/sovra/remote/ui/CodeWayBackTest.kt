@@ -58,6 +58,7 @@ import org.junit.Rule
 import org.junit.Test
 
 private const val BOX = "Request for the coding helper"
+private const val RUNS_ON = "Runs on Pi 5 · pi@kitchen.local"
 
 /** When Code turns the page on the computer, and when it only says what the computer shows. */
 class CodeWayBackTest {
@@ -479,8 +480,8 @@ class CodeWayBackTest {
     /** The way back from a part, on a phone or in a wide window. */
     private fun back() = tap(SemanticsMatcher("the way back") {
         val label = it.config.getOrNull(SemanticsActions.OnClick)?.label.orEmpty()
-        label == BACK_TO_TALK || label.startsWith("Close See")
-    })
+        label == BACK_TO_TALK || CodePart.entries.any { part -> label == "Close ${part.title}" }
+    } or hasContentDescription("Close Where this project runs"))
 
     @Test
     fun wordsThatWereNotSentAreThereAfterAVisitToChat() {
@@ -546,6 +547,116 @@ class CodeWayBackTest {
         assertTrue(shows(hasText("Load the page again")))
         assertEquals(Live.Beside, window.live)
         assertTrue("${window.pressed}", "live-back" !in window.pressed)
+    }
+
+    /** The line about the board, in the sheet of everything, or its button over the conversation of a wide window. */
+    private fun whereItRuns() {
+        wait("the conversation", hasText("The opening hours are on the page now."))
+        if (shows(hasContentDescription("Everything in this project"))) tap(hasContentDescription("Everything in this project"))
+        tap(SemanticsMatcher("where it runs") { it.config.getOrNull(SemanticsActions.OnClick)?.label == RUNS_ON } or (hasContentDescription("$RUNS_ON. Change where it runs") and SemanticsMatcher.keyIsDefined(SemanticsActions.OnClick)))
+    }
+
+    private val address = SemanticsMatcher("the box for the address") { it.config.contains(SemanticsActions.SetText) && it.config.getOrNull(SemanticsProperties.ContentDescription)?.contains("pi@raspberrypi.local") == true }
+
+    @Test
+    fun whereTheProjectRunsHasAPageOfItsOwn() {
+        val window = open(CodeWindow(Page.Session).apply {
+            board = "Pi 5 · pi@kitchen.local"
+            draw()
+        })
+        whereItRuns()
+        wait("the board", hasText("Board or computer"))
+        assertTrue(shows(hasText("Where this project runs") or hasContentDescription("Where this project runs", substring = true)))
+        repeat(3) { look() }
+        assertEquals("It is brought forward once", listOf("runs-on"), window.pressed)
+        assertEquals("runs-on", window.strip)
+        wait("the box", address)
+        compose.onAllNodes(address).onFirst().performTextReplacement("pi@garden.local")
+        tap(hasText("Set the address"))
+        look()
+        assertEquals("Pi 5 · pi@garden.local", window.board)
+        tap(hasText("Board or computer"))
+        tap(hasText("Cancel"))
+        assertTrue("Nothing is chosen", window.pressed.none { it == "device" })
+
+        // Back leads to the conversation, and it closes there.
+        back()
+        wait("the conversation", hasText("The opening hours are on the page now."))
+        look()
+        assertEquals(null, window.strip)
+    }
+
+    @Test
+    fun whereItRunsIsReachedFromMoreAndLeadsToTheConversation() {
+        val window = open(CodeWindow(Page.Session).apply {
+            board = "Pi 5 · pi@kitchen.local"
+            draw()
+        })
+        part("More")
+        look()
+        assertEquals("more-btn", window.strip)
+        tap(SemanticsMatcher("its row in More") { it.config.getOrNull(SemanticsActions.OnClick)?.label == "Change where this project runs" })
+        wait("the board", hasText("Board or computer"))
+        look()
+        assertEquals("runs-on", window.strip)
+        back()
+        wait("the conversation", hasText("The opening hours are on the page now."))
+        look()
+        assertEquals(null, window.strip)
+
+        // The computer shows late that it was closed. The person has opened it again by then.
+        window.slow = 4
+        whereItRuns()
+        back()
+        whereItRuns()
+        repeat(12) { look() }
+        assertEquals("${window.pressed}", "runs-on", window.strip)
+        assertTrue("It is in front here", shows(hasText("Board or computer")))
+        // Somebody closes it there.
+        window.slow = 0
+        window.fake.delivered.clear()
+        window.press("runs-on")
+        look()
+        wait("the conversation again", hasText("The opening hours are on the page now."))
+        assertTrue("${window.pressed}", window.pressed.isEmpty())
+    }
+
+    @Test
+    fun reviewChangesIsFoundInMoreWhereTheBarHasNoRoomForIt() {
+        val window = open(CodeWindow(Page.Session, small = true, tiny = true))
+        part("Review changes")
+        wait("the review", hasText("No changed files to review."))
+        assertEquals(listOf("more-btn", "more-review"), window.pressed)
+        back()
+        wait("the conversation", hasText("The opening hours are on the page now."))
+        look()
+        assertEquals(null, window.strip)
+    }
+
+    @Test
+    fun aNameIsWrittenOverThePage() {
+        val window = open(CodeWindow(Page.Session).apply {
+            name = "Opening hours"
+            draw()
+        })
+        fun rename() {
+            wait("the conversation", hasText("The opening hours are on the page now."))
+            if (shows(hasContentDescription("Everything in this project"))) tap(hasContentDescription("Everything in this project"))
+            tap(hasContentDescription("Rename Opening hours"))
+            wait("the dialog", hasText("Rename session"))
+        }
+        val box = SemanticsMatcher("the box for the name") { it.config.contains(SemanticsActions.SetText) && it.config.getOrNull(SemanticsProperties.ContentDescription)?.contains("Session name") == true }
+        rename()
+        tap(hasText("Cancel"))
+        assertTrue("The page stays", shows(hasText("The opening hours are on the page now.")))
+        assertTrue("${window.pressed}", window.pressed.isEmpty())
+        rename()
+        compose.onAllNodes(box).onFirst().performTextReplacement("Winter hours")
+        tap(hasText("Save name"))
+        look()
+        assertEquals("Winter hours", window.name)
+        assertEquals(null, window.strip)
+        assertTrue(shows(hasText("The opening hours are on the page now.")) && !shows(hasText("Rename session")))
     }
 
     @Test
