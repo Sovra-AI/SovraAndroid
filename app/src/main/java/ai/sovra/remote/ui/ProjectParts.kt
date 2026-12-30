@@ -87,7 +87,8 @@ internal fun kindIcon(kind: LibraryKind): ImageVector = when (kind) {
 }
 
 /**
- * A row with no outline, divider or fill: an icon on a small tint, a name, and one quieter line.
+ * A row with no outline, divider or fill: an icon as quiet as in the gallery of Artifacts, a name,
+ * and one quieter line.
  * Only the open one is tinted.
  */
 @Composable
@@ -118,9 +119,9 @@ internal fun ProjectRow(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Box(
-            Modifier.size(Layout.compactControl).clip(RoundedCornerShape(Radius.button)).background(p.selection),
+            Modifier.size(Layout.compactControl).clip(RoundedCornerShape(Radius.button)).background(p.artifactGround),
             contentAlignment = Alignment.Center,
-        ) { SIcon(icon, null, tint = p.link, size = 19.dp) }
+        ) { SIcon(icon, null, tint = p.artifactSign, size = 19.dp) }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.hair)) {
             SText(title, style = Type.body.copy(fontWeight = FontWeight.Medium), maxLines = lines)
             if (!subtitle.isNullOrBlank()) SText(subtitle, style = Type.caption, tone = subtitleTone, maxLines = lines)
