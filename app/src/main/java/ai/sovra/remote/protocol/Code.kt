@@ -85,6 +85,8 @@ private const val START_HERE = "Start here"
 private val START_TITLES = setOf("What do you want to build?", "Where should this be saved?")
 private const val WAITING_DRAFT = "Open a project to continue: “"
 private const val ASKING = "Waiting for you"
+/** The name of the button for more answers while they are open. */
+const val FEWER_CHOICES = "Fewer choices"
 private const val REWIND = "Go back to before this request"
 private const val INSTEAD = "Tell it what to do instead"
 private const val OWN_ANSWER = "Type your own answer"
@@ -361,11 +363,11 @@ data class CodeSessionHeading(
     val rename: UiElement?,
 )
 
-/** Whether a live-output button only answers at the computer (`See it running`, `Start`, browser actions). */
+/** Whether a live-output button opens something at the computer (`See it running`, `Start`, browser actions): it can be pressed from here, and what it does is seen there. */
 fun isComputerOnlyLiveButton(label: String): Boolean =
     label in LIVE_COMPUTER_ONLY_LABELS || label.startsWith("$SEE_IT_RUNNING: ")
 
-/** The `Your project, running` live output group (readout only; browser/preview controls stay computer-only). */
+/** The `Your project, running` live output group, with every button it has. Pressed only when the person taps one. */
 data class CodeLiveOutput(
     val frame: UiElement,
     val heading: String?,
@@ -489,7 +491,7 @@ data class CodeBar(
     val review: UiElement? = null,
     /** `Git` button in the top bar. */
     val git: UiElement? = null,
-    /** `See it running` (or `See it running: <address>`), computer-only. */
+    /** `See it running` (or `See it running: <address>`), which opens a window or a browser at the computer. */
     val seeRunning: CodeAnswer? = null,
     /** `Runs on <target>. Change where it runs`, for board projects. */
     val runsOn: CodeAnswer? = null,
@@ -827,7 +829,7 @@ private fun conversation(area: UiElement, all: List<UiElement>): CodeConversatio
                     name == INSTEAD -> update { it.copy(instead = element) }
                     name.startsWith(ALWAYS) -> update { it.copy(answers = it.answers + CodeAnswer("Always allow", element)) }
                     asked != null -> options += CodeAnswer(name, element)
-                    name == "More choices" || name == "Fewer choices" -> update { it.copy(moreChoices = element) }
+                    name == "More choices" || name == FEWER_CHOICES -> update { it.copy(moreChoices = element) }
                     name == "Show the exact step it asks to take" -> update { it.copy(details = CodeAnswer("Show details", element)) }
                     name == "Hide the exact step" -> update { it.copy(details = CodeAnswer("Hide details", element)) }
                     name.startsWith("Allow: ") -> update { it.copy(answers = it.answers + CodeAnswer("Allow", element)) }
