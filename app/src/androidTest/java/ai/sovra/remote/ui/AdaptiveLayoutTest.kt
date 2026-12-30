@@ -156,8 +156,12 @@ class AdaptiveLayoutTest {
             compose.onNodeWithContentDescription("Request for the coding helper").assertIsDisplayed()
             compose.onNodeWithContentDescription("Stop the helper")
                 .assertIsDisplayed().assertHeightIsAtLeast(Layout.control)
+            // There is no room for the card beside the box: it takes the place of the box, and gives it back.
+            compose.onNodeWithText("Review request").assertIsDisplayed().performClick()
             compose.onNodeWithText("Tell it what to do instead")
                 .performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(Layout.control)
+            compose.onNodeWithContentDescription("Answer later").performScrollTo().performClick()
+            compose.onNodeWithContentDescription("Stop the helper").assertIsDisplayed()
         } finally {
             compose.runOnUiThread { store.stopLive() }
             base.getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear().commit()
