@@ -21,7 +21,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -57,6 +56,11 @@ internal fun mergeTitles(known: List<String>, current: List<String>): List<Strin
 
 private const val SEARCH_DELAY_MS = 700L
 
+/** The first row of a page that begins with its search: the bird, the search, and New chat where the page has it. */
+@Composable
+private fun SearchRow(newChat: (@Composable () -> Unit)? = null, search: @Composable () -> Unit = {}) =
+    HeadingRow(Modifier.fillMaxWidth(), lead = { PageBird() }, end = newChat ?: {}, gap = Space.small, title = search)
+
 @Composable
 fun ChatsView(
     snapshot: InspectResult,
@@ -69,6 +73,8 @@ fun ChatsView(
     loading: Boolean = false,
     problem: String? = null,
     onReload: () -> Unit = {},
+    /** Beside the search. Null where New chat already stands somewhere else. */
+    newChat: (@Composable () -> Unit)? = null,
 ) {
     var query by remember { mutableStateOf("") }
     val current = remember(snapshot) { chatList(snapshot).map { it.title } }
@@ -95,11 +101,14 @@ fun ChatsView(
     DisposableEffect(Unit) { onDispose { if (applied.isNotEmpty()) search("") } }
 
     if (records == null && (loading || problem != null)) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-            if (problem == null) CircularProgressIndicator(color = LocalPalette.current.ring)
-            VSpace(Space.small)
-            SText(problem ?: "Getting your chats…", tone = TextTone.Secondary)
-            if (problem != null) SButton("Try again", onReload, variant = ButtonVariant.Ghost, enabled = !disabled)
+        Column(Modifier.fillMaxSize()) {
+            SearchRow(newChat)
+            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+                if (problem == null) CircularProgressIndicator(color = LocalPalette.current.ring)
+                VSpace(Space.small)
+                SText(problem ?: "Getting your chats…", tone = TextTone.Secondary)
+                if (problem != null) SButton("Try again", onReload, variant = ButtonVariant.Ghost, enabled = !disabled)
+            }
         }
         return
     }
@@ -107,12 +116,12 @@ fun ChatsView(
     if (records != null) {
         val shown = remember(records, query) { matchChats(records.chats, query) }
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
-            SearchBox(query, { query = it }, "Search your chats", Modifier.fillMaxWidth())
+            SearchRow(newChat) { SearchBox(query, { query = it }, "Search your chats", Modifier.fillMaxWidth()) }
             PullToUpdate(onRefresh, Modifier.weight(1f).fillMaxWidth()) {
                 LazyColumn(Modifier.fillMaxSize()) {
                     if (shown.isEmpty()) item {
                         SText(
-                            if (searching) "No chats match “${query.trim()}”." else "No chats yet. Tap the pencil at the top to start one.",
+                            if (searching) "No chats match “${query.trim()}”." else "No chats yet. Tap New chat to start one.",
                             Modifier.padding(Space.small), tone = TextTone.Secondary,
                         )
                     }
@@ -127,7 +136,6 @@ fun ChatsView(
                             icon = SovraIcons.Chat,
                             chevron = true,
                             selected = records.saysWhichIsOpen && records.open == chat.id,
-                            showDivider = index < shown.lastIndex,
                             position = groupPosition(index, shown.size),
                         ) { onOpen(chat.title) }
                     }
@@ -145,13 +153,13 @@ fun ChatsView(
 
     val shown = if (searching) current else titles
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
-        SearchBox(query, { query = it }, "Search your chats", Modifier.fillMaxWidth())
+        SearchRow(newChat) { SearchBox(query, { query = it }, "Search your chats", Modifier.fillMaxWidth()) }
         PullToUpdate(onRefresh, Modifier.weight(1f).fillMaxWidth()) {
             LazyColumn(Modifier.fillMaxSize()) {
                 if (shown.isEmpty()) {
                     item {
                         SText(
-                            if (searching) "No chats match “${query.trim()}”." else "No chats yet. Tap the pencil at the top to start one.",
+                            if (searching) "No chats match “${query.trim()}”." else "No chats yet. Tap New chat to start one.",
                             Modifier.padding(Space.small), tone = TextTone.Secondary,
                         )
                     }
@@ -163,7 +171,6 @@ fun ChatsView(
                         hint = "Open this chat",
                         icon = SovraIcons.Chat,
                         chevron = true,
-                        showDivider = index < shown.lastIndex,
                         position = groupPosition(index, shown.size),
                     ) { onOpen(title) }
                 }
@@ -195,23 +202,26 @@ fun SkillsView(
     val p = LocalPalette.current
     var query by remember { mutableStateOf("") }
     if (skills == null) {
-        PullToUpdate(onRefresh, Modifier.fillMaxSize()) {
-            Column(
-                Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.Center,
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                CircularProgressIndicator(color = p.ring)
-                VSpace(Space.small)
-                SText("Getting skills from your computer…", tone = TextTone.Secondary)
-                SButton("Try again", onReload, variant = ButtonVariant.Ghost, enabled = !disabled)
+        Column(Modifier.fillMaxSize()) {
+            SearchRow()
+            PullToUpdate(onRefresh, Modifier.weight(1f).fillMaxWidth()) {
+                Column(
+                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    CircularProgressIndicator(color = p.ring)
+                    VSpace(Space.small)
+                    SText("Getting skills from your computer…", tone = TextTone.Secondary)
+                    SButton("Try again", onReload, variant = ButtonVariant.Ghost, enabled = !disabled)
+                }
             }
         }
         return
     }
     val shown = remember(skills, query) { matchSkills(skills, query) }
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
-        SearchBox(query, { query = it }, "What do you want to do?", Modifier.fillMaxWidth())
+        SearchRow { SearchBox(query, { query = it }, "What do you want to do?", Modifier.fillMaxWidth()) }
         PullToUpdate(onRefresh, Modifier.weight(1f).fillMaxWidth()) {
             LazyColumn(Modifier.fillMaxSize()) {
                 item {
@@ -225,7 +235,6 @@ fun SkillsView(
                 if (shown.isEmpty()) item { SText("No skills match “${query.trim()}”.", Modifier.padding(Space.small), tone = TextTone.Secondary) }
                 itemsIndexed(shown, key = { _, skill -> skill.name }) { index, skill ->
                     val pos = groupPosition(index, shown.size)
-                    val isLast = index == shown.lastIndex
                     Column(
                         Modifier
                             .fillMaxWidth()
@@ -239,7 +248,6 @@ fun SkillsView(
                             hint = if (skill.workspace != null) "Open workspace" else "Show help and examples",
                             icon = SovraIcons.Skills,
                             chevron = true,
-                            showDivider = false,
                         ) { onUse(skill) }
                         if (skill.workspace != null) {
                             SButton(
@@ -250,13 +258,6 @@ fun SkillsView(
                                 compact = true,
                                 enabled = !disabled,
                                 says = "Help and examples for ${skill.title}",
-                            )
-                        }
-                        if (!isLast) {
-                            HorizontalDivider(
-                                Modifier.padding(start = Space.medium + 36.dp + 12.dp),
-                                thickness = 0.5.dp,
-                                color = p.hairline,
                             )
                         }
                     }

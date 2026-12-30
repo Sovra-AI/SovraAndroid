@@ -39,7 +39,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -51,6 +50,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -70,14 +70,6 @@ fun CountBadge(count: Long) {
         Modifier.heightIn(min = 18.dp).widthIn(min = 18.dp).clip(RoundedCornerShape(999.dp)).background(p.primary).padding(horizontal = 5.dp),
         contentAlignment = Alignment.Center,
     ) { SText(badgeText(count), style = Type.caption.copy(color = p.primaryForeground), maxLines = 1) }
-}
-
-@Composable
-fun BellButton(unread: Long, onClick: () -> Unit) {
-    Box {
-        IconAction(SovraIcons.Bell, if (unread > 0) "Notifications, $unread unread" else "Notifications", onClick)
-        if (unread > 0) Box(Modifier.align(Alignment.TopEnd)) { CountBadge(unread) }
-    }
 }
 
 /** May this phone show notifications now, and how to ask. Re-checked whenever the app comes back. */
@@ -189,23 +181,20 @@ fun NotificationsScreen(
     }
 
     Column(Modifier.fillMaxSize()) {
-        Row(
-            Modifier.fillMaxWidth().padding(bottom = Space.compact),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Space.compact),
-        ) {
-            IconAction(SovraIcons.Back, "Back", onBack)
-            SText("Notifications", Modifier.weight(1f).semantics { heading() }, style = Type.sectionTitle, maxLines = 1)
-            if (onRefresh != null) {
-                IconAction(
-                    SovraIcons.Refresh,
-                    "Refresh notifications",
-                    onClick = refresh,
-                    enabled = !refreshing,
-                )
-            }
-        }
-        HorizontalDivider(thickness = 0.5.dp, color = p.hairline)
+        PageHeading(
+            Modifier.padding(bottom = Space.compact),
+            back = { IconAction(SovraIcons.Back, "Back", onBack) },
+            buttons = {
+                if (onRefresh != null) {
+                    IconAction(
+                        SovraIcons.Refresh,
+                        "Refresh notifications",
+                        onClick = refresh,
+                        enabled = !refreshing,
+                    )
+                }
+            },
+        ) { SText("Notifications", Modifier.semantics { heading() }, style = Type.sectionTitle, maxLines = 1) }
 
         val listContent: @Composable () -> Unit = {
             LazyColumn(
@@ -243,7 +232,6 @@ fun NotificationsScreen(
                         now = now,
                         focused = item.key == focus,
                         position = groupPosition(index, notices.size),
-                        showDivider = index < notices.lastIndex,
                         onAgent = onAgent,
                         onQuestion = onQuestion,
                     )
@@ -279,7 +267,6 @@ private fun Item(
     now: Long,
     focused: Boolean,
     position: GroupPosition,
-    showDivider: Boolean,
     onAgent: (String) -> Unit,
     onQuestion: (String) -> Unit,
 ) {
@@ -310,7 +297,7 @@ private fun Item(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            StatusDot(if (item.read) p.hairline else if (item.priority == NoticePriority.High) p.warning else p.link)
+            StatusDot(if (item.read) Color.Transparent else if (item.priority == NoticePriority.High) p.warning else p.link)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 SText(item.title, style = Type.label, tone = if (item.read) TextTone.Secondary else TextTone.Primary, maxLines = 3)
                 if (item.body.isNotBlank()) SText(item.body, style = Type.caption, tone = TextTone.Secondary, maxLines = 4)
@@ -318,9 +305,6 @@ private fun Item(
                 SText(ago(item.atMs, now) + if (item.count > 1) " · ${item.count} times" else "", style = Type.caption, tone = TextTone.Muted, maxLines = 1)
             }
             if (agent != null || question != null) SIcon(SovraIcons.Chevron, null, tint = p.mutedText, size = 18.dp)
-        }
-        if (showDivider) {
-            HorizontalDivider(Modifier.padding(start = Space.medium + 20.dp), thickness = 0.5.dp, color = p.hairline)
         }
     }
 }

@@ -223,7 +223,7 @@ fun connectionView(state: RemoteState, now: Long): ConnectionView? {
 }
 
 /** A quick reconnect (back from another app) should not flash anything. */
-private const val QUIET_MS = 1500L
+internal const val QUIET_MS = 1500L
 
 /** Show reconnecting over existing content only once a try is slow, has failed, or is a retry. */
 fun showConnectionCard(progress: ConnectionProgress, now: Long): Boolean =

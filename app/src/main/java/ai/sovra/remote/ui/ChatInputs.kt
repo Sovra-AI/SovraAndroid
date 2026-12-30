@@ -69,6 +69,8 @@ internal fun ChatInputs(
     enabled: Boolean, chat: String?, onPhoto: suspend (String, String) -> Unit, onPreparing: (Boolean) -> Unit,
     onWords: (String) -> Unit, onNotice: (String) -> Unit,
     onSkills: () -> Unit, onOptions: (() -> Unit)?,
+    /** What stands between the two buttons: the words being written. */
+    words: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -149,5 +151,6 @@ internal fun ChatInputs(
             if (onOptions != null) DropdownMenuItem({ SText("Files, helpers and thinking") }, { expanded = false; onOptions() })
         }
     }
+    words()
     IconAction(SovraIcons.Mic, "Dictate message", { dictate() }, enabled = enabled)
 }

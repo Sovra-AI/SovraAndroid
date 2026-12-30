@@ -7,19 +7,21 @@ package ai.sovra.remote.ui
 
 import ai.sovra.remote.data.ConnectionAction
 import ai.sovra.remote.data.ConnectionMood
+import ai.sovra.remote.data.ConnectionProgress
 import ai.sovra.remote.data.ConnectionView
 import ai.sovra.remote.data.Phase
+import ai.sovra.remote.data.QUIET_MS
 import ai.sovra.remote.data.actionLabel
 import ai.sovra.remote.data.connectionBanner
 import ai.sovra.remote.data.developerLog
 import ai.sovra.remote.data.pairingStatus
+import ai.sovra.remote.data.showConnectionCard
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -49,7 +51,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
@@ -72,6 +73,25 @@ fun rememberNow(everyMs: Long = 1000): Long {
         }
     }
     return now
+}
+
+/**
+ * The computer has been out of reach for longer than a quick reconnect takes. What a page takes
+ * away because of that stays for a short blip, so nothing moves for it. True at once where the
+ * loss is older than this page: after turning the phone, or on the way back to it.
+ */
+@Composable
+fun rememberCutOff(live: Boolean, progress: ConnectionProgress?): Boolean {
+    var cutOff by remember { mutableStateOf(!live && progress != null && showConnectionCard(progress, System.currentTimeMillis())) }
+    LaunchedEffect(live) {
+        if (live) cutOff = false
+        else if (!cutOff) {
+            delay(QUIET_MS)
+            cutOff = true
+        }
+    }
+    // The effect runs after the page was drawn: with the answer everything is back at once.
+    return cutOff && !live
 }
 
 /** The picture for a state: what kind of moment this is, at a glance. */
@@ -194,19 +214,10 @@ fun ConnectionScreen(
 @Composable
 fun ConnectionBanner(view: ConnectionView, computer: String, onAction: (ConnectionAction) -> Unit) {
     val p = LocalPalette.current
-    val shape = RoundedCornerShape(Radius.control)
     Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .shadow(
-                elevation = if (p.dark) 0.dp else 1.dp,
-                shape = shape,
-                ambientColor = p.shadowColor,
-                spotColor = p.shadowColor,
-            ),
-        shape = shape,
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(Radius.field),
         color = p.surfaceContainerLow,
-        border = BorderStroke(0.5.dp, p.hairline),
     ) {
         BoxWithConstraints(
             Modifier.fillMaxWidth().heightIn(min = Layout.control).padding(horizontal = 12.dp, vertical = 10.dp),

@@ -82,6 +82,8 @@ data class RemoteState(
     val disconnecting: Boolean = false,
     /** Sovra's `/` skills, refreshed from the paired computer (null until loaded). */
     val skills: List<Skill>? = null,
+    /** [skills] is everything that is switched on there, not only what a menu showed. */
+    val skillsComplete: Boolean = false,
     /** Retained across transient failures; null for computers without records support. */
     val chats: ChatList? = null,
     val hasReadChats: Boolean = false,
@@ -180,6 +182,7 @@ class RemoteStore internal constructor(
     internal val moreFields = storage.loadDesktop()?.let {
         storage.moreFields.getOrPut(it.address.device) { mutableMapOf() }
     } ?: mutableMapOf<String, String>()
+    internal val hints get() = storage.hints
     val computers get() = storage.savedComputers()
 
     // A new store owns every callback and client for the next computer. Old work
@@ -1070,7 +1073,7 @@ class RemoteStore internal constructor(
         // Poll records only. The legacy fallback edits the visible composer.
         val result = remote.workspaceSkills()
         if (client !== remote || result !is Outcome.Ok) return false
-        _state.update { it.copy(skills = result.value) }
+        _state.update { it.copy(skills = result.value, skillsComplete = true) }
         return true
     }
 
@@ -1109,7 +1112,7 @@ class RemoteStore internal constructor(
                 _state.update { it.copy(working = false) }
             }
             if (client !== remote) return@async false
-            if (result is Outcome.Ok) _state.update { it.copy(skills = result.value) }
+            if (result is Outcome.Ok) _state.update { it.copy(skills = result.value.skills, skillsComplete = result.value.complete) }
             refreshAfterAction()
             result is Outcome.Ok
         }

@@ -263,23 +263,28 @@ internal fun GroupsScreen(
     }
 
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconAction(
-                SovraIcons.Back,
-                if (page.selectedGroupId != null) "Back to groups" else "Close Groups",
-                goBack,
-                enabled = !page.busy && !page.uploading,
-            )
+        PageHeading(
+            back = {
+                IconAction(
+                    SovraIcons.Back,
+                    if (page.selectedGroupId != null) "Back to groups" else "Close Groups",
+                    goBack,
+                    enabled = !page.busy && !page.uploading,
+                )
+            },
+            buttons = {
+                if (page.selectedGroupId == null) {
+                    IconAction(SovraIcons.Add, "Start or join a group", { showStartOrJoin = true }, enabled = connected && !page.busy)
+                }
+                IconAction(SovraIcons.Refresh, "Refresh groups", book::refresh, enabled = connected && !page.busy && !page.uploading)
+            },
+        ) {
             SText(
                 page.detail?.name ?: page.activeGroup?.name ?: "Groups",
-                Modifier.weight(1f).semantics { heading() },
+                Modifier.semantics { heading() },
                 style = Type.sectionTitle,
                 maxLines = 1,
             )
-            if (page.selectedGroupId == null) {
-                IconAction(SovraIcons.Add, "Start or join a group", { showStartOrJoin = true }, enabled = connected && !page.busy)
-            }
-            IconAction(SovraIcons.Refresh, "Refresh groups", book::refresh, enabled = connected && !page.busy && !page.uploading)
         }
 
         page.error?.let { err ->

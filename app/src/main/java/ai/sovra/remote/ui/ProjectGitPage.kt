@@ -40,7 +40,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -95,22 +94,21 @@ internal fun ProjectGitPage(store: RemoteStore, board: AgentBoard, project: Stri
     val p = LocalPalette.current
 
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
-        Row(
-            Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Space.compact),
+        PageHeading(
+            back = { IconAction(SovraIcons.Back, if (preview && enabled) "Back to branches" else "Back to sessions", back) },
+            buttons = {
+                IconAction(
+                    SovraIcons.Refresh,
+                    "Refresh Git",
+                    { read(if (preview) report.source else "") },
+                    enabled = enabled,
+                )
+            },
         ) {
-            IconAction(SovraIcons.Back, if (preview && enabled) "Back to branches" else "Back to sessions", back)
-            Column(Modifier.weight(1f)) {
+            Column {
                 SText(if (preview) "Review merge" else "Git", Modifier.semantics { heading() }, style = Type.sectionTitle, maxLines = 1)
                 SText(project, style = Type.caption, tone = TextTone.Secondary, maxLines = 2)
             }
-            IconAction(
-                SovraIcons.Refresh,
-                "Refresh Git",
-                { read(if (preview) report.source else "") },
-                enabled = enabled,
-            )
         }
         away?.let { NoticeBanner(Tone.Warning, it) }
         key(operation?.request) {
@@ -165,7 +163,6 @@ internal fun ProjectGitPage(store: RemoteStore, board: AgentBoard, project: Stri
                                             GitPill(providerLabel(it.helper))
                                         }
                                     }
-                                    HorizontalDivider(thickness = 0.5.dp, color = p.hairline)
                                     SButton("Review again", { read(operation.source) }, Modifier.fillMaxWidth(), variant = ButtonVariant.Primary, enabled = enabled && helper?.canCheckGit() != false)
                                     SButton("Back to sessions", close, Modifier.fillMaxWidth(), variant = ButtonVariant.Ghost)
                                 }
@@ -193,7 +190,6 @@ internal fun ProjectGitPage(store: RemoteStore, board: AgentBoard, project: Stri
                                         tone = tone,
                                     )
                                     if (!state.waiting) {
-                                        HorizontalDivider(thickness = 0.5.dp, color = p.hairline)
                                         if (report?.phase == GitPhase.Blocked && operation.source.isNotEmpty()) {
                                             SButton("Review again", { read(operation.source) }, Modifier.fillMaxWidth(), variant = ButtonVariant.Primary, enabled = enabled)
                                         }
@@ -217,7 +213,6 @@ internal fun ProjectGitPage(store: RemoteStore, board: AgentBoard, project: Stri
                                     title = report.target.ifEmpty { "No branch checked out" },
                                     subtitle = currentTip?.let { "${it.tip.take(8)} · ${it.subject}" },
                                     icon = SovraIcons.Code,
-                                    showDivider = true,
                                     titleMaxLines = 3,
                                     subtitleMaxLines = 3,
                                 )
@@ -312,7 +307,7 @@ internal fun ProjectGitPage(store: RemoteStore, board: AgentBoard, project: Stri
                                 GroupedSection(
                                     footer = "Review a branch to bring its saved commits into ${report.target}.",
                                 ) {
-                                    filteredBranches.forEachIndexed { index, branch ->
+                                    filteredBranches.forEach { branch ->
                                         val helpers = board.gitHelpers(project, branch.name)
                                         Column(Modifier.fillMaxWidth()) {
                                             Column(
@@ -353,13 +348,6 @@ internal fun ProjectGitPage(store: RemoteStore, board: AgentBoard, project: Stri
                                                     variant = ButtonVariant.Secondary,
                                                     enabled = enabled,
                                                     says = "Review changes in ${branch.name}",
-                                                )
-                                            }
-                                            if (index < filteredBranches.lastIndex) {
-                                                HorizontalDivider(
-                                                    Modifier.padding(start = Space.medium),
-                                                    thickness = 0.5.dp,
-                                                    color = p.hairline,
                                                 )
                                             }
                                         }
@@ -409,7 +397,7 @@ private fun GitFilterPill(label: String, active: Boolean, onClick: () -> Unit) {
             .heightIn(min = Layout.control)
             .clip(shape)
             .background(if (active) p.selection else p.surfaceContainerLow)
-            .then(if (active) Modifier.border(0.5.dp, p.ring.copy(alpha = 0.55f), shape) else Modifier.border(0.5.dp, p.hairline, shape))
+            .then(if (active) Modifier.border(0.5.dp, p.ring.copy(alpha = 0.55f), shape) else Modifier)
             .clickable(role = Role.Tab, onClickLabel = label, onClick = onClick)
             .semantics { selected = active; contentDescription = label }
             .padding(horizontal = 14.dp, vertical = Space.small),
@@ -450,7 +438,6 @@ private fun MergeReview(store: RemoteStore, board: AgentBoard, report: GitReport
                 SText("Only committed changes are included. Nothing is pushed.", style = Type.caption, tone = TextTone.Secondary)
             }
             if (report.files.isNotEmpty()) {
-                HorizontalDivider(thickness = 0.5.dp, color = p.hairline)
                 val count = if (report.files.size == 1) "1 file" else "${report.files.size} files"
                 Column(
                     Modifier.fillMaxWidth().padding(horizontal = Space.medium, vertical = Space.small),
@@ -529,7 +516,6 @@ private fun MergeReview(store: RemoteStore, board: AgentBoard, report: GitReport
                     )
                     if (!busy) SButton("Refresh review", refresh, Modifier.fillMaxWidth(), variant = ButtonVariant.Secondary)
                 }
-                HorizontalDivider(thickness = 0.5.dp, color = p.hairline)
                 WriteButton(store, report, enabled && !busy && !overLimit, checklist)
             }
         }
@@ -551,6 +537,7 @@ private fun WriteButton(store: RemoteStore, report: GitReport, enabled: Boolean,
     )
     if (confirming) AlertDialog(
         onDismissRequest = { confirming = false },
+        containerColor = LocalPalette.current.surface,
         title = { SText(if (pull) "Pull updates?" else "Merge changes?", style = Type.sectionTitle) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.small)) {
