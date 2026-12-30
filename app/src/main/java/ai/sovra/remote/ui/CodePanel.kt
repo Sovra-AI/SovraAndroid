@@ -486,25 +486,16 @@ fun CodePanel(
         if (wide) Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
             CodeStatus(code, busy, press)
             PullToUpdate(update, Modifier.weight(1f).fillMaxWidth()) {
-                val split = pane != CodePane.Talk
-                CodePanes(
-                    Modifier.fillMaxSize(), hasDetail = split, split = split, detailLeading = true,
-                    conversation = {
-                        Column(Modifier.fillMaxSize()) {
-                            if (row) TopOfTalk(
-                                project, session, line, rename = if (rename != null) onRename else null, canRename = !busy && rename?.disabled != true,
-                                runsOn = runsOn, canMove = canMove, onRunsOn = { runsOn?.let { press(it.element) } },
-                                onProjects = { go(CodePane.Projects) }, onPart = if (split || !inProject) null else openPart,
-                            )
-                            Box(Modifier.weight(1f).fillMaxWidth()) { talk(0.dp, 0.dp, true) }
-                        }
-                    },
-                ) {
-                    if (split) Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.medium)) {
-                        if (row && inProject) PartSwitcher(pane, openPart, Modifier.fillMaxWidth())
-                        Box(Modifier.weight(1f).fillMaxWidth()) { UnderGlass { part(0.dp, 0.dp, true) } }
-                    }
-                }
+                CodeWide(
+                    switcher = if (row && inProject) ({ PartSwitcher(pane, openPart) }) else null,
+                    head = if (!row) null else ({
+                        TopOfTalk(
+                            project, session, line, rename = if (rename != null) onRename else null, canRename = !busy && rename?.disabled != true,
+                            runsOn = runsOn, canMove = canMove, onRunsOn = { runsOn?.let { press(it.element) } }, onProjects = { go(CodePane.Projects) },
+                        )
+                    }),
+                    part = if (pane == CodePane.Talk) null else ({ UnderGlass { part(0.dp, 0.dp, true) } }),
+                ) { talk(0.dp, 0.dp, true) }
             }
         } else {
             val canvas = LocalPalette.current.canvas

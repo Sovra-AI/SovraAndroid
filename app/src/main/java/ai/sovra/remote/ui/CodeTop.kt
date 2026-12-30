@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
@@ -45,6 +46,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -53,6 +55,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -123,7 +126,7 @@ internal fun CodeTop(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ProjectPill(project: String?, session: String?, line: String?, onClick: () -> Unit, modifier: Modifier = Modifier, beside: Boolean = false) {
-    val second = session ?: line
+    val second = (session ?: line).takeIf { project != null }
     val says = when {
         project == null -> "Choose a project"
         session != null -> "Project $project, session $session. Choose another project"
@@ -131,7 +134,7 @@ internal fun ProjectPill(project: String?, session: String?, line: String?, onCl
         else -> "Project $project. Choose another project"
     }
     TopRowPill(says, "Choose a project", onClick, modifier) {
-        val name = @Composable { SText(project ?: "Choose a project", style = PillName, maxLines = 1) }
+        val name = @Composable { SText(project ?: "Choose a project", style = PillName, maxLines = if (project == null) 2 else 1) }
         val under = @Composable { if (second != null && !largeText()) SText(second, style = PillDetail.copy(color = LocalPalette.current.glassQuiet), maxLines = 1) }
         // Without the room for both on one line the second goes under the first, and neither is cut.
         if (beside) FlowRow(Modifier.weight(1f, fill = false), horizontalArrangement = Arrangement.spacedBy(10.dp), itemVerticalAlignment = Alignment.CenterVertically) {
@@ -148,7 +151,7 @@ internal fun PartPill(head: PartHead, onBack: () -> Unit, modifier: Modifier = M
     TopRowPill(listOfNotNull(head.title, head.detail, head.back).joinToString(". "), head.back, onBack, modifier, heading = true) {
         SIcon(SovraIcons.Back, null, tint = LocalPalette.current.glassQuiet, size = 18.dp)
         Column(Modifier.weight(1f)) {
-            SText(head.title, style = PillName, maxLines = 1)
+            SText(head.title, style = PillName, maxLines = 2)
             if (head.detail != null && !largeText()) SText(head.detail, style = PillDetail.copy(color = LocalPalette.current.glassQuiet), maxLines = 1)
         }
     }
@@ -177,24 +180,63 @@ private fun TopRowPill(says: String, hint: String, onClick: () -> Unit, modifier
 internal fun EverythingButton(onClick: () -> Unit) =
     IconAction(SovraIcons.More, "Everything in this project", onClick, Modifier.glass(CircleShape))
 
-/**
- * The row over the conversation in a wide window. Nothing floats there.
- *
- * @param onPart null while a part is open: then the switcher stands over that part.
- */
+/** The row over the conversation's side of a wide window. Nothing floats there. */
 @Composable
 internal fun TopOfTalk(
     project: String?, session: String?, line: String?, rename: (() -> Unit)?, canRename: Boolean,
-    runsOn: CodeAnswer?, canMove: Boolean, onRunsOn: () -> Unit, onProjects: () -> Unit, onPart: ((CodePart) -> Unit)?,
-) = BoxWithConstraints(Modifier.fillMaxWidth()) {
-    val switcher = minOf(maxWidth * 0.55f, SWITCH_WORD * CodePart.entries.size * 1.2f)
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.small)) {
-        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.small)) {
-            ProjectPill(project, session, line, onProjects, Modifier.weight(1f, fill = false), beside = true)
-            if (rename != null) SButton("Rename", rename, variant = ButtonVariant.Ghost, compact = true, enabled = canRename, says = "Rename ${session.orEmpty()}".trim())
-            if (runsOn != null) SButton(boardName(runsOn), onRunsOn, compact = true, enabled = canMove, says = runsOn.label, pill = true)
-        }
-        if (onPart != null) PartSwitcher(CodePane.Talk, onPart, Modifier.widthIn(max = switcher))
+    runsOn: CodeAnswer?, canMove: Boolean, onRunsOn: () -> Unit, onProjects: () -> Unit,
+) = Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.small)) {
+    ProjectPill(project, session, line, onProjects, Modifier.weight(1f, fill = false), beside = true)
+    if (rename != null) SButton("Rename", rename, variant = ButtonVariant.Ghost, compact = true, enabled = canRename, says = "Rename ${session.orEmpty()}".trim())
+    if (runsOn != null) SButton(boardName(runsOn), onRunsOn, compact = true, enabled = canMove, says = runsOn.label, pill = true)
+}
+
+/** What "Changes" and "Terminal" need under their pictures, and the most that each gets. */
+private val SWITCH_WORD = 50.dp
+private val SWITCH_WORD_MOST = 72.dp
+
+/** The least that a part needs beside the conversation: then all six words of the switcher are whole at the usual text size. */
+private val PART_LEAST = SWITCH_WORD * CodePart.entries.size + Space.compact * 2
+
+/** What the conversation keeps of a window that is only just wide enough for that. */
+private val TALK_LEAST = 400.dp
+
+/** Under the row on top, over both sides. */
+private val UNDER_ROW = 12.dp
+
+/**
+ * A wide window from side to side. The [switcher] always stands over the place where a part opens,
+ * and the [head] over the conversation's side, also while no part is open and the conversation has
+ * the whole width under them. So nothing that was tapped goes away from under the finger.
+ */
+@Composable
+internal fun CodeWide(
+    switcher: (@Composable () -> Unit)?, head: (@Composable () -> Unit)?, part: (@Composable () -> Unit)?, talk: @Composable () -> Unit,
+) = Layout(
+    contents = listOf(switcher ?: {}, head ?: {}, part ?: {}, talk), modifier = Modifier.fillMaxSize(),
+) { (switchers, heads, parts, talks), bounds ->
+    val whole = bounds.maxWidth
+    val expanded = whole >= CODE_EXPANDED_WIDTH.roundToPx()
+    val gap = (if (expanded) 20.dp else 12.dp).roundToPx()
+    val least = PART_LEAST.roundToPx()
+    val share = ((whole - gap) * if (expanded) 0.44f else 0.40f).toInt()
+    val side = if (whole - gap - least >= TALK_LEAST.roundToPx()) maxOf(share, least) else share
+    val beside = whole - side - gap
+    val loose = bounds.copy(minWidth = 0, minHeight = 0)
+    val row = switchers.map { it.measure(loose.copy(maxWidth = side)) }
+    val top = heads.map { it.measure(loose.copy(maxWidth = if (row.isEmpty() && parts.isEmpty()) whole else beside)) }
+    val high = (row + top).maxOfOrNull { it.height } ?: 0
+    fun under(above: Int) = if (above > 0) above + UNDER_ROW.roundToPx() else 0
+    // Without the switcher the part has the whole height of its side.
+    val partTop = under(if (row.isEmpty()) 0 else high)
+    val talkTop = under(high)
+    val open = parts.map { it.measure(Constraints.fixed(side, (bounds.maxHeight - partTop).coerceAtLeast(0))) }
+    val said = talks.map { it.measure(Constraints.fixed(if (parts.isEmpty()) whole else beside, (bounds.maxHeight - talkTop).coerceAtLeast(0))) }
+    layout(whole, bounds.maxHeight) {
+        row.forEach { it.placeRelative(0, (high - it.height) / 2) }
+        top.forEach { it.placeRelative(whole - it.width, (high - it.height) / 2) }
+        open.forEach { it.placeRelative(0, partTop) }
+        said.forEach { it.placeRelative(whole - it.width, talkTop) }
     }
 }
 
@@ -206,7 +248,8 @@ internal fun PartSwitcher(open: CodePane, onPart: (CodePart) -> Unit, modifier: 
     val chosenPart = remember { BringIntoViewRequester() }
     BoxWithConstraints(modifier) {
         // As wide as the pane when every word fits there, and otherwise it scrolls sideways.
-        val share = (maxWidth - Space.compact * 2) / CodePart.entries.size
+        val room = minOf(maxWidth, SWITCH_WORD_MOST * CodePart.entries.size + Space.compact * 2)
+        val share = (room - Space.compact * 2) / CodePart.entries.size
         val fits = constraints.hasBoundedWidth && share >= SWITCH_WORD * LocalDensity.current.fontScale
         val beyond = with(LocalDensity.current) { SWITCH_WORD.toPx() / 2 }
         var width by remember { mutableIntStateOf(0) }
@@ -219,7 +262,7 @@ internal fun PartSwitcher(open: CodePane, onPart: (CodePart) -> Unit, modifier: 
         Row(
             Modifier
                 .glass(RoundedCornerShape(Radius.field))
-                .then(if (fits) Modifier.fillMaxWidth() else Modifier.softEnds(scroll, p.surface, sideways = true).horizontalScroll(scroll))
+                .then(if (fits) Modifier.width(room) else Modifier.softEnds(scroll, p.surface, sideways = true).horizontalScroll(scroll))
                 .padding(Space.compact),
         ) {
             CodePart.entries.forEach { part ->
@@ -236,7 +279,7 @@ internal fun PartSwitcher(open: CodePane, onPart: (CodePart) -> Unit, modifier: 
                             selected = chosen
                             contentDescription = part.title
                         }
-                        .padding(horizontal = Space.compact, vertical = Space.snug),
+                        .padding(horizontal = Space.hair, vertical = Space.snug),
                     verticalArrangement = Arrangement.spacedBy(Space.hair, Alignment.CenterVertically),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
@@ -248,9 +291,6 @@ internal fun PartSwitcher(open: CodePane, onPart: (CodePart) -> Unit, modifier: 
         }
     }
 }
-
-/** What "Changes" and "Terminal" need under their pictures. */
-private val SWITCH_WORD = 56.dp
 
 /** What the computer is busy with, and what went wrong there. */
 @Composable

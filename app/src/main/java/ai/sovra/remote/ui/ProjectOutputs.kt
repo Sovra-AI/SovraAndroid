@@ -243,7 +243,6 @@ internal fun CodePanes(
     split: Boolean,
     conversation: @Composable () -> Unit,
     detailAbove: Boolean = false,
-    detailLeading: Boolean = false,
     splitGap: Dp? = null,
     /** How much of the width the detail takes, when it is not the usual share. */
     detailShare: Float? = null,
@@ -271,13 +270,8 @@ internal fun CodePanes(
         val talk = children[0].measure(Constraints.fixed(talkWidth, talkHeight))
         layout(bounds.maxWidth, bounds.maxHeight) {
             if (split) {
-                if (detailLeading) {
-                    panel.placeRelative(0, 0)
-                    talk.placeRelative(panelWidth + gap, 0)
-                } else {
-                    talk.placeRelative(0, 0)
-                    panel.placeRelative(talkWidth + gap, 0)
-                }
+                talk.placeRelative(0, 0)
+                panel.placeRelative(talkWidth + gap, 0)
             } else {
                 talk.placeRelative(0, if (detailAbove) panel.height + gap else 0)
                 panel.placeRelative(0, if (detailAbove) 0 else talkHeight + gap)
