@@ -83,7 +83,7 @@ data class Palette(
     val link: Color,
     /** A tonal edge for what has no ground of its own (a map's grid, the depth lines of a list). */
     val border: Color,
-    /** The outline of a control that is nothing without one: an empty tick box, a switch. */
+    /** The edge of a box to type in and of an empty tick box: 3:1 on whatever they stand on. */
     val controlBorder: Color,
     val danger: Color,
     val success: Color,
@@ -117,6 +117,13 @@ data class Palette(
     val hairline: Color = Color.Transparent,
     val shadowColor: Color = Color.Black.copy(alpha = 0.08f),
 ) {
+    /**
+     * A button that is not the main one, or a choice that is not taken. A veil of the text's
+     * colour, as on the desktop, and not a tone of its own: buttons stand on the page, in cards,
+     * in sheets and on tinted notices, and must differ from each. Not for anything over a picture.
+     */
+    val buttonGround: Color get() = text.copy(alpha = if (dark) 0.10f else 0.07f)
+
     /** 102° violet → indigo, the desktop's `button_primary`. */
     val primaryGradient: Brush = Brush.horizontalGradient(listOf(Brand.violet, Brand.indigoFill))
 

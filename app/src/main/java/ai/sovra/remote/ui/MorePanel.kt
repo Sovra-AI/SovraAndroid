@@ -949,9 +949,7 @@ internal fun PageView(
                     Modifier
                         .fillMaxWidth()
                         .heightIn(min = Layout.control)
-                        .clip(box)
-                        .background(p.canvas)
-                        .border(0.5.dp, p.controlBorder, box)
+                        .typingBox(p, box, p.canvas)
                         .padding(horizontal = 12.dp, vertical = if (isMultiline) Space.small else 0.dp),
                     contentAlignment = if (isMultiline) Alignment.TopStart else Alignment.CenterStart,
                 ) {

@@ -99,9 +99,7 @@ private fun NameField(label: String, value: String, onChange: (String) -> Unit, 
             Modifier
                 .fillMaxWidth()
                 .heightIn(min = Layout.control)
-                .clip(shape)
-                .background(p.surfaceContainerLow)
-                .border(0.5.dp, p.controlBorder, shape)
+                .typingBox(p, shape)
                 .padding(horizontal = 14.dp),
             contentAlignment = Alignment.CenterStart,
         ) {
@@ -376,7 +374,8 @@ fun ScanScreen(
                             )
                         }, Modifier.fillMaxWidth(), variant = ButtonVariant.Primary)
                     }
-                    SButton("Cancel", onCancel, Modifier.fillMaxWidth())
+                    // The picture of the camera is behind it, so it gets a ground of its own.
+                    SButton("Cancel", onCancel, Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.field)).background(p.canvas))
                 }
             }
         }

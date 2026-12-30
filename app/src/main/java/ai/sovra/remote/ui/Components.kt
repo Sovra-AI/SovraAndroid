@@ -73,6 +73,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -179,7 +180,7 @@ fun SButton(
             .background(p.primaryGradient)
         ButtonVariant.Secondary -> Modifier
             .clip(shape)
-            .background(p.surfaceContainerHigh)
+            .background(p.buttonGround)
         ButtonVariant.Danger -> Modifier
             .clip(shape)
             .background(p.removedBackground)
@@ -426,6 +427,14 @@ fun NoticeBanner(tone: Tone, text: String, onDismiss: (() -> Unit)? = null) {
 @Composable
 fun StatusDot(color: Color) = Box(Modifier.size(8.dp).clip(CircleShape).background(color))
 
+/**
+ * The look of a box to type in. It has an edge that is seen wherever it stands: with a tone alone
+ * it is lost in a card of the same tone and reads as plain words. The message boxes in Chat and
+ * Code do without: they stand on the page itself, always in the same place.
+ */
+fun Modifier.typingBox(p: Palette, shape: Shape, ground: Color = p.surfaceContainerLow): Modifier =
+    clip(shape).background(ground).border(1.dp, p.controlBorder, shape)
+
 @Composable
 fun SearchBox(
     value: String,
@@ -442,8 +451,7 @@ fun SearchBox(
     Row(
         modifier
             .heightIn(min = Layout.control)
-            .clip(RoundedCornerShape(Radius.field))
-            .background(p.surfaceContainerLow)
+            .typingBox(p, RoundedCornerShape(Radius.field))
             .padding(start = Space.medium),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Space.small),

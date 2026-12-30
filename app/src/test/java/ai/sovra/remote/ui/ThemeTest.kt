@@ -90,6 +90,33 @@ class ThemeTest {
         }
     }
 
+    /** What a box to type in and a button can stand on: the page, a card, a card in a card, a wide window's side, a notice. */
+    private fun grounds(theme: Palette) = mapOf(
+        "page" to theme.canvas, "card" to theme.surface, "raised card" to theme.hover, "side" to theme.side, "code" to theme.codeBackground,
+        "notice" to theme.warning.copy(alpha = if (theme.dark) 0.14f else 0.10f).compositeOver(theme.canvas),
+    )
+
+    /** In a card of its own tone a box to type in would be plain words without its edge. */
+    @Test
+    fun theEdgeOfABoxToTypeInIsSeenOnEveryGround() {
+        for (theme in themes) for ((name, under) in grounds(theme) + ("inside of the box" to theme.surface)) {
+            val ratio = contrast(theme.controlBorder, under)
+            assertTrue("edge on $name, dark ${theme.dark}: $ratio", ratio >= 3f)
+        }
+    }
+
+    /** A button that is not the main one differs from whatever is behind it, by as much as a card does from the page. */
+    @Test
+    fun aQuietButtonDiffersFromWhatIsBehindIt() {
+        for (theme in themes) for ((name, under) in grounds(theme)) {
+            val button = theme.buttonGround.compositeOver(under)
+            val step = contrast(button, under)
+            assertTrue("button on $name, dark ${theme.dark}: $step", step >= contrast(theme.surface, theme.canvas) && step >= 1.1f)
+            reads("a quiet button on $name", theme, theme.text, button)
+            reads("a choice that is not taken on $name", theme, theme.secondaryText, button)
+        }
+    }
+
     private fun reads(what: String, theme: Palette, ink: Color, ground: Color) {
         val ratio = contrast(ink, ground)
         assertTrue("$what, dark ${theme.dark}: $ratio", ratio >= 4.5f)

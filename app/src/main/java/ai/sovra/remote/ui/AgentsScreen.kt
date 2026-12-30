@@ -377,7 +377,7 @@ internal fun ProjectOption(label: String, detail: String, current: Boolean, choo
     val p = LocalPalette.current
     Row(
         Modifier.fillMaxWidth().heightIn(min = Layout.control).clip(RoundedCornerShape(Radius.control))
-            .background(if (current) p.selection else p.surfaceContainerLow)
+            .background(if (current) p.selection else p.buttonGround)
             .clickable(role = Role.RadioButton, onClick = choose).semantics { selected = current }
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1106,9 +1106,7 @@ internal fun WordsBox(value: String, onChange: (String) -> Unit, placeholder: St
         Modifier
             .fillMaxWidth()
             .heightIn(min = minHeight)
-            .clip(shape)
-            .background(p.surfaceContainerHigh)
-            .border(0.5.dp, p.hairline, shape)
+            .typingBox(p, shape)
             .padding(horizontal = 12.dp, vertical = 10.dp),
     ) {
         if (value.isEmpty()) SText(placeholder, tone = TextTone.Muted, maxLines = 2)

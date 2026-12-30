@@ -274,8 +274,8 @@ internal fun AudiencePill(
         Modifier
             .heightIn(min = Layout.control)
             .clip(shape)
-            .background(if (selected) p.selection else p.canvas)
-            .border(1.dp, if (selected) p.ring else p.border, shape)
+            .background(if (selected) p.selection else p.buttonGround)
+            .then(if (selected) Modifier.border(1.dp, p.ring, shape) else Modifier)
             .alpha(if (enabled) 1f else 0.5f)
             .semantics { this.selected = selected }
             .clickable(enabled = enabled, role = Role.Tab, onClickLabel = label, onClick = onClick)
