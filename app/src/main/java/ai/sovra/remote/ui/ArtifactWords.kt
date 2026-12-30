@@ -15,7 +15,7 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.Locale
 
-/** The desktop's six tile categories, in its order, and the neutral one. */
+/** The shared tile tones, in the order of [Palette.tiles]. */
 internal enum class ArtifactTone { Violet, Sky, Green, Amber, Pink, Teal, Neutral }
 
 internal fun artifactTone(kind: LibraryKind, detail: String): ArtifactTone = when (kind) {

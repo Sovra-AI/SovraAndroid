@@ -17,7 +17,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -31,29 +30,10 @@ import androidx.compose.ui.unit.dp
 /** A tile's wash, the colour of its text and the colour of its icon. */
 internal data class ArtifactTint(val background: Color, val ink: Color, val icon: Color)
 
-/**
- * The one place that gives an artifact its colours. Until Theme.kt carries the desktop's tile
- * categories (`tiles.categories` in its tokens.rs), this uses the nearest existing palette value at
- * the desktop's strengths: 13% on white, 20% on the dark canvas. Sky and teal have no counterpart in
- * the palette yet, so they are neutral. When the tokens land, only this function changes.
- */
+/** The one place that gives an artifact its colours: the shared tile tone of its sort. */
 internal fun Palette.artifactTint(tone: ArtifactTone): ArtifactTint {
-    val hue = when (tone) {
-        ArtifactTone.Violet -> primary
-        ArtifactTone.Green -> success
-        ArtifactTone.Amber -> warning
-        ArtifactTone.Pink -> danger
-        ArtifactTone.Sky, ArtifactTone.Teal, ArtifactTone.Neutral -> mutedText
-    }
-    val icon = when (tone) {
-        ArtifactTone.Violet -> link
-        ArtifactTone.Green -> addedText
-        ArtifactTone.Amber -> warning
-        ArtifactTone.Pink -> removedText
-        ArtifactTone.Sky, ArtifactTone.Teal, ArtifactTone.Neutral -> secondaryText
-    }
-    val wash = hue.copy(alpha = if (dark) 0.20f else 0.13f).compositeOver(if (dark) canvas else surface)
-    return ArtifactTint(wash, text, icon)
+    val tile = tiles[tone.ordinal]
+    return ArtifactTint(tile.fill, tile.ink, tile.ink)
 }
 
 internal fun artifactIcon(kind: LibraryKind, detail: String): ImageVector = when (kind) {
