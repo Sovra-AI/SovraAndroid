@@ -40,6 +40,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -170,10 +171,13 @@ internal fun Asking(
     val need = card.need(LocalDensity.current, short)
     val main = card.main(LocalDensity.current, short)
     val limit = if (collapsed) 0.dp else if (need == null || need <= comfortable) comfortable else room
-    // The answers stand still while the step scrolls. But nobody shall allow what they cannot read:
-    // the other choices scroll with the step first, and where even that is too much, all of it does.
+    // The answers stand still while the step scrolls, the other choices with it. But nobody shall
+    // allow what they cannot read: once the step is out of sight it is said again over the answers,
+    // and where it does not fit there with them from the start, all of the card scrolls.
     val whole = collapsed || main == null || main > room
     val apart = !whole && need != null && need > room
+    val line = with(LocalDensity.current) { (Type.label.lineHeight.toDp() + STEP_AIR).roundToPx() }
+    val passed by remember(card, line) { derivedStateOf { card.scroll.value > card.head - line } }
     val added = if (writing) 2 else if (step.moreChoices?.label == FEWER_CHOICES) 1 else 0
     val edge = with(LocalDensity.current) { (inset(short) * 1.5f).roundToPx() }
     LaunchedEffect(card, added) {
@@ -223,6 +227,9 @@ internal fun Asking(
                     }
                     if (!whole && card.scroll.canScrollForward) MoreBelow(ground)
                 }
+                if (!whole && question == null && passed && !writing) SText(
+                    step.what, Modifier.clearAndSetSemantics {}, style = Type.caption.copy(fontFamily = Mono.fontFamily), maxLines = if (short) 1 else 2,
+                )
                 // As tall as they are, also while there is less room: that is how the card learns that it needs more.
                 Box(Modifier.wrapContentHeight(Alignment.Top, unbounded = true).onSizeChanged { card.answers = it.height }) {
                     val first = Modifier.onSizeChanged { card.firstAnswer = it.height }
@@ -245,14 +252,13 @@ private fun BoxScope.MoreBelow(ground: Color) = Box(
 ) { SIcon(SovraIcons.Chevron, null, Modifier.padding(bottom = Space.hair).rotate(90f), tint = LocalPalette.current.secondaryText, size = 14.dp) }
 
 @Composable
-private fun Loud(eyebrow: String, title: String, modifier: Modifier, onClose: (() -> Unit)?) = Column(modifier, verticalArrangement = Arrangement.spacedBy(Space.compact)) {
-    if (onClose == null) SText(eyebrow, style = Type.label, tone = TextTone.Warning)
-    else Row(verticalAlignment = Alignment.CenterVertically) {
-        SText(eyebrow, Modifier.weight(1f), style = Type.label, tone = TextTone.Warning)
-        IconAction(SovraIcons.Close, "Answer later", onClose, tint = LocalPalette.current.secondaryText)
+private fun Loud(eyebrow: String, title: String, modifier: Modifier, onClose: (() -> Unit)?) = Row(modifier, horizontalArrangement = Arrangement.spacedBy(Space.compact)) {
+    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.compact)) {
+        SText(eyebrow, style = Type.label, tone = TextTone.Warning)
+        // A question can be a whole paragraph: then it is read as one.
+        SText(title, Modifier.semantics { heading() }, style = if (title.length > 120) Type.body else Type.title.copy(fontSize = 21.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold))
     }
-    // A question can be a whole paragraph: then it is read as one.
-    SText(title, Modifier.semantics { heading() }, style = if (title.length > 120) Type.body else Type.title.copy(fontSize = 21.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold))
+    if (onClose != null) IconAction(SovraIcons.Close, "Answer later", onClose, tint = LocalPalette.current.secondaryText)
 }
 
 /** Why it asks, and all that the computer has to show about it. */
