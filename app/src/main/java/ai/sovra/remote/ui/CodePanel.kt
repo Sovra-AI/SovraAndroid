@@ -149,6 +149,7 @@ private val SHORT = 420.dp
 /** What the message box needs under a pinned card when height is short. */
 private val BOX_ROOM = 76.dp
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CodePanel(
     store: RemoteStore,
@@ -221,6 +222,9 @@ fun CodePanel(
     BoxWithConstraints(Modifier.fillMaxSize().imePadding()) {
         val multiPane = maxWidth >= CODE_SPLIT_WIDTH
         val showHeader = maxHeight >= Layout.control * 4.5f
+        // In a low window one row is left for the parts, as nothing else would carry the bird there.
+        // Typing has the whole height: the row is back when the keyboard closes.
+        val showParts = showHeader || (LocalBird.current != null && !WindowInsets.isImeVisible)
         val showSidePane = multiPane && pane != CodePane.Talk
         // The bird goes beside the project's name while that keeps room to be read, and otherwise beside the parts.
         val showProject = showHeader && (pane == CodePane.Talk || multiPane)
@@ -344,7 +348,7 @@ fun CodePanel(
                     onMore = { pane = CodePane.More },
                 )
             }
-            if (showHeader) {
+            if (showParts) {
                 PaneChipsBar(
                     withBird = !birdByProject,
                     selected = if (pane == CodePane.File) CodePane.Files else pane,

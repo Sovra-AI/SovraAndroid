@@ -56,10 +56,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -287,11 +289,15 @@ fun MorePanel(
             }
         } else if (snapshot.activeTab.equals("Workflows", ignoreCase = true)) {
             // The computer shows its own page. The phone's say the same, and can do more.
-            Box(Modifier.fillMaxSize().padding(Space.medium), contentAlignment = Alignment.Center) {
-                Card(subtle = true) {
+            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
+                PageHeading(back = { if (!twoPane) IconAction(SovraIcons.Back, "Back to everything in Sovra", backToDirectory, enabled = !disabled) }) {
                     SText("Workflows", Modifier.semantics { heading() }, style = Type.sectionTitle)
-                    SText("Workflows have pages of their own on this phone.", tone = TextTone.Secondary)
-                    SButton("Open Workflows", onOpenWorkflows, Modifier.fillMaxWidth().heightIn(min = Layout.touch), variant = ButtonVariant.Primary)
+                }
+                Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = Space.medium), contentAlignment = Alignment.Center) {
+                    Card(Modifier.verticalScroll(rememberScrollState()), subtle = true) {
+                        SText("Workflows have pages of their own on this phone.", tone = TextTone.Secondary)
+                        SButton("Open Workflows", onOpenWorkflows, Modifier.fillMaxWidth().heightIn(min = Layout.touch), variant = ButtonVariant.Primary)
+                    }
                 }
             }
         } else key(snapshot.activeTab ?: title ?: read.title) {
