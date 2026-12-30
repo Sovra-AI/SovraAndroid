@@ -95,6 +95,10 @@ class ThemeTest {
             for (ink in listOf(theme.link, theme.success, theme.warning, theme.danger)) {
                 all("a notice", tint(ink, 0.14f, 0.09f, theme.canvas), "text", "secondary")
             }
+            // On a project's page, and beside its list in the pane where an item is read.
+            for (ink in listOf(theme.link, theme.success, theme.warning, theme.danger)) for (under in listOf(theme.canvas, theme.surface)) {
+                all("a project's note with its way out", tint(ink, 0.14f, 0.09f, under), "text", "link")
+            }
             all("a step that asks", tint(theme.warning, 0.14f, 0.10f, theme.canvas), "text", "secondary", "link", "warning", "danger")
             all("a message that is held", tint(theme.warning, 0.14f, 0.09f, theme.surface), "text", "secondary", "link", "warning")
             all("the sign that you are needed", tint(theme.warning, 0.16f, 0.10f, theme.surface), "warning")
@@ -131,7 +135,6 @@ class ThemeTest {
             val steps = listOf(theme.canvas, theme.surface, theme.hover).map { it.luminance() }
             assertEquals("each step goes the same way, dark ${theme.dark}", if (theme.dark) steps.sorted() else steps.sortedDescending(), steps)
             assertEquals(3, steps.distinct().size)
-            assertEquals("no line is drawn round a surface", 0f, theme.hairline.alpha, 0f)
         }
     }
 

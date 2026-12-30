@@ -286,8 +286,7 @@ fun GroupedSection(
 /**
  * Seamless row for [GroupedSection] or (via [position]) a `LazyColumn` grouped card.
  * Enforces a 48 dp minimum touch target and ripple feedback. Its own space sets it apart from
- * the next: there is no line. [showDivider] does nothing: only `ProjectStudio` still passes it,
- * and it can go with the redesign of that page.
+ * the next: there is no line.
  */
 @Composable
 fun GroupedRow(
@@ -301,7 +300,6 @@ fun GroupedRow(
     chevron: Boolean = false,
     selected: Boolean = false,
     enabled: Boolean = true,
-    @Suppress("UNUSED_PARAMETER") showDivider: Boolean = true,
     hint: String? = null,
     titleMaxLines: Int = 2,
     subtitleMaxLines: Int = 2,

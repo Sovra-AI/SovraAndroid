@@ -211,7 +211,7 @@ internal fun MenuButton(icon: ImageVector, label: String, choices: List<MenuChoi
     var open by remember { mutableStateOf(false) }
     Box {
         IconAction(icon, label, { open = true })
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = p.surfaceContainerHigh) {
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = p.surfaceContainerHigh, shape = RoundedCornerShape(Radius.control)) {
             choices.forEach { choice ->
                 DropdownMenuItem(
                     text = {
@@ -255,8 +255,9 @@ internal fun ProjectNote(
     Column(
         modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(Radius.control))
-            .background(accent.copy(alpha = if (p.dark) 0.16f else 0.10f)),
+            .clip(RoundedCornerShape(Radius.field))
+            // As strong as `NoticeBanner`, which stands on the same pages.
+            .background(accent.copy(alpha = if (p.dark) 0.14f else 0.09f)),
     ) {
         Row(
             Modifier.fillMaxWidth().padding(start = 12.dp),

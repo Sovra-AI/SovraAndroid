@@ -2,7 +2,6 @@ package ai.sovra.remote.ui
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -358,7 +357,6 @@ internal fun CodePreview(store: RemoteStore, session: String, item: SavedOutput,
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(Radius.card),
         color = p.surfaceContainerLow,
-        border = BorderStroke(0.5.dp, p.hairline),
     ) {
         Column(
             Modifier.padding(12.dp),

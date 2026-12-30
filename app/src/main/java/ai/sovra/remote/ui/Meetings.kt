@@ -7,7 +7,6 @@ import ai.sovra.remote.protocol.MeetingDraft
 import ai.sovra.remote.protocol.MeetingList
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -39,8 +38,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
@@ -281,19 +278,10 @@ private fun MeetingFields(book: MeetingNotebook, page: NotebookState, draft: Mee
     }
 }
 
-/** One tinted surface for typing. The outline is there only while it has the focus. */
 @Composable
-private fun Modifier.meetingField(label: String): Modifier {
-    val p = LocalPalette.current
-    val shape = RoundedCornerShape(Radius.control)
-    var focused by remember { mutableStateOf(false) }
-    return this
-        .fillMaxWidth()
-        .heightIn(min = Layout.control)
-        .onFocusChanged { focused = it.isFocused }
-        .clip(shape)
-        .background(p.surfaceContainerHigh)
-        .border(2.dp, if (focused) p.ring else Color.Transparent, shape)
-        .semantics { contentDescription = label }
-        .padding(12.dp)
-}
+private fun Modifier.meetingField(label: String): Modifier = this
+    .fillMaxWidth()
+    .heightIn(min = Layout.control)
+    .typingBox(LocalPalette.current, RoundedCornerShape(Radius.control))
+    .semantics { contentDescription = label }
+    .padding(12.dp)

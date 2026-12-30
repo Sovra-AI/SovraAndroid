@@ -107,12 +107,6 @@ data class Palette(
     val surfaceContainerLow: Color = surface,
     val surfaceContainerHigh: Color = hover,
     val surfaceContainerHighest: Color = hover,
-    /**
-     * The line the older look drew round and between things. The look now tells them apart by
-     * tone and space, so it is clear. Only the project pages still ask for it; it can go with
-     * their redesign. What needs an edge to be seen uses [border] or [controlBorder].
-     */
-    val hairline: Color = Color.Transparent,
 ) {
     /**
      * A button that is not the main one, or a choice that is not taken. A veil of the text's
@@ -289,7 +283,8 @@ fun SovraTheme(appearance: ai.sovra.remote.data.Appearance, content: @Composable
         errorContainer = palette.removedBackground,
         onErrorContainer = palette.removedText,
         outline = palette.controlBorder,
-        outlineVariant = palette.hairline,
+        // Material's own thin lines: tone and space tell things apart here.
+        outlineVariant = Color.Transparent,
         scrim = Color.Black.copy(alpha = 0.5f),
     )
     val typography = Typography(
