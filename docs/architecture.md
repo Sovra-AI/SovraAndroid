@@ -232,13 +232,13 @@ tells the two apart in `onlyWindowClosed` (`data/AgentCenter.kt`, pure):
   not, the **Phone control is off** page shows as before.
   While the window is already known to be closed the second look is skipped.
 
-The phase is then `WindowClosed`, not `Disabled`. Sessions, the bell, Allow, Don't allow, answers,
+The phase is then `WindowClosed`, not `Disabled`. Sessions, Notifications, Allow, Don't allow, answers,
 messages, Stop and New session work as when connected. Chat, Code, Chats, Skills and More show one
 line in place of the page: "Sovra’s window is closed on your computer. Your sessions are still
 running.", what still works, the session counts and a **See your sessions** button. **Open** stays
 on the session cards but is unavailable, because it shows the session in that window; a screen reader
 is told "Not available. Sovra’s window is closed on your computer" (`OPEN_NEEDS_WINDOW`). The
-status dot is the neutral colour, not the warning one. The phone keeps looking, every
+dot on the bird is the connected one, because the computer answers. The phone keeps looking, every
 `closedLookMs` (the refresh interval, and 5 s at least), so the pages come back by themselves
 when the window opens; pulling down on the page looks at once.
 
@@ -247,19 +247,19 @@ while only the notifications are read in the background. A notification read tha
 (the network drops for a moment) shows as unreachable, and the read that works afterwards goes
 back to `WindowClosed`, never to `Connected`: the store remembers that the last answered look
 found the window closed (`windowWasClosed`) until a look works, or access is switched off, the
-phone is forgotten or an update is needed. Sessions and the bell are drawn from one
+phone is forgotten or an update is needed. Sessions and Notifications are drawn from one
 place in `RemoteScreen` whatever the window does. So a New session form, a folder being chosen or an
 answer being picked stays open when the person comes back, and when the window opens or closes.
 `WindowClosedStoreTest` drives `RemoteStore` against the in-memory desktop for each of these.
 
 The Sessions page never covers the connection page. `RemoteState.connectionHasThePage`
 (`data/ConnectionStatus.kt`, pure) is the one rule for "nothing to show, or a problem only the
-person can fix". While it holds, `RemoteScreen` closes `Over.Agents`, leaves the **Sessions** button
-and the bell off the top bar (`offersAgents`, `offersBell`) and remembers that Sessions was open or
+person can fix". While it holds, `RemoteScreen` closes `Over.Agents`, leaves **Sessions** and
+**Notifications** out of the bird's sheet (`offersAgents`, `offersBell`) and remembers that Sessions was open or
 asked for by a tapped notification (`agentsWanted`). When the computer is back, Sessions opens
 again as it was, New session included (a `SaveableStateHolder` keeps the page's own state
 meanwhile). That memory is plain view state, not saved with the screen, and any later choice
-(the bell, a tab, Back, another notification) ends it. While only reconnecting, with the last
+(Notifications, a tab, Back, another notification) ends it. While only reconnecting, with the last
 view still shown, the page stays and `agentsAwayNote` says why its buttons wait, after the same
 quiet first 1.5 s as the tabs' banner (`showConnectionCard`). Coming back to the app says
 "connecting" only when the phase was connected and the connection is really not open: one that
@@ -289,7 +289,7 @@ count from the computer; a list of paths is read too, so names show once a compu
 those with state `needs_you` first inside it, then the other sessions in the usual groups. With no
 goal the parts are exactly `groupAgents`. A card on the grouped page does not repeat its goal.
 Where no heading shows it, the words come from `ui/AgentWords.kt`: "On the goal: …" on the
-needs-you card and the bell (`goalOf`), " · Goal: …" in `openAgentLine`, shortened by
+needs-you card and in Notifications (`goalOf`), " · Goal: …" in `openAgentLine`, shortened by
 `shortened` with the iPhone's `shortGoal` rule (40 grapheme clusters; a word ending exactly at 40 is
 kept, else cut at the last space, inside a word only when there is no space; the shared cases are
 in `AgentsTest.shortensAGoalAsTheIPhoneDoes`), and "Changing now: …" (`changingNowLine`, with full paths in `changingNowSpoken`).
@@ -479,6 +479,25 @@ including each element's label, role, state and bounds.
 
 - Tapping **Chat** starts a fresh conversation through the computer’s New chat button. Restoring a tab or selecting a history row keeps its conversation. **Chat** reads the conversation's labelled messages and sends through Sovra's own chat box.
   Typing `/` offers the enabled skills from the paired computer.
+- **No top bar.** `ui/Bird.kt` draws the bird and its button: the connection dot, the number of
+  things that need the person (`thingsForYou`, `data/BirdWords.kt`) and a ring while a request runs.
+  `ui/BirdSheet.kt` is what it opens. In Chat on a phone, `ChatTop` (`ui/ChatTop.kt`) floats the bird
+  and **New chat** over the conversation, with a pill between them only for what needs the person or
+  a lost connection; the project bar, a notice and the developer panel stand under them. The
+  conversation starts below all of it (`topRoom`) and runs up behind the status bar.
+  `ReadingScroll` (pure) decides when reading sends them away. They stay for a screen reader, a
+  keyboard in use, the top of the conversation, an empty chat, and anything that needs the person.
+  Other pages take the bird from `LocalBird` into their own heading row (`PageHeading`,
+  `HeadingRow`, `PageBird`), so it takes no row of its own. A page without a heading row that can
+  carry it gets the bird above it (`birdAbove` in `RemoteScreen`: the connection page, the
+  closed-window page, Projects and Artifacts, and Meetings on a narrow window). On wide windows
+  `NavRail` holds both buttons and `LocalBird` is null.
+- **An empty chat** shows `ui/EmptyChat.kt`: a hint, what waits for the person in its place, and
+  three starters. The hints, their order and which one comes next are plain Kotlin
+  (`data/Hints.kt`); the last one said is stored, so each new chat goes on to the next and none
+  repeats before all were said. A hint that cannot work with this computer is left out. **Try it** and the
+  starters only fill the message box, and ask before they replace typed words. With no working AI,
+  the page that helps set one up shows instead. The iPhone app has the same hints in the same order.
 - **Chats** and **Skills** list Sovra's sidebar chats and its `/` skills.
 - **More** opens a directory of every non-Chat desktop page (`nav_tabs` from `Inspect`,
   including badges and active state, falling back to `pages` for older desktops) plus native
@@ -495,7 +514,7 @@ including each element's label, role, state and bounds.
   - **Side-by-side Project Chat:** while viewing a project chat on a wide window that fits
     `historyWidth + conversationMinimum`, `RemoteScreen` shows `ProjectChatSidePane` with
     the same 4 tabs and an **All chats** toggle to inspect regular history. Compact screens
-    show a styled project context bar above `ChatPanel` with direct actions for **Artifacts**,
+    show a project bar (`ProjectChatBar`) over the conversation with direct actions for **Artifacts**,
     **Meetings**, and **Tools**.
   - **Embedded Meetings & Tools:** `MeetingNotebook.openProject(id, name)` loads a project's
     meetings directly without requiring the projects directory to be preloaded and preserves
@@ -577,7 +596,7 @@ the harness into `app/src/sharedTest/resources/fixtures/code/`.
   counts as the chat box.
 
 Phones get a bottom tab bar (Chat, Code, Chats, Skills, More) that steps aside while typing. Wider
-windows get a side rail, and content keeps a readable width of at most 640 dp. A
+windows get a side rail with the bird and **New chat** above the tabs, and content keeps a readable width of at most 640 dp. A
 five-page tour runs on first launch, once more after pairing from a link on a fresh install,
 and again from Settings or the Pair screen.
 

@@ -122,7 +122,7 @@ name box while renaming),
 `WindowClosedStoreTest` (a refused Send now saying the computer's words and reading the sessions again, Sovra's window closed, one refusal with a working screen
 never read as a closed window, access switched off closing the way to the sessions, a failed read
 in the background keeping the closed window, a connection kept open not saying "reconnecting"),
-`ConnectionStatusTest` (the Sessions page quiet for the first moment of a reconnect, when the bell
+`ConnectionStatusTest` (the Sessions page quiet for the first moment of a reconnect, when Notifications
 is offered, how often a closed window is looked at), `NotificationsTest` (fixtures, and when a
 notification is shown, updated, removed or kept quiet) and `KeepConnectedTest` (what the
 ongoing notification says and when it ends). The notification shade, the permission question
@@ -197,6 +197,19 @@ hears and what is left after Android puts the app away. It uses the test rule fr
 `junit4.v2`, which queues what the app starts as Android does. The older rule can run it in the
 middle of a layout, where the chat then fails to scroll to its end. To take pictures or walk
 through them with Development MCP, see [Native development](development.md).
+
+## The bird and an empty chat
+
+`HintsTest` keeps the hints and their order the same as in the iPhone app, and checks that none
+repeats before all were said, that a new chat goes on to the next one, also after a restart, and
+that a hint this computer cannot follow is left out. `BirdWordsTest` checks what the bird button
+says, how it counts what needs the person, and what is said when one or several sessions wait.
+`ReadingScrollTest` checks when the buttons over the conversation go and come back. `ThemeTest`
+checks that every pair of text and background reaches 4.5:1 in both themes and that surfaces
+differ in tone. On a device, `EmptyChatTest` checks that hints and starters only fill the message
+box, that typed words are not replaced without asking, that Settings and Add a computer are two
+taps away at every width, and that nothing is cut at 200% text on a 320 dp window. `NeedsYouTest`
+opens Sessions and Notifications through the bird.
 
 ## More directory and desktop pages
 
