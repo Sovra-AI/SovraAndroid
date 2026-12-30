@@ -142,7 +142,6 @@ internal fun ProjectOutputs(
                             modifier = Modifier.fillMaxHeight().fillMaxWidth(),
                             shape = RoundedCornerShape(Radius.card),
                             color = p.surfaceContainerLow,
-                            border = BorderStroke(0.5.dp, p.hairline),
                         ) {
                             Column(
                                 Modifier.fillMaxSize().padding(Space.medium),

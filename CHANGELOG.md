@@ -8,6 +8,8 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ## [Unreleased]
 
+- **A project is one page.** Chats, files and notes, tasks, meetings and artifacts stand under plain headings, the newest few of each, instead of four tabs. **Add** and **Ask about this project** are always in reach, also beside a chat. With room for two panes, what you open stands beside the page.
+- **Projects no longer mix.** A search does not carry over to another project, and an unsaved meeting is always shown with the project it belongs to.
 - The Artifacts list and reader moved into source files of their own. Nothing changes on screen.
 
 - Synced **Workflows** with `SovraHarness #170` (`52e1e501`): merged `main` (Material 3 adaptive UI, foldables, Groups, Media, Maps, Projects), copied updated core workflow and phone fixtures byte-for-byte, parsed `chat`/`chats` beside workflow questions, hid the **Turn on** switch for manual workflows (`when.at_a_time == false`), and updated unit/UI test expectations (including too-long `not_ready` new-change refusal without `ask`).

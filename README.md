@@ -92,8 +92,8 @@ send the next request or **Stop** it.
 
 ## Keep projects moving
 
-Open **More → Projects** for a project's chats, artifacts, meetings and tools. Or
-type straight into Chat:
+Open **More → Projects** for a project's chats, files, tasks, meetings and artifacts on
+one page. Or type straight into Chat:
 
 ```text
 @Kitchen add todo to call Malik tomorrow at 9am

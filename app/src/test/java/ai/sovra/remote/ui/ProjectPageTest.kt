@@ -1,0 +1,422 @@
+package ai.sovra.remote.ui
+
+import ai.sovra.remote.data.MeetingNotebook
+import ai.sovra.remote.data.NotebookState
+import ai.sovra.remote.data.Tone
+import ai.sovra.remote.protocol.ChatList
+import ai.sovra.remote.protocol.ChatSummary
+import ai.sovra.remote.protocol.ErrorCode
+import ai.sovra.remote.protocol.FakeDesktop
+import ai.sovra.remote.protocol.LibraryItem
+import ai.sovra.remote.protocol.LibraryKind
+import ai.sovra.remote.protocol.LibraryPage
+import ai.sovra.remote.protocol.LibraryProject
+import ai.sovra.remote.protocol.LibraryQuery
+import ai.sovra.remote.protocol.MAX_DATA_PAGE
+import ai.sovra.remote.protocol.MeetingComputer
+import ai.sovra.remote.protocol.MeetingDraft
+import ai.sovra.remote.protocol.MeetingList
+import ai.sovra.remote.protocol.MeetingSummary
+import ai.sovra.remote.protocol.fail
+import ai.sovra.remote.protocol.ok
+import ai.sovra.remote.protocol.textField
+import androidx.compose.ui.unit.dp
+import java.time.Instant
+import java.time.ZoneOffset
+import java.util.Locale
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ProjectPageTest {
+    private val kitchen = LibraryProject("kitchen", "Kitchen", 3)
+    private val garden = LibraryProject("garden", "Garden", 1)
+
+    private fun item(id: String, kind: LibraryKind, updated: Long = 1) =
+        LibraryItem(id, id, kind, updated, listOf("kitchen"), "kitchen", "")
+
+    private fun page(next: Long?, vararg items: LibraryItem) = LibraryPage(listOf(kitchen), items.toList(), next)
+
+    private fun found(next: Long?, vararg items: LibraryItem) = page(next, *items).let { first ->
+        ProjectItems(first.projects, first.items.map { SelectedWork(it, LibraryQuery("kitchen")) }, unread = kindsToAsk(first))
+    }
+
+    private fun chat(id: String) = ChatSummary(id, id, false, false, 1, "", 1)
+    private fun meeting(id: String, updated: Long) = MeetingSummary(id, id, 1, 1, updated, 0)
+
+    private fun lines(
+        chats: ChatList? = ChatList(emptyList(), 0, null, true), items: ProjectItems? = found(null),
+        meetings: List<MeetingSummary>? = emptyList(), openChat: String? = null, ownDraft: String? = null, otherDraft: Boolean = false,
+    ) = projectLines(
+        chats, chatsFailed = false, openChat = openChat, items = items, itemsFailed = false,
+        meetings = meetings, meetingsFailed = false, ownDraft = ownDraft, otherDraft = otherDraft,
+    )
+
+    private fun List<PageLine>.under(section: ProjectSection): List<PageLine> =
+        dropWhile { it != firstOrNull { line -> line is PageLine.Title && line.section == section } }.drop(1).takeWhile { it !is PageLine.Title }
+
+    // ---- What goes where ----
+
+    @Test fun everySectionIsAlwaysThereInTheSameOrder() {
+        val nothing = projectLines(null, false, null, null, false, null, false)
+        val some = lines(ChatList(listOf(chat("a")), 1, null, true), found(null, item("f", LibraryKind.File)), listOf(meeting("m", 1)))
+        val names = listOf("Chats", "Files and notes", "Tasks", "Meetings", "Artifacts", "Ask about this project")
+        for (page in listOf(nothing, lines(), some)) {
+            assertEquals(names, page.filterIsInstance<PageLine.Title>().map { it.section.title })
+            assertEquals(page.size, page.map { it.key }.toSet().size)
+        }
+    }
+
+    @Test fun itemsAreSharedOutNewestFirstAndAtMostThree() {
+        val page = lines(items = found(
+            null,
+            item("report", LibraryKind.Saved, 9), item("plan", LibraryKind.File, 8), item("call", LibraryKind.Recording, 7),
+            item("visit", LibraryKind.Meeting, 6), item("ideas", LibraryKind.Note, 5), item("photos", LibraryKind.Folder, 4),
+            item("old", LibraryKind.File, 3), item("list", LibraryKind.Saved, 2), item("older", LibraryKind.Saved, 1),
+        ))
+        fun names(section: ProjectSection) = page.under(section).filterIsInstance<PageLine.Work>().map { it.work.item.id }
+        assertEquals(listOf("plan", "ideas", "photos"), names(ProjectSection.Files))
+        assertEquals(listOf("report", "call", "list"), names(ProjectSection.Artifacts))
+        fun kinds(section: ProjectSection) = page.under(section).filterIsInstance<PageLine.Kinds>().single().kinds
+        assertEquals(listOf(LibraryKind.File, LibraryKind.Folder, LibraryKind.Note), kinds(ProjectSection.Files))
+        assertEquals(listOf(LibraryKind.Saved, LibraryKind.Recording), kinds(ProjectSection.Artifacts))
+        // A saved meeting has a section of its own, which the notebook fills.
+        assertFalse(page.any { it is PageLine.Work && it.work.item.id == "visit" })
+    }
+
+    @Test fun onlyKindsThatExistGetAButton() {
+        val page = lines(items = found(null, item("ideas", LibraryKind.Note)))
+        assertEquals(listOf(LibraryKind.Note), page.under(ProjectSection.Files).filterIsInstance<PageLine.Kinds>().single().kinds)
+        assertEquals(listOf(PageLine.Empty(ProjectSection.Artifacts)), page.under(ProjectSection.Artifacts))
+    }
+
+    @Test fun aCountIsOnlySaidWhenItIsAllOfThem() {
+        fun title(total: Int) = lines(ChatList(listOf(chat("a")), total, null, true)).filterIsInstance<PageLine.Title>().first()
+        assertEquals("See all 12", title(12).all)
+        assertEquals("See all 12 chats", title(12).says)
+        assertEquals("See all", title(MAX_DATA_PAGE).all)
+        val page = lines(items = found(40, item("f", LibraryKind.File), item("s", LibraryKind.Saved)))
+        assertEquals("See all", page.filterIsInstance<PageLine.Title>().first { it.section == ProjectSection.Artifacts }.all)
+        assertTrue(lines().filterIsInstance<PageLine.Title>().all { it.all == null })
+    }
+
+    @Test fun theChatOpenOnTheComputerIsMarked() {
+        val chats = ChatList(listOf(chat("a"), chat("b"), chat("c"), chat("d")), 4, "a", true)
+        fun open(current: String?) = lines(chats, openChat = current).filterIsInstance<PageLine.Chat>().filter { it.open }.map { it.chat.id }
+        assertEquals(listOf("a"), open(null))
+        assertEquals(listOf("b"), open("b"))
+        assertEquals(emptyList<String>(), open("elsewhere"))
+    }
+
+    @Test fun whatIsSentToTheComputerIsUnchanged() {
+        assertEquals(listOf("Show board", "List reminders"), TASK_QUESTIONS.map { it.command })
+        assertEquals(listOf("Show project status", "Show sources", "Show notes", "Show recordings"), PROJECT_QUESTIONS.map { it.command })
+        assertEquals("Add todo to ", TASK_DRAFT)
+        assertEquals("Add note ", NOTE_DRAFT)
+    }
+
+    @Test fun theOldTabsOpenThePageAtTheirSection() {
+        val state = StudioState()
+        fun section(tab: ProjectTab): ProjectSection? {
+            state.open(StudioMode.Projects, kitchen, tab)
+            return state.studioPage("kitchen").jump
+        }
+        assertEquals(ProjectSection.Chats, section(ProjectTab.Chats))
+        assertEquals(ProjectSection.Artifacts, section(ProjectTab.Artifacts))
+        assertEquals(ProjectSection.Meetings, section(ProjectTab.Meetings))
+        assertEquals(ProjectSection.Tasks, section(ProjectTab.Tools))
+    }
+
+    // ---- When a second request is needed ----
+
+    @Test fun onlyASectionThatMayJustLookEmptyIsAskedForAgain() {
+        val file = item("f", LibraryKind.File)
+        val saved = item("s", LibraryKind.Saved)
+        assertEquals(emptyList<LibraryKind>(), kindsToAsk(page(null)))
+        assertEquals(FILE_KINDS + ARTIFACT_KINDS, kindsToAsk(page(40)))
+        assertEquals(ARTIFACT_KINDS, kindsToAsk(page(40, file)))
+        assertEquals(FILE_KINDS, kindsToAsk(page(40, saved)))
+        assertEquals(emptyList<LibraryKind>(), kindsToAsk(page(40, file, saved)))
+    }
+
+    @Test fun asksOncePerKindAndPutsTheAnswersInOrder() = runTest {
+        val asked = mutableListOf<LibraryQuery>()
+        val shown = mutableListOf<ProjectItems>()
+        val problem = readProjectItems("kitchen", { shown += it }) { query ->
+            asked += query
+            ok(when (query.filter) {
+                null -> page(40, item("f", LibraryKind.File, 9))
+                LibraryKind.Saved -> page(null, item("s", LibraryKind.Saved, 2))
+                LibraryKind.Recording -> page(null, item("r", LibraryKind.Recording, 5))
+                else -> error("Not needed: ${query.filter}")
+            })
+        }
+        assertNull(problem)
+        assertEquals(listOf(LibraryQuery("kitchen"), LibraryQuery("kitchen", LibraryKind.Saved), LibraryQuery("kitchen", LibraryKind.Recording)), asked)
+        assertEquals(listOf(PageLine.Loading(ProjectSection.Artifacts)), lines(items = shown.first()).under(ProjectSection.Artifacts))
+        assertEquals(listOf("r", "s"), shown.last().of(ARTIFACT_KINDS).map { it.item.id })
+        // Linking saved work later uses the request it came with.
+        assertEquals(LibraryKind.Saved, shown.last().rows.single { it.item.id == "s" }.page.filter)
+    }
+
+    @Test fun aSectionIsCalledEmptyOnlyAfterItWasLookedThrough() = runTest {
+        var last: ProjectItems? = null
+        readProjectItems("kitchen", { last = it }) { ok(if (it.filter == null) page(40, item("f", LibraryKind.File)) else page(null)) }
+        assertEquals(listOf(PageLine.Empty(ProjectSection.Artifacts)), lines(items = last).under(ProjectSection.Artifacts))
+        readProjectItems("kitchen", { last = it }) {
+            if (it.filter == null) ok(page(40, item("f", LibraryKind.File))) else fail(ErrorCode.Unreachable, "No answer.")
+        }
+        assertEquals("No answer.", last!!.problem)
+        assertEquals(listOf(PageLine.Failed(ProjectSection.Artifacts, false)), lines(items = last).under(ProjectSection.Artifacts))
+    }
+
+    @Test fun rowsStayWhenTheyCannotBeReadAgain() = runTest {
+        val state = ProjectPageState("kitchen")
+        state.readItems { ok(page(null, item("f", LibraryKind.File))) }
+        state.readChats { ok(ChatList(listOf(chat("a")), 1, null, true)) }
+        state.readItems { fail(ErrorCode.Unreachable, "No answer.") }
+        state.readChats { fail(ErrorCode.Unreachable, "No answer.") }
+        assertEquals("f", state.items!!.rows.single().item.id)
+        assertEquals("a", state.chats!!.chats.single().id)
+        assertEquals("No answer.", state.itemsProblem)
+        assertEquals("No answer.", state.chatsProblem)
+        assertFalse(state.reading)
+        state.readItems { ok(page(null)) }
+        assertNull(state.itemsProblem)
+        assertTrue(state.items!!.rows.isEmpty())
+    }
+
+    @Test fun oneReasonForEverythingIsSaidOnce() {
+        val failed = PagePart(false, "No answer.")
+        assertTrue(nothingRead(listOf(failed, failed)))
+        assertEquals("No answer.", pageProblem(listOf(failed, failed)))
+        // One section alone says it in its own place, unless rows of it are still shown.
+        assertNull(pageProblem(listOf(PagePart(true, null), failed)))
+        assertEquals("Old rows.", pageProblem(listOf(PagePart(true, "Old rows."), PagePart(true, null))))
+    }
+
+    // ---- One project at a time ----
+
+    @Test fun searchesAndTheTypeStayInTheirProject() {
+        val state = StudioState()
+        state.choose(kitchen)
+        val first = state.studioPage("kitchen").apply {
+            chatSearch = "tiles"
+            librarySearch = "quote"
+            filter = LibraryKind.File
+        }
+        // Back to the list and into the same project: as it was left.
+        state.toProjects()
+        state.choose(kitchen)
+        assertSame(first, state.studioPage("kitchen"))
+        assertEquals("tiles", state.studioPage("kitchen").chatSearch)
+        // Another project starts clean, and so does the first one after it.
+        for (project in listOf("garden", "kitchen")) {
+            val page = state.studioPage(project)
+            assertNotSame(first, page)
+            assertEquals("", page.chatSearch)
+            assertEquals("", page.librarySearch)
+            assertNull(page.filter)
+        }
+    }
+
+    @Test fun theChatsProjectAndTheOpenedOneDoNotDisturbEachOther() {
+        val state = StudioState()
+        val opened = state.studioPage("kitchen").apply { chatSearch = "tiles" }
+        val beside = state.chatPage("garden").apply { chatSearch = "roses" }
+        assertSame(opened, state.studioPage("kitchen"))
+        assertSame(beside, state.chatPage("garden"))
+        assertSame(beside, state.studioPage("garden"))
+    }
+
+    @Test fun leavingClearsWhatWasTypedAndKeepsWhatWasRead() = runTest {
+        val state = StudioState()
+        state.open(StudioMode.Projects, kitchen)
+        val page = state.studioPage("kitchen")
+        page.readChats { ok(ChatList(listOf(chat("a")), 1, null, true)) }
+        page.chatSearch = "tiles"
+        page.openList(ProjectDetail.Chats)
+        state.reset()
+        assertNull(state.active)
+        assertEquals("", page.chatSearch)
+        assertEquals(ProjectDetail.Page, page.showing(null))
+        assertEquals("a", page.chats!!.chats.single().id)
+    }
+
+    @Test fun backGoesToTheListAThingWasChosenIn() {
+        val page = ProjectPageState("kitchen")
+        val work = SelectedWork(item("f", LibraryKind.File), LibraryQuery("kitchen"))
+        page.openLibrary(LibraryKind.File)
+        page.openWork(work, overList = true)
+        assertEquals(ProjectDetail.Work, page.showing(null))
+        page.close(ProjectDetail.Work)
+        assertEquals(ProjectDetail.Library, page.showing(null))
+        page.close(ProjectDetail.Library)
+        assertEquals(ProjectDetail.Page, page.showing(null))
+        page.openWork(work, overList = false)
+        page.readerOffsets = listOf(0L, 900L)
+        // Tapped again: the part that is being read stays.
+        page.openWork(work, overList = false)
+        assertEquals(listOf(0L, 900L), page.readerOffsets)
+        page.close(ProjectDetail.Work)
+        assertEquals(ProjectDetail.Page, page.showing(null))
+    }
+
+    @Test fun aChangeIsSaidWhereverThePersonIs() {
+        val page = ProjectPageState("kitchen")
+        page.openWork(SelectedWork(item("s", LibraryKind.Saved), LibraryQuery("kitchen")), overList = false)
+        page.changed("Removed from Kitchen.")
+        assertEquals("Removed from Kitchen.", page.notice!!.text)
+        assertEquals(1, page.refresh)
+        page.openList(ProjectDetail.Meetings)
+        assertEquals("Removed from Kitchen.", page.notice!!.text)
+    }
+
+    // ---- The meeting draft ----
+
+    private val dirty = NotebookState(
+        list = MeetingList("kitchen", "Kitchen", emptyList()), draft = MeetingDraft("kitchen", "visit", 0, "Site visit", ""),
+    )
+
+    @Test fun aDraftIsNamedAsTheProjectItBelongsTo() {
+        assertTrue(dirty.unsaved)
+        assertFalse(dirty.otherDraft("kitchen"))
+        assertTrue(dirty.otherDraft("garden"))
+        assertEquals("You have an unsaved meeting in Kitchen.", otherDraftWords(dirty.shownProject))
+        assertEquals(listOf(PageLine.OtherDraft), lines(meetings = null, otherDraft = true).under(ProjectSection.Meetings))
+        assertEquals(listOf(PageLine.OwnDraft("Site visit")), lines(ownDraft = "Site visit").under(ProjectSection.Meetings))
+        // An empty new meeting holds nothing to lose.
+        assertFalse(dirty.copy(draft = MeetingDraft("kitchen", "visit", 0, "", "")).unsaved)
+    }
+
+    @Test fun goingToTheDraftOpensItsProject() {
+        val state = StudioState()
+        state.open(StudioMode.Projects, garden)
+        state.toDraft(dirty)
+        assertEquals("kitchen", state.selectedProject!!.id)
+        assertEquals("Kitchen", state.selectedProject!!.name)
+        assertEquals(ProjectDetail.Meeting, state.studioPage("kitchen").showing("visit"))
+        // Once that meeting is put away, nothing is left open.
+        assertEquals(ProjectDetail.Page, state.studioPage("kitchen").showing(null))
+    }
+
+    @Test fun meetingsAreAskedForOnceAndNeverOverADraft() {
+        val list = MeetingList("kitchen", "Kitchen", emptyList())
+        assertTrue(meetingsNeeded(NotebookState(), "kitchen"))
+        assertFalse(meetingsNeeded(NotebookState(busy = true), "kitchen"))
+        assertFalse(meetingsNeeded(NotebookState(error = "No answer."), "kitchen"))
+        assertFalse(meetingsNeeded(NotebookState(list = list), "kitchen"))
+        assertTrue(meetingsNeeded(NotebookState(list = list), "garden"))
+        assertFalse(meetingsNeeded(dirty, "garden"))
+    }
+
+    @Test fun anErrorOrAnswerAboutAMeetingFollowsThePerson() {
+        assertNull(hiddenMeeting(dirty, "kitchen", onScreen = false))
+        val failed = dirty.copy(error = "Could not save.")
+        assertNull(hiddenMeeting(failed, "kitchen", onScreen = true))
+        assertNull(hiddenMeeting(failed, "garden", onScreen = false))
+        assertEquals(MeetingWords(Tone.Danger, "“Site visit”: Could not save.", opens = true), hiddenMeeting(failed, "kitchen", onScreen = false))
+        val empty = NotebookState(list = dirty.list, draft = MeetingDraft("kitchen", "visit", 0, "", ""), confirmation = "Meeting saved.")
+        assertEquals(MeetingWords(Tone.Success, "“New meeting”: Meeting saved.", opens = false), hiddenMeeting(empty, "kitchen", onScreen = false))
+    }
+
+    /** The test computer knows Kitchen. This adds a second, empty project. */
+    private val computer = MeetingComputer()
+    private val desktop = FakeDesktop().apply {
+        onRead = { query ->
+            if (query.textField("kind") == "meetings" && query.textField("project") == "garden") buildJsonObject {
+                put("project", "garden")
+                put("name", "Garden")
+                put("meetings", JsonArray(emptyList()))
+            } else computer.answer(query)
+        }
+    }
+    private val client = desktop.client()
+
+    @Test fun anotherMeetingOrProjectNeverReplacesUnsavedWords() = runTest {
+        val book = MeetingNotebook(this) { client }
+        book.openMeeting(kitchen, NEW_MEETING) { true }
+        book.edit("Site visit", "Measured.")
+        val draft = book.state.value.draft
+        book.showMeetings(garden)
+        book.reloadMeetings(garden, shown = false)
+        book.reloadMeetings(kitchen, shown = false)
+        book.openMeeting(garden, NEW_MEETING) { true }
+        book.openMeeting(kitchen, NEW_MEETING) { true }
+        book.closeIfSaved()
+        assertEquals(draft, book.state.value.draft)
+        assertTrue(book.state.value.unsaved)
+        assertTrue(computer.writes.isEmpty())
+    }
+
+    @Test fun aSavedMeetingMakesWayAndOpensAgain() = runTest {
+        val book = MeetingNotebook(this) { client }
+        book.openMeeting(kitchen, NEW_MEETING) { true }
+        book.edit("Site visit", "Measured.")
+        book.save()
+        book.state.first { !it.busy }
+        val id = book.state.value.draft!!.id
+        book.openMeeting(garden, NEW_MEETING) { true }
+        assertEquals("garden", book.state.value.draft!!.project)
+        val page = ProjectPageState("kitchen")
+        page.openMeeting(id, overList = true, opening = true)
+        assertEquals(ProjectDetail.Meeting, page.showing(null))
+        book.openMeeting(kitchen, id) { page.meeting == id }
+        page.meetingArrived(id, book.state.value)
+        assertEquals("Site visit", book.state.value.draft!!.title)
+        assertEquals(ProjectDetail.Meeting, page.showing(book.state.value.draft?.id))
+        assertEquals(1, computer.writes.size)
+        book.closeIfSaved()
+        assertNull(book.state.value.draft)
+        assertFalse(book.state.value.open)
+    }
+
+    @Test fun aMeetingThatDoesNotOpenSaysWhy() = runTest {
+        val book = MeetingNotebook(this) { null }
+        val page = ProjectPageState("kitchen")
+        page.openMeeting("visit", overList = false, opening = true)
+        book.openMeeting(kitchen, "visit") { true }
+        page.meetingArrived("visit", book.state.value)
+        assertEquals(ProjectDetail.Meeting, page.showing(null))
+        assertEquals("Reconnect to your computer and try again.", page.meetingProblem)
+        page.close(ProjectDetail.Meeting)
+        assertNull(page.meetingProblem)
+        // Another choice was made meanwhile: an answer that comes late changes nothing.
+        page.openMeeting("other", overList = false, opening = true)
+        page.meetingArrived("visit", book.state.value)
+        assertTrue(page.openingMeeting)
+    }
+
+    // ---- Words and room ----
+
+    @Test fun daysAreSaidPlainly() {
+        fun at(text: String) = Instant.parse(text).toEpochMilli()
+        val now = at("2026-12-30T10:00:00Z")
+        fun words(text: String) = dayWords(at(text), now, ZoneOffset.UTC, Locale.UK)
+        assertEquals("Today", words("2026-12-30T00:01:00Z"))
+        assertEquals("Yesterday", words("2026-12-29T23:59:00Z"))
+        assertEquals("28 Dec 2026", words("2026-12-28T23:59:00Z"))
+        // The computer's clock may be a little ahead.
+        assertEquals("Today", words("2026-12-31T00:01:00Z"))
+        assertNull(dayWords(0, now, ZoneOffset.UTC, Locale.UK))
+    }
+
+    @Test fun theGapFallsInTheMiddleOfAnUnfoldedPhone() {
+        // The window, less the tabs at the side and 16 dp at either edge.
+        for (window in listOf(700f, 800f, 840f)) {
+            val list = projectListWidth((window - 88f - 32f).dp).value
+            assertEquals(window / 2, 16f + 88f + list + PROJECT_GUTTER.value / 2, 0.5f)
+        }
+        assertEquals(360f, projectListWidth(1280.dp).value, 0f)
+        assertTrue(projectListWidth(PROJECT_SPLIT_WIDTH) + PROJECT_GUTTER < PROJECT_SPLIT_WIDTH / 2)
+    }
+}

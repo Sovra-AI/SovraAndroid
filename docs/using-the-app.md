@@ -160,22 +160,29 @@ updating the project if it can move forward without a merge. Neither action push
   Send `@Kitchen add note to meeting Weekly: Action: Call Malik`, then
   `@Kitchen add actions from meeting Weekly` to put the task on the board.
   Get everyone's permission and start any recording on the computer.
-- Open **More → Projects**, select a project and switch between its **Chats**,
-  **Artifacts**, **Meetings**, and **Tools** tabs. Wide screens (`>= 560 dp`)
-  show the projects list beside the workspace, and wide project chats keep the
-  same 4-tab project pane beside your conversation (with **All chats** to switch
-  back to regular history). On compact screens, the project bar above Chat
-  opens **Chats**, **Artifacts**, **Meetings**, or **Tools** directly.
-  - **Chats:** search project chats or tap **New project chat**.
-  - **Artifacts:** filter by type, read inline with **Part N** indicators,
-    **Next part** / **Previous part**, and **Copy text** (hidden when content
-    is empty or holds a pairing link).
-  - **Meetings:** view, create, edit, resolve conflicts, and add board cards
-    directly inside the project without losing an unsaved draft.
-  - **Tools:** run quick lookups (**Project board**, **Project status**,
-    **Files & sources**, **Project notes**, **Reminders**, **Recordings**),
-    stage quick drafts (**Add a to-do**, **Write a quick note**) without
-    auto-sending, or open project controls on your computer.
+- Open **More → Projects** and choose a project. Everything in it is on one page:
+  **Chats**, **Files and notes**, **Tasks**, **Meetings**, **Artifacts** and
+  **Ask about this project**. Each part shows its newest three things. Tap **See all**,
+  or a button such as **All files**, for the full list. Back returns to where you were
+  on the page.
+  - **Ask about this project**, the button at the bottom, starts a new chat in the project.
+  - **Add** (the plus at the top) starts a new chat, meeting notes, a task or a note.
+    A task or a note is put in the message box for you to finish. Nothing is sent by
+    itself. **Files or a folder** opens Sovra on your computer, where files are added.
+  - **More choices** (the three dots) has **Refresh** and **Open on your computer**, where
+    you can rename, share or delete the project and edit its instructions.
+  - **Tasks** and **Ask about this project** hold ready questions such as **Show the task
+    board** and **Project status**. Tap one and Sovra answers in the project's chat, even
+    without an AI model.
+  - On a wide screen the page stays on the left and what you open appears on the right.
+    Beside a project's chat you see the same page, and **All chats** at its top leads back
+    to your other chats. On a small screen, the project bar above Chat opens the page at
+    the part you tap. **Tools** opens it at **Tasks**.
+  - Searches and the chosen type belong to one project. They are cleared when you open
+    another one.
+  - The phone keeps one unsaved meeting. Its project shows it as **Not saved yet**, and
+    any other project tells you where it is and takes you there. Leaving Projects asks
+    before discarding it.
 - Open **More → Artifacts** for the whole library. Search by name or filter
   by project and type. On wide screens, select an artifact on the left to read
   it inline on the right. Tap a result to read saved text, a note, a meeting,
@@ -184,8 +191,8 @@ updating the project if it can move forward without a merge. Neither action push
 - To reuse saved work, tap **Add to project** or **Manage projects**. Choose
   a project and confirm the change. **Remove link** keeps the saved work.
   A project always includes work from its own chats. If the connection drops,
-  refresh before trying again. On older versions, tap the computer icon to
-  reach the existing computer controls.
+  refresh before trying again. On older versions, tap the computer icon
+  (**Open on your computer**) and do it there.
 - Open **More → Meetings**, choose a project and tap **New meeting**. Type a title
   and notes. Tap **Add action**, or write “Alex will send the quote” on a line of
   its own. Review the suggested cards, then tap **Save and add cards**. Turn off

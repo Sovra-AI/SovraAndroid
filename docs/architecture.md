@@ -483,25 +483,34 @@ including each element's label, role, state and bounds.
 - **More** opens a directory of every non-Chat desktop page (`nav_tabs` from `Inspect`,
   including badges and active state, falling back to `pages` for older desktops) plus native
   **Meetings**, **Projects** and **Artifacts**.
-  - **Projects and Artifacts (`ProjectStudio`):** unified `StudioState` hoisted above layout
-    branches in `RemoteScreen` so resizing and reconnects preserve navigation, searches,
-    filters, selected work and reader part offsets. On wide panes (`>= 560 dp`), Projects
-    splits into a searchable project list and a 4-tab workspace (**Chats**, **Artifacts**,
-    **Meetings**, **Tools**) using a wrapping `FlowRow` `ProjectToolBar`; Artifacts splits
-    into the paginated browser and an inline `WorkReader`. Compact panes use single-pane
-    navigation with Back handling. `WorkReader` shows a `Part N` indicator and a **Copy text**
-    action (hidden for recordings, empty text, and any text containing
-    `sovra://remote-control`).
+  - **Projects and Artifacts (`ProjectStudio.kt`):** `StudioState` is hoisted above the layout
+    branches in `RemoteScreen`, so resizing and reconnects keep where the person is. Artifacts
+    is `LibraryBrowser` with `WorkReader` over it, or beside it from 560 dp. `WorkReader` shows
+    a `Part N` indicator and a **Copy text** action (hidden for recordings, empty text, and any
+    text containing `sovra://remote-control`).
+  - **One project (`ProjectPage.kt`):** a single `LazyColumn` of fixed sections, with full
+    lists, the reader and a meeting over it, or beside it from 560 dp. The gap between the
+    panes is empty and falls on the middle of a foldable's window (`projectListWidth`).
+    `ProjectTab` remains for callers and names the section the page opens at.
+  - **`ProjectItems.kt` holds the decisions, without drawing:** `projectLines` splits what was
+    read into sections. One `library` request without a filter serves files, notes, saved work
+    and recordings. `kindsToAsk` adds one request per kind only for a section that is still
+    empty while the computer has more. A section is called empty only after that, and a count
+    is shown only when it is complete. After a failed refresh the old rows stay.
+  - **`ProjectPageState`** keeps one project's lists, open item, searches, type and scroll
+    places. `StudioState` holds one for the project opened from More and one for the project of
+    the open chat, so nothing of one project shows in another.
   - **Side-by-side Project Chat:** while viewing a project chat on a wide window that fits
-    `historyWidth + conversationMinimum`, `RemoteScreen` shows `ProjectChatSidePane` with
-    the same 4 tabs and an **All chats** toggle to inspect regular history. Compact screens
-    show a styled project context bar above `ChatPanel` with direct actions for **Artifacts**,
-    **Meetings**, and **Tools**.
-  - **Embedded Meetings & Tools:** `MeetingNotebook.openProject(id, name)` loads a project's
-    meetings directly without requiring the projects directory to be preloaded and preserves
-    unsaved drafts across project switches. **Tools** runs quick lookups via `store.send`
-    once without retries and stages quick drafts into `ChatPanel` (asking before replacing
-    a non-empty draft).
+    `historyWidth + conversationMinimum`, `RemoteScreen` shows `ProjectChatSidePane`, the same
+    page as one stack, with **All chats** to see regular history. Compact screens show a project
+    context bar above `ChatPanel` that opens the page at a section.
+  - **Meetings in a project** use the one `MeetingNotebook`. `openProject(id, name)` loads a
+    project's meetings without the projects directory. A draft that is not saved is never
+    replaced: its own project lists it, another project names the one it belongs to and leads
+    there, and `rememberDraftGate` asks before anything that would drop it.
+  - **Questions and drafts:** **Tasks** and **Ask about this project** send a built-in command
+    through `store.send` once without retries. **Add** stages a draft into `ChatPanel` (asking
+    before replacing a non-empty draft).
   For other pages, from 560 dp of usable window width, the directory stays beside the open page.
   After navigation and padding, More reserves 320 dp for the page and fits the directory
   into the remaining space. A narrow directory keeps names and badges, with badges below

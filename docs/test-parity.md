@@ -172,6 +172,13 @@ and stays readable when its desktop action has no native equivalent.
 Run the [meeting journey](development-mcp.md#reproduce-history-navigation-without-personal-data)
 with `--meetings` to exercise the native controls.
 
+`ProjectPageTest` covers a project's page without a device: which item belongs in which
+section, when a second request is needed, that a section is called empty only after it was
+looked through, counts, rows that stay after a failed refresh, searches that do not reach
+another project, Back, an unsaved meeting seen from its own and from another project, and the
+commands sent, unchanged. How the page looks and scrolls, folding and unfolding, TalkBack and
+large text need a device.
+
 ## Workflows
 
 The example messages in `app/src/sharedTest/resources/fixtures/workflows/` are the desktop's

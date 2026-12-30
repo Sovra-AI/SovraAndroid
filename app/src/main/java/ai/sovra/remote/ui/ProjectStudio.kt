@@ -1,121 +1,147 @@
+/*
+ * Projects and Artifacts, opened from More, and the column beside a project's chat. This file
+ * holds where the person is, chooses the pages and lists the projects. One project's own page is
+ * in ProjectPage.kt.
+ */
 package ai.sovra.remote.ui
 
+import ai.sovra.remote.data.MeetingNotebook
+import ai.sovra.remote.data.NotebookState
+import ai.sovra.remote.data.Phase
 import ai.sovra.remote.data.RemoteStore
-import ai.sovra.remote.data.Tone
-import ai.sovra.remote.protocol.*
+import ai.sovra.remote.protocol.LibraryKind
+import ai.sovra.remote.protocol.LibraryProject
+import ai.sovra.remote.protocol.LibraryQuery
+import ai.sovra.remote.protocol.Outcome
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.selected as semanticsSelected
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
 
 internal enum class StudioMode { Projects, Artifacts }
 
-internal enum class ProjectTab(val label: String) {
-    Chats("Chats"),
-    Artifacts("Artifacts"),
-    Meetings("Meetings"),
-    Tools("Tools"),
-}
-
-internal data class SelectedWork(val item: LibraryItem, val page: LibraryQuery)
-
+/** Where the person is in Projects and Artifacts, and beside a project's chat. Held above every layout. */
 @Stable
 internal class StudioState {
     var active by mutableStateOf<StudioMode?>(null)
+        private set
     var selectedProject by mutableStateOf<LibraryProject?>(null)
-    var projectTab by mutableStateOf(ProjectTab.Chats)
+        private set
     var projectSearch by mutableStateOf("")
-    var chatSearch by mutableStateOf("")
+    /** Every project the computer named last; null before its first answer. */
+    var projects by mutableStateOf<List<LibraryProject>?>(null)
+    val projectScroll by lazy { LazyListState(0, 0) }
+
+    // Artifacts of all projects. A project's own page keeps its own search, type and open item.
     var artifactSearch by mutableStateOf("")
     var filter by mutableStateOf<LibraryKind?>(null)
     var artifactScope by mutableStateOf<LibraryProject?>(null)
     var selectedWork by mutableStateOf<SelectedWork?>(null)
+        private set
     var readerOffsets by mutableStateOf(listOf(0L))
-    var chatSidebarTab by mutableStateOf(ProjectTab.Chats)
+    var libraryNotice by mutableStateOf<String?>(null)
+    var libraryRefresh by mutableIntStateOf(0)
+
     var chatSidebarShowingAllChats by mutableStateOf(false)
+
+    /** Put away with the page, so that More opens on its list again. */
+    var notebook: MeetingNotebook? = null
+
+    // One page for the project opened here and one for the project of the chat; they may be the same.
+    private val pages = mutableMapOf<String, ProjectPageState>()
+    private var studioProject: String? = null
+    private var chatProject: String? = null
+
+    /** The page of the project that is open here. The one before it, with its searches, is gone. */
+    fun studioPage(project: String): ProjectPageState {
+        studioProject = project
+        return pageOf(project)
+    }
+
+    /** The same for the project of the open chat. */
+    fun chatPage(project: String): ProjectPageState {
+        chatProject = project
+        return pageOf(project)
+    }
+
+    private fun pageOf(project: String): ProjectPageState {
+        pages.keys.retainAll(setOfNotNull(studioProject, chatProject))
+        return pages.getOrPut(project) { ProjectPageState(project) }
+    }
 
     fun reset() {
         active = null
         selectedProject = null
-        projectTab = ProjectTab.Chats
         projectSearch = ""
-        chatSearch = ""
         artifactSearch = ""
         filter = null
         artifactScope = null
-        selectedWork = null
-        readerOffsets = listOf(0L)
-        chatSidebarTab = ProjectTab.Chats
+        selectWork(null)
+        libraryNotice = null
         chatSidebarShowingAllChats = false
+        pages.values.forEach { it.leave() }
+        notebook?.closeIfSaved()
     }
 
+    /** Opens Projects or Artifacts. A project opens on its page, at the section that took the place of [tab]. */
     fun open(mode: StudioMode, project: LibraryProject? = null, tab: ProjectTab = ProjectTab.Chats) {
         active = mode
+        selectWork(null)
+        if (mode == StudioMode.Artifacts && project == null) artifactScope = null
         selectedProject = project
-        projectTab = tab
-        selectedWork = null
-        readerOffsets = listOf(0L)
-        if (mode == StudioMode.Artifacts && project == null) {
-            artifactScope = null
-        }
+        if (project != null) studioPage(project.id).home(tab.section)
+    }
+
+    /** Chosen in the list of projects. The same project is as it was left. */
+    fun choose(project: LibraryProject) {
+        selectedProject = project
+    }
+
+    fun toProjects() {
+        selectedProject = null
+    }
+
+    /** To the unsaved meeting in the notebook, in the project it belongs to. */
+    fun toDraft(book: NotebookState) {
+        val draft = book.draft ?: return
+        active = StudioMode.Projects
+        selectedProject = selectedProject?.takeIf { it.id == draft.project }
+            ?: projects?.firstOrNull { it.id == draft.project }
+            ?: LibraryProject(draft.project, book.shownProject, 1L)
+        studioPage(draft.project).openMeeting(draft.id, overList = false, opening = false)
     }
 
     fun selectWork(work: SelectedWork?) {
         selectedWork = work
         readerOffsets = listOf(0L)
     }
-}
 
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-internal fun ProjectToolBar(
-    selected: ProjectTab,
-    onSelect: (ProjectTab) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val p = LocalPalette.current
-    val shape = RoundedCornerShape(Radius.pill)
-    FlowRow(
-        modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(Space.small),
-        verticalArrangement = Arrangement.spacedBy(Space.small),
-    ) {
-        ProjectTab.entries.forEach { tab ->
-            val chosen = tab == selected
-            Box(
-                Modifier
-                    .heightIn(min = Layout.control)
-                    .clip(shape)
-                    .background(if (chosen) p.selection else p.surfaceContainerHigh)
-                    .border(0.5.dp, if (chosen) p.ring.copy(alpha = 0.45f) else p.hairline, shape)
-                    .clickable(role = Role.Tab, onClickLabel = tab.label) { onSelect(tab) }
-                    .semantics { semanticsSelected = chosen }
-                    .padding(horizontal = 16.dp, vertical = Space.small),
-                contentAlignment = Alignment.Center,
-            ) {
-                SText(
-                    tab.label,
-                    style = Type.label,
-                    tone = if (chosen) TextTone.Link else TextTone.Secondary,
-                    maxLines = 1,
-                )
-            }
-        }
+    /** Saved work was linked or unlinked, so the list is read again. */
+    fun libraryChanged(message: String) {
+        selectWork(null)
+        libraryNotice = message
+        libraryRefresh++
     }
 }
 
@@ -130,302 +156,55 @@ internal fun ProjectStudio(
     onRunProjectCommand: (LibraryProject, String) -> Unit,
     onStageProjectDraft: (LibraryProject, String) -> Unit,
 ) {
-    val p = LocalPalette.current
-    val mode = state.active ?: StudioMode.Projects
-    val selectedProject = state.selectedProject
-    val selectedWork = state.selectedWork
-    val notebook by store.meetings.state.collectAsState()
+    val project = state.selectedProject
     val currentChatId = store.state.collectAsState().value.snapshot?.chatSession
-    var opening by remember { mutableStateOf(false) }
-    var libraryRefresh by remember(store) { mutableIntStateOf(0) }
-    var libraryNotice by remember(store) { mutableStateOf<String?>(null) }
-    var knownProjects by remember(store) { mutableStateOf<List<LibraryProject>>(emptyList()) }
+    SideEffect { state.notebook = store.meetings }
 
-    val openChat: (String, String?) -> Unit = { projectId, chatId ->
-        if (!opening && !disabled) {
-            opening = true
-            store.launch {
-                try {
-                    if (store.openProjectChat(projectId, chatId)) chat()
-                } finally {
-                    opening = false
-                }
-            }
-        }
-    }
-
-    val meetingDraftOpen = mode == StudioMode.Projects && selectedProject != null &&
-        state.projectTab == ProjectTab.Meetings && notebook.draft != null
+    val toDraft = { state.toDraft(store.meetings.state.value) }
+    // Behind these pages More shows the notebook while it holds a meeting, so the person decides first.
+    val ask = rememberDraftGate(store.meetings, toDraft)
+    val leave = { ask(back) }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val split = maxWidth >= 560.dp
-        val expanded = maxWidth >= 840.dp
-        val gutterHalf = if (expanded) 10.dp else 8.dp
-        val leftFraction = if (expanded) 0.42f else 0.40f
-        val leftWidth = (maxWidth * leftFraction).coerceIn(220.dp, 360.dp)
-        val viewingProject = mode == StudioMode.Projects && selectedProject != null
-        val viewingWork = selectedWork != null && (mode == StudioMode.Artifacts || state.projectTab == ProjectTab.Artifacts)
-
-        val previous: () -> Unit = {
-            when {
-                viewingWork -> state.selectWork(null)
-                !split && viewingProject -> {
-                    state.selectedProject = null
-                    state.selectWork(null)
-                }
-                else -> back()
-            }
-        }
-
-        BackHandler(enabled = !viewingWork && !meetingDraftOpen) { previous() }
-
-        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
-            if (split || !viewingWork) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconAction(
-                        SovraIcons.Back,
-                        if (!split && viewingProject) "Back to projects" else "Back to More",
-                        previous,
-                    )
-                    SText(
-                        when {
-                            !split && mode == StudioMode.Projects && selectedProject != null -> selectedProject.name
-                            mode == StudioMode.Projects -> "Projects"
-                            else -> "Artifacts"
-                        },
-                        Modifier.weight(1f).semantics { heading() },
-                        style = Type.sectionTitle,
-                        maxLines = 2,
-                    )
-                    IconAction(
-                        SovraIcons.Computer,
-                        "Open computer controls for ${if (mode == StudioMode.Projects) "Projects" else "Artifacts"}",
-                        { computer(mode) },
-                        enabled = !disabled,
-                    )
-                }
-            }
-
-            if (split) {
-                Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(gutterHalf)) {
-                    Column(Modifier.width(leftWidth).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
-                        if (mode == StudioMode.Projects) {
-                            ProjectListPane(
-                                store = store,
-                                search = state.projectSearch,
-                                onSearchChange = { state.projectSearch = it },
-                                selectedId = selectedProject?.id,
-                                disabled = disabled,
-                                computer = { computer(StudioMode.Projects) },
-                                onProjectsLoaded = { knownProjects = it },
-                                onSelect = { row ->
-                                    if (state.selectedProject?.id != row.id) {
-                                        state.selectedProject = row
-                                        state.selectWork(null)
-                                        libraryNotice = null
-                                    }
-                                },
-                            )
-                        } else {
-                            LibraryBrowser(
-                                store = store,
-                                project = null,
-                                search = state.artifactSearch,
-                                onSearchChange = { state.artifactSearch = it },
-                                filter = state.filter,
-                                onFilterChange = { state.filter = it },
-                                scope = state.artifactScope,
-                                onScopeChange = { state.artifactScope = it },
-                                selectedKey = selectedWork?.item?.key,
-                                refresh = libraryRefresh,
-                                onRefresh = { libraryNotice = null; libraryRefresh++ },
-                                confirmation = libraryNotice,
-                                onDismissConfirmation = { libraryNotice = null },
-                                disabled = disabled,
-                                computer = { computer(StudioMode.Artifacts) },
-                                onProjectsLoaded = { knownProjects = it },
-                                onSelect = { state.selectWork(it) },
-                            )
-                        }
+        val split = maxWidth >= PROJECT_SPLIT_WIDTH
+        val listWidth = projectListWidth(maxWidth)
+        when {
+            state.active == StudioMode.Artifacts -> ArtifactStudio(
+                store, state, split, listWidth, disabled, leave, computer = { ask { computer(StudioMode.Artifacts) } },
+            )
+            project == null -> ProjectPanes(
+                split, listWidth, open = false,
+                list = {
+                    Readable(Modifier.fillMaxHeight()) {
+                        ProjectList(store, state, disabled, leave, computer = { ask { computer(StudioMode.Projects) } })
                     }
-
-                    Box(Modifier.width(0.5.dp).fillMaxHeight().background(p.hairline))
-
-                    Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
-                        if (mode == StudioMode.Projects) {
-                            if (selectedProject == null) {
-                                Box(Modifier.fillMaxSize().padding(Space.medium), contentAlignment = Alignment.Center) {
-                                    Card(subtle = true) {
-                                        SText("Choose a project", Modifier.semantics { heading() }, style = Type.sectionTitle)
-                                        SText(
-                                            "Pick a project on the left to open its chats, artifacts, meetings and quick tools.",
-                                            tone = TextTone.Secondary,
-                                        )
-                                    }
-                                }
-                            } else {
-                                ProjectWorkspacePane(
-                                    store = store,
-                                    project = selectedProject,
-                                    tab = state.projectTab,
-                                    onTabChange = {
-                                        state.projectTab = it
-                                        state.selectWork(null)
-                                    },
-                                    chatSearch = state.chatSearch,
-                                    onChatSearchChange = { state.chatSearch = it },
-                                    artifactSearch = state.artifactSearch,
-                                    onArtifactSearchChange = { state.artifactSearch = it },
-                                    filter = state.filter,
-                                    onFilterChange = { state.filter = it },
-                                    selectedWork = selectedWork,
-                                    onSelectWork = { state.selectWork(it) },
-                                    readerOffsets = state.readerOffsets,
-                                    onOffsetsChange = { state.readerOffsets = it },
-                                    knownProjects = knownProjects,
-                                    onProjectsLoaded = { knownProjects = it },
-                                    libraryRefresh = libraryRefresh,
-                                    onLibraryRefresh = { libraryNotice = null; libraryRefresh++ },
-                                    libraryNotice = libraryNotice,
-                                    onDismissLibraryNotice = { libraryNotice = null },
-                                    onLibraryChanged = { msg ->
-                                        state.selectWork(null)
-                                        libraryNotice = msg
-                                        libraryRefresh++
-                                    },
-                                    currentChatId = currentChatId,
-                                    opening = opening,
-                                    disabled = disabled,
-                                    onOpenChat = { id -> openChat(selectedProject.id, id) },
-                                    computer = { computer(StudioMode.Projects) },
-                                    onRunProjectCommand = { cmd -> onRunProjectCommand(selectedProject, cmd) },
-                                    onStageProjectDraft = { text -> onStageProjectDraft(selectedProject, text) },
-                                    showProjectHeading = true,
-                                    readerEmbedded = true,
-                                )
-                            }
-                        } else {
-                            if (selectedWork == null) {
-                                Box(Modifier.fillMaxSize().padding(Space.medium), contentAlignment = Alignment.Center) {
-                                    Card(subtle = true) {
-                                        SText("Select an artifact to read it here.", tone = TextTone.Secondary)
-                                    }
-                                }
-                            } else {
-                                WorkReader(
-                                    store = store,
-                                    selected = selectedWork,
-                                    projects = knownProjects,
-                                    disabled = disabled,
-                                    close = { state.selectWork(null) },
-                                    changed = { message ->
-                                        state.selectWork(null)
-                                        libraryNotice = message
-                                        libraryRefresh++
-                                    },
-                                    embedded = true,
-                                    savedOffsets = state.readerOffsets,
-                                    onOffsetsChange = { state.readerOffsets = it },
-                                )
-                            }
-                        }
-                    }
-                }
-            } else {
-                when {
-                    mode == StudioMode.Projects && selectedProject == null -> ProjectListPane(
-                        store = store,
-                        search = state.projectSearch,
-                        onSearchChange = { state.projectSearch = it },
-                        selectedId = null,
-                        disabled = disabled,
-                        computer = { computer(StudioMode.Projects) },
-                        onProjectsLoaded = { knownProjects = it },
-                        onSelect = { row ->
-                            state.selectedProject = row
-                            state.selectWork(null)
-                            libraryNotice = null
-                        },
-                    )
-                    mode == StudioMode.Projects && selectedProject != null -> ProjectWorkspacePane(
-                        store = store,
-                        project = selectedProject,
-                        tab = state.projectTab,
-                        onTabChange = {
-                            state.projectTab = it
-                            state.selectWork(null)
-                        },
-                        chatSearch = state.chatSearch,
-                        onChatSearchChange = { state.chatSearch = it },
-                        artifactSearch = state.artifactSearch,
-                        onArtifactSearchChange = { state.artifactSearch = it },
-                        filter = state.filter,
-                        onFilterChange = { state.filter = it },
-                        selectedWork = selectedWork,
-                        onSelectWork = { state.selectWork(it) },
-                        readerOffsets = state.readerOffsets,
-                        onOffsetsChange = { state.readerOffsets = it },
-                        knownProjects = knownProjects,
-                        onProjectsLoaded = { knownProjects = it },
-                        libraryRefresh = libraryRefresh,
-                        onLibraryRefresh = { libraryNotice = null; libraryRefresh++ },
-                        libraryNotice = libraryNotice,
-                        onDismissLibraryNotice = { libraryNotice = null },
-                        onLibraryChanged = { msg ->
-                            state.selectWork(null)
-                            libraryNotice = msg
-                            libraryRefresh++
-                        },
-                        currentChatId = currentChatId,
-                        opening = opening,
-                        disabled = disabled,
-                        onOpenChat = { id -> openChat(selectedProject.id, id) },
-                        computer = { computer(StudioMode.Projects) },
-                        onRunProjectCommand = { cmd -> onRunProjectCommand(selectedProject, cmd) },
-                        onStageProjectDraft = { text -> onStageProjectDraft(selectedProject, text) },
-                        showProjectHeading = false,
-                        readerEmbedded = false,
-                    )
-                    selectedWork != null -> WorkReader(
-                        store = store,
-                        selected = selectedWork,
-                        projects = knownProjects,
-                        disabled = disabled,
-                        close = { state.selectWork(null) },
-                        changed = { message ->
-                            state.selectWork(null)
-                            libraryNotice = message
-                            libraryRefresh++
-                        },
-                        embedded = false,
-                        savedOffsets = state.readerOffsets,
-                        onOffsetsChange = { state.readerOffsets = it },
-                    )
-                    else -> LibraryBrowser(
-                        store = store,
-                        project = null,
-                        search = state.artifactSearch,
-                        onSearchChange = { state.artifactSearch = it },
-                        filter = state.filter,
-                        onFilterChange = { state.filter = it },
-                        scope = state.artifactScope,
-                        onScopeChange = { state.artifactScope = it },
-                        selectedKey = null,
-                        refresh = libraryRefresh,
-                        onRefresh = { libraryNotice = null; libraryRefresh++ },
-                        confirmation = libraryNotice,
-                        onDismissConfirmation = { libraryNotice = null },
-                        disabled = disabled,
-                        computer = { computer(StudioMode.Artifacts) },
-                        onProjectsLoaded = { knownProjects = it },
-                        onSelect = { state.selectWork(it) },
-                    )
-                }
+                },
+                detail = { Quiet("Pick a project on the left to open it.", title = "Choose a project") },
+            )
+            else -> {
+                val page = remember(state, project.id) { state.studioPage(project.id) }
+                ProjectWorkspace(
+                    store = store,
+                    project = project,
+                    page = page,
+                    split = split,
+                    listWidth = listWidth,
+                    currentChatId = currentChatId,
+                    disabled = disabled,
+                    back = state::toProjects,
+                    allChats = null,
+                    chat = chat,
+                    computer = { computer(StudioMode.Projects) },
+                    run = { onRunProjectCommand(project, it) },
+                    stage = { onStageProjectDraft(project, it) },
+                    toDraft = toDraft,
+                )
             }
         }
     }
 }
 
+/** The project of the open chat, beside it: the same page as in Projects, always as one stack. */
 @Composable
 internal fun ProjectChatSidePane(
     store: RemoteStore,
@@ -439,398 +218,142 @@ internal fun ProjectChatSidePane(
     onStageProjectDraft: (LibraryProject, String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val p = LocalPalette.current
-    var opening by remember(project.id) { mutableStateOf(false) }
-    var libraryRefresh by remember(project.id) { mutableIntStateOf(0) }
-    var libraryNotice by remember(project.id) { mutableStateOf<String?>(null) }
-    var knownProjects by remember(project.id) { mutableStateOf<List<LibraryProject>>(emptyList()) }
-
-    LaunchedEffect(project.id) {
-        state.selectWork(null)
+    val page = remember(state, project.id) { state.chatPage(project.id) }
+    SideEffect { state.notebook = store.meetings }
+    DisposableEffect(page) {
+        // More opens on the notebook while it is in use. An open meeting waits there, a list does not.
+        onDispose { if (page.meeting == null) store.meetings.closeIfSaved() }
     }
-
-    val openChat: (String?) -> Unit = { chatId ->
-        if (!opening && !disabled) {
-            opening = true
-            store.launch {
-                try {
-                    if (store.openProjectChat(project.id, chatId)) chat()
-                } finally {
-                    opening = false
-                }
-            }
-        }
-    }
-
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(Space.small)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.small)) {
-            SIcon(SovraIcons.Folder, null, tint = p.link, size = 20.dp)
-            SText(project.name, Modifier.weight(1f).semantics { heading() }, style = Type.sectionTitle, maxLines = 1)
-            SButton(
-                "All chats",
-                { state.chatSidebarShowingAllChats = true },
-                compact = true,
-                variant = ButtonVariant.Ghost,
-            )
-        }
-        ProjectWorkspacePane(
+    Box(modifier) {
+        ProjectWorkspace(
             store = store,
             project = project,
-            tab = state.chatSidebarTab,
-            onTabChange = {
-                state.chatSidebarTab = it
-                state.selectWork(null)
-            },
-            chatSearch = state.chatSearch,
-            onChatSearchChange = { state.chatSearch = it },
-            artifactSearch = state.artifactSearch,
-            onArtifactSearchChange = { state.artifactSearch = it },
-            filter = state.filter,
-            onFilterChange = { state.filter = it },
-            selectedWork = state.selectedWork,
-            onSelectWork = { state.selectWork(it) },
-            readerOffsets = state.readerOffsets,
-            onOffsetsChange = { state.readerOffsets = it },
-            knownProjects = knownProjects,
-            onProjectsLoaded = { knownProjects = it },
-            libraryRefresh = libraryRefresh,
-            onLibraryRefresh = { libraryNotice = null; libraryRefresh++ },
-            libraryNotice = libraryNotice,
-            onDismissLibraryNotice = { libraryNotice = null },
-            onLibraryChanged = { msg ->
-                state.selectWork(null)
-                libraryNotice = msg
-                libraryRefresh++
-            },
+            page = page,
+            split = false,
+            listWidth = Dp.Unspecified,
             currentChatId = currentChatId,
-            opening = opening,
             disabled = disabled,
-            onOpenChat = openChat,
+            back = null,
+            allChats = { state.chatSidebarShowingAllChats = true },
+            chat = chat,
             computer = { computer(StudioMode.Projects) },
-            onRunProjectCommand = { cmd -> onRunProjectCommand(project, cmd) },
-            onStageProjectDraft = { text -> onStageProjectDraft(project, text) },
-            showProjectHeading = false,
-            readerEmbedded = true,
+            run = { onRunProjectCommand(project, it) },
+            stage = { onStageProjectDraft(project, it) },
+            // Another project's meeting opens here too: the chat beside it stays where it is.
+            toDraft = { store.meetings.state.value.draft?.let { page.openMeeting(it.id, overList = false, opening = false) } },
         )
     }
 }
 
+/** Artifacts of every project. The gallery has the whole width until something is read beside it. */
 @Composable
-private fun ProjectWorkspacePane(
+private fun ArtifactStudio(
     store: RemoteStore,
-    project: LibraryProject,
-    tab: ProjectTab,
-    onTabChange: (ProjectTab) -> Unit,
-    chatSearch: String,
-    onChatSearchChange: (String) -> Unit,
-    artifactSearch: String,
-    onArtifactSearchChange: (String) -> Unit,
-    filter: LibraryKind?,
-    onFilterChange: (LibraryKind?) -> Unit,
-    selectedWork: SelectedWork?,
-    onSelectWork: (SelectedWork?) -> Unit,
-    readerOffsets: List<Long>,
-    onOffsetsChange: (List<Long>) -> Unit,
-    knownProjects: List<LibraryProject>,
-    onProjectsLoaded: (List<LibraryProject>) -> Unit,
-    libraryRefresh: Int,
-    onLibraryRefresh: () -> Unit,
-    libraryNotice: String?,
-    onDismissLibraryNotice: () -> Unit,
-    onLibraryChanged: (String) -> Unit,
-    currentChatId: String?,
-    opening: Boolean,
+    state: StudioState,
+    split: Boolean,
+    listWidth: Dp,
     disabled: Boolean,
-    onOpenChat: (String?) -> Unit,
+    back: () -> Unit,
     computer: () -> Unit,
-    onRunProjectCommand: (String) -> Unit,
-    onStageProjectDraft: (String) -> Unit,
-    showProjectHeading: Boolean,
-    readerEmbedded: Boolean,
 ) {
-    val viewingArtifact = tab == ProjectTab.Artifacts && selectedWork != null
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
-        if (readerEmbedded || !viewingArtifact) {
-            if (showProjectHeading) {
-                SText(project.name, Modifier.semantics { heading() }, style = Type.sectionTitle, maxLines = 2)
-            }
-            ProjectToolBar(tab, onTabChange)
-        }
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            when (tab) {
-                ProjectTab.Chats -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
-                    ProjectHistory(
-                        store = store,
-                        project = project.id,
-                        query = chatSearch,
-                        onQueryChange = onChatSearchChange,
-                        currentOpen = currentChatId,
-                        disabled = disabled || opening,
-                        open = onOpenChat,
-                    )
+    val work = state.selectedWork
+    BackHandler(enabled = work == null, onBack = back)
+    ProjectPanes(
+        split = split && work != null, listWidth = listWidth, open = work != null,
+        list = {
+            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
+                ProjectHeader("Artifacts", "Back to More", back, main = true) {
+                    IconAction(SovraIcons.Computer, OPEN_ON_COMPUTER, computer, enabled = !disabled)
                 }
-                ProjectTab.Artifacts -> {
-                    if (selectedWork != null) {
-                        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
-                            WorkReader(
-                                store = store,
-                                selected = selectedWork,
-                                projects = knownProjects,
-                                disabled = disabled,
-                                close = { onSelectWork(null) },
-                                changed = onLibraryChanged,
-                                embedded = readerEmbedded,
-                                savedOffsets = readerOffsets,
-                                onOffsetsChange = onOffsetsChange,
-                            )
-                        }
-                    } else {
-                        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
-                            key(project.id) {
-                                LibraryBrowser(
-                                    store = store,
-                                    project = project.id,
-                                    search = artifactSearch,
-                                    onSearchChange = onArtifactSearchChange,
-                                    filter = filter,
-                                    onFilterChange = onFilterChange,
-                                    scope = null,
-                                    onScopeChange = {},
-                                    selectedKey = null,
-                                    refresh = libraryRefresh,
-                                    onRefresh = onLibraryRefresh,
-                                    confirmation = libraryNotice,
-                                    onDismissConfirmation = onDismissLibraryNotice,
-                                    disabled = disabled,
-                                    computer = computer,
-                                    onProjectsLoaded = onProjectsLoaded,
-                                    onSelect = onSelectWork,
-                                )
-                            }
-                        }
-                    }
-                }
-                ProjectTab.Meetings -> {
-                    val notebook by store.meetings.state.collectAsState()
-                    LaunchedEffect(project.id) {
-                        store.meetings.openProject(project.id, project.name)
-                    }
-                    Meetings(store.meetings, notebook, connected = !disabled, embedded = true)
-                }
-                ProjectTab.Tools -> ProjectToolsPane(
+                LibraryBrowser(
+                    store = store,
+                    project = null,
+                    search = state.artifactSearch,
+                    onSearchChange = { state.artifactSearch = it },
+                    filter = state.filter,
+                    onFilterChange = { state.filter = it },
+                    scope = state.artifactScope,
+                    onScopeChange = { state.artifactScope = it },
+                    selectedKey = work?.item?.key,
+                    refresh = state.libraryRefresh,
+                    onRefresh = {
+                        state.libraryNotice = null
+                        state.libraryRefresh++
+                    },
+                    confirmation = state.libraryNotice,
+                    onDismissConfirmation = { state.libraryNotice = null },
                     disabled = disabled,
-                    onRunCommand = onRunProjectCommand,
-                    onStageDraft = onStageProjectDraft,
                     computer = computer,
+                    onProjectsLoaded = { state.projects = it },
+                    onSelect = { state.selectWork(it) },
                 )
             }
-        }
-    }
+        },
+        detail = {
+            if (work != null) WorkReader(
+                store = store,
+                selected = work,
+                projects = state.projects.orEmpty(),
+                disabled = disabled,
+                close = { state.selectWork(null) },
+                changed = state::libraryChanged,
+                embedded = split,
+                savedOffsets = state.readerOffsets,
+                onOffsetsChange = { state.readerOffsets = it },
+            )
+        },
+    )
 }
 
 @Composable
-private fun ProjectListPane(
-    store: RemoteStore,
-    search: String,
-    onSearchChange: (String) -> Unit,
-    selectedId: String?,
-    disabled: Boolean,
-    computer: () -> Unit,
-    onProjectsLoaded: (List<LibraryProject>) -> Unit,
-    onSelect: (LibraryProject) -> Unit,
-) {
+private fun ProjectList(store: RemoteStore, state: StudioState, disabled: Boolean, back: () -> Unit, computer: () -> Unit) {
+    val book by store.meetings.state.collectAsState()
+    val connected = store.state.collectAsState().value.phase == Phase.Connected
+    val projects = state.projects
     var refresh by remember { mutableIntStateOf(0) }
-    var projects by remember { mutableStateOf<List<LibraryProject>>(emptyList()) }
-    var loaded by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(true) }
-    LaunchedEffect(refresh) {
+    LaunchedEffect(refresh, connected) {
+        if (!connected && state.projects != null) return@LaunchedEffect
         loading = true
-        problem = null
         when (val reply = store.library(LibraryQuery(filter = LibraryKind.Saved, search = ""))) {
             is Outcome.Ok -> {
-                projects = reply.value.projects
-                onProjectsLoaded(reply.value.projects)
-                loaded = true
+                state.projects = reply.value.projects
+                problem = null
             }
             is Outcome.Failed -> problem = reply.message
         }
         loading = false
     }
+    BackHandler(onBack = back)
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            SearchBox(
-                search,
-                { if (it.codePointCount(0, it.length) <= 128 && it.none(Char::isISOControl)) onSearchChange(it) },
-                "Search projects",
-                Modifier.weight(1f),
-            )
-            IconAction(SovraIcons.Refresh, "Refresh projects", { refresh++ }, enabled = !disabled)
+        ProjectHeader("Projects", "Back to More", back, main = true, working = loading && projects != null) {
+            IconAction(SovraIcons.Refresh, "Refresh projects", { refresh++ }, enabled = !disabled && !loading)
         }
-        LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(0.dp)) {
-            val choices = projects.filter { it.name.contains(search.trim(), true) }
-            itemsIndexed(choices, key = { _, row -> row.id }) { index, row ->
-                GroupedRow(
-                    title = row.name,
-                    subtitle = "Chats and artifacts",
-                    icon = SovraIcons.Folder,
-                    selected = row.id == selectedId,
-                    chevron = true,
-                    position = groupPosition(index, choices.size),
-                    showDivider = index < choices.lastIndex,
-                ) { onSelect(row) }
-            }
-            if (loaded && choices.isEmpty()) item {
-                SText(
-                    if (projects.isEmpty()) "Create a project on your computer, then refresh here." else "No matching projects.",
-                    Modifier.padding(vertical = Space.small),
-                    tone = TextTone.Secondary,
-                )
-            }
-            if (loading) item { SText("Loading…", Modifier.padding(vertical = Space.small), tone = TextTone.Secondary) }
-            problem?.let { message ->
-                item {
-                    Column(Modifier.padding(top = Space.small), verticalArrangement = Arrangement.spacedBy(Space.small)) {
-                        Retry(message, disabled) { refresh++ }
-                        SButton("Use computer controls", computer, enabled = !disabled)
-                    }
-                }
-            }
-        }
-        SButton(
-            "Project controls on computer",
-            computer,
+        SearchBox(
+            state.projectSearch,
+            { if (it.codePointCount(0, it.length) <= 128 && it.none(Char::isISOControl)) state.projectSearch = it },
+            "Search projects",
             Modifier.fillMaxWidth(),
-            variant = ButtonVariant.Ghost,
-            enabled = !disabled,
         )
-    }
-}
-
-@Composable
-private fun ProjectToolsPane(
-    disabled: Boolean,
-    onRunCommand: (String) -> Unit,
-    onStageDraft: (String) -> Unit,
-    computer: () -> Unit,
-) {
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(Space.medium),
-    ) {
-        GroupedSection(
-            header = "Quick lookups",
-            footer = "Opens your project chat and runs a built-in lookup — works even without an AI model.",
-        ) {
-            GroupedRow("Project board", subtitle = "View tasks and reminders", enabled = !disabled, icon = SovraIcons.Stack, chevron = true, hint = "Run Show board") {
-                onRunCommand("Show board")
+        problem?.let { Retry(it, disabled || loading) { refresh++ } }
+        LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = state.projectScroll, contentPadding = PaddingValues(bottom = Space.medium)) {
+            if (projects == null) {
+                if (loading) item(key = "waiting") { ProjectWaiting("Loading…") }
+                return@LazyColumn
             }
-            GroupedRow("Project status", subtitle = "Overview of files, notes and tasks", enabled = !disabled, icon = SovraIcons.Check, chevron = true, hint = "Run Show project status") {
-                onRunCommand("Show project status")
+            val choices = projects.filter { it.name.contains(state.projectSearch.trim(), true) }.distinctBy { it.id }
+            if (choices.isEmpty()) item(key = "none") {
+                ProjectHint(if (projects.isEmpty()) "Create a project on your computer, then refresh here." else "No matching projects.")
             }
-            GroupedRow("Files & sources", subtitle = "See what Sovra can use in chats", enabled = !disabled, icon = SovraIcons.Document, chevron = true, hint = "Run Show sources") {
-                onRunCommand("Show sources")
-            }
-            GroupedRow("Project notes", subtitle = "List notes saved in this project", enabled = !disabled, icon = SovraIcons.Book, chevron = true, hint = "Run Show notes") {
-                onRunCommand("Show notes")
-            }
-            GroupedRow("Reminders", subtitle = "Check upcoming task reminders", enabled = !disabled, icon = SovraIcons.Bell, chevron = true, hint = "Run List reminders") {
-                onRunCommand("List reminders")
-            }
-            GroupedRow("Recordings", subtitle = "See saved meeting recordings", enabled = !disabled, icon = SovraIcons.Lock, chevron = true, showDivider = false, hint = "Run Show recordings") {
-                onRunCommand("Show recordings")
+            items(choices, key = { "project-${it.id}" }) { row ->
+                val holdsDraft = book.unsaved && book.draft?.project == row.id
+                ProjectRow(
+                    row.name, if (holdsDraft) "Meeting not saved yet" else null, SovraIcons.Folder,
+                    subtitleTone = TextTone.Warning, hint = "Open this project",
+                ) { state.choose(row) }
             }
         }
-
-        GroupedSection(
-            header = "Quick drafts",
-            footer = "Prepares a message for you to review — never sends automatically.",
-        ) {
-            GroupedRow("Add a to-do", subtitle = "Draft a task with an optional reminder", enabled = !disabled, icon = SovraIcons.Add, chevron = true, hint = "Stage Add todo draft") {
-                onStageDraft("Add todo to ")
-            }
-            GroupedRow("Write a quick note", subtitle = "Draft a note to save in this project", enabled = !disabled, icon = SovraIcons.Compose, chevron = true, showDivider = false, hint = "Stage Add note draft") {
-                onStageDraft("Add note ")
-            }
-        }
-
-        Card(Modifier.fillMaxWidth(), subtle = true) {
-            SText("On your computer", Modifier.semantics { heading() }, style = Type.label)
-            SText(
-                "Create projects, add files or folders, edit instructions, share with a group, record meetings, or restore deleted projects on your computer.",
-                style = Type.caption,
-                tone = TextTone.Secondary,
-            )
-            SButton(
-                "Open project controls on computer",
-                computer,
-                Modifier.fillMaxWidth(),
-                enabled = !disabled,
-            )
-        }
+        SButton(OPEN_ON_COMPUTER, computer, Modifier.fillMaxWidth(), variant = ButtonVariant.Ghost, enabled = !disabled)
     }
-}
-
-@Composable
-private fun ProjectHistory(
-    store: RemoteStore,
-    project: String,
-    query: String,
-    onQueryChange: (String) -> Unit,
-    currentOpen: String?,
-    disabled: Boolean,
-    open: (String?) -> Unit,
-) {
-    var records by remember(project) { mutableStateOf<Outcome<ChatList>?>(null) }
-    var refresh by remember(project) { mutableIntStateOf(0) }
-    LaunchedEffect(project, refresh) {
-        records = null
-        records = store.projectChats(project)
-    }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        SearchBox(query, onQueryChange, "Search project chats", Modifier.weight(1f))
-        IconAction(SovraIcons.Refresh, "Refresh project chats", { refresh++ }, enabled = !disabled)
-    }
-    LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(0.dp)) {
-        when (val result = records) {
-            null -> item { SText("Loading chats…", Modifier.padding(vertical = Space.small), tone = TextTone.Secondary) }
-            is Outcome.Failed -> item { Retry(result.message, disabled) { refresh++ } }
-            is Outcome.Ok -> {
-                item {
-                    SButton(
-                        "New project chat",
-                        { open(null) },
-                        Modifier.fillMaxWidth().padding(bottom = Space.small),
-                        ButtonVariant.Primary,
-                        enabled = !disabled,
-                    )
-                }
-                val chats = matchChats(result.value.chats, query)
-                if (chats.isEmpty()) item {
-                    SText(if (query.isBlank()) "Start a conversation about this project." else "No matching chats.", Modifier.padding(vertical = Space.small), tone = TextTone.Secondary)
-                }
-                itemsIndexed(chats, key = { _, row -> row.id }) { index, row ->
-                    GroupedRow(
-                        title = row.title.ifBlank { "New chat" },
-                        subtitle = row.preview,
-                        enabled = !disabled,
-                        selected = row.id == currentOpen || row.id == result.value.open,
-                        badge = if (row.pinned) "Pinned" else null,
-                        chevron = true,
-                        position = groupPosition(index, chats.size),
-                        showDivider = index < chats.lastIndex,
-                    ) { open(row.id) }
-                }
-                if (result.value.total > result.value.chats.size) item {
-                    SText("Search covers the latest ${result.value.chats.size} project chats. Older chats are on your computer.", Modifier.padding(top = Space.small), tone = TextTone.Secondary)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-internal fun Retry(message: String, disabled: Boolean, retry: () -> Unit) {
-    NoticeBanner(Tone.Warning, message)
-    SButton("Try again", retry, enabled = !disabled)
 }
