@@ -1,4 +1,7 @@
-/* How the Artifacts gallery looks: tinted tiles, rows beside a reader, and the tabs above them. */
+/*
+ * How the Artifacts gallery looks: tiles, rows beside a reader, and the tabs above them. Every
+ * item has the same colours. Its preview or icon and the word under its title tell its kind.
+ */
 package ai.sovra.remote.ui
 
 import ai.sovra.remote.protocol.LibraryItem
@@ -15,6 +18,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -27,14 +31,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
-/** A tile's wash, the colour of its text and the colour of its icon. */
-internal data class ArtifactTint(val background: Color, val ink: Color, val icon: Color)
+/** What every tile and every row's icon stands on. Words on it are [Palette.text]. */
+internal val Palette.artifactGround: Color get() = surface
 
-/** The one place that gives an artifact its colours: the shared tile tone of its sort. */
-internal fun Palette.artifactTint(tone: ArtifactTone): ArtifactTint {
-    val tile = tiles[tone.ordinal]
-    return ArtifactTint(tile.fill, tile.ink, tile.ink)
-}
+/** Icons, tick boxes and step numbers on it. */
+internal val Palette.artifactSign: Color get() = secondaryText
 
 internal fun artifactIcon(kind: LibraryKind, detail: String): ImageVector = when (kind) {
     LibraryKind.Recording -> SovraIcons.Mic
@@ -87,27 +88,28 @@ private fun ArtifactDetails(caption: String, projects: String) {
 /** A glimpse for the eye. A screen reader gets the title and caption, not half a document. */
 @Composable
 private fun PreviewPane(item: LibraryItem, lines: List<PreviewLine>) {
-    val tint = LocalPalette.current.artifactTint(artifactTone(item.kind, item.detail))
+    val p = LocalPalette.current
     Box(
         Modifier
             .fillMaxWidth()
             .height(PREVIEW_HEIGHT)
             .clip(RoundedCornerShape(Radius.card))
-            .background(tint.background)
+            .background(p.artifactGround)
             .clearAndSetSemantics {}
             .padding(Space.medium),
         contentAlignment = if (lines.isEmpty()) Alignment.Center else Alignment.TopStart,
     ) {
-        if (lines.isEmpty()) SIcon(artifactIcon(item.kind, item.detail), null, size = 34.dp, tint = tint.icon)
+        if (lines.isEmpty()) SIcon(artifactIcon(item.kind, item.detail), null, size = 34.dp, tint = p.artifactSign)
         else Column(verticalArrangement = Arrangement.spacedBy(Space.hair)) {
-            lines.take(previewLinesShown(LocalDensity.current.fontScale)).forEach { PreviewText(it, tint) }
+            lines.take(previewLinesShown(LocalDensity.current.fontScale)).forEach { PreviewText(it) }
         }
     }
 }
 
 @Composable
-private fun PreviewText(line: PreviewLine, tint: ArtifactTint) {
-    val style = Type.caption.copy(color = tint.ink)
+private fun PreviewText(line: PreviewLine) {
+    val sign = LocalPalette.current.artifactSign
+    val style = Type.caption
     val strong = style.copy(fontWeight = FontWeight.Bold)
     Row(horizontalArrangement = Arrangement.spacedBy(Space.small), verticalAlignment = Alignment.CenterVertically) {
         when (line.look) {
@@ -116,11 +118,11 @@ private fun PreviewText(line: PreviewLine, tint: ArtifactTint) {
             PreviewLook.Done, PreviewLook.ToDo -> {
                 val shape = RoundedCornerShape(Space.compact)
                 val box = Modifier.size(12.dp).clip(shape)
-                Box(if (line.look == PreviewLook.Done) box.background(tint.icon) else box.border(1.5.dp, tint.icon, shape))
+                Box(if (line.look == PreviewLook.Done) box.background(sign) else box.border(1.5.dp, sign, shape))
                 SText(line.text, style = style, maxLines = 1)
             }
             PreviewLook.Step -> {
-                SText("${line.number}", style = strong.copy(color = tint.icon), maxLines = 1)
+                SText("${line.number}", style = strong.copy(color = sign), maxLines = 1)
                 SText(line.text, style = style, maxLines = 1)
             }
             PreviewLook.Cells -> {
@@ -134,7 +136,6 @@ private fun PreviewText(line: PreviewLine, tint: ArtifactTint) {
 @Composable
 internal fun ArtifactRow(item: LibraryItem, caption: String, projects: String, selected: Boolean, open: () -> Unit) {
     val p = LocalPalette.current
-    val tint = p.artifactTint(artifactTone(item.kind, item.detail))
     Row(
         Modifier
             .fillMaxWidth()
@@ -147,8 +148,8 @@ internal fun ArtifactRow(item: LibraryItem, caption: String, projects: String, s
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Box(Modifier.size(42.dp).clip(RoundedCornerShape(Radius.button)).background(tint.background), contentAlignment = Alignment.Center) {
-            SIcon(artifactIcon(item.kind, item.detail), null, size = 20.dp, tint = tint.icon)
+        Box(Modifier.size(42.dp).clip(RoundedCornerShape(Radius.button)).background(p.artifactGround), contentAlignment = Alignment.Center) {
+            SIcon(artifactIcon(item.kind, item.detail), null, size = 20.dp, tint = p.artifactSign)
         }
         Column(Modifier.weight(1f)) {
             SText(item.title.ifBlank { item.kind.label }, style = Type.label, maxLines = 2)
@@ -172,14 +173,14 @@ internal fun ArtifactTabs(chosen: LibraryKind?, scroll: ScrollState, choose: (Li
                 Modifier
                     .heightIn(min = Layout.control)
                     .widthIn(min = Layout.control)
-                    .clip(RoundedCornerShape(Radius.control))
+                    .clip(RoundedCornerShape(Radius.field))
                     .background(if (selected) p.selection else Color.Transparent)
                     .selectable(selected, role = Role.Tab) { choose(kind) }
                     .semantics { contentDescription = kind?.label ?: "All types" }
                     .padding(horizontal = 14.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                SText(kind?.label ?: "All", style = Type.label, tone = if (selected) TextTone.Primary else TextTone.Secondary, maxLines = 1)
+                SText(kind?.label ?: "All", style = Type.label.copy(color = if (selected) p.text else p.glassQuiet), maxLines = 1)
             }
         }
     }
@@ -197,22 +198,20 @@ internal data class ReaderAction(
 @Composable
 internal fun ReaderBar(actions: List<ReaderAction>, stacked: Boolean) {
     val p = LocalPalette.current
-    Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.sheet)).background(p.surfaceContainerHigh).padding(Space.compact),
-        horizontalArrangement = Arrangement.spacedBy(Space.compact),
-    ) {
+    Row(horizontalArrangement = Arrangement.spacedBy(Space.compact)) {
         actions.forEach { action ->
             val button = Modifier
                 .weight(1f)
                 .heightIn(min = Layout.control)
-                .clip(RoundedCornerShape(Radius.card))
+                .alpha(if (action.enabled) 1f else 0.4f)
+                .clip(RoundedCornerShape(Radius.field))
+                .background(p.buttonGround)
                 .clickable(enabled = action.enabled, role = Role.Button, onClickLabel = action.says, onClick = action.run)
                 .semantics { contentDescription = action.says }
                 .padding(horizontal = Space.small, vertical = Space.small)
             val content: @Composable () -> Unit = {
-                val tone = if (action.enabled) TextTone.Primary else TextTone.Muted
-                SIcon(action.icon, null, tint = toneColor(tone))
-                SText(action.label, style = Type.label, tone = tone, maxLines = 1)
+                SIcon(action.icon, null, tint = p.text)
+                SText(action.label, style = Type.label, maxLines = 1)
             }
             if (stacked) Column(button, Arrangement.spacedBy(Space.compact, Alignment.CenterVertically), Alignment.CenterHorizontally) { content() }
             else Row(button, Arrangement.spacedBy(Space.small, Alignment.CenterHorizontally), Alignment.CenterVertically) { content() }

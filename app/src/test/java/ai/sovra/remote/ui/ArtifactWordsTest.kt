@@ -33,30 +33,18 @@ class ArtifactWordsTest {
         assertTrue(showsRows(selected = false, pane = 224f))
     }
 
-    @Test fun everyKindHasTheDesktopsTone() {
-        fun saved(detail: String) = artifactTone(LibraryKind.Saved, detail)
-        assertEquals(ArtifactTone.Violet, saved("Document"))
-        assertEquals(ArtifactTone.Violet, saved("Workflow"))
-        assertEquals(ArtifactTone.Green, saved("Table"))
-        assertEquals(ArtifactTone.Amber, saved("Checklist"))
-        assertEquals(ArtifactTone.Pink, saved("Web page"))
-        assertEquals(ArtifactTone.Pink, saved("Picture"))
-        assertEquals(ArtifactTone.Teal, saved("Note"))
-        listOf("Code", "Data", "Diagram", "Screen", "Something new").forEach { assertEquals(ArtifactTone.Neutral, saved(it)) }
-        assertEquals(ArtifactTone.Sky, artifactTone(LibraryKind.Meeting, "Meeting"))
-        assertEquals(ArtifactTone.Pink, artifactTone(LibraryKind.Recording, "123 KB"))
-        listOf(LibraryKind.Note, LibraryKind.File, LibraryKind.Folder).forEach { assertEquals(ArtifactTone.Teal, artifactTone(it, "")) }
-    }
-
-    @Test fun tintsStayReadableInBothThemes() {
+    /** One look for every item, so this is all there is to check. */
+    @Test fun aTileReadsAndStandsOutInBothThemes() {
         fun contrast(a: Color, b: Color): Float {
             val (low, high) = listOf(a.luminance(), b.luminance()).sorted()
             return (high + 0.05f) / (low + 0.05f)
         }
-        for (palette in listOf(DarkPalette, LightPalette)) for (tone in ArtifactTone.entries) {
-            val tint = palette.artifactTint(tone)
-            assertTrue("$tone text", contrast(tint.ink, tint.background) >= 4.5f)
-            assertTrue("$tone icon", contrast(tint.icon, tint.background) >= 3f)
+        for (palette in listOf(DarkPalette, LightPalette)) {
+            assertTrue("words, dark ${palette.dark}", contrast(palette.text, palette.artifactGround) >= 4.5f)
+            // A step's number is a word too.
+            assertTrue("signs, dark ${palette.dark}", contrast(palette.artifactSign, palette.artifactGround) >= 4.5f)
+            assertEquals("opaque", 1f, palette.artifactGround.alpha, 0f)
+            assertNotEquals("told from the page", palette.canvas, palette.artifactGround)
         }
     }
 

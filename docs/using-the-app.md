@@ -218,7 +218,9 @@ updating the project if it can move forward without a merge. Neither action push
   pages. Search by name, or swipe the tabs under the search box to see one kind:
   **Saved work**, **Files**, **Notes**, **Folders**, **Meetings** or **Recordings**.
   Tap the folder button to show one project. “In Kitchen” then stays under the search
-  box; tap the cross beside it to see all projects again.
+  box; tap the cross beside it to see all projects again. The list runs on under the search
+  and the tabs. When the window is low or the text large, they go away as you scroll down and
+  come back when you scroll up.
 - Tap an item to read saved text, a note, a meeting, extracted file text or a
   folder listing. On wide screens the list becomes rows on the left and the item
   opens on the right. Use **Next part** for longer text.

@@ -500,7 +500,8 @@ including each element's label, role, state and bounds.
   `RemoteScreen`: the connection page and, on a narrow window, the closed-window page). On wide
   windows `NavRail` holds both buttons and `LocalBird` is null.
 - **Glass** (`ui/Glass.kt`) is the ground of what floats over a page: the round buttons, the
-  pill, the project bar and the message box in Chat, and the tab bar. A page puts
+  pill, the project bar and the message box in Chat, the tab bar, and the bars over the
+  Artifacts pages. A page puts
   `Modifier.underGlass()` on what scrolls and `Modifier.glass(shape)` on what stands over it, and
   never asks which version it gets. `underGlass` draws the page through a `GraphicsLayer`; `glass`
   draws that layer again, moved into place, blurred and under the tint `Palette.glass`. It records
@@ -536,7 +537,7 @@ including each element's label, role, state and bounds.
     is `LibraryBrowser` with `WorkReader` over it, or beside it from 560 dp. `WorkReader` shows
     a `Part N` indicator and a **Copy** action (hidden for recordings, empty text, and any
     text containing `sovra://remote-control`). Its actions sit in a bottom bar on a full page
-    and at the top right beside the list.
+    and in a bar with Back at the top beside the list.
   - **One project (`ProjectPage.kt`):** a single `LazyColumn` of fixed sections, with full
     lists, the reader and a meeting over it, or beside it from 560 dp. The gap between the
     panes is empty and falls on the middle of a foldable's window (`projectListWidth`).
@@ -552,8 +553,15 @@ including each element's label, role, state and bounds.
   - **Artifacts gallery (`LibraryBrowser`):** measures its own pane. `ArtifactWords.kt` holds
     the pure decisions: `galleryColumns` from width and text size, an even number so a fold falls
     between two, `showsRows` when a reader is beside the list or the pane is under 270 dp,
-    `artifactTone`, captions and preview lines. `Palette.artifactTint` in `ArtifactTiles.kt` is
-    the only place that picks a tile's colours.
+    captions and preview lines. Every tile and row has the same colours, `Palette.artifactGround`
+    and `artifactSign` in `ArtifactTiles.kt`; the preview or icon and the caption tell the kind.
+  - **Bars over the Artifacts pages (`ArtifactBars.kt`):** `PageUnderBar` lays one glass bar over
+    the gallery (search, project, tabs) or an open item (its actions). The bar is measured first and
+    its height is the page's padding at that end, so the last lines scroll clear. A bar taller than
+    a third of its page (`barFloats`), for example in a low window, at large text or over a
+    keyboard, moves out of sight with the reader's own scrolling and returns the same way
+    (`BarOverPage`). It is never built anew, so the search box keeps the keyboard. Tiles, rows and
+    text are never glass; notices beside a bar are solid.
   - **Tile previews (`PreviewLoader`):** read the first part of visible saved text, notes and
     meetings with the ordinary `library_item` request, at most two at a time, after the list has
     loaded. Only up to five short lines are kept, in memory, per item and `updated_at_ms`. A tile

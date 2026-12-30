@@ -24,6 +24,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -108,27 +109,33 @@ internal fun LibraryBrowser(
     val now = rememberNow(60_000)
     val refreshAll = { memory.previews.allowAgain(); onRefresh() }
 
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        SearchBox(
-            search,
-            { if (it.codePointCount(0, it.length) <= 128 && it.none(Char::isISOControl)) onSearchChange(it) },
-            "Search artifacts",
-            Modifier.weight(1f),
-        )
-        if (project == null) {
-            IconAction(
-                SovraIcons.Folder,
-                "Filter by project, ${scope?.name ?: "All projects"}",
-                { choosingProject = true },
-                tint = if (scope == null) LocalPalette.current.text else LocalPalette.current.link,
-            )
-        }
-        IconAction(SovraIcons.Refresh, "Refresh library", refreshAll, enabled = !disabled)
-    }
-    if (project == null && scope != null) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            SText("In ${scope.name}", Modifier.weight(1f, fill = false), style = Type.label, tone = TextTone.Link, maxLines = 2)
-            IconAction(SovraIcons.Close, "Show all projects", { onScopeChange(null) })
+    val controls: @Composable ColumnScope.() -> Unit = {
+        val p = LocalPalette.current
+        FloatingBar {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                SearchBox(
+                    search,
+                    { if (it.codePointCount(0, it.length) <= 128 && it.none(Char::isISOControl)) onSearchChange(it) },
+                    "Search artifacts",
+                    Modifier.weight(1f),
+                )
+                if (project == null) {
+                    IconAction(
+                        SovraIcons.Folder,
+                        "Filter by project, ${scope?.name ?: "All projects"}",
+                        { choosingProject = true },
+                        tint = if (scope == null) p.text else p.glassLink,
+                    )
+                }
+                IconAction(SovraIcons.Refresh, "Refresh library", refreshAll, enabled = !disabled)
+            }
+            if (project == null && scope != null) {
+                Row(Modifier.padding(start = Space.medium), verticalAlignment = Alignment.CenterVertically) {
+                    SText("In ${scope.name}", Modifier.weight(1f, fill = false), style = Type.label.copy(color = p.glassLink), maxLines = 2)
+                    IconAction(SovraIcons.Close, "Show all projects", { onScopeChange(null) })
+                }
+            }
+            ArtifactTabs(filter, tabs, onFilterChange)
         }
     }
     if (choosingProject) {
@@ -139,18 +146,17 @@ internal fun LibraryBrowser(
             }
         }
     }
-    BoxWithConstraints(Modifier.fillMaxSize()) {
+    PageUnderBar(grid, grid::toTop, controls, Modifier.fillMaxSize()) { room -> BoxWithConstraints {
         val rows = showsRows(selectedKey != null, maxWidth.value)
         val columns = if (rows) 1 else galleryColumns(maxWidth.value, LocalDensity.current.fontScale)
         LazyVerticalGrid(
             GridCells.Fixed(columns),
             Modifier.fillMaxSize(),
             state = grid,
-            contentPadding = PaddingValues(bottom = Space.medium),
+            contentPadding = room,
             horizontalArrangement = Arrangement.spacedBy(TILE_GAP.dp),
             verticalArrangement = Arrangement.spacedBy(if (rows) Space.hair else TILE_GAP.dp),
         ) {
-            line { ArtifactTabs(filter, tabs, onFilterChange) }
             confirmation?.let { line { NoticeBanner(Tone.Info, it, onDismissConfirmation) } }
             listing.page?.notice?.let { line { NoticeBanner(Tone.Warning, it) } }
             items(listing.locations, key = { it.item.key }, contentType = { rows }) { work ->
@@ -184,7 +190,14 @@ internal fun LibraryBrowser(
                 }
             }
         }
-    }
+    } }
+}
+
+/** How far the first line is above where it rests, just under the bar. */
+private fun LazyGridState.toTop(): Int {
+    val seen = layoutInfo
+    if (seen.totalItemsCount == 0) return 0
+    return seen.visibleItemsInfo.firstOrNull { it.index == 0 }?.let { -it.offset.y } ?: Int.MAX_VALUE
 }
 
 /** Something that takes the whole width, whatever the number of tiles beside each other. */
@@ -295,37 +308,56 @@ internal fun WorkReader(
             ) { managing = true },
         )
     }
-    // Outside the scroll, so the answer to a press at the end of a long text is seen.
+    // Beside the bar, so the answer to a press at the end of a long text is seen.
     val notices: @Composable () -> Unit = {
         linkError?.let { message ->
             NoticeBanner(Tone.Warning, message) { linkError = null }
-            SButton("Refresh library", { changed("Refreshed library.") }, enabled = !disabled && !changing)
+            // A quiet button is see-through, and the text runs on behind this one.
+            Box(Modifier.clip(RoundedCornerShape(Radius.field)).background(LocalPalette.current.canvas).pointerInput(Unit) {}) {
+                SButton("Refresh library", { changed("Refreshed library.") }, enabled = !disabled && !changing)
+            }
         }
         if (copied) NoticeBanner(Tone.Success, "Copied to clipboard.") { copied = false }
     }
     val now = rememberNow(60_000)
-    val pane = if (embedded) {
-        Modifier.clip(RoundedCornerShape(Radius.sheet)).background(LocalPalette.current.surfaceContainerLow).padding(Space.medium)
-    } else Modifier
 
-    BoxWithConstraints(Modifier.fillMaxSize().then(pane)) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
         val stacked = barStacks(maxHeight.value)
+        val bar: @Composable ColumnScope.() -> Unit = {
+            if (embedded) {
+                FloatingBar {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconAction(SovraIcons.Back, backLabel, close, enabled = !changing)
+                        Spacer()
+                        actions.forEach { IconAction(it.icon, it.says, it.run, enabled = it.enabled) }
+                    }
+                }
+                notices()
+            } else {
+                notices()
+                if (actions.isNotEmpty()) FloatingBar { ReaderBar(actions, stacked) }
+            }
+        }
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
-            PageHeading(
-                back = { IconAction(SovraIcons.Back, backLabel, close, enabled = !changing) },
-                buttons = { if (embedded) actions.forEach { IconAction(it.icon, it.says, it.run, enabled = it.enabled) } },
-            ) {
-                if (!embedded) Box(
+            // Beside the list the bar over the text has the way back, and the list has the bird.
+            if (!embedded) PageHeading(back = { IconAction(SovraIcons.Back, backLabel, close, enabled = !changing) }) {
+                Box(
                     // The word beside the arrow goes back too. A screen reader has the arrow for it.
                     Modifier.clearAndSetSemantics {}.heightIn(min = Layout.control).clickable(enabled = !changing, onClick = close).padding(end = Space.medium),
                     contentAlignment = Alignment.CenterStart,
                 ) { SText(backWord(backLabel), style = Type.label, tone = TextTone.Secondary) }
             }
-            if (embedded) notices()
-            key(work.key, offset) {
-                Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll)) {
+            PageUnderBar(
+                scroll,
+                toEdge = { if (embedded) scroll.value else scroll.maxValue - scroll.value },
+                bar = bar,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                atBottom = !embedded,
+                showFor = linkError,
+            ) { room -> key(work.key, offset) {
+                Column(Modifier.fillMaxSize().verticalScroll(scroll)) {
                     Readable {
-                        Column(Modifier.fillMaxWidth().padding(bottom = Space.medium), verticalArrangement = Arrangement.spacedBy(Space.small)) {
+                        Column(Modifier.fillMaxWidth().padding(room), verticalArrangement = Arrangement.spacedBy(Space.small)) {
                             SText(work.title.ifBlank { work.kind.label }, Modifier.semantics { heading() }, style = Type.title)
                             SText(
                                 (listOf(artifactCaption(work, now)) + projects.filter { it.id in work.projects }.map { it.name }).joinToString(" · "),
@@ -357,11 +389,7 @@ internal fun WorkReader(
                         }
                     }
                 }
-            }
-            if (!embedded) {
-                notices()
-                if (actions.isNotEmpty()) ReaderBar(actions, stacked)
-            }
+            } }
         }
     }
 

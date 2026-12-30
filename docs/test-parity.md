@@ -226,7 +226,9 @@ shows, in both themes, and checks that the words on it still reach 4.5:1 and the
 there is no more tint than those words need, and when glass is solid. On a device, `GlassLayoutTest`
 checks that glass shows what is under it now, also after scrolling, that scrolling composes nothing,
 that a tap never goes through it, and that the last message stands clear of the message box and the
-tabs at 100% and 200% text, in a low window, from right to left and while the draft grows. `EmptyChatTest` checks that hints and starters only fill the message
+tabs at 100% and 200% text, in a low window, from right to left and while the draft grows. `ArtifactBarsTest` checks when a bar
+over Artifacts floats or goes with the words. On a device, `ArtifactBarsLayoutTest` checks that no line stays behind one and that
+the search box keeps the keyboard in a low window. `EmptyChatTest` checks that hints and starters only fill the message
 box, that typed words are not replaced without asking, that Settings and Add a computer are two
 taps away at every width, that nothing is cut at 200% text on a 320 dp window, and
 that a hint leaves only when the connection is really lost and comes back with it. `ChatModelPickerTest`
