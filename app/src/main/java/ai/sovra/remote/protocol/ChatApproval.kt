@@ -1,5 +1,6 @@
 package ai.sovra.remote.protocol
 
+import java.util.LinkedHashMap
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -73,20 +74,36 @@ fun parseApprovals(value: JsonElement): List<ChatApproval>? {
     }
 }
 
-/** The desktop marks a cut reading label with … and includes its position in this chat. */
-internal fun chatUpdateQuery(chat: String, view: InspectResult?, includeResearch: Boolean = false): DataQuery.Messages {
-    val articles = view?.takeIf { it.chatSession == chat }?.elements.orEmpty().filter {
-        it.visible && it.role == "Article" && !it.messageId.isNullOrEmpty()
-    }
-    val clipped = articles.filter { it.label?.endsWith('…') == true }.mapNotNull { it.chatMessageIndex }
+/** How many of a chat's newest messages are searched for a waiting plan while the window is closed. */
+internal const val PLAN_PAGE = 20
+
+/**
+ * The desktop marks a cut reading label with … and includes its position in this chat.
+ *
+ * @param held what is known of this chat's plans, on a computer that sends them. A message
+ * that was not looked at yet, or whose plan may still change, is read as well.
+ * @param includeResearch when true, also include the preceding research board message.
+ */
+internal fun chatUpdateQuery(
+    chat: String,
+    view: InspectResult?,
+    held: ChatUpdate? = null,
+    includeResearch: Boolean = false,
+): DataQuery.Messages {
+    val replies = view?.takeIf { it.chatSession == chat }?.elements.orEmpty()
+        .filter { it.visible && it.role == "Article" && !it.messageId.isNullOrEmpty() && it.chatMessageIndex != null }
+    val clipped = replies.filter { it.label?.endsWith('…') == true }.mapNotNull { it.chatMessageIndex }
+    val plans = if (held == null) emptyList() else replies.filter { held.asksForPlans(it.messageId!!) }.mapNotNull { it.chatMessageIndex }
     // Read the preceding card too, even if the closing message pushed it off screen.
-    val closing = articles.filter { it.messageId?.researchBoardId() != null }
+    val closing = replies.filter { it.messageId?.researchBoardId() != null }
     val reportIndex = closing.mapNotNull { it.chatMessageIndex }.maxOrNull()
-    val indices = clipped + listOfNotNull(reportIndex)
+    val indices = clipped + plans + listOfNotNull(reportIndex)
     val limit = if (includeResearch || closing.isNotEmpty()) 2 else 1
-    val before = indices.maxOrNull()?.plus(1) ?: return DataQuery.Messages(chat, limit = limit)
-    val first = minOf(indices.min(), reportIndex?.minus(1) ?: before)
-    return DataQuery.Messages(chat, before, (before - first).coerceAtMost(MAX_DATA_PAGE))
+    if (indices.isEmpty()) return DataQuery.Messages(chat, limit = limit)
+    val first = minOf(indices.min(), reportIndex?.minus(1) ?: Int.MAX_VALUE)
+    // With plans, up to the last reply on screen: a newer one there may just have gained one.
+    val last = if (plans.isEmpty()) indices.max() else replies.maxOf { it.chatMessageIndex!! }
+    return DataQuery.Messages(chat, last + 1, (last + 1 - first).coerceAtMost(MAX_DATA_PAGE))
 }
 
 /** Only expand a matching visible assistant reply. Never insert citations from an off-screen turn. */
@@ -95,16 +112,46 @@ data class ChatUpdate(
     val report: Message? = null,
     val documentAnswers: Map<String, String> = emptyMap(),
     val board: Message? = null,
+    /** The workflow plans on this chat's messages, by message. */
+    val plans: Map<String, MessagePlans> = emptyMap(),
+    /** Messages that were read, with a plan or without one. */
+    val looked: Set<String> = emptySet(),
+    val placesByMessageId: Map<String, List<ChatPlace>> = emptyMap(),
+    val mediaItemsByMessage: Map<String, List<ChatMediaItem>> = emptyMap(),
 ) {
+    internal fun asksForPlans(message: String) =
+        message !in looked || plans[message]?.plans?.items?.any(WorkflowPlan::open) == true
+
+    /** This read, with what an earlier one of the same chat found on messages it did not cover. */
+    internal fun keeping(held: ChatUpdate?): ChatUpdate =
+        if (held == null) this else copy(plans = (held.plans - looked) + plans, looked = held.looked + looked)
+
     fun complete(seen: Transcript): Transcript {
-        if (report == null && board == null && documentAnswers.isEmpty()) return seen
+        if (report == null && board == null && documentAnswers.isEmpty() && plans.isEmpty() && placesByMessageId.isEmpty() && mediaItemsByMessage.isEmpty()) return seen
         val messages = seen.messages.map { message ->
-            val body = documentAnswers[message.id]
-            when {
-                message.fromYou -> message
-                body != null && body.startsWith(message.text.removeSuffix("…")) -> message.copy(text = body)
-                else -> message
+            val extraMedia = mediaItemsByMessage[message.id].orEmpty()
+            val mergedMedia = if (extraMedia.isEmpty()) message.mediaItems
+            else {
+                val byId = LinkedHashMap<String, ChatMediaItem>()
+                message.mediaItems.forEach { byId[it.id] = it }
+                extraMedia.forEach { byId[it.id] = it }
+                byId.values.toList()
             }
+            if (message.fromYou) {
+                return@map if (mergedMedia !== message.mediaItems) message.copy(mediaItems = mergedMedia) else message
+            }
+            val body = documentAnswers[message.id]
+            val planned = plans[message.id]
+            val nextText = when {
+                // The message's own text repeats the plan in words, for a phone that draws no card.
+                planned != null -> planned.reply
+                body != null && body.startsWith(message.text.removeSuffix("…")) -> body
+                else -> message.text
+            }
+            val nextPlans = planned?.plans ?: message.plans
+            val nextPlaces = placesByMessageId[message.id]?.takeIf { it.isNotEmpty() } ?: message.places
+            if (nextText == message.text && nextPlans == message.plans && nextPlaces == message.places && mergedMedia === message.mediaItems) message
+            else message.copy(text = nextText, plans = nextPlans, places = nextPlaces, mediaItems = mergedMedia)
         }.toMutableList()
         var working = seen.working
         // A Stop can be saved after inspection but before the next messages read.
@@ -117,13 +164,20 @@ data class ChatUpdate(
         }
         val current = seen.copy(messages = messages, working = working)
         val full = report ?: return current
+        val fullPlaces = placesByMessageId[full.id]?.takeIf { it.isNotEmpty() } ?: full.places
+        val fullMedia = mediaItemsByMessage[full.id] ?: full.mediaItems
         var index = messages.indexOfFirst { it.id == full.id && !it.fromYou }
         if (index >= 0) {
-            messages[index] = messages[index].copy(text = full.text)
+            val existing = messages[index]
+            messages[index] = existing.copy(
+                text = full.text,
+                places = if (fullPlaces.isNotEmpty()) fullPlaces else existing.places,
+                mediaItems = if (fullMedia.isNotEmpty()) fullMedia else existing.mediaItems,
+            )
         } else {
             if (working != null || messages.any { it.fromYou } && messages.last().id != full.id.researchBoardId()) return current
             index = messages.size
-            messages.add(full)
+            messages.add(full.copy(places = fullPlaces, mediaItems = fullMedia))
         }
         // A long report pushes its research card outside the visible desktop window.
         if (board != null && prior < 0) messages.add(index, board)
@@ -139,8 +193,11 @@ fun parseChatUpdate(chat: String, value: JsonElement): ChatUpdate? {
     val last = messages.lastOrNull() as? JsonObject
     val id = last?.textField("id")
     val body = last?.textField("text")
+    val lastMedia = parseMediaItems(last?.get("media_items"))
     val report = if (id != null && id.researchBoardId() != null &&
-        last.textField("from") == "sovra" && !body.isNullOrBlank()) Message(id, false, body) else null
+        last.textField("from") == "sovra" && !body.isNullOrBlank()) {
+        Message(id, false, body, places = chatPlaces(last["places"]), mediaItems = lastMedia)
+    } else null
     val answers = buildMap {
         for (value in messages) {
             val row = value as? JsonObject ?: continue
@@ -158,5 +215,26 @@ fun parseChatUpdate(chat: String, value: JsonElement): ChatUpdate? {
         val cards = chatActivityCards(row["activity_cards"]).filter { it.phase != null && it.finished }
         if (cards.isEmpty()) null else Message(key, false, "", activityCards = cards)
     }
-    return ChatUpdate(approvals, report, answers, board)
+    val replies = messages.mapNotNull { row ->
+        (row as? JsonObject)?.let { message -> message.textField("id")?.takeIf { it.isNotBlank() }?.let { it to message } }
+    }
+    val plans = buildMap { for ((key, message) in replies) parseMessagePlans(message)?.let { put(key, it) } }
+    val places = buildMap {
+        for (value in messages) {
+            val row = value as? JsonObject ?: continue
+            if (row.textField("from") != "sovra") continue
+            val key = row.textField("id")?.takeIf { it.isNotBlank() } ?: continue
+            val parsed = chatPlaces(row["places"])
+            if (parsed.isNotEmpty()) put(key, parsed)
+        }
+    }
+    val mediaItemsByMessage = buildMap {
+        for (value in messages) {
+            val row = value as? JsonObject ?: continue
+            val key = row.textField("id")?.takeIf { it.isNotBlank() } ?: continue
+            val items = parseMediaItems(row["media_items"])
+            if (items.isNotEmpty()) put(key, items)
+        }
+    }
+    return ChatUpdate(approvals, report, answers, board, plans, replies.map { it.first }.toSet(), places, mediaItemsByMessage)
 }

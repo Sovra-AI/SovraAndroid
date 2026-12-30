@@ -24,7 +24,7 @@ private fun view(vararg elements: UiElement) = InspectResult(elements.toList(), 
 class ParityTest {
     @Test
     fun explainsAMissingChatBoxInsteadOfTypingBlindly() = runTest {
-        val desktop = FakeDesktop()
+        val desktop = FakeDesktop().apply { supportsAtomicSend = false }
         val (result, partial) = sendChatMessage(desktop.client(), "hi")
         assertTrue(result is Outcome.Failed)
         assertEquals(false, partial)
@@ -204,8 +204,8 @@ class ParityTest {
                 Block.Quote("A quoted line"),
                 Block.Bullets(false, listOf("Snake", "Pothos")),
                 Block.Bullets(true, listOf("First", "Second")),
-                Block.Code("plain fence"),
-                Block.Code("let x = 1"),
+                Block.Code(null, "plain fence"),
+                Block.Code("swift", "let x = 1"),
                 Block.Table(listOf("A", "B"), listOf(listOf("1", "2"))),
                 Block.Paragraph("<p>not html</p>"),
             ),

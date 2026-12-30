@@ -88,6 +88,26 @@ adb pull /sdcard/Android/data/ai.sovra.remote.native/files/gallery/
 reach, phone control off, busy, update needed, not recognised, and the banner over content):
 pass `-e gallery connection -e class ai.sovra.remote.ui.ConnectionGalleryTest`.
 
+`WorkflowsGalleryTest` captures the workflow pages, every way a try can end, every kind of
+question and the plan card, against a test computer that answers with the desktop's own example
+messages. Pass
+`-e gallery workflows -e class ai.sovra.remote.ui.WorkflowsGalleryTest`. Add `-e look dark` for the
+dark theme and `-e name small` to put a word in front of each picture's name, so that pictures of
+several sizes can be kept side by side. Set the size of the screen first with
+`scripts/pr-screen small`, `medium` or `large`, and larger text with
+`adb shell settings put system font_scale 2.0`. Set both back afterwards.
+
+To walk through the same pages with Development MCP, add
+`-e hold true -e class ai.sovra.remote.ui.WorkflowsGalleryTest#waitsForDevelopmentMcp`. The app
+opens on **More** and stays open for up to 15 minutes, until this command ends it:
+
+```sh
+adb shell run-as ai.sovra.remote.native touch files/workflows-mcp/finished
+```
+
+It then writes every press that reached the test computer to `workflows-mcp.txt` in the app's
+external files folder, so that you can see that each one was sent once.
+
 Use these tests for focused development. The connected test installs and then uninstalls the debug app, so pair it again
 afterwards. These checks run locally;
 there is no GitHub pipeline.

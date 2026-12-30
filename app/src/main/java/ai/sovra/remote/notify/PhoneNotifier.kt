@@ -22,23 +22,26 @@ import androidx.core.app.NotificationManagerCompat
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
-/** Where a tapped notification leads. */
-data class NoticeLink(val key: String, val agent: String?)
+/** Where a tapped notification leads. It only opens a page: it never answers what it is about. */
+data class NoticeLink(val key: String, val agent: String?, val question: String? = null)
 
 private const val EXTRA_KEY = "ai.sovra.remote.notice"
 private const val EXTRA_SELECTION = "ai.sovra.remote.selection"
 private const val EXTRA_AGENT = "ai.sovra.remote.agent"
+private const val EXTRA_QUESTION = "ai.sovra.remote.question"
 private const val MAX_EXTRA = 512
 
 /** Read and remove the notification an intent came from, so a rotated screen does not open it again. */
 fun takeNotice(intent: Intent?, selection: String?): NoticeLink? {
     val key = intent?.getStringExtra(EXTRA_KEY)?.takeIf { it.isNotEmpty() && it.length <= MAX_EXTRA } ?: return null
     val agent = intent.getStringExtra(EXTRA_AGENT)?.takeIf { it.isNotEmpty() && it.length <= MAX_EXTRA }
+    val question = intent.getStringExtra(EXTRA_QUESTION)?.takeIf { it.isNotEmpty() && it.length <= MAX_EXTRA }
     intent.removeExtra(EXTRA_KEY)
     intent.removeExtra(EXTRA_AGENT)
+    intent.removeExtra(EXTRA_QUESTION)
     val issued = intent.getStringExtra(EXTRA_SELECTION)
     intent.removeExtra(EXTRA_SELECTION)
-    return if (selection != null && issued == selection) NoticeLink(key, agent) else null
+    return if (selection != null && issued == selection) NoticeLink(key, agent, question) else null
 }
 
 class PhoneNotifier(private val context: Context, private val storage: Storage) {
@@ -63,7 +66,7 @@ class PhoneNotifier(private val context: Context, private val storage: Storage) 
         val service = context.getSystemService(NotificationManager::class.java)
         service.createNotificationChannel(
             NotificationChannel(NEEDS_YOU, "Needs you", NotificationManager.IMPORTANCE_HIGH).apply {
-                description = "A session needs your approval or an answer, or couldn’t finish."
+                description = "A session or a workflow needs your approval or an answer, or couldn’t finish."
                 lockscreenVisibility = android.app.Notification.VISIBILITY_PRIVATE
             },
         )
@@ -117,6 +120,7 @@ class PhoneNotifier(private val context: Context, private val storage: Storage) 
             .putExtra(EXTRA_SELECTION, selection)
             .putExtra(EXTRA_KEY, item.key)
             .putExtra(EXTRA_AGENT, item.agent)
+            .putExtra(EXTRA_QUESTION, item.question)
         val tap = PendingIntent.getActivity(context, 0, open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         // On a locked screen: that there is something, not what.
         val hidden = NotificationCompat.Builder(context, channel)

@@ -172,6 +172,32 @@ and stays readable when its desktop action has no native equivalent.
 Run the [meeting journey](development-mcp.md#reproduce-history-navigation-without-personal-data)
 with `--meetings` to exercise the native controls.
 
+## Workflows
+
+The example messages in `app/src/sharedTest/resources/fixtures/workflows/` are the desktop's
+own, copied unchanged from SovraHarness `8aa7bb33851337605ebdf4789f44b86d9b452f03`, and
+`messages-plan-response.json` from `276fd1530c2dde7588a6ba6e3b0b51bb33972f0d`. The merge of
+the two, `d9593f22dad28aa6b55826eafc475443300cbfc4`, has all of them as they are here.
+`WorkflowsTest` reads every answer among them, with a test for each way a workflow can stand
+and a try can end, and writes every request exactly as they do.
+`WorkflowCenterTest` checks how often a page is read, and that a press is made once and tried
+again only by the person. `WorkflowStoreTest` checks the same through the store, with the
+window closed, after a reconnect and after switching computers. `ClientTest` checks what
+becomes of a message, with the window's own answers in `fixtures/chat/`: one that was taken
+(`told`) is not offered to be sent again nor said to wait once it is in the chat, and one that
+was not sent (`notice`) keeps its words. `WorkflowStoreTest` also checks when a chat counts as
+quiet: after two looks at its own message box one after the other, never with another page open
+there, and anew after a plan was approved. On that depends when the words of a message that
+waited are given back. `WorkflowWordsTest` checks what the pages say, that a reason stands
+there once, and when a question counts as read. On a
+phone, `WorkflowsScreenTest` goes through the pages themselves: reading before a yes, a no that
+never waits, a stop that asks nothing, how each try ends, a set time and the starts that did
+not happen, a step whose end nobody knows, the largest text, a tablet, what a screen reader
+hears and what is left after Android puts the app away. It uses the test rule from
+`junit4.v2`, which queues what the app starts as Android does. The older rule can run it in the
+middle of a layout, where the chat then fails to scroll to its end. To take pictures or walk
+through them with Development MCP, see [Native development](development.md).
+
 ## More directory and desktop pages
 
 `MorePagesTest` mirrors iOS's `MorePagesTest.swift`: optional `nav_tabs` / `active_tab` /
@@ -182,3 +208,11 @@ non-Chat tabs, directory entries with badges and scrolled/collapsed sidebars, bi
 two-pane de-interleaving without breaking card grids, and real desktop `more-*.json` fixture
 assertions. `ScreenGalleryTest` adds `7c-more-directory`, `7d-more-page-picker`,
 `7e-more-page-typing`, and `7f-more-directory-large`.
+
+`ChatAiTest` reads **Your chat AI** at the top of **Models** from the desktop's
+`my-ais*.json` observations: **More** lists Models and no page of its own for the chat AI,
+the page's name and headings, **Go to chat**, **Change the selected AI** and the AIs it
+lists, each picker with its value and choices, the sorting switch, Laya, the question
+tester, and scrolling to a control above or below the window before pressing it.
+`my-ais-older.json` keeps an older computer's **My AIs** page to show the phone still
+lists, reads and presses it.

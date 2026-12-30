@@ -123,6 +123,60 @@ internal fun parseGit(value: JsonElement?): GitReport? {
     )
 }
 
+/** Filter tabs for the Project Git branch list. */
+enum class ProjectGitFilter(val label: String) {
+    ALL("All"),
+    WORKTREES("Worktrees"),
+    OTHER("Other branches"),
+}
+
+/**
+ * Filter [branches] by worktree status and case-insensitive [query] matching branch name,
+ * folder/worktree path, commit subject/tip, and attached helper/agent titles and providers.
+ */
+fun filterBranches(
+    branches: List<GitBranch>,
+    filter: ProjectGitFilter = ProjectGitFilter.ALL,
+    query: String = "",
+    helpersByBranch: Map<String, List<AgentCard>> = emptyMap(),
+): List<GitBranch> {
+    val q = query.trim().lowercase()
+    return branches.filter { item ->
+        val hasWorktree = item.folder.isNotBlank()
+        val passesFilter = when (filter) {
+            ProjectGitFilter.ALL -> true
+            ProjectGitFilter.WORKTREES -> hasWorktree
+            ProjectGitFilter.OTHER -> !hasWorktree
+        }
+        if (!passesFilter) return@filter false
+        if (q.isEmpty()) return@filter true
+        if (
+            item.name.lowercase().contains(q) ||
+            item.folder.lowercase().contains(q) ||
+            item.subject.lowercase().contains(q) ||
+            item.tip.lowercase().contains(q)
+        ) return@filter true
+        helpersByBranch[item.name].orEmpty().any { helper ->
+            helper.title.lowercase().contains(q) ||
+                helper.helper.lowercase().contains(q) ||
+                providerLabel(helper.helper).lowercase().contains(q)
+        }
+    }
+}
+
+/** Filter [branches] for [project], matching helpers known on this [AgentBoard]. */
+fun AgentBoard.filterBranches(
+    project: String,
+    branches: List<GitBranch>,
+    filter: ProjectGitFilter = ProjectGitFilter.ALL,
+    query: String = "",
+): List<GitBranch> = filterBranches(
+    branches = branches,
+    filter = filter,
+    query = query,
+    helpersByBranch = branches.associate { it.name to gitHelpers(project, it.name) },
+)
+
 /** Never infer an agent from a display name or from another project's branch. */
 fun AgentBoard.gitHelpers(project: String, branch: String): List<AgentCard> =
     agents.filter { it.projectFolder == project && it.branch == branch }

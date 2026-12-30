@@ -66,6 +66,7 @@ internal fun SkillHelpPanel(
     onUseSkill: (Skill) -> Unit,
     onRunCommand: (String) -> Unit,
     onSelectCapability: (String) -> Unit,
+    onOpenGroups: () -> Unit = {},
 ) {
     val skill = skills?.firstOrNull { it.name == name }
     val groups = name == "groups"
@@ -103,10 +104,10 @@ internal fun SkillHelpPanel(
                 }
                 SButton(
                     "Open Groups",
-                    { onRunCommand("/groups") },
+                    onOpenGroups,
                     Modifier.fillMaxWidth(),
                     variant = ButtonVariant.Primary,
-                    enabled = canRunCommand,
+                    enabled = !hasFiles,
                     hint = "Open Sovra Groups",
                 )
             }

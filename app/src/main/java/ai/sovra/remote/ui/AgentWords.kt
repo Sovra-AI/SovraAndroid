@@ -8,9 +8,11 @@ package ai.sovra.remote.ui
 
 import ai.sovra.remote.protocol.AgentBoard
 import ai.sovra.remote.protocol.AgentCard
+import ai.sovra.remote.protocol.AgentFilter
 import ai.sovra.remote.protocol.AgentHelper
 import ai.sovra.remote.protocol.AgentProject
 import ai.sovra.remote.protocol.AgentState
+import ai.sovra.remote.protocol.providerLabel
 import ai.sovra.remote.protocol.Block
 import ai.sovra.remote.protocol.MAX_SAVE_FILES
 import ai.sovra.remote.protocol.safeToSave
@@ -283,3 +285,19 @@ fun blockedSpoken(blocked: ai.sovra.remote.protocol.Blocked): String =
 /** How the last try went, unless the reason in the way already says the same words. */
 fun copyNoteShown(agent: AgentCard): ai.sovra.remote.protocol.CopyNote? =
     agent.copyNote?.takeIf { agent.ownCopy && it.text != agent.blocked?.words }
+
+/** Chip label with its count when non-empty, matching [ai.sovra.remote.protocol.AgentSection.title] style. */
+fun filterCountLabel(filter: AgentFilter, cards: List<AgentCard>): String {
+    val count = filter.count(cards)
+    return if (count == 0) filter.label else "${filter.label} · $count"
+}
+
+/** Plain explanation when search or filter chips hide every session. */
+fun emptyAgentsFilterNote(status: AgentFilter, provider: String?, query: String): String {
+    val parts = buildList {
+        if (status != AgentFilter.ALL) add(status.label.lowercase())
+        provider?.trim()?.takeIf(String::isNotEmpty)?.let { add(providerLabel(it)) }
+        query.trim().takeIf(String::isNotEmpty)?.let { add("“$it”") }
+    }
+    return if (parts.isEmpty()) "No sessions match." else "No sessions match ${parts.joinToString(" · ")}. Clear your filters to see them all."
+}

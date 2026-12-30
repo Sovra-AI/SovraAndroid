@@ -1,4 +1,5 @@
 <paths>
     <cache-path name="chat_photos" path="chat-photos/" />
     <cache-path name="sent_attachments" path="sent-attachments/" />
+    <cache-path name="chat_media" path="chat-media/" />
 </paths>

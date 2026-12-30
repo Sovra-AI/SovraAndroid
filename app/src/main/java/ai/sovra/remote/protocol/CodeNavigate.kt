@@ -40,7 +40,17 @@ private fun frameOf(view: InspectResult, screen: CodeScreen, element: UiElement)
         val floor = under?.y ?: (screen.root.bounds.y + screen.root.bounds.height)
         return more.copy(bounds = more.bounds.copy(height = (floor - more.bounds.y).coerceAtLeast(1.0)))
     }
-    return listOfNotNull(screen.conversation?.area, screen.files?.frame, screen.projects?.list, screen.viewer?.frame, screen.start?.frame).firstOrNull { within(it, element) }
+    return listOfNotNull(
+        screen.conversation?.area,
+        screen.files?.frame,
+        screen.projects?.list,
+        screen.viewer?.frame,
+        screen.start?.frame,
+        screen.review?.frame,
+        screen.gitMap?.frame,
+        screen.terminal?.frame,
+        screen.liveOutput?.frame,
+    ).firstOrNull { within(it, element) }
 }
 
 /** How many lines to scroll `frame` so `element` is wholly inside it; 0 when it already is. */
@@ -244,13 +254,34 @@ suspend fun openCodeFolder(client: RemoteClient, path: String): Outcome<Unit> {
 }
 
 /**
- * Send a request through Code's real message box: bring the conversation to the front,
- * focus the box, clear it, type, press Enter. `partial` on failure says some text may
- * already be in the box on the computer.
+ * Send a request through Code's real message box. Uses the atomic 1-round-trip
+ * `send_code` action first, and falls back transparently to the multi-step typing flow
+ * (held under User priority so background polls cannot interleave) on older computers.
+ * `partial` on failure says some text may already be in the box on the computer.
+ *
+ * @return what the computer says of a request that it took, or null when there is nothing to say.
  */
-suspend fun sendCodeRequest(client: RemoteClient, text: String): Pair<Outcome<Unit>, Boolean> {
+suspend fun sendCodeRequest(client: RemoteClient, text: String, session: String? = null): Pair<Outcome<String?>, Boolean> {
     val message = text.replace("\u0000", "")
     if (message.isBlank()) return fail(ErrorCode.InvalidRequest, "Write what you want first.") to false
+    if (client.supportsAtomicSend != false) {
+        when (val atomic = client.sendCode(message, session)) {
+            is Outcome.Ok -> {
+                val notice = atomic.value.notice
+                return if (notice != null) fail(ErrorCode.InvalidRequest, explainNotice(notice)) to true
+                else ok(atomic.value.told) to false
+            }
+            is Outcome.Failed -> {
+                if (atomic.code != ErrorCode.InvalidRequest || client.supportsAtomicSend != false) {
+                    return atomic to (atomic.code == ErrorCode.OutcomeUnknown)
+                }
+            }
+        }
+    }
+    return client.withUserPriority { sendCodeRequestLegacy(client, message) }
+}
+
+private suspend fun sendCodeRequestLegacy(client: RemoteClient, message: String): Pair<Outcome<String?>, Boolean> {
     val page = showCodeConversation(client)
     if (page is Outcome.Failed) return page to false
     val box = codeScreen((page as Outcome.Ok).value)?.composer?.box
@@ -270,7 +301,7 @@ suspend fun sendCodeRequest(client: RemoteClient, text: String): Pair<Outcome<Un
     if (sent is Outcome.Failed) {
         return fail(sent.code, "Your text is in the message box on your computer but may not be sent: ${sent.message}") to true
     }
-    return ok(Unit) to false
+    return ok(null) to false
 }
 
 /** Only offer names people can tell apart, even though the request uses the helper’s id. */
@@ -384,6 +415,26 @@ suspend fun stopCode(client: RemoteClient): Outcome<Unit> {
     val stop = codeScreen(view)?.composer?.stop ?: return fail(ErrorCode.InvalidRequest, "The helper is not working on your computer right now.")
     client.act(Intent.Click(stop.ref())).orStop { return it }
     return ok(Unit)
+}
+
+/** Show the open project's `Review changes` panel. */
+suspend fun openCodeReview(client: RemoteClient): Outcome<InspectResult> {
+    val view = openCodePage(client).orStop { return it }
+    val screen = codeScreen(view) ?: return fail(ErrorCode.InvalidRequest, "Code is not showing on your computer.")
+    if (screen.review != null) return ok(view)
+    val button = screen.bar.review ?: return fail(ErrorCode.InvalidRequest, "Review changes is not reachable from this screen on your computer.")
+    client.act(Intent.Click(button.ref())).orStop { return it }
+    return client.inspect()
+}
+
+/** Show `Git branches, worktrees and history` on the computer. */
+suspend fun openCodeGitMap(client: RemoteClient): Outcome<InspectResult> {
+    val view = openCodePage(client).orStop { return it }
+    val screen = codeScreen(view) ?: return fail(ErrorCode.InvalidRequest, "Code is not showing on your computer.")
+    if (screen.gitMap != null) return ok(view)
+    val button = screen.bar.git ?: return fail(ErrorCode.InvalidRequest, "Git is not reachable from this screen on your computer.")
+    client.act(Intent.Click(button.ref())).orStop { return it }
+    return client.inspect()
 }
 
 /**

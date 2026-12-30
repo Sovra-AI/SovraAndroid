@@ -53,9 +53,12 @@ fun readableText(snapshot: InspectResult, within: UiElement? = null): List<UiEle
     .filter { it.visible && it.kind == ElementKind.Content && !it.label.isNullOrBlank() && (within == null || contains(within, it)) }
     .sortedWith(byReadingOrder)
 
+internal val InspectResult.inProjectChat: Boolean
+    get() = activeTab == "Projects" && chatProject != null && chatSession != null
+
 /** Sovra's chat transcript: the visible `Log` region (labelled "Conversation"). */
 fun conversationArea(snapshot: InspectResult): UiElement? {
-    if (snapshot.activeTab != null && snapshot.activeTab != "Chat") return null
+    if (snapshot.activeTab != null && snapshot.activeTab != "Chat" && !snapshot.inProjectChat) return null
     val logs = snapshot.elements.filter { it.visible && it.role == "Log" && it.bounds.width > 0 && it.bounds.height > 0 }
     return logs.firstOrNull { it.label?.trim()?.lowercase() == "conversation" } ?: logs.firstOrNull()
 }
@@ -72,7 +75,7 @@ private val NOT_COMPOSER = Regex("(search|filter|find)", RegexOption.IGNORE_CASE
  * nothing on the Code page or another sidebar tab is.
  */
 fun findComposer(snapshot: InspectResult): UiElement? {
-    if (snapshot.activeTab != null && snapshot.activeTab != "Chat") return null
+    if (snapshot.activeTab != null && snapshot.activeTab != "Chat" && !snapshot.inProjectChat) return null
     if (showsCode(snapshot)) return null
     if (snapshot.activeTab == null) {
         val otherPageActive = sidebarPages(snapshot, includeHidden = true).any {
@@ -84,6 +87,11 @@ fun findComposer(snapshot: InspectResult): UiElement? {
         it.visible && it.disabled != true && it.kind == ElementKind.Text && it.role != "SearchInput" &&
             !(it.label != null && NOT_COMPOSER.containsMatchIn(it.label))
     }
+    // Project tools also have text fields. Never treat a note or search box as a message.
+    if (snapshot.inProjectChat) return inputs.firstOrNull { it.label == "Message Sovra" }
+        ?: inputs.singleOrNull { it.role == "MultilineTextInput" }?.takeIf {
+            snapshot.elements.any { control -> control.visible && control.composerAction == "send" }
+        }
     val withAction = inputs.filter { it.composerAction != null }
     if (withAction.isNotEmpty()) return withAction.maxByOrNull { it.bounds.y }
     val multiline = inputs.filter { it.role == "MultilineTextInput" }
@@ -126,6 +134,10 @@ data class Message(
     val attachments: List<ChatAttachment> = emptyList(),
     val activityCards: List<ActivityCard> = emptyList(),
     val speaker: ChatSpeaker? = null,
+    val places: List<ChatPlace> = emptyList(),
+    val mediaItems: List<ChatMediaItem> = emptyList(),
+    /** Plans for a workflow that Sovra's helper made in this reply; null for every other message. */
+    val plans: Rows<WorkflowPlan>? = null,
 )
 
 data class Transcript(
@@ -140,11 +152,11 @@ fun transcript(snapshot: InspectResult): Transcript {
     val area = conversationArea(snapshot)
     // Overlap, not containment: a long reply can be partly scrolled out of the conversation.
     val shown = snapshot.visible().filter { area == null || overlaps(area, it) }
-    val bubbles = shown.filter { (it.role == "Comment" || it.role == "Article") && (!it.label.isNullOrBlank() || it.attachments.isNotEmpty() || it.activityCards.isNotEmpty()) }.sortedWith(byReadingOrder)
+    val bubbles = shown.filter { (it.role == "Comment" || it.role == "Article") && (!it.label.isNullOrBlank() || it.attachments.isNotEmpty() || it.activityCards.isNotEmpty() || it.places.isNotEmpty() || it.mediaItems.isNotEmpty()) }.sortedWith(byReadingOrder)
     val earlier = area != null && bubbles.isNotEmpty() && bubbles[0].bounds.y < area.bounds.y - 1
     val status = shown.firstOrNull { it.role == "Status" && !it.label.isNullOrBlank() }
     val messages = bubbles.map {
-        Message(it.messageId ?: it.target, it.role == "Comment", it.label.orEmpty().trim(), it.attachments, it.activityCards, it.speaker)
+        Message(it.messageId ?: it.target, it.role == "Comment", it.label.orEmpty().trim(), it.attachments, it.activityCards, it.speaker, it.places, it.mediaItems)
     }
     val dock = snapshot.liveTeam?.takeUnless { team -> messages.any { it.id == team.id } }
     return Transcript(messages + listOfNotNull(dock), earlier, status?.label?.trim())
@@ -266,9 +278,11 @@ private fun directorySubtitle(key: String): String? = when (key.trim().lowercase
     "artifacts" -> "View saved pages, tables, documents and records."
     "records" -> "Browse saved records and history."
     "schedules" -> "Set up recurring tasks and reminders."
+    "workflows" -> "Tasks Sovra does the same way every time."
     "groups" -> "Start or join a Sovra group, invite people and share notes."
     "models" -> "Download local models and pick your active AI."
     "training" -> "Review training runs and fine-tuned models."
+    // Only an older computer lists this page; its content is now the top of Models.
     "my ai's", "my ais" -> "Configure question sorting, tiers and thinking."
     "knowledge" -> "Manage indexed folders, documents and memories."
     "connections" -> "Connect email, calendars, online AIs and apps."
@@ -410,7 +424,7 @@ private fun sidebarEnd(snapshot: InspectResult): Double {
 }
 
 /**
- * The part of the open page that scrolls, when the page names it (My AIs does). Such a
+ * The part of the open page that scrolls, when the page names it (Models does). Such a
  * page is read whole: what is under the window's edge is listed too, and scrolled into
  * the window before it is pressed.
  */

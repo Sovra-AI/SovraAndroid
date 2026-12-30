@@ -17,6 +17,7 @@ import kotlinx.coroutines.launch
 internal data class NotebookState(
     val open: Boolean = false,
     val projects: List<MeetingProject> = emptyList(),
+    val projectName: String? = null,
     val list: MeetingList? = null,
     val draft: MeetingDraft? = null,
     val saved: Meeting? = null,
@@ -40,9 +41,11 @@ internal class MeetingNotebook(private val scope: CoroutineScope, private val cl
     private val current = MutableStateFlow(NotebookState())
     val state = current.asStateFlow()
     private var generation = 0
+    private var targetProject: String? = null
 
     fun reset() {
         generation++
+        targetProject = null
         current.value = NotebookState()
     }
 
@@ -62,14 +65,43 @@ internal class MeetingNotebook(private val scope: CoroutineScope, private val cl
 
     fun open() {
         if (current.value.busy) return
+        targetProject = null
         current.value = NotebookState(open = true)
         refresh()
     }
 
+    /** Open one project's meetings directly without requiring the projects directory to be preloaded. */
+    fun openProject(id: String, name: String) {
+        val page = current.value
+        if (page.draft != null && page.list?.project != id) return
+        if (page.draft != null) return
+        if (page.list?.project == id && !page.busy) {
+            targetProject = id
+            if (!page.open) current.value = page.copy(open = true)
+            if (page.error != null) refreshProject(id)
+            return
+        }
+        if (page.list?.project == id && page.busy) return
+        if (page.busy) generation++
+        targetProject = id
+        current.value = NotebookState(open = true, projects = page.projects, projectName = name)
+        refreshProject(id)
+    }
+
+    private fun refreshProject(project: String) {
+        load { remote, before ->
+            when (val result = remote.meetings(project)) {
+                is Outcome.Failed -> before.copy(error = result.message)
+                is Outcome.Ok -> before.copy(list = result.value, projectName = result.value.name)
+            }
+        }
+    }
+
     fun refresh() {
         val page = current.value
+        val projectId = page.list?.project ?: targetProject
         if (page.draft != null) check()
-        else if (page.list != null) choose(page.list.project)
+        else if (projectId != null) refreshProject(projectId)
         else load { remote, before ->
             when (val result = remote.meetingProjects()) {
                 is Outcome.Failed -> before.copy(error = result.message)
@@ -80,12 +112,8 @@ internal class MeetingNotebook(private val scope: CoroutineScope, private val cl
 
     fun choose(project: String) {
         if (current.value.draft != null || current.value.projects.none { it.id == project }) return
-        load { remote, before ->
-            when (val result = remote.meetings(project)) {
-                is Outcome.Failed -> before.copy(error = result.message)
-                is Outcome.Ok -> before.copy(list = result.value)
-            }
-        }
+        targetProject = project
+        refreshProject(project)
     }
 
     fun create() {
@@ -195,8 +223,11 @@ internal class MeetingNotebook(private val scope: CoroutineScope, private val cl
         val page = current.value
         if (page.busy) return
         when {
-            page.draft != null -> current.value = NotebookState(open = true, projects = page.projects, list = page.list)
-            page.list != null -> current.value = NotebookState(open = true, projects = page.projects)
+            page.draft != null -> current.value = NotebookState(open = true, projects = page.projects, projectName = page.projectName, list = page.list)
+            page.list != null -> {
+                targetProject = null
+                current.value = NotebookState(open = true, projects = page.projects)
+            }
             else -> return reset()
         }
         refresh()

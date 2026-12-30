@@ -5,7 +5,11 @@
  */
 package ai.sovra.remote.ui
 
+import ai.sovra.remote.data.CachedMedia
 import ai.sovra.remote.data.RemoteStore
+import ai.sovra.remote.protocol.asksForWorkflows
+import ai.sovra.remote.protocol.ChatMediaItem
+import ai.sovra.remote.protocol.ChatMediaSource
 import ai.sovra.remote.protocol.CANCEL_MODEL_CHANGE
 import ai.sovra.remote.protocol.CHAT_MODELS
 import ai.sovra.remote.protocol.ModelChoices
@@ -43,6 +47,7 @@ import ai.sovra.remote.protocol.skillNotice
 import ai.sovra.remote.protocol.slashQuery
 import ai.sovra.remote.protocol.transcript
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -61,6 +66,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -77,7 +83,10 @@ import ai.sovra.remote.protocol.ChatAttachment
 import ai.sovra.remote.protocol.FileRequest
 import ai.sovra.remote.protocol.MeetingProject
 import ai.sovra.remote.protocol.projectSuggestions
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -91,14 +100,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
@@ -114,17 +126,34 @@ fun ChatPanel(
     chosen: Skill?,
     onChosenUsed: () -> Unit,
     onBrowseSkills: () -> Unit,
+    onOpenGroups: () -> Unit = {},
     onSkillSent: () -> Unit,
     /** A `/` command opened one of Sovra's pages; the skill's title names it. */
     onOpenedPage: (title: String?) -> Unit,
     onScroll: (UiElement, Int) -> Unit,
+    /** Opens a workflow that was built from a plan in this chat. */
+    onOpenWorkflow: (String) -> Unit = {},
+    /** Opens the phone's own list of workflows. Null when the computer does not offer them. */
+    onWorkflows: (() -> Unit)? = null,
+    stagedDraft: String? = null,
+    onStagedDraftUsed: () -> Unit = {},
 ) {
     val p = LocalPalette.current
     val state by store.state.collectAsState()
+    val projectChat = snapshot.chatSession.takeIf { snapshot.chatProject != null }
     val draftKey = "chat:${snapshot.chatSession}"
+    // Reconcile against store.drafts on entry so a message cleared while another
+    // tab was open is not resurrected from rememberSaveable's saved bundle.
     var draft by rememberSaveable(draftKey) { mutableStateOf(store.drafts[draftKey].orEmpty()) }
+    var draftSynced by remember(draftKey) { mutableStateOf(false) }
+    if (!draftSynced) {
+        draft = store.drafts[draftKey].orEmpty()
+        draftSynced = true
+    }
     androidx.compose.runtime.SideEffect {
-        if (draft.isEmpty()) store.drafts.remove(draftKey) else store.drafts[draftKey] = draft
+        if (draftSynced) {
+            if (draft.isEmpty()) store.drafts.remove(draftKey) else store.drafts[draftKey] = draft
+        }
     }
     val skills = state.skills
     var skillName by rememberSaveable(draftKey) { mutableStateOf<String?>(null) }
@@ -142,8 +171,10 @@ fun ChatPanel(
     val follow = rememberFollowEnd(list, snapshot.chatSession)
 
     val chat = remember(snapshot, state.chatUpdate) { state.chatUpdate.complete(transcript(snapshot)) }
+    var expandedMedia by remember(snapshot.chatSession) { mutableStateOf<Pair<ChatMediaItem, CachedMedia?>?>(null) }
     var request by remember(snapshot.chatSession) { mutableStateOf<FileRequest?>(null) }
     var found by remember(snapshot.chatSession) { mutableStateOf<ChatAttachment?>(null) }
+    var shareTarget by remember(snapshot.chatSession) { mutableStateOf<ai.sovra.remote.protocol.Message?>(null) }
     LaunchedEffect(chat.messages, request) {
         request?.result(chat.messages, snapshot.chatSession)?.let {
             found = it
@@ -152,6 +183,20 @@ fun ChatPanel(
     }
     snapshot.chatSession?.let { session ->
         found?.let { file -> FileArtifact(store, session, file) { found = null } }
+    }
+    shareTarget?.let { target ->
+        GroupShareSheet(
+            book = store.groups,
+            chatSession = snapshot.chatSession,
+            messageId = target.id,
+            initialText = target.text,
+            connected = live,
+            onDismiss = { shareTarget = null },
+            onShared = { msg ->
+                shareTarget = null
+                store.setNotice(ai.sovra.remote.data.Notice(ai.sovra.remote.data.Tone.Success, msg))
+            },
+        )
     }
     val cards = approvalCards(state.chatUpdate.approvals)
     var showExpired by remember(snapshot.chatSession) { mutableStateOf(false) }
@@ -206,6 +251,36 @@ fun ChatPanel(
         val next = chosen ?: return@LaunchedEffect
         chooseSkill(next.name)
         onChosenUsed()
+    }
+
+    var replacing by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(stagedDraft) {
+        val staged = stagedDraft ?: return@LaunchedEffect
+        if (draft.isEmpty()) {
+            draft = staged
+            runCatching { focus.requestFocus() }
+        } else {
+            replacing = staged
+        }
+        onStagedDraftUsed()
+    }
+    replacing?.let { staged ->
+        AlertDialog(
+            onDismissRequest = { replacing = null },
+            containerColor = p.surface,
+            title = { SText("Replace your draft?", style = Type.sectionTitle) },
+            text = { SText("Your message box already has a draft. Replace it with this starter?") },
+            dismissButton = { SButton("Keep my draft", { replacing = null }) },
+            confirmButton = {
+                SButton("Use this draft", {
+                    draft = staged
+                    skillName = null
+                    helpName = null
+                    replacing = null
+                    runCatching { focus.requestFocus() }
+                }, variant = ButtonVariant.Primary)
+            },
+        )
     }
 
     val models = remember(snapshot) { chatModelChoices(snapshot.elements) }
@@ -268,7 +343,8 @@ fun ChatPanel(
         helpRequest != null -> true
         skillName != null && current == null -> false
         current != null -> !current.needsText() || draft.isNotBlank()
-        query != null -> typedSkill != null || (skills == null && query.isNotEmpty())
+        // It can be the name of a workflow, which is not among the skills. The computer knows, and says so if not.
+        query != null -> typedSkill != null || (query.isNotEmpty() && (skills == null || onWorkflows != null))
         else -> draft.isNotBlank() || (hasFiles && sendControl != null)
     }
     val available = live && !state.working && pending == null && !attaching && snapshot.attachmentNotice == null
@@ -276,10 +352,28 @@ fun ChatPanel(
     // Page shortcuts use the desktop chat box. Only Send may include the pending files.
     val canRunCommand = available && !hasFiles
 
-    fun runCommand(command: String) {
+    /** `/workflows` alone opens the phone's own list, not the page on the computer. */
+    fun showedWorkflows(text: String): Boolean {
+        val show = onWorkflows?.takeIf { asksForWorkflows(text, skills.orEmpty()) } ?: return false
+        skillName = null
+        helpName = null
+        focusManager.clearFocus()
+        show()
+        return true
+    }
+
+    /** A `/` command took the computer to one of its pages. For a workflow that was run by its name the phone has its own. */
+    fun showedPage(command: String) {
+        val name = command.removePrefix("/").substringBefore(' ').lowercase()
+        val skill = state.skills?.firstOrNull { it.name == name }
+        if (skill == null && onWorkflows != null && store.state.value.snapshot?.activeTab == "Workflows") onWorkflows()
+        else onOpenedPage(skill?.title ?: name.replaceFirstChar { it.uppercase() })
+    }
+
+    fun runCommand(command: String, inChat: String? = null) {
         if (!canRunCommand) return
         val text = command.trim()
-        if (text.isEmpty()) return
+        if (text.isEmpty() || showedWorkflows(text)) return
         val previousHelp = helpName
         val previousSkill = skillName
         pending = Pending(text, null)
@@ -289,15 +383,14 @@ fun ChatPanel(
         if (previousSkill == previousHelp) skillName = null
         helpName = null
         store.launch {
-            if (store.send(text, attachmentChat = null)) {
+            if (store.send(text, attachmentChat = null, inChat = inChat, projectChat = projectChat)) {
                 pending = Pending(text, System.currentTimeMillis())
                 if (text.startsWith("/")) {
                     store.refresh()
                     val after = store.state.value.snapshot
                     if (after != null && findComposer(after) == null) {
                         pending = null
-                        val opened = text.removePrefix("/").substringBefore(' ').lowercase()
-                        onOpenedPage(state.skills?.firstOrNull { it.name == opened }?.title ?: opened.replaceFirstChar { it.uppercase() })
+                        showedPage(text)
                     }
                 }
             } else {
@@ -308,8 +401,27 @@ fun ChatPanel(
         }
     }
 
+    fun askPlace(placeName: String) {
+        if (!canRunCommand) return
+        val text = placeName.trim()
+        if (text.isEmpty()) return
+        pending = Pending(text, null)
+        follow.resume()
+        store.launch {
+            if (store.send(text, attachmentChat = null)) {
+                pending = Pending(text, System.currentTimeMillis())
+            } else {
+                pending = null
+            }
+        }
+    }
+
     fun send() {
         if (!canSend) return
+        if (!hasFiles && showedWorkflows(message)) {
+            draft = ""
+            return
+        }
         if (helpRequest != null) {
             // Discovery is read-only. Only a deliberate choice arms a skill for Send.
             draft = ""
@@ -338,12 +450,14 @@ fun ChatPanel(
         // A project switch can change the active chat before the acknowledgement.
         // Keep the complete command editable, including any selected skill, so
         // the originating chat can also recover it after a tab change.
-        val project = isProjectChatRequest(text)
+        val project = projectChat != null || isProjectChatRequest(text)
         draft = if (project) outgoing else ""
         skillName = null
         helpName = null
         store.launch {
-            if (store.send(outgoing, attachmentChat, projectDraftKey = draftKey.takeIf { project })) {
+            // What is to change about a plan is meant for the chat that has the plan, and for no other.
+            val inChat = snapshot.chatSession.takeIf { outgoing.startsWith(CHANGE_THE_PLAN) }
+            if (store.send(outgoing, attachmentChat, projectDraftKey = draftKey.takeIf { project }, inChat = inChat, projectChat = projectChat)) {
                 if (project && draft == outgoing) draft = ""
                 pending = Pending(text, System.currentTimeMillis())
                 if (text.startsWith("/")) {
@@ -351,8 +465,7 @@ fun ChatPanel(
                     val after = store.state.value.snapshot
                     if (after != null && findComposer(after) == null) {
                         pending = null
-                        val name = text.removePrefix("/").substringBefore(' ').lowercase()
-                        onOpenedPage(state.skills?.firstOrNull { it.name == name }?.title ?: name.replaceFirstChar { it.uppercase() })
+                        showedPage(text)
                     }
                 }
             } else {
@@ -389,6 +502,10 @@ fun ChatPanel(
                     canFill = draft.isBlank(),
                     onClose = { helpName = null; if (current == null) skillName = null },
                     onRetry = { store.launch { skillsFailed = !store.refreshSkillMenu(recordsOnly = true) } },
+                    onOpenGroups = {
+                        helpName = null
+                        onOpenGroups()
+                    },
                     onUseSkill = { selectedSkill ->
                         skillName = selectedSkill.name
                         if (draft.isBlank()) draft = ""
@@ -405,7 +522,7 @@ fun ChatPanel(
                         runCatching { focus.requestFocus() }
                     },
                 )
-                composer == null && cards.isEmpty() && research.isEmpty() && reports.isEmpty() -> Column(
+                composer == null && projectChat == null && cards.isEmpty() && research.isEmpty() && reports.isEmpty() -> Column(
                     Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.Center,
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -441,10 +558,41 @@ fun ChatPanel(
                         }
                     }
                     items(chat.messages, key = { it.id }) { entry ->
-                        if (entry.fromYou) Column(horizontalAlignment = Alignment.End, modifier = Modifier.fillMaxWidth()) {
+                        val inlineAttachmentIds = remember(entry.mediaItems) {
+                            entry.mediaItems.mapNotNull { item ->
+                                (item.source as? ChatMediaSource.Attachment)?.attachmentId ?: item.id
+                            }.toSet()
+                        }
+                        val canShareWithGroup = entry.text.isNotBlank() &&
+                            !entry.text.contains("sovra://remote-control?", ignoreCase = true)
+                        if (entry.fromYou) Column(
+                            horizontalAlignment = Alignment.End,
+                            verticalArrangement = Arrangement.spacedBy(Space.small),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
                             if (entry.text.isNotEmpty()) Bubble(entry.text)
+                            entry.mediaItems.forEach { media ->
+                                ChatMediaCard(
+                                    store = store,
+                                    deviceId = state.desktop?.address?.device,
+                                    item = media,
+                                    onExpand = { cached -> expandedMedia = media to cached },
+                                )
+                            }
                             snapshot.chatSession?.let { session ->
-                                entry.attachments.forEach { file -> AttachmentButton(store, session, file) }
+                                entry.attachments
+                                    .filterNot { it.id in inlineAttachmentIds }
+                                    .forEach { file -> AttachmentButton(store, session, file) }
+                            }
+                            if (canShareWithGroup) {
+                                SButton(
+                                    "Share with Group…",
+                                    { shareTarget = entry },
+                                    variant = ButtonVariant.Ghost,
+                                    compact = true,
+                                    enabled = live,
+                                    hint = "Share this message with a Sovra group",
+                                )
                             }
                         } else Column(verticalArrangement = Arrangement.spacedBy(Space.small)) {
                             entry.speaker?.let { speaker ->
@@ -455,6 +603,13 @@ fun ChatPanel(
                                 if (activity.phase == null) ChatActivityCard(activity)
                                 else ResearchCard(activity, { showResearch(entry.id, it) },
                                     reports[entry.id]?.let { index -> { readReport(index) } })
+                            }
+                            if (entry.places.isNotEmpty()) {
+                                PlacesMapCard(
+                                    places = entry.places,
+                                    canSend = canRunCommand,
+                                    onAskPlace = ::askPlace,
+                                )
                             }
                             if (entry.text.isNotBlank()) {
                                 val boardId = entry.id.researchBoardId()
@@ -469,12 +624,60 @@ fun ChatPanel(
                                     }
                                 }
                             }
+                            entry.plans?.let { plans ->
+                                PlanCards(store, state.chatUpdateOf, plans, live, windowClosed = false, onOpenWorkflow, quiet = state.quiet != null && state.quiet == state.chatUpdateOf, onSay = { say: String -> runCommand(say, state.chatUpdateOf) }.takeIf { canRunCommand }, onChange = {
+                                    // Begun for the person, who finishes it and sends it. What was typed before stays after it.
+                                    if (!draft.startsWith(CHANGE_THE_PLAN)) draft = CHANGE_THE_PLAN + draft
+                                    skillName = null
+                                    helpName = null
+                                    runCatching { focus.requestFocus() }
+                                })
+                            }
+                            entry.mediaItems.forEach { media ->
+                                ChatMediaCard(
+                                    store = store,
+                                    deviceId = state.desktop?.address?.device,
+                                    item = media,
+                                    onExpand = { cached -> expandedMedia = media to cached },
+                                )
+                            }
+                            snapshot.chatSession?.let { session ->
+                                entry.attachments
+                                    .filterNot { it.id in inlineAttachmentIds }
+                                    .forEach { file -> AttachmentButton(store, session, file) }
+                            }
+                            if (canShareWithGroup) {
+                                SButton(
+                                    "Share with Group…",
+                                    { shareTarget = entry },
+                                    variant = ButtonVariant.Ghost,
+                                    compact = true,
+                                    enabled = live,
+                                    hint = "Share this reply with a Sovra group",
+                                )
+                            }
                         }
                     }
                     pending?.let { item { Bubble(it.text, sending = true) } }
                     if (expired > 0) item {
                         SButton(if (showExpired) "Hide expired drafts" else "Expired drafts ($expired)",
                             { showExpired = !showExpired }, Modifier.fillMaxWidth(), variant = ButtonVariant.Ghost)
+                    }
+                    state.wordsLeft?.takeIf { it.chat == snapshot.chatSession }?.let { left ->
+                        item("words-left") {
+                            WordsLeftCard(
+                                boxIsFree = draft.isBlank() && current == null,
+                                onPutBack = {
+                                    val written = skillDraft(left.text, skills.orEmpty())
+                                    skillName = written.skill?.name
+                                    helpName = null
+                                    draft = written.text
+                                    store.endWordsLeft()
+                                    runCatching { focus.requestFocus() }
+                                },
+                                onLeave = store::endWordsLeft,
+                            )
+                        }
                     }
                     items(cards.filter { showExpired || !it.id.startsWith("renew:") }, key = { "approval-" + it.id }) { card ->
                         ApprovalCard(card, live && !state.working, snapshot.chatSession, store)
@@ -497,32 +700,57 @@ fun ChatPanel(
         if (notice != null && asked) SText(explainNotice(notice), Modifier.padding(horizontal = Space.small), style = Type.caption, tone = TextTone.Warning)
 
         if (query != null) {
-            Card(Modifier.fillMaxWidth().heightIn(max = 300.dp)) {
+            Surface(
+                modifier = Modifier.fillMaxWidth().heightIn(max = 300.dp),
+                shape = RoundedCornerShape(Radius.card),
+                color = p.surfaceContainerLow,
+                border = BorderStroke(0.5.dp, p.hairline),
+            ) {
                 when {
-                    skills == null && skillsFailed -> Row(verticalAlignment = Alignment.CenterVertically) {
+                    skills == null && skillsFailed -> Row(
+                        Modifier.padding(horizontal = Space.medium, vertical = Space.small),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         SText("Couldn’t get the skills from your computer.", Modifier.weight(1f), tone = TextTone.Secondary)
                         SButton("Try again", { skillsFailed = false; store.launch { skillsFailed = !store.fetchSkills(force = true) } }, compact = true, variant = ButtonVariant.Ghost)
                     }
-                    skills == null -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.small)) {
+                    skills == null -> Row(
+                        Modifier.padding(Space.medium),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(Space.small),
+                    ) {
                         CircularProgressIndicator(Modifier.size(16.dp), color = p.ring, strokeWidth = 2.dp)
                         SText("Getting skills from your computer…", tone = TextTone.Secondary)
                     }
                     else -> Column(Modifier.verticalScroll(rememberScrollState())) {
-                        if (skillsFailed) SButton("Refresh skills", { store.launch { skillsFailed = !store.fetchSkills(force = true) } })
+                        if (skillsFailed) Box(Modifier.padding(Space.small)) {
+                            SButton("Refresh skills", { store.launch { skillsFailed = !store.fetchSkills(force = true) } })
+                        }
                         if (query.length >= 4 && "find-and-open".startsWith(query, ignoreCase = true) && skills.none { it.name == "find-and-open" }) {
-                            SText("This computer doesn’t offer /find-and-open. Update Sovra on the computer or enable the skill there.", tone = TextTone.Warning)
-                        } else if (suggestions.isEmpty()) SText("No skill matches “/$query”.", tone = TextTone.Secondary)
-                        suggestions.forEach { entry ->
+                            SText(
+                                "This computer doesn’t offer /find-and-open. Update Sovra on the computer or enable the skill there.",
+                                Modifier.padding(Space.medium),
+                                tone = TextTone.Warning,
+                            )
+                        } else if (suggestions.isEmpty()) SText(
+                            "No skill matches “/$query”." + if (onWorkflows != null) " If one of your workflows has this name, press Send to run it." else "",
+                            Modifier.padding(Space.medium),
+                            tone = TextTone.Secondary,
+                        )
+                        suggestions.forEachIndexed { index, entry ->
                             Column(
                                 Modifier
                                     .fillMaxWidth()
                                     .heightIn(min = Layout.control)
-                                    .clip(RoundedCornerShape(Radius.button))
                                     .clickable(role = Role.Button, onClickLabel = "Use ${entry.title}") { chooseSkill(entry.name, consumeQuery = true) }
-                                    .padding(horizontal = 4.dp, vertical = Space.small),
+                                    .padding(horizontal = Space.medium, vertical = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
                             ) {
                                 SText("/${entry.name} · ${entry.title}", style = Type.label)
                                 if (entry.description.isNotEmpty()) SText(entry.description, style = Type.caption, tone = TextTone.Secondary, maxLines = 1)
+                            }
+                            if (index < suggestions.lastIndex) {
+                                HorizontalDivider(Modifier.padding(start = Space.medium), thickness = 0.5.dp, color = p.hairline)
                             }
                         }
                     }
@@ -558,13 +786,19 @@ fun ChatPanel(
                     { press(item) }, compact = true, enabled = live && !state.working && item.disabled != true)
             }
         }
-        val shape = RoundedCornerShape(Radius.panel)
+        val shape = RoundedCornerShape(Radius.card)
         Column(
             Modifier
                 .fillMaxWidth()
+                .shadow(
+                    elevation = if (p.dark) 0.dp else 2.dp,
+                    shape = shape,
+                    ambientColor = p.shadowColor,
+                    spotColor = p.shadowColor,
+                )
                 .clip(shape)
                 .background(p.composerBackground)
-                .border(if (focused) 1.5.dp else 1.dp, if (focused) p.composerFocusBorder else p.composerBorder, shape)
+                .border(if (focused) 1.dp else 0.5.dp, if (focused) p.composerFocusBorder else p.hairline, shape)
                 .padding(Space.compact),
             verticalArrangement = Arrangement.spacedBy(Space.compact),
         ) {
@@ -649,18 +883,43 @@ fun ChatPanel(
             }
         }
     }
+    expandedMedia?.let { (item, cached) ->
+        FullScreenMediaViewer(
+            store = store,
+            deviceId = state.desktop?.address?.device,
+            item = item,
+            initialCached = cached,
+            onClose = { expandedMedia = null },
+        )
+    }
 }
 
 @Composable
 private fun ChatActivityCard(activity: ActivityCard) {
-    Card(Modifier.fillMaxWidth()) {
-        SText(activity.title, Modifier.semantics { heading() }, style = Type.label)
-        if (activity.status.isNotBlank()) SText(activity.status, tone = TextTone.Secondary)
-        activity.rows.forEach { row ->
-            Column(verticalArrangement = Arrangement.spacedBy(Space.compact)) {
+    val p = LocalPalette.current
+    GroupedSection(header = activity.title) {
+        if (activity.status.isNotBlank()) {
+            SText(
+                activity.status,
+                Modifier.padding(horizontal = Space.medium, vertical = 10.dp),
+                style = Type.caption,
+                tone = TextTone.Secondary,
+            )
+            if (activity.rows.isNotEmpty()) {
+                HorizontalDivider(Modifier.padding(start = Space.medium), thickness = 0.5.dp, color = p.hairline)
+            }
+        }
+        activity.rows.forEachIndexed { index, row ->
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = Space.medium, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
                 SText(row.title, style = Type.label)
                 val detail = listOf(row.state, row.detail).filter { it.isNotBlank() }.joinToString(" · ")
                 if (detail.isNotBlank()) SText(detail, style = Type.caption, tone = TextTone.Secondary)
+            }
+            if (index < activity.rows.lastIndex) {
+                HorizontalDivider(Modifier.padding(start = Space.medium), thickness = 0.5.dp, color = p.hairline)
             }
         }
     }
@@ -670,16 +929,16 @@ private fun ChatActivityCard(activity: ActivityCard) {
 @Composable
 private fun Chip(label: String, enabled: Boolean, onClick: () -> Unit) {
     val p = LocalPalette.current
-    val shape = RoundedCornerShape(999.dp)
+    val shape = RoundedCornerShape(Radius.pill)
     Row(
         Modifier
-            .heightIn(min = Layout.compactControl)
+            .heightIn(min = Layout.control)
             .clip(shape)
-            .background(p.surface)
-            .border(1.dp, p.border, shape)
+            .background(p.surfaceContainerHigh)
+            .border(0.5.dp, p.hairline, shape)
             .alpha(if (enabled) 1f else 0.5f)
             .clickable(enabled = enabled, role = Role.Button, onClickLabel = "Use $label", onClick = onClick)
-            .padding(horizontal = 14.dp),
+            .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Space.snug),
     ) {
@@ -708,30 +967,54 @@ private fun ConversationText(snapshot: InspectResult, area: UiElement, enabled: 
 
 @Composable
 private fun ApprovalCard(card: ChatApproval, live: Boolean, chat: String?, store: RemoteStore) {
-    Card(Modifier.fillMaxWidth()) {
-        SText(card.command, style = Type.label, modifier = Modifier.semantics { contentDescription = card.command })
-        if (card.reason.isNotEmpty()) SText(card.reason, style = Type.caption, tone = TextTone.Secondary)
-        card.choices.forEach { choice ->
-            val variant = when (approvalVariant(choice.id)) {
-                "primary" -> ButtonVariant.Primary
-                "secondary" -> ButtonVariant.Secondary
-                else -> ButtonVariant.Ghost
+    val p = LocalPalette.current
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(Radius.card),
+        color = p.warning.copy(alpha = if (p.dark) 0.12f else 0.08f),
+        border = BorderStroke(0.5.dp, p.warning.copy(alpha = 0.35f)),
+    ) {
+        Column(
+            Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(Space.small),
+        ) {
+            SText(card.command, style = Type.label, modifier = Modifier.semantics { contentDescription = card.command })
+            if (card.reason.isNotEmpty()) SText(card.reason, style = Type.caption, tone = TextTone.Secondary)
+            card.choices.forEach { choice ->
+                val variant = when (approvalVariant(choice.id)) {
+                    "primary" -> ButtonVariant.Primary
+                    "secondary" -> ButtonVariant.Secondary
+                    else -> ButtonVariant.Ghost
+                }
+                SButton(
+                    choice.label,
+                    {
+                        val chatId = chat ?: return@SButton
+                        store.launch {
+                            store.answerApproval(chatId, card.id, choice.id)
+                            store.refresh()
+                        }
+                    },
+                    Modifier.fillMaxWidth(),
+                    variant = variant,
+                    enabled = live,
+                )
             }
-            SButton(
-                choice.label,
-                {
-                    val chatId = chat ?: return@SButton
-                    store.launch {
-                        store.answerApproval(chatId, card.id, choice.id)
-                        store.refresh()
-                    }
-                },
-                Modifier.fillMaxWidth(),
-                variant = variant,
-                enabled = live,
-            )
         }
     }
+}
+
+internal const val WORDS_LEFT = "Your message is not in this chat. Its words are kept here."
+
+/** Where a message would stand that the computer took and did not send. Its words never take the place of others. */
+@Composable
+private fun WordsLeftCard(boxIsFree: Boolean, onPutBack: () -> Unit, onLeave: () -> Unit) = Card(Modifier.fillMaxWidth()) {
+    SText(WORDS_LEFT, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+    ActButton(
+        "Put them back in the message box", onPutBack, ButtonVariant.Primary, enabled = boxIsFree,
+        reasons = listOf(if (boxIsFree) "Sends nothing. You can look at them first." else "Send or delete what is in the message box first."),
+    )
+    ActButton("I do not need them", onLeave, ButtonVariant.Ghost)
 }
 
 @Composable
@@ -795,31 +1078,34 @@ private fun ChatModelPicker(store: RemoteStore, models: ModelChoices, busy: Bool
             )
             if (remote) SButton("Search", ::search, compact = true, enabled = !busy, says = "Search chat models")
         }
-        LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, verticalArrangement = Arrangement.spacedBy(Space.small)) {
+        LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, verticalArrangement = Arrangement.spacedBy(0.dp)) {
             models.current?.let { current ->
-                item { SText("Current model: $current", style = Type.caption, tone = TextTone.Secondary) }
+                item {
+                    SText("Current model: $current", Modifier.padding(bottom = Space.small), style = Type.caption, tone = TextTone.Secondary)
+                }
             }
-            if (busy) item { SText("Updating models…", tone = TextTone.Secondary) }
+            if (busy) item { SText("Updating models…", Modifier.padding(bottom = Space.small), tone = TextTone.Secondary) }
             val message = models.empty ?: when {
                 choices.isNotEmpty() || busy -> null
                 !remote && query.isNotBlank() -> NO_MATCHING_MODELS
                 else -> "Getting the choices from your computer…"
             }
-            if (message != null) item { SText(message) }
-            items(choices) { choice ->
-                ListRow(
-                    choice.label,
+            if (message != null) item { SText(message, Modifier.padding(vertical = Space.small)) }
+            itemsIndexed(choices) { index, choice ->
+                GroupedRow(
+                    title = choice.label,
                     subtitle = if (choice.chosen) "In use" else null,
                     enabled = !busy && choice.element.disabled != true,
                     selected = choice.chosen,
-                    chevron = false,
+                    position = groupPosition(index, choices.size),
+                    showDivider = index < choices.lastIndex,
                     hint = "Choose ${choice.label}",
                 ) { store.launch { store.perform { chooseModel(it, CHAT_MODELS, choice.label) } } }
             }
             models.more?.let { more ->
                 item {
                     SButton(SHOW_MORE_MODELS, { store.launch { store.perform { pressInCode(it, more.ref()) } } },
-                        Modifier.fillMaxWidth(), enabled = !busy)
+                        Modifier.fillMaxWidth().padding(top = Space.small), enabled = !busy)
                 }
             }
         }

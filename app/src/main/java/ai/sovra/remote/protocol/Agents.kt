@@ -498,6 +498,71 @@ enum class AgentGroup(val title: String, val state: AgentState) {
 fun groupAgents(agents: List<AgentCard>): List<Pair<AgentGroup, List<AgentCard>>> =
     AgentGroup.entries.map { group -> group to agents.filter { it.state == group.state } }.filter { it.second.isNotEmpty() }
 
+/** Status filter chips for the Sessions / Agents screen. */
+enum class AgentFilter(val label: String) {
+    ALL("All"),
+    NEEDS_YOU("Needs you"),
+    WORKING("Working"),
+    FINISHED("Finished");
+
+    fun matches(card: AgentCard): Boolean = when (this) {
+        ALL -> true
+        NEEDS_YOU -> card.state == AgentState.NeedsYou
+        WORKING -> card.state == AgentState.Working
+        FINISHED -> card.state == AgentState.Finished || card.state == AgentState.Stuck || card.state == AgentState.Quiet
+    }
+
+    fun count(cards: List<AgentCard>): Int = cards.count(::matches)
+}
+
+/** Human-friendly provider label for a coding helper ID or name. */
+fun providerLabel(helper: String): String {
+    val trimmed = helper.trim()
+    return when (trimmed.lowercase()) {
+        "", "sovra", "built-in", "builtin" -> "Sovra"
+        "claude", "claude-code", "claude code", "claudecode", "anthropic" -> "Claude Code"
+        "codex", "openai-codex", "openai codex" -> "Codex"
+        "antigravity", "agy", "google-antigravity", "google antigravity" -> "Antigravity"
+        "grok", "xai", "grok-cli", "grok cli" -> "Grok"
+        "opencode", "open-code", "open code" -> "OpenCode"
+        else -> trimmed
+    }
+}
+
+/** Distinct friendly provider names present in [cards], sorted alphabetically ignoring case. */
+fun availableProviders(cards: List<AgentCard>): List<String> =
+    cards.map { providerLabel(it.helper) }
+        .distinctBy { it.lowercase() }
+        .sortedBy { it.lowercase() }
+
+/**
+ * Filter [cards] by [status], optional [provider] (raw ID or friendly label), and
+ * case-insensitive [query] across title, project, branch, helper/provider label, doing, and lastWords.
+ */
+fun filterAgents(
+    cards: List<AgentCard>,
+    status: AgentFilter = AgentFilter.ALL,
+    provider: String? = null,
+    query: String = "",
+): List<AgentCard> {
+    val wantedProvider = provider?.trim()?.takeIf(String::isNotEmpty)?.let(::providerLabel)
+    val q = query.trim().lowercase()
+    return cards.filter { card ->
+        if (!status.matches(card)) return@filter false
+        if (wantedProvider != null && !providerLabel(card.helper).equals(wantedProvider, ignoreCase = true)) {
+            return@filter false
+        }
+        if (q.isEmpty()) return@filter true
+        card.title.lowercase().contains(q) ||
+            card.project.lowercase().contains(q) ||
+            card.branch.orEmpty().lowercase().contains(q) ||
+            card.helper.lowercase().contains(q) ||
+            providerLabel(card.helper).lowercase().contains(q) ||
+            card.doing.lowercase().contains(q) ||
+            card.lastWords.lowercase().contains(q)
+    }
+}
+
 /**
  * One part of the Agents screen: the agents on one shared goal, or one of the [AgentGroup]s.
  *

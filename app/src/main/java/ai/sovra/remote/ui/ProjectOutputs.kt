@@ -2,20 +2,29 @@ package ai.sovra.remote.ui
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
-import androidx.compose.ui.unit.Constraints
-import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import ai.sovra.remote.data.RemoteStore
 import ai.sovra.remote.protocol.ChatAttachment
+import ai.sovra.remote.protocol.ChatMediaKind
 import ai.sovra.remote.protocol.Outcome
 import ai.sovra.remote.protocol.SavedOutput
+import ai.sovra.remote.protocol.toMediaItem
+import ai.sovra.remote.protocol.transcript
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -25,6 +34,12 @@ import java.util.zip.ZipOutputStream
 
 /** A pull on the conversation asks saved files to be read again, even when the message count did not change. */
 internal val LocalReloadOutputs = staticCompositionLocalOf<(() -> Unit)?> { null }
+
+/** Fixed geometry threshold so large fontScale on tablets never disables side-by-side panes. */
+internal val CODE_SPLIT_WIDTH = 660.dp
+
+/** Threshold above which tablets get a wider gutter and slightly roomier secondary pane. */
+internal val CODE_EXPANDED_WIDTH = 840.dp
 
 @Composable
 internal fun ProjectOutputs(
@@ -36,6 +51,7 @@ internal fun ProjectOutputs(
     externalReload: Int = 0,
     conversation: @Composable (List<SavedOutput>) -> Unit,
 ) {
+    val p = LocalPalette.current
     var items by remember(session) { mutableStateOf(emptyList<SavedOutput>()) }
     var selected by remember(session) { mutableStateOf<SavedOutput?>(null) }
     var choosing by remember { mutableStateOf(false) }
@@ -50,99 +66,205 @@ internal fun ProjectOutputs(
             kotlinx.coroutines.delay(5000)
         } while (true)
     }
-    val files = items.filterNot { it.isProgressPreview }
+    val storeState by store.state.collectAsState()
+    val inlineArtifactIds = remember(storeState.snapshot, storeState.chatUpdate, session) {
+        if (session == null || storeState.snapshot?.chatSession != session) emptySet()
+        else {
+            val fromInspect = transcript(storeState.snapshot!!).messages.flatMap { it.mediaItems }.map { it.id }
+            val fromMessages = storeState.chatUpdate.mediaItemsByMessage.values.flatten().map { it.id }
+            (fromInspect + fromMessages).toSet()
+        }
+    }
+    val files = items.filterNot { it.isProgressPreview || it.id in inlineArtifactIds }
     val latest = files.firstOrNull()?.takeIf { settled }
     var preview by remember(latest) { mutableStateOf<String?>(null) }
     CompositionLocalProvider(LocalReloadOutputs provides { reload += 1 }) {
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        val split = latest != null && maxWidth >= 740.dp * androidx.compose.ui.platform.LocalDensity.current.fontScale
-        LaunchedEffect(split, latest, session) {
-            if (split && latest != null && latest.kind != "file" && session != null) {
-                val result = store.fetchOutput(session, latest)
-                if (result is Outcome.Ok) {
-                    val text = result.value.toString(Charsets.UTF_8)
-                    preview = text
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val split = latest != null && maxWidth >= CODE_SPLIT_WIDTH
+            LaunchedEffect(split, latest, session) {
+                if (split && latest != null && latest.kind != "file" && session != null) {
+                    val mediaKind = latest.toMediaItem(session).mediaKind
+                    if (mediaKind in setOf(ChatMediaKind.Document, ChatMediaKind.Code, ChatMediaKind.Table, ChatMediaKind.Webpage, ChatMediaKind.Diagram, ChatMediaKind.Screen)) {
+                        val result = store.fetchOutput(session, latest)
+                        if (result is Outcome.Ok) {
+                            preview = result.value.toString(Charsets.UTF_8)
+                        }
+                    } else {
+                        preview = null
+                    }
                 }
             }
-        }
-        CodePanes(Modifier.fillMaxSize(), latest != null, split, { conversation(items.filter { it.isProgressPreview }) }, detailAbove = true) {
-            Column(verticalArrangement = Arrangement.spacedBy(Space.small)) {
+            CodePanes(
+                Modifier.fillMaxSize(),
+                hasDetail = latest != null,
+                split = split,
+                conversation = { conversation(items.filter { it.isProgressPreview }) },
+                detailAbove = true,
+            ) {
                 if (latest != null) {
-                    if (split) {
-                        SText("Result", style = Type.sectionTitle)
-                        SText(latest.title)
-                    }
-                    SButton(if (latest.isWebsite) "Open website" else "Open ${latest.title}", { selected = latest }, variant = ButtonVariant.Primary)
-                    if (files.size > 1) SButton("More results", { choosing = true }, compact = true)
-                    if (split) {
-                        preview?.let { text ->
-                            if (latest.isWebsite || latest.kind == "picture") WebsiteThumbnail(text, Modifier.weight(1f).fillMaxWidth(), bundled = latest.kind == "static_website")
-                            else Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
-                                SText(text.take(8000))
+                    val body: @Composable ColumnScope.() -> Unit = {
+                        if (split) {
+                            SText("Result", Modifier.semantics { heading() }, style = Type.sectionTitle)
+                            SText(latest.title, style = Type.body, tone = TextTone.Secondary)
+                        }
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(Space.small),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            SButton(
+                                if (latest.isWebsite) "Open website" else "Open ${latest.title}",
+                                { selected = latest },
+                                modifier = Modifier.weight(1f),
+                                variant = ButtonVariant.Primary,
+                            )
+                            if (files.size > 1) {
+                                SButton("More results", { choosing = true }, compact = true)
+                            }
+                        }
+                        if (split) {
+                            preview?.let { text ->
+                                if (latest.isWebsite || latest.kind == "picture") {
+                                    WebsiteThumbnail(
+                                        text,
+                                        Modifier.weight(1f).fillMaxWidth(),
+                                        bundled = latest.kind == "static_website",
+                                    )
+                                } else {
+                                    Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                                        SText(text.take(8000), style = Type.caption)
+                                    }
+                                }
                             }
                         }
                     }
+                    if (split) {
+                        Surface(
+                            modifier = Modifier.fillMaxHeight().fillMaxWidth(),
+                            shape = RoundedCornerShape(Radius.card),
+                            color = p.surfaceContainerLow,
+                            border = BorderStroke(0.5.dp, p.hairline),
+                        ) {
+                            Column(
+                                Modifier.fillMaxSize().padding(Space.medium),
+                                verticalArrangement = Arrangement.spacedBy(Space.small),
+                                content = body,
+                            )
+                        }
+                    } else {
+                        Column(
+                            Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(Space.small),
+                            content = body,
+                        )
+                    }
                 }
             }
         }
-    }
     }
     if (session == null) return
     if (choosing) AlertDialog(
         onDismissRequest = { choosing = false },
-        text = { Column(Modifier.verticalScroll(rememberScrollState())) {
-            files.forEach { item -> SButton(item.title, { choosing = false; selected = item }) }
-        } },
+        containerColor = p.surface,
+        title = { SText("Saved results", style = Type.sectionTitle) },
+        text = {
+            Column(
+                Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(Space.small),
+            ) {
+                files.forEach { item ->
+                    SButton(item.title, { choosing = false; selected = item }, Modifier.fillMaxWidth())
+                }
+            }
+        },
         confirmButton = { SButton("Close", { choosing = false }) },
     )
-    selected?.let { item -> key(item) {
-        if (item.kind == "file") {
-            FileArtifact(store, session, ChatAttachment(item.id, item.fileName, "application/octet-stream")) { selected = null }
-        } else ResultDetail(store, session, item) { selected = null }
-    } }
+    selected?.let { item ->
+        key(item) {
+            if (item.kind == "file") {
+                FileArtifact(store, session, ChatAttachment(item.id, item.fileName, item.mime)) { selected = null }
+            } else {
+                ResultDetail(store, session, item) { selected = null }
+            }
+        }
+    }
 }
 
 @Composable
 internal fun FileArtifact(store: RemoteStore, session: String, file: ChatAttachment, close: () -> Unit) {
     AlertDialog(
         onDismissRequest = close,
-        title = { SText("Artifacts") },
+        containerColor = LocalPalette.current.surface,
+        title = { SText("Artifacts", style = Type.sectionTitle) },
         text = { AttachmentButton(store, session, file) },
         confirmButton = { SButton("Close", close) },
     )
 }
 
-/** Only the placement changes when a fold opens. Both slots keep their drafts and scroll state. */
+/**
+ * Only the placement changes when a fold opens. Both slots keep their drafts and scroll state.
+ * Uses a hinge-safe center gutter (16 dp on foldables, 20 dp on wide tablets) and keeps the
+ * secondary/leading pane ≤ 42% on foldable-width screens (660..840 dp).
+ */
 @Composable
 internal fun CodePanes(
-    modifier: Modifier, hasDetail: Boolean, split: Boolean,
-    conversation: @Composable () -> Unit, detailAbove: Boolean = false, detail: @Composable () -> Unit,
+    modifier: Modifier,
+    hasDetail: Boolean,
+    split: Boolean,
+    conversation: @Composable () -> Unit,
+    detailAbove: Boolean = false,
+    detailLeading: Boolean = false,
+    splitGap: Dp? = null,
+    detail: @Composable () -> Unit,
 ) {
-    androidx.compose.ui.layout.Layout(modifier = modifier, content = {
-        Box(Modifier.fillMaxSize()) { conversation() }
-        Box { detail() }
-    }) { children, bounds ->
-        val gap = if (hasDetail) Space.small.roundToPx() else 0
-        val panelWidth = if (split) (bounds.maxWidth - gap) / 2 else bounds.maxWidth
+    androidx.compose.ui.layout.Layout(
+        modifier = modifier,
+        content = {
+            Box(Modifier.fillMaxSize()) { conversation() }
+            Box { detail() }
+        },
+    ) { children, bounds ->
+        val expanded = bounds.maxWidth >= CODE_EXPANDED_WIDTH.roundToPx()
+        val gap = when {
+            !hasDetail -> 0
+            split -> (splitGap ?: if (expanded) 20.dp else 16.dp).roundToPx()
+            else -> Space.small.roundToPx()
+        }
+        val available = (bounds.maxWidth - gap).coerceAtLeast(0)
+        val fraction = if (expanded) 0.44f else 0.40f
+        val panelWidth = if (split) (available * fraction).toInt().coerceAtLeast(1) else bounds.maxWidth
         val panel = children[1].measure(bounds.copy(minWidth = 0, maxWidth = panelWidth, minHeight = 0))
-        val width = if (split) bounds.maxWidth - panelWidth - gap else bounds.maxWidth
-        val height = if (split) bounds.maxHeight else (bounds.maxHeight - panel.height - gap).coerceAtLeast(0)
-        val talk = children[0].measure(Constraints.fixed(width, height))
+        val talkWidth = if (split) (available - panelWidth).coerceAtLeast(1) else bounds.maxWidth
+        val talkHeight = if (split) bounds.maxHeight else (bounds.maxHeight - panel.height - gap).coerceAtLeast(0)
+        val talk = children[0].measure(Constraints.fixed(talkWidth, talkHeight))
         layout(bounds.maxWidth, bounds.maxHeight) {
-            talk.placeRelative(0, if (detailAbove && !split) panel.height + gap else 0)
-            panel.placeRelative(if (split) width + gap else 0, if (split || detailAbove) 0 else height + gap)
+            if (split) {
+                if (detailLeading) {
+                    panel.placeRelative(0, 0)
+                    talk.placeRelative(panelWidth + gap, 0)
+                } else {
+                    talk.placeRelative(0, 0)
+                    panel.placeRelative(talkWidth + gap, 0)
+                }
+            } else {
+                talk.placeRelative(0, if (detailAbove) panel.height + gap else 0)
+                panel.placeRelative(0, if (detailAbove) 0 else talkHeight + gap)
+            }
         }
     }
 }
 
 @Composable
 private fun ResultDetail(store: RemoteStore, session: String, item: SavedOutput, close: () -> Unit) {
+    val storeState by store.state.collectAsState()
+    val mediaItem = remember(session, item) { item.toMediaItem(session) }
     var data by remember { mutableStateOf<ByteArray?>(null) }
     var problem by remember { mutableStateOf<String?>(null) }
     var retry by remember { mutableIntStateOf(0) }
     val resolver = LocalContext.current.contentResolver
     val scope = rememberCoroutineScope()
-    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+    val save = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument(if (item.kind == "static_website") "application/zip" else item.mime),
+    ) { uri ->
         val bytes = data
         if (uri != null && bytes != null) scope.launch {
             try {
@@ -157,44 +279,53 @@ private fun ResultDetail(store: RemoteStore, session: String, item: SavedOutput,
                                     zip.closeEntry()
                                 }
                             }
-                        } else output.write(bytes)
+                        } else {
+                            output.write(bytes)
+                        }
                     }
                 }
-            } catch (_: IOException) { problem = "The file could not be saved. Try another location." }
-            catch (_: SecurityException) { problem = "Choose a location where Sovra can save the file." }
+            } catch (_: IOException) {
+                problem = "The file could not be saved. Try another location."
+            } catch (_: SecurityException) {
+                problem = "Choose a location where Sovra can save the file."
+            }
         }
     }
     LaunchedEffect(item, retry) {
-        when (val result = store.fetchOutput(session, item)) {
-            is Outcome.Ok -> data = result.value
-            is Outcome.Failed -> problem = result.message
+        if (mediaItem.mediaKind in setOf(ChatMediaKind.Document, ChatMediaKind.Code, ChatMediaKind.Table, ChatMediaKind.Webpage, ChatMediaKind.Diagram, ChatMediaKind.Screen)) {
+            when (val result = store.fetchOutput(session, item)) {
+                is Outcome.Ok -> data = result.value
+                is Outcome.Failed -> problem = result.message
+            }
         }
     }
-    AlertDialog(
-        onDismissRequest = close, title = { SText(item.title) },
-        text = { Column(Modifier.verticalScroll(rememberScrollState())) {
-            problem?.let { SText(it, tone = TextTone.Danger) }
-            val bytes = data
-            if (bytes == null) {
-                if (problem == null) SText("Opening…") else SButton("Try again", { problem = null; retry++ })
-            } else {
-                val text = remember(bytes) { bytes.toString(Charsets.UTF_8) }
-                if (item.isWebsite) OpenWebsite(text, openImmediately = true, bundled = item.kind == "static_website")
-                else if (item.kind == "picture") WebsiteThumbnail(text, Modifier.fillMaxWidth().height(280.dp))
-                else if (item.kind in listOf("document", "note", "checklist")) Markdown(text)
-                else SText(text)
-                SButton("Save a copy", {
-                    val name = item.fileName.substringAfterLast('/')
-                    save.launch(if (item.kind == "static_website") name.substringBeforeLast('.') + ".zip" else name)
-                })
+    FullScreenMediaViewer(
+        store = store,
+        deviceId = storeState.desktop?.address?.device,
+        item = mediaItem,
+        initialBytes = data,
+        onClose = close,
+        onSaveCustom = if (item.kind == "static_website" && data != null) {
+            {
+                val name = item.fileName.substringAfterLast('/')
+                save.launch(name.substringBeforeLast('.') + ".zip")
             }
-        } },
-        confirmButton = { SButton("Done", close) },
+        } else null,
     )
+    problem?.let { msg ->
+        AlertDialog(
+            onDismissRequest = { problem = null },
+            title = { SText(item.title) },
+            text = { SText(msg, tone = TextTone.Danger) },
+            confirmButton = { SButton("Try again", { problem = null; retry++ }) },
+            dismissButton = { SButton("Close", { problem = null; close() }) },
+        )
+    }
 }
 
 @Composable
 internal fun CodePreview(store: RemoteStore, session: String, item: SavedOutput, caption: String) {
+    val p = LocalPalette.current
     var page by remember(session, item.title) { mutableStateOf<Pair<String, Boolean>?>(null) }
     var picture by remember(session, item.title) { mutableStateOf<android.graphics.Bitmap?>(null) }
     var attempt by remember { mutableIntStateOf(0) }
@@ -215,20 +346,35 @@ internal fun CodePreview(store: RemoteStore, session: String, item: SavedOutput,
                 val png = android.util.Base64.decode(result.value, android.util.Base64.NO_WRAP)
                 val size = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 android.graphics.BitmapFactory.decodeByteArray(png, 0, png.size, size)
-                if (size.outWidth in 1..2048 && size.outHeight in 1..2048)
+                if (size.outWidth in 1..2048 && size.outHeight in 1..2048) {
                     android.graphics.BitmapFactory.decodeByteArray(png, 0, png.size)
-                else null
-            } catch (_: IllegalArgumentException) { null }
+                } else null
+            } catch (_: IllegalArgumentException) {
+                null
+            }
         } else null
         if (image == null) failed = true else { picture = image; page = null }
     }
-    Column {
-        SText(caption, style = Type.caption)
-        page?.let { (html, bundled) -> WebsiteThumbnail(html, Modifier.fillMaxWidth().height(180.dp), bundled) }
-        picture?.let {
-            androidx.compose.foundation.Image(it.asImageBitmap(), "Screenshot of the work in progress",
-                Modifier.fillMaxWidth().heightIn(max = 240.dp))
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(Radius.card),
+        color = p.surfaceContainerLow,
+        border = BorderStroke(0.5.dp, p.hairline),
+    ) {
+        Column(
+            Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(Space.small),
+        ) {
+            SText(caption, style = Type.caption, tone = TextTone.Secondary)
+            page?.let { (html, bundled) -> WebsiteThumbnail(html, Modifier.fillMaxWidth().height(180.dp), bundled) }
+            picture?.let {
+                androidx.compose.foundation.Image(
+                    it.asImageBitmap(),
+                    "Screenshot of the work in progress",
+                    Modifier.fillMaxWidth().heightIn(max = 240.dp),
+                )
+            }
+            if (failed) SButton("Retry preview", { attempt++ }, compact = true)
         }
-        if (failed) SButton("Retry preview", { attempt++ }, compact = true)
     }
 }

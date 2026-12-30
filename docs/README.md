@@ -17,7 +17,8 @@ Tap the microphone and speak. Review the words in the message box and tap **Send
 
 ## Start here
 
-- [Project README](../README.md#quick-start): pair the app with Sovra on your computer and build it.
+- [Project README](../README.md): a short overview, and how to build the app.
+- [Using the app](using-the-app.md): pairing, every page, notifications, and privacy.
 - [Development](development.md): prerequisites, builds, tests, and the project layout.
 
 ## Develop and test

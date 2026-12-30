@@ -75,12 +75,11 @@ class CodeTest {
     fun readsTheProjects() {
         val projects = checkNotNull(screen("code-projects").projects)
         assertTrue(projects.separateProjects)
-        // Resume controls open sessions within the selected project.
-        assertEquals(listOf("Garden site"), projects.rows.map { it.title })
-        assertTrue(projects.rows.none { it.archived || it.working })
-        // Nothing is open while Sovra asks where the new project goes.
-        assertTrue(projects.rows.none { it.open })
-        assertEquals("Remove Garden site from the list", projects.rows.first().remove?.label)
+        // The updated desktop fixture shows project rail items without an inline Resume row.
+        assertEquals(listOf("garden-site", "old-blog", "recipe-box"), projects.projectEntries.map { it.name })
+        assertTrue(projects.projectEntries.first().showing)
+        assertEquals("Remove old-blog from the projects list", projects.projectEntries[1].remove?.label)
+        assertTrue(projects.rows.isEmpty())
         assertEquals(CODE_PROJECT_SEARCH_LABEL, projects.search?.label)
         assertNull(projects.recent)
         assertNull(projects.archived)
@@ -577,7 +576,7 @@ class CodeTest {
 
     @Test
     fun sendsThroughCodesOwnMessageBox() = runTest {
-        val desktop = FakeDesktop()
+        val desktop = FakeDesktop().apply { supportsAtomicSend = false }
         desktop.elements += box("root", CODE_WORKSPACE, "Group", 256.0, 34.0, 1024.0, 760.0)
         desktop.elements += box("log", CODE_CONVERSATION, "Log", 865.0, 87.0, 415.0, 460.0)
         desktop.elements += box("draft", CODE_BOX_LABEL, "MultilineTextInput", 882.0, 677.0, 381.0, 56.0)
@@ -594,7 +593,7 @@ class CodeTest {
 
     @Test
     fun opensCodeAndBringsTheConversationBackBeforeSending() = runTest {
-        val desktop = FakeDesktop()
+        val desktop = FakeDesktop().apply { supportsAtomicSend = false }
         desktop.element("nav-chat", "Chat", "Button", 122.0)
         desktop.element("nav-code", "Code", "Button", 152.0)
         desktop.onDeliver = { input ->

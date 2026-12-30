@@ -10,6 +10,18 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 - Follow deep research in Chat, expand steps and open sources on your phone. See which pages Sovra read, review progress if work stops and jump to the start of a long report.
 
+- Synced **Workflows** with `SovraHarness #170` (`52e1e501`): merged `main` (Material 3 adaptive UI, foldables, Groups, Media, Maps, Projects), copied updated core workflow and phone fixtures byte-for-byte, parsed `chat`/`chats` beside workflow questions, hid the **Turn on** switch for manual workflows (`when.at_a_time == false`), and updated unit/UI test expectations (including too-long `not_ready` new-change refusal without `ask`).
+- A message or another press is no longer refused as “stale” because it ended the phone’s own look at the computer a moment before that look was sent.
+
+- The README follows the SovraHarness layout: a short overview with feature icons, three setup steps and the build instructions folded away. The full page-by-page walkthrough moved to [Using the app](docs/using-the-app.md).
+
+- **Modern Material 3 Expressive visual design across every screen:** added tonal surface container tiers (`surfaceContainerLowest`..`surfaceContainerHighest`), subtle `0.5 dp` hairline dividers, ambient light-mode shadows, custom `Typography` optical hierarchy, matching M3 `ColorScheme`/`Shapes`, `48 dp` minimum touch targets, Material ripple feedback on buttons, and inset-grouped `GroupedSection`/`GroupedRow` containers replacing stacked wireframe cards in **Settings**, **More**, **Notifications**, **Sessions**, **Git**, **Code**, **Chat**, **Projects**, **Chats**, **Skills**, **Onboarding**, and **Pair**.
+- **Adaptive layouts for every Android screen size (320 dp phones, foldables, landscape, and tablets):** removed the `640 dp` clamp on **Code** and **Sessions**, fixed `CodePanes` so splits stay active at large `fontScale` (`660 dp` fixed threshold), computed `moreSplit`/`studioWide` from inner width after `NavRail`, lowered the Chat side-pane breakpoint to `840 dp`, added hinge-safe split gutters (`16–20 dp`, leading pane `<= 42%` on medium widths), added a responsive `TopBar` (`CompactAgentsButton` under `380 dp`), synced bottom/rail active indicators when overlays are open, and added a 2-column crease-safe **Sessions** grid at `>= 620 dp`.
+- **Rich Markdown & full Code workspace parity with SovraHarness `00c6e1a9`:** clickable safe `http`/`https` links, task-list checkboxes, nested lists, horizontal rules, fenced code headers with one-tap **Copy**, responsive tables; **Sessions** search, status/provider filter pills, and pull-to-refresh + Refresh button; **Git** search and `All`/`Worktrees`/`Other` filter pills; **Notifications** pull-to-refresh + Refresh button; and **Code** readout support for **Review changes** (`Mark reviewed`), inline session heading + **Rename**, queued/waiting messages (**Send now** / **Remove**), **Your project, running** live output status (computer-only notes), read-only **Terminal** with tab switcher and **Back to newest**, **Git branches, worktrees and history**, **More** checkpoint/branch/worktree/goal/services/board sections, **Undo**/**Redo**/**Attach**/**Fork**, and **Projects** saved counts + **Show all projects**.
+- Open a project's unified 4-tab workspace (**Chats**, **Artifacts**, **Meetings**, **Tools**) from **More → Projects**, with a two-pane split on wide screens (`>= 560 dp`) and a side-by-side project pane next to live project chats when width allows. Search **More → Artifacts** by project or type, read text inline with a part indicator and **Copy text**, and confirm links to saved work. Recording playback stays on your computer.
+- **Project Tools** runs built-in lookups (**Project board**, **Project status**, **Files & sources**, **Project notes**, **Reminders**, **Recordings**) once without auto-retrying and stages quick drafts (**Add a to-do**, **Write a quick note**) into the composer with a confirmation before replacing an existing draft.
+- `MeetingNotebook.openProject` loads a project's meetings directly for the embedded **Meetings** tab without requiring the full project list to be preloaded, while preserving unsaved drafts across project switches.
+- `sendChatMessage` refuses multi-step legacy typing fallback for project chats with guidance to shorten the message or update Sovra on the computer.
 - Android PRs check the pinned transport, JDK, NDK and emulator architecture before queueing, then package only that architecture. The PR runner also supports Git for Windows.
 
 - The shared create-pr instructions catch desktop merge conflicts before the owner starts expensive checks.
@@ -26,11 +38,32 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ### Changed
 
+- Use a single shared warm connection endpoint across saved computers so switching
+  computers only replaces the active session instead of rebinding or blocking on an
+  offline computer.
+- Send Chat and Code messages in a single atomic request (`send_chat` / `send_code`)
+  with automatic per-generation fallback to the multi-step typing flow on older
+  computers.
+- Prioritize user actions ahead of background polls and coalesce duplicate queued
+  background refreshes so sending never waits behind polling storms.
+- Adapt refresh intervals to link type and activity (faster burst polling while sending
+  or generating, calmer idle polling over relays) and skip redundant message history
+  reads when the screen has not changed.
 - Android PRs reuse one debug build for small, medium and large emulator checks through MCP.
 - The three checks use 320, 600 and 840 dp widths to match the Android PR watcher.
+- Your chat AI is now at the top of **More → Models**, as on the computer, which no longer has a **My AIs** page. Open **Models** to go to the chat, change your chat AI, set how long it thinks and choose an AI for each kind of question. An older computer that still lists **My AIs** keeps working. The app itself is unchanged; its tests now check both.
 
 ### Fixed
 
+- Switching to another computer ends everything the phone was still asking the one you left.
+- Recordings listed with saved work still open on the phone. Those rows no longer share a name with an Artifacts library item.
+- Connector setup uses the same ID checks as Chat and Code after the send changes.
+- Android keeps the draft when a computer refuses a send or cannot confirm delivery. It switches to typing only when an older computer cannot read the send action, and checks for unexpected attachments again if the screen changes.
+- Watch OS network changes with `ConnectivityManager` to refresh the transport endpoint
+  and retry immediately instead of waiting out reconnect backoff after Wi-Fi, cellular
+  or VPN transitions.
+- Refresh the warm endpoint before rebinding on repeated `Unreachable` errors or when
+  the home relay is disconnected.
 - **More** keeps the list beside the open page from 560 dp, including when the navigation tabs move to the side at 600 dp. Each new page opens at the top and only the current destination stays highlighted.
 - Fixed clicking visible header/tab buttons sitting above a `ScrollView` (such as **Artifacts → Records**) without scrolling the body container below them.
 - In Chat, tap **Change** to search by model or provider and scroll the list. Models outside the computer’s visible window can be selected, and your unfinished message stays in place. Search and Clear pause together while the computer updates the list.
@@ -40,7 +73,11 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ### Added
 
-- **Every option under More works like on your computer.** Tap the bottom-right **More** button to open **Meetings**, **Projects**, **Code**, **Skills**, **Plugins**, **Team**, **Artifacts** (both **Saved work** and **Records**), **Schedules**, **Groups**, **Models**, **Training**, **My AIs**, **Knowledge**, **Connections**, and **Settings** with live badges and active-page highlighting.
+- **Workflows on your phone.** **More → Workflows** opens pages made for the phone. The list shows what needs you first, what is on, running or not ready yet, and how each one last ended. Open one to read its steps, everything it can do and why a button waits. **Try it**, **Run**, **Turn on**, **Turn off** and **Stop** work from here, and a run or a try is followed step by step. **Stop** acts at once. A workflow with a set time says when it starts next and has **Run now**, and its runs say when they were due and which starts did not happen. A try that is over says first whether it worked, did not work or ended early, and why. One that ended because you said no, nobody answered or you stopped it is not shown as a failure. While a changed workflow still runs as it was turned on, **What runs now** shows that version beside the new steps. A question has everything a yes would do above its buttons, and you can say yes once you have seen its start and its end; **No** never waits, stays in reach under a long question, and can also be pressed when this version of the app cannot show all of what a yes would do. A notification that a workflow needs you opens that question. A plan Sovra’s helper makes in Chat has **Build it**, **Change the plan** and **Not now** on it. When a message you send in Chat has to wait, or was not sent, the phone shows what your computer says about it, until that is over. Your words stay in the box only when they were not sent. If a message that waited is not sent after all, for example because the answer was stopped, **Put them back in the message box** gives you its words again and sends nothing. Send `/` and the name of a workflow to run it. Each press is sent once: if no answer comes, Sovra says so, looks at how things are now and leaves **Try again** to you. On a tablet the list stays beside the open page. Needs a version of Sovra on the computer that offers workflows; an older one is told to update.
+- **Places maps in Chat.** Assistant replies that include `places` now render a clipped, interactive OpenStreetMap card with touch drag panning, pinch-to-zoom, `+`/`−`/`Fit` controls, numbered pins, dark/light styling, OSM attribution, a 7-day disk tile cache, **Ask** buttons, and **Open in Maps** links (`geo:` with OpenStreetMap web fallback). Unlocated places show cleanly in the list without an empty map box.
+- ✨ Native **Groups** support (`More → Groups`, Groups help card, and **Open Groups** when Sovra’s window is closed): start or join a group by link, QR code, or 6-digit code with 4-emoji verification; share notes, photos, files, and chat messages (**Share with Group…**) to everyone, a circle, or a person; manage invites with native QR codes, private clipboard copy, and Android Share Sheet; edit member roles and circles; ask group memories; and toggle AI sharing settings.
+- **Inline chat media cards, full-screen viewer, and phone-local audio playback.** Chat messages on both sides render rich inline cards for audio, video, images, PDFs, documents, tables, code, webpages, diagrams, screen summaries, and files, backed by chunked `DataQuery::Media` streaming into an LRU disk cache (`chat-media/`). Recordings play strictly on the phone via Android `MediaPlayer` with audio focus, headphone-unplug pause, scrubbing, ±15 s skip, and speed controls (`0.75x`–`2x`), including when tapped in **More** pages carrying recording metadata.
+- **Every option under More works like on your computer.** Tap the bottom-right **More** button to open **Meetings**, **Projects**, **Code**, **Skills**, **Plugins**, **Team**, **Artifacts** (both **Saved work** and **Records**), **Schedules**, **Groups**, **Models**, **Training**, **Knowledge**, **Connections**, and **Settings** with live badges and active-page highlighting.
 - **Adaptive layouts across compact phones, foldables, and tablets.** Wide displays (`>= 560 dp`) show a two-column split with the directory rail beside the open page and preserve unsent field drafts across resizes and rotations. Controls read alerts, sliders, card-scoped actions, nested scroll views, and multi-line/password typing bars without truncation.
 - **Sessions** lists coding conversations. **New session** starts one with your chosen helper.
   The same names appear in project counts, Git, notifications and TalkBack. The phone can

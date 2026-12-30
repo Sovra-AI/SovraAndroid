@@ -127,9 +127,9 @@ fun exampleLabel(draft: String, skills: List<Skill>): String {
             "notes" -> "See shared notes"
             "people" -> "See members and roles"
             "ask" -> "Ask the group"
-            "helpers" -> "Share a helper"
-            "borrow-ai" -> "Use another computer’s AI"
-            "departments" -> "Manage departments"
+            "helpers" -> "See shared helpers, skills and schedules"
+            "borrow-ai" -> "Borrow an AI"
+            "departments" -> "Smaller circles"
             "history" -> "See sharing history"
             else -> choice.text
         }

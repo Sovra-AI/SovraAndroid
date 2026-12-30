@@ -413,6 +413,7 @@ class MorePagesTest {
             "Back to Plugins",
             "Back to Settings",
             "Back to Knowledge",
+            "Back to Models",
             "Back to custom view",
         )
         for (label in labels) {
@@ -468,9 +469,10 @@ class MorePagesTest {
 
     @Test
     fun readsEveryRealDesktopMorePageFixture() {
+        // The chat AI is the top of Models, so the computer lists no page of its own for it.
         val expectedTabs = listOf(
             "Projects", "Code", "Skills", "Plugins", "Team", "Artifacts", "Schedules",
-            "Groups", "Models", "Training", "My AIs", "Knowledge", "Connections", "Settings",
+            "Workflows", "Groups", "Models", "Training", "Knowledge", "Connections", "Settings",
         )
         fun load(name: String): InspectResult {
             val text = checkNotNull(MorePagesTest::class.java.getResource("/fixtures/more/$name.json")) { "$name.json is missing" }.readText()
@@ -482,6 +484,7 @@ class MorePagesTest {
 
         val pageFixtures = listOf(
             "more-projects" to "Projects",
+            "more-workflows" to "Workflows",
             "more-skills" to "Skills",
             "more-plugins" to "Plugins",
             "more-team" to "Team",
@@ -499,7 +502,11 @@ class MorePagesTest {
             assertEquals(name, tab, view.activeTab)
             assertNull(name, findComposer(view))
             assertNull(name, conversationArea(view))
-            assertEquals(name, 14, directoryEntries(view).size)
+            // More is the computer's own list without Chat, however many pages it has.
+            val listed = checkNotNull(view.navTabs) { "$name names no pages" }.map { it.id }.filter { it != "Chat" }
+            assertEquals(name, listed, directoryEntries(view).map { it.id })
+            assertEquals(name, expectedTabs, listed)
+            assertEquals(name, listOf(tab), directoryEntries(view).filter { it.active }.map { it.id })
             val page = openPage(view)
             assertTrue(name, !page.title.isNullOrBlank())
             assertTrue(name, page.items.isNotEmpty())
@@ -512,10 +519,15 @@ class MorePagesTest {
                     .toSet()
                 assertTrue("expected 2 Pause buttons in more-schedules, got $pauses", pauses.size >= 2)
             }
+            if (name == "more-skills") {
+                val actions = page.items.filterIsInstance<PageItem.Action>().map { it.element.label }
+                assertTrue("project note shortcut", "Try in chat: Save a project note" in actions)
+                assertTrue("project note help", "Help and examples for Save a project note" in actions)
+            }
             if (name == "more-artifacts") {
                 assertTrue(
-                    "expected checked Saved work in more-artifacts",
-                    page.items.any { it is PageItem.Choice && it.element.label == "Saved work" && it.chosen },
+                    "expected checked Library in more-artifacts",
+                    page.items.any { it is PageItem.Choice && it.element.label == "Library" && it.chosen },
                 )
                 assertTrue(
                     "expected Records tab in more-artifacts",
@@ -524,6 +536,13 @@ class MorePagesTest {
                             (it is PageItem.Action && it.element.label == "Records")
                     },
                 )
+            }
+            if (name == "more-models") {
+                // Models opens on the chat AI, also before one is ready, and ends at the full list.
+                assertEquals("Models", page.title)
+                assertEquals("Your chat AI", page.items.filterIsInstance<PageItem.Heading>().first().text)
+                assertTrue(page.items.any { it is PageItem.Text && it.text == "Choose a chat AI first." })
+                assertTrue(page.items.any { it is PageItem.Action && it.element.label == "Open the full list of models" })
             }
             if (name == "more-team") {
                 assertTrue(
