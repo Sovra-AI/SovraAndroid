@@ -78,21 +78,27 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.neverEqualPolicy
@@ -114,6 +120,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
@@ -122,13 +129,17 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LifecycleStartEffect
@@ -595,8 +606,8 @@ fun RemoteScreen(
         val needs = if (offersBell(state, agents) || offersAgents(state, agents)) thingsForYou(agents.inbox, agents.board) else 0
         // These have no heading row that carries the bird: it gets a row of its own above them.
         val birdAbove = !pages || (!wide && windowClosed && over == null)
-        val bird: @Composable (Modifier, Color) -> Unit = { where, ground ->
-            BirdButton(birdSays(state, needs), linkOf(state), needs, state.working, where, ground) { birdOpen = true }
+        val bird: @Composable (Modifier, Color, Boolean) -> Unit = { where, ground, over ->
+            BirdButton(birdSays(state, needs), linkOf(state), needs, state.working, where, ground, over) { birdOpen = true }
         }
         // Where the bird stands on a page that is dimmed because it waits: it still works, so it stays bright.
         // The same object each time it moves, so every report counts as a change.
@@ -632,26 +643,35 @@ fun RemoteScreen(
         // know, such as a lost connection or a message that did not go out, is said there too.
         val noRoomForButtons = tightKeyboard && !assisted
         val buttonsRoom = if (!floats) 0.dp else maxOf(inset, chatRoom)
+        // The keyboard covers the tab bar anyway; keep the chat box right above it.
+        val tabsShown = !wide && !keyboard && !blocked
+        // How much of the conversation's end the tabs stand over.
+        val tabRoom = remember { mutableIntStateOf(0) }
+        // The conversation goes on behind the system's own bar. Everything else ends above it.
+        val underBars = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        val chatRunsOn = if (tabsShown && !floats) 0.dp else edge + if (keyboard) 0.dp else underBars
         var resultAbove by remember(floats) { mutableStateOf(false) }
         var outputs by remember { mutableStateOf<LayoutCoordinates?>(null) }
         Row(Modifier.fillMaxSize()) {
             if (wide && !blocked) NavRail(
                 shownTab, select, railWidth, lowWindow, inset,
-                bird = { bird(Modifier, p.side) },
+                bird = { bird(Modifier, p.side, false) },
                 newChat = { NewChatButton(!busy && !startingChat) { close(); newChat() } },
             )
-            Column(
+            WithTabs(
+                over = floats, room = tabRoom,
                 Modifier
                     .weight(1f)
                     .fillMaxHeight()
                     .imePadding(),
+                tabs = { if (tabsShown) BottomBar(shownTab, if (fontScale >= 1.5f) Space.compact else outerPadding, select) },
             ) {
-                Readable(Modifier.weight(1f), maxWidth = readableMax) {
+                Readable(maxWidth = readableMax) {
                     Column(
                         Modifier.fillMaxSize().padding(start = outerPadding, end = outerPadding, top = if (floats) 0.dp else inset + edge, bottom = edge),
                         verticalArrangement = Arrangement.spacedBy(if (tightKeyboard) Space.compact else 12.dp),
                     ) {
-                        if (birdAbove && !noRoomForButtons) bird(Modifier, p.canvas)
+                        if (birdAbove && !noRoomForButtons) bird(Modifier, p.canvas, false)
                         val notice: @Composable () -> Unit = { state.notice?.let { NoticeBanner(it.tone, it.text) { store.setNotice(null) } } }
                         if (!floats) notice()
 
@@ -698,7 +718,7 @@ fun RemoteScreen(
                             // an open New session form, a folder being chosen or an answer being picked.
                             // The agents page says in words why its buttons wait, so it is not dimmed as well.
                             val dimmed = !(live || windowClosed || over == Over.Agents || over == Over.Workflows || over == Over.Groups)
-                            val pageBird: @Composable () -> Unit = { bird(Modifier.onGloballyPositioned { birdAt = it }, p.canvas) }
+                            val pageBird: @Composable () -> Unit = { bird(Modifier.onGloballyPositioned { birdAt = it }, p.canvas, false) }
                             Box(Modifier.weight(1f)) {
                                 var page by remember { mutableStateOf<LayoutCoordinates?>(null) }
                                 CompositionLocalProvider(LocalBird provides if (wide || floats || birdAbove) null else pageBird) {
@@ -842,6 +862,8 @@ fun RemoteScreen(
                                                                             onStagedDraftUsed = { stagedDraft = null },
                                                                             top = top,
                                                                             topRoom = if (resultAbove) 0.dp else buttonsRoom,
+                                                                            barRoom = { tabRoom.intValue },
+                                                                            runsOn = chatRunsOn,
                                                                             low = !wide,
                                                                             forYou = asksNow,
                                                                             onAnswer = openWaiting,
@@ -874,7 +896,7 @@ fun RemoteScreen(
                                                     problem = state.chatsError,
                                                     onReload = { store.launch { store.fetchChats() } },
                                                     newChat = if (wide) null else {
-                                                        { NewChatButton(!busy && !startingChat, newChat) }
+                                                        { NewChatButton(!busy && !startingChat, onClick = newChat) }
                                                     },
                                                 )
                                                 Tab.Skills -> SkillsView(
@@ -951,8 +973,8 @@ fun RemoteScreen(
                                     // What the person may need now does not go away while they read.
                                     stay = assisted || resultAbove || needs > 0 || gone != null || asksNow != null || state.notice != null || state.preferences.developer,
                                     buttons = !noRoomForButtons, inset = inset, onRoom = { chatRoom = it },
-                                    bird = { bird(Modifier, p.canvas) },
-                                    newChat = { there -> NewChatButton(there && !busy && !startingChat, newChat) },
+                                    bird = { bird(Modifier, p.canvas, true) },
+                                    newChat = { there -> NewChatButton(there && !busy && !startingChat, floats = true, onClick = newChat) },
                                     pill = when {
                                         gone != null -> {
                                             {
@@ -976,8 +998,6 @@ fun RemoteScreen(
                         }
                     }
                 }
-                // The keyboard covers the tab bar anyway; keep the chat box right above it.
-                if (!wide && !keyboard && !blocked) BottomBar(shownTab, select)
             }
         }
     }
@@ -1008,7 +1028,7 @@ private fun CallOutLoss(lost: Boolean, state: RemoteState) {
 private fun ProjectChatBar(name: String, onOpen: (ProjectTab) -> Unit) {
     val p = LocalPalette.current
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.field + Space.compact)).background(p.surface).padding(Space.compact),
+        Modifier.fillMaxWidth().glass(RoundedCornerShape(Radius.field + Space.compact)).padding(Space.compact),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(
@@ -1021,7 +1041,7 @@ private fun ProjectChatBar(name: String, onOpen: (ProjectTab) -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Space.small),
         ) {
-            SIcon(SovraIcons.Folder, null, tint = p.link, size = 18.dp)
+            SIcon(SovraIcons.Folder, null, tint = p.glassLink, size = 18.dp)
             SText(name, Modifier.weight(1f), style = Type.label, maxLines = 1)
         }
         IconAction(SovraIcons.Document, "Artifacts in $name", { onOpen(ProjectTab.Artifacts) })
@@ -1030,10 +1050,12 @@ private fun ProjectChatBar(name: String, onOpen: (ProjectTab) -> Unit) {
     }
 }
 
-/** New chat on its circle, the other of the two round buttons. */
+/** New chat on its circle, the other of the two round buttons. Of glass where it [floats] over the conversation. */
 @Composable
-private fun NewChatButton(enabled: Boolean, onClick: () -> Unit) =
-    IconAction(SovraIcons.Compose, "New chat", onClick, enabled = enabled, background = LocalPalette.current.surface)
+private fun NewChatButton(enabled: Boolean, floats: Boolean = false, onClick: () -> Unit) = IconAction(
+    SovraIcons.Compose, "New chat", onClick, if (floats) Modifier.glass(CircleShape) else Modifier,
+    enabled = enabled, background = if (floats) Color.Transparent else LocalPalette.current.surface,
+)
 
 /**
  * In place of a page that shows the computer's screen while Sovra's window is closed there:
@@ -1071,8 +1093,9 @@ private fun Waiting(name: String) {
 }
 
 @Composable
-private fun TabButton(tab: Tab, chosen: Boolean, onSelect: (Tab) -> Unit, modifier: Modifier = Modifier, low: Boolean = false) {
+private fun TabButton(tab: Tab, chosen: Boolean, onSelect: (Tab) -> Unit, modifier: Modifier = Modifier, low: Boolean = false, onGlass: Boolean = false) {
     val p = LocalPalette.current
+    val quiet = if (onGlass) p.glassQuiet else p.secondaryText
     Column(
         modifier
             .heightIn(min = if (low) Layout.control else 56.dp)
@@ -1086,16 +1109,46 @@ private fun TabButton(tab: Tab, chosen: Boolean, onSelect: (Tab) -> Unit, modifi
         Box(
             Modifier.width(56.dp).height(if (low) 26.dp else 30.dp).clip(RoundedCornerShape(Radius.pill)).background(if (chosen) p.selection else Color.Transparent),
             contentAlignment = Alignment.Center,
-        ) { SIcon(tab.icon, null, tint = if (chosen) p.link else p.secondaryText, size = 22.dp) }
-        SText(tab.label, style = Type.navigation.copy(fontWeight = if (chosen) FontWeight.SemiBold else null), tone = if (chosen) TextTone.Primary else TextTone.Secondary, maxLines = 1)
+        ) { SIcon(tab.icon, null, tint = if (!chosen) quiet else if (onGlass) p.glassLink else p.link, size = 22.dp) }
+        // At the largest text on the narrowest phone a label gives way a little rather than lose its end.
+        BasicText(
+            tab.label, style = Type.navigation.copy(color = if (chosen) p.text else quiet, fontWeight = if (chosen) FontWeight.SemiBold else null), maxLines = 1,
+            autoSize = TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = Type.navigation.fontSize, stepSize = 0.5.sp),
+        )
     }
 }
 
-/** Phones: the tabs along the bottom, within thumb reach. They stand on the page itself, with no line over them. */
+/**
+ * The page and under it the tabs. Where the page runs on under them ([over]) it has the whole
+ * height, and [room] says in the same frame how much of its end they stand over. The page stays
+ * the same one through all of this, with what is typed and how far it is scrolled.
+ */
 @Composable
-private fun BottomBar(tab: Tab?, onSelect: (Tab) -> Unit) {
-    Row(Modifier.fillMaxWidth().background(LocalPalette.current.canvas).padding(vertical = Space.compact)) {
-        Tab.entries.forEach { TabButton(it, it == tab, onSelect, Modifier.weight(1f)) }
+private fun WithTabs(over: Boolean, room: MutableIntState, modifier: Modifier, tabs: @Composable () -> Unit, page: @Composable () -> Unit) =
+    Layout(contents = listOf(page, tabs), modifier = modifier) { (pages, bars), bounds ->
+        val bar = bars.map { it.measure(bounds.copy(minHeight = 0)) }
+        val tall = bar.sumOf { it.height }
+        room.intValue = if (over) tall else 0
+        val height = (bounds.maxHeight - if (over) 0 else tall).coerceAtLeast(0)
+        val shown = pages.map { it.measure(Constraints.fixed(bounds.maxWidth, height)) }
+        layout(bounds.maxWidth, bounds.maxHeight) {
+            shown.forEach { it.place(0, 0) }
+            bar.forEach { it.place(0, bounds.maxHeight - tall) }
+        }
+    }
+
+/** Phones: the tabs along the bottom, within thumb reach, on one rounded bar. In Chat the conversation runs on under it. */
+@Composable
+private fun BottomBar(tab: Tab?, side: Dp, onSelect: (Tab) -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .semantics { isTraversalGroup = true; traversalIndex = 2f }
+            .padding(start = side, end = side, bottom = Space.compact)
+            .glass(RoundedCornerShape(Radius.bubble))
+            .padding(Space.compact),
+    ) {
+        Tab.entries.forEach { TabButton(it, it == tab, onSelect, Modifier.weight(1f), onGlass = true) }
     }
 }
 

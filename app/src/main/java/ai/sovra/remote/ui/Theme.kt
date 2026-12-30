@@ -115,6 +115,20 @@ data class Palette(
      */
     val buttonGround: Color get() = text.copy(alpha = if (dark) 0.10f else 0.07f)
 
+    /**
+     * The tint of [glass] over the blurred page. Over the bare page it gives [surface]. It is as
+     * see-through as the words on it allow over a white or a black photo (`GlassTest`).
+     */
+    val glass: Color get() = if (dark) Color(0xBD221F2E) else Color(0xBDECE8F7)
+    /** The light on the rim of glass, at its top and at its bottom. Only a sheen: nothing depends on seeing it. */
+    val glassRim: Pair<Color, Color> get() = Color.White.copy(alpha = if (dark) 0.16f else 0.70f) to Color.White.copy(alpha = if (dark) 0.04f else 0.20f)
+    /** Words on glass that are not the first to read: a hint in the message box, a tab that is not chosen. */
+    val glassQuiet: Color get() = if (dark) Color(0xFFD9D5E6) else Color(0xFF3D384B)
+    /** The one coloured thing on glass: what to press there, and the sign of the chosen tab. */
+    val glassLink: Color get() = if (dark) Color(0xFFE0CEFF) else Color(0xFF4C1D95)
+    /** Behind the bird on its glass, gone at the rim: over a photo its violet would be lost without it. */
+    val birdHalo: Brush get() = Brush.radialGradient(0f to surface.copy(alpha = 0.9f), 0.7f to surface.copy(alpha = 0.8f), 1f to surface.copy(alpha = 0f))
+
     /** 102° violet → indigo, the desktop's `button_primary`. */
     val primaryGradient: Brush = Brush.horizontalGradient(listOf(Brand.violet, Brand.indigoFill))
 
@@ -311,7 +325,7 @@ fun SovraTheme(appearance: ai.sovra.remote.data.Appearance, content: @Composable
         large = RoundedCornerShape(Radius.card),
         extraLarge = RoundedCornerShape(Radius.sheet),
     )
-    CompositionLocalProvider(LocalPalette provides palette) {
+    CompositionLocalProvider(LocalPalette provides palette, LocalGlassPages provides rememberGlassPages()) {
         MaterialTheme(
             colorScheme = scheme,
             typography = typography,

@@ -126,9 +126,13 @@ fun ConnectionDot(link: Link, size: Dp, modifier: Modifier = Modifier, ground: C
  * number takes its place. [says] has both in words for a screen reader.
  *
  * @param ground what the button stands on, which shows as a thin edge round the dot.
+ * @param floats it stands over something that moves by underneath, and is of glass.
  */
 @Composable
-fun BirdButton(says: String, link: Link, needs: Long, working: Boolean, modifier: Modifier = Modifier, ground: Color = LocalPalette.current.canvas, onClick: () -> Unit) {
+fun BirdButton(
+    says: String, link: Link, needs: Long, working: Boolean, modifier: Modifier = Modifier,
+    ground: Color = LocalPalette.current.canvas, floats: Boolean = false, onClick: () -> Unit,
+) {
     val p = LocalPalette.current
     Box(
         modifier
@@ -137,9 +141,12 @@ fun BirdButton(says: String, link: Link, needs: Long, working: Boolean, modifier
             .semantics { contentDescription = says },
         contentAlignment = Alignment.Center,
     ) {
-        Box(Modifier.size(Layout.control).clip(CircleShape).background(p.surface), contentAlignment = Alignment.Center) { Bird(30.dp) }
+        Box(
+            Modifier.size(Layout.control).then(if (floats) Modifier.glass(CircleShape).background(p.birdHalo) else Modifier.clip(CircleShape).background(p.surface)),
+            contentAlignment = Alignment.Center,
+        ) { Bird(30.dp) }
         // Something is on its way to or from the computer.
-        if (working) CircularProgressIndicator(Modifier.size(Layout.control).clearAndSetSemantics {}, color = p.ring, strokeWidth = 2.dp, trackColor = Color.Transparent)
+        if (working) CircularProgressIndicator(Modifier.size(Layout.control).clearAndSetSemantics {}, color = if (floats) p.glassLink else p.ring, strokeWidth = 2.dp, trackColor = Color.Transparent)
         if (needs > 0) {
             Box(Modifier.align(Alignment.TopEnd).offset(x = 3.dp, y = (-3).dp).clearAndSetSemantics {}) { CountBadge(needs) }
         } else {

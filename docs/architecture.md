@@ -484,7 +484,8 @@ including each element's label, role, state and bounds.
   `ui/BirdSheet.kt` is what it opens. In Chat on a phone, `ChatTop` (`ui/ChatTop.kt`) floats the bird
   and **New chat** over the conversation, with a pill between them only for what needs the person or
   a lost connection; the project bar, a notice and the developer panel stand under them. The
-  conversation starts below all of it (`topRoom`) and runs up behind the status bar.
+  conversation starts below all of it (`topRoom`) and runs up behind the status bar, where it
+  fades (`ChatTopState.fade`).
   `ReadingScroll` (pure) decides when reading sends them away. They stay for a screen reader, a
   keyboard in use, the top of the conversation, an empty chat, and anything that needs the person.
   With the keyboard open in a very low window only the two buttons go (`noRoomForButtons`): the
@@ -498,6 +499,24 @@ including each element's label, role, state and bounds.
   `WorkflowsScreen`). A page without a heading row gets the bird above it (`birdAbove` in
   `RemoteScreen`: the connection page and, on a narrow window, the closed-window page). On wide
   windows `NavRail` holds both buttons and `LocalBird` is null.
+- **Glass** (`ui/Glass.kt`) is the ground of what floats over a page: the round buttons, the
+  pill, the project bar and the message box in Chat, and the tab bar. A page puts
+  `Modifier.underGlass()` on what scrolls and `Modifier.glass(shape)` on what stands over it, and
+  never asks which version it gets. `underGlass` draws the page through a `GraphicsLayer`; `glass`
+  draws that layer again, moved into place, blurred and under the tint `Palette.glass`. It records
+  this again before each frame that the window draws anyway, so scrolling composes nothing and a
+  still page costs nothing. It is solid, in the tone of a card, before Android 12, while Android
+  draws no blur between windows (battery saver, a slow graphics chip, the person's own setting),
+  on a phone that Android marks as having little memory, with high-contrast text on Android 16 and
+  later (`glassMayBlur`), where no page runs under it,
+  and in menus, sheets and dialogs, which are windows of their own. Words on glass use `text`,
+  `glassQuiet` and `glassLink` only. A page's words, cards and lists are never glass.
+  In Chat the message box (`OverTheEnd`) stands over the conversation and is measured first, so
+  the list knows in the same frame how much of its end is covered and its last message can always
+  be scrolled clear. Under the box the conversation runs on behind the tab bar on a phone
+  (`WithTabs`) and behind the system's own bar, and fades there. What stands above the box (a
+  notice, the skills list, the projects after `@`) has a solid ground. On the other pages the tab
+  bar has the same shape and the page ends above it.
 - **An empty chat** shows `ui/EmptyChat.kt`: a hint, what waits for the person in its place, and
   three starters. The hints, their order and which one comes next are plain Kotlin
   (`data/Hints.kt`); the last one said is stored, so each new chat goes on to the next and none

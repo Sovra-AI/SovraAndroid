@@ -79,12 +79,13 @@ private val UNDER_BIRD = 14.dp
  * @param forYou what waits for the person; said in place of the hint.
  * @param enabled the message box can be used now.
  * @param topRoom what floats above and must not be over the words.
+ * @param endRoom the same at the bottom: the message box and the tabs.
  * @param low at the bottom, near the thumb and the message box, as on a phone. Otherwise in the middle.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun EmptyChat(
-    chat: String, hint: Hint?, offered: List<Hint>, forYou: ForYou?, enabled: Boolean, topRoom: Dp, low: Boolean,
+    chat: String, hint: Hint?, offered: List<Hint>, forYou: ForYou?, enabled: Boolean, topRoom: Dp, endRoom: () -> Dp, low: Boolean,
     onDraft: (String) -> Unit, onNext: () -> Unit, onAnswer: () -> Unit, onLater: () -> Unit,
 ) {
     val p = LocalPalette.current
@@ -99,7 +100,8 @@ fun EmptyChat(
     val density = LocalDensity.current
     val hello = remember(chat) { greeting(LocalTime.now().hour) }
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val room = maxHeight - topRoom
+        val under = endRoom()
+        val room = maxHeight - topRoom - under
         // Measured once and then only compared: the room changes on every frame while the keyboard comes or goes.
         val needed = remember(maxWidth, density, measurer, forYou?.says, offered) {
             val words = offered.map { it.says } + listOfNotNull(forYou?.says)
@@ -111,7 +113,7 @@ fun EmptyChat(
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
                 .heightIn(min = maxHeight)
-                .padding(top = topRoom)
+                .padding(top = topRoom, bottom = under)
                 .graphicsLayer {
                     alpha = coming.value
                     translationY = (1f - coming.value) * 12.dp.toPx()

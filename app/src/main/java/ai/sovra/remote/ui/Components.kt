@@ -1039,7 +1039,7 @@ class FollowEnd(private val list: LazyListState) : NestedScrollConnection {
     }
 
     private data class Facts(
-        val following: Boolean, val scrolling: Boolean, val items: Int, val viewportEnd: Int,
+        val following: Boolean, val scrolling: Boolean, val items: Int, val viewportEnd: Int, val roomAtEnd: Int,
         val lastIndex: Int?, val lastBottom: Int?, val top: Any?, val topOffset: Int?,
     )
 
@@ -1048,14 +1048,14 @@ class FollowEnd(private val list: LazyListState) : NestedScrollConnection {
         val first = layout.visibleItemsInfo.firstOrNull()
         val last = layout.visibleItemsInfo.lastOrNull()
         return Facts(
-            following, list.isScrollInProgress, layout.totalItemsCount, layout.viewportEndOffset,
+            following, list.isScrollInProgress, layout.totalItemsCount, layout.viewportEndOffset, layout.afterContentPadding,
             last?.index, last?.let { it.offset + it.size }, first?.key, first?.offset,
         )
     }
 
     /**
-     * Watches the layout: new items, a growing last item, the keyboard or a pinned card taking
-     * room. A scroll that did not come from a finger (a screen reader's) is seen here as a
+     * Watches the layout: new items, a growing last item, the keyboard, a pinned card or a taller
+     * message box over the end of the list taking room. A scroll that did not come from a finger (a screen reader's) is seen here as a
      * scroll that ended with the top of the view somewhere else. The computer sends only the
      * messages it shows, so the top changing with no scroll is new content, not the reader.
      */
