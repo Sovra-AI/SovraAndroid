@@ -16,6 +16,7 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -137,6 +138,7 @@ internal fun Asking(
     val target = question?.own ?: step.instead
     val writing = card.writing && target != null
     val added = if (writing) 2 else if (step.moreChoices?.label == FEWER_CHOICES) 1 else 0
+    val edge = with(LocalDensity.current) { (inset(short) * 1.5f).roundToPx() }
     LaunchedEffect(card, added) {
         val opened = card.addedBefore?.let { it < added } == true
         card.addedBefore = added
@@ -144,6 +146,8 @@ internal fun Asking(
         // It is measured in the next frame, and after that the card has its new height.
         repeat(3) { withFrameNanos {} }
         card.added.bringIntoView()
+        // To the very end when only the card's own edge is left, or it would say that there is more.
+        if (card.scroll.maxValue - card.scroll.value <= edge) card.scroll.scrollTo(card.scroll.maxValue)
     }
     Surface(
         modifier = Modifier
@@ -160,19 +164,22 @@ internal fun Asking(
                 Modifier.then(if (whole) scrolls else Modifier).padding(inset(short)),
                 verticalArrangement = Arrangement.spacedBy(Space.small),
             ) {
-                Column(
-                    if (whole) Modifier else Modifier.weight(1f, fill = false).then(scrolls),
-                    verticalArrangement = Arrangement.spacedBy(Space.small),
-                ) {
-                    Column(Modifier.onSizeChanged { card.head = it.height }, verticalArrangement = Arrangement.spacedBy(Space.small)) {
-                        val title = Modifier.onSizeChanged { card.title = it.height }
-                        if (question != null) Loud(question.heading ?: "The helper has a question", question.text, title)
-                        else {
-                            Loud("Needs your OK", waitingTitle(step), title)
-                            Exactly(step.what)
+                Box(if (whole) Modifier else Modifier.weight(1f, fill = false)) {
+                    Column(
+                        if (whole) Modifier else scrolls,
+                        verticalArrangement = Arrangement.spacedBy(Space.small),
+                    ) {
+                        Column(Modifier.onSizeChanged { card.head = it.height }, verticalArrangement = Arrangement.spacedBy(Space.small)) {
+                            val title = Modifier.onSizeChanged { card.title = it.height }
+                            if (question != null) Loud(question.heading ?: "The helper has a question", question.text, title)
+                            else {
+                                Loud("Needs your OK", waitingTitle(step), title)
+                                Exactly(step.what)
+                            }
                         }
+                        if (question == null) AboutTheStep(step, busy, press)
                     }
-                    if (question == null) AboutTheStep(step, busy, press)
+                    if (!whole && card.scroll.canScrollForward) MoreBelow(ground)
                 }
                 // As tall as they are, also while there is less room: that is how the card learns that it needs more.
                 Box(Modifier.wrapContentHeight(Alignment.Top, unbounded = true).onSizeChanged { card.answers = it.height }) {
@@ -183,15 +190,17 @@ internal fun Asking(
                     else StepAnswers(step, busy, press, first, opened) { card.writing = true }
                 }
             }
-            // The end of what shows can fall between two lines, and then nothing there is cut to tell that it goes on.
-            if (whole && card.scroll.canScrollForward) Box(
-                Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(MORE_BELOW)
-                    .background(Brush.verticalGradient(0f to ground.copy(alpha = 0f), 0.6f to ground)),
-                contentAlignment = Alignment.BottomCenter,
-            ) { SIcon(SovraIcons.Chevron, null, Modifier.padding(bottom = Space.hair).rotate(90f), tint = LocalPalette.current.secondaryText, size = 14.dp) }
+            if (whole && card.scroll.canScrollForward) MoreBelow(ground)
         }
     }
 }
+
+/** The end of what shows can fall between two lines, and then nothing there is cut to tell that it goes on. */
+@Composable
+private fun BoxScope.MoreBelow(ground: Color) = Box(
+    Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(MORE_BELOW).background(Brush.verticalGradient(0.4f to ground.copy(alpha = 0f), 0.75f to ground)),
+    contentAlignment = Alignment.BottomCenter,
+) { SIcon(SovraIcons.Chevron, null, Modifier.padding(bottom = Space.hair).rotate(90f), tint = LocalPalette.current.secondaryText, size = 14.dp) }
 
 @Composable
 private fun Loud(eyebrow: String, title: String, modifier: Modifier) = Column(modifier, verticalArrangement = Arrangement.spacedBy(Space.compact)) {
@@ -294,7 +303,7 @@ private fun StepAnswers(step: CodeEntry.Step, busy: Boolean, press: (UiElement) 
 private fun AllowOrNot(answers: List<CodeAnswer>, busy: Boolean, press: (UiElement) -> Unit, first: Modifier) {
     if (answers.isEmpty()) return
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val stacked = maxWidth < 250.dp * LocalDensity.current.fontScale
+        val stacked = maxWidth < 240.dp * LocalDensity.current.fontScale
         val each = @Composable { answer: CodeAnswer, where: Modifier ->
             val allow = answer.label == "Allow"
             SButton(

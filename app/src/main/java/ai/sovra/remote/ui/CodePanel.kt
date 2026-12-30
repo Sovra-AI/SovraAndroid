@@ -144,7 +144,7 @@ fun CodePanel(
 
     // Bring the part the phone shows to the front on the computer, once per change of part. What
     // the computer does not offer is not asked for, and its page says so.
-    LaunchedEffect(pane, live, gitPage == CodeGitPage.Mirror) {
+    LaunchedEffect(pane, live, pane == CodePane.Git && gitPage == CodeGitPage.Mirror) {
         if (!live) return@LaunchedEffect
         if (pane == CodePane.More) moreIsOpen = true
         else if (moreIsOpen) {
