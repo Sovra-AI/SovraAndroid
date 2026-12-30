@@ -275,9 +275,10 @@ Sovra on your computer to use it.
   would not load a new list and reloading a workspace would drop unsaved writing.
 - A short tour runs the first time the app opens; Settings → **Show the tour again** replays it.
   Phones get a bottom tab bar; tablets and wide windows get a side rail and a readable column.
-  In Chat the conversation runs on softly under the buttons, the message box and the tabs. From
-  Android 12 on they are of frosted glass. With battery saver, with blur switched off, on a
-  phone with little memory, or with high-contrast text (Android 16 and later) they are solid.
+  In Chat the conversation runs on under the buttons, the message box and the tabs, and fades
+  out beside them. From Android 12 on these are of frosted glass. With battery saver, with blur
+  switched off, on a phone with little memory, or with high-contrast text (Android 16 and later)
+  they are solid.
 
 ## Notifications and what needs you
 

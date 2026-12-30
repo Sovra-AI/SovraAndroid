@@ -267,7 +267,7 @@ private fun ConnectorSetupCard(
     val (statusLabel, statusTone, badgeBg) = when {
         ready -> Triple("Ready to use", TextTone.Success, p.success.copy(alpha = 0.14f))
         connector.phase == ConnectorPhase.Installing -> Triple("Setting up…", TextTone.Link, p.selection)
-        connector.phase == ConnectorPhase.NeedsSetup -> Triple("Needs setup", TextTone.Warning, p.warning.copy(alpha = 0.14f))
+        connector.phase == ConnectorPhase.NeedsSetup -> Triple("Needs setup", TextTone.Warning, p.warningGround)
         connector.phase == ConnectorPhase.Failed -> Triple("Setup failed", TextTone.Danger, p.removedBackground)
         else -> Triple("Not connected", TextTone.Secondary, p.hover)
     }

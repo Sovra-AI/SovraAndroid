@@ -37,8 +37,6 @@ fun needsYouTitle(waiting: List<DesktopNotice>) = waiting.singleOrNull()?.title 
 @Composable
 fun NeedsYouCard(waiting: List<DesktopNotice>, onOpen: () -> Unit, onDismiss: () -> Unit, goal: String? = null) {
     val p = LocalPalette.current
-    val accentBg = p.warning.copy(alpha = if (p.dark) 0.18f else 0.12f)
-    val pillBg = p.warning.copy(alpha = if (p.dark) 0.16f else 0.10f)
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(Radius.card),
@@ -57,7 +55,7 @@ fun NeedsYouCard(waiting: List<DesktopNotice>, onOpen: () -> Unit, onDismiss: ()
                         .padding(top = Space.compact)
                         .size(36.dp)
                         .clip(CircleShape)
-                        .background(accentBg),
+                        .background(p.warningGround),
                     contentAlignment = Alignment.Center,
                 ) {
                     SIcon(SovraIcons.Alert, null, tint = p.warning, size = 18.dp)
@@ -69,7 +67,7 @@ fun NeedsYouCard(waiting: List<DesktopNotice>, onOpen: () -> Unit, onDismiss: ()
                     Box(
                         Modifier
                             .clip(RoundedCornerShape(Radius.pill))
-                            .background(pillBg)
+                            .background(p.warningGround)
                             .padding(horizontal = Space.small, vertical = 2.dp),
                     ) {
                         SText(

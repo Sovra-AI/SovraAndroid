@@ -163,6 +163,13 @@ class EmptyChatTest {
         }
     }
 
+    /** Line by line: `hasVisualOverflow` compares with the width that was offered, not with the one the words took. */
+    private fun assertReadsToItsEnd(words: String, layout: TextLayoutResult) = repeat(layout.lineCount) {
+        assertFalse("$words is shortened", layout.isLineEllipsized(it))
+        assertTrue("$words is cut at the side", layout.getLineRight(it) - layout.getLineLeft(it) <= layout.size.width + 1f)
+        assertTrue("$words is cut below", layout.getLineBottom(it) <= layout.size.height + 1f)
+    }
+
     @Test
     fun nothingIsCutAtTheLargestTextOnTheNarrowestPhone() {
         width = 320
@@ -171,8 +178,25 @@ class EmptyChatTest {
             val layouts = mutableListOf<TextLayoutResult>()
             compose.onNodeWithText(words, useUnmergedTree = true).performScrollTo()
                 .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
-            assertFalse("$words is cut", layouts.single().hasVisualOverflow)
+            assertReadsToItsEnd(words, layouts.single())
         }
         compose.onNode(hasSetTextAction()).assertIsDisplayed()
+    }
+
+    /** What needs the person is said to its end over a conversation too, and both buttons stay within reach. */
+    @Test
+    fun whatNeedsThePersonIsReadToItsEndAtTheLargestText() {
+        val words = "Garden website needs your OK"
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale = 2f)) {
+                SovraTheme(Appearance.Light) { Box(Modifier.requiredWidth(296.dp)) { TopPill(words, "Answer", {}, onHide = {}) } }
+            }
+        }
+        val layouts = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithText(words).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        assertReadsToItsEnd(words, layouts.single())
+        for (button in listOf("Answer, $words", "Hide this")) {
+            compose.onNodeWithContentDescription(button).assertIsDisplayed().assertHeightIsAtLeast(Layout.control)
+        }
     }
 }

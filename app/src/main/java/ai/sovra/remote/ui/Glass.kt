@@ -197,38 +197,35 @@ internal class UnderGlassNode(var fadeTop: () -> Dp, var fadeBottom: () -> Dp) :
     }
 
     override fun ContentDrawScope.draw() {
+        if (currentValueOf(LocalGlassPages)?.blurs == true) {
+            val page = layer()
+            // Only the page itself. Whatever asks for a size in dp in here, asks this scope for its density, which asks itself, without end.
+            page.record { this@draw.drawContent() }
+            drawLayer(page)
+        } else drawContent()
+        // Beside the glass and not in what it shows: there the page goes on.
         val canvas = currentValueOf(LocalPalette).canvas
-        // Before recording: in there Compose asks this scope for its density, which asks itself, without end.
-        val top = fadeTop().toPx()
-        val bottom = fadeBottom().toPx()
-        if (currentValueOf(LocalGlassPages)?.blurs != true) {
-            drawContent()
-            fade(canvas, top, bottom)
-            return
-        }
-        val page = layer()
-        page.record {
-            this@draw.drawContent()
-            fade(canvas, top, bottom)
-        }
-        drawLayer(page)
+        softEdge(canvas, fadeTop(), fromTop = true)
+        softEdge(canvas, fadeBottom(), fromTop = false)
     }
 
-    private fun DrawScope.fade(canvas: Color, above: Float, below: Float) {
-        val top = above.coerceAtMost(size.height)
-        if (top > 0f) drawRect(softEdge(canvas, 0f, top), size = Size(size.width, top))
-        val bottom = below.coerceAtMost(size.height)
-        if (bottom > 0f) drawRect(softEdge(canvas, size.height, size.height - bottom), Offset(0f, size.height - bottom), Size(size.width, bottom))
+    /** Nothing but the ground from the edge to the middle of what floats there, and gone where the page rests. */
+    private fun DrawScope.softEdge(canvas: Color, floats: Dp, fromTop: Boolean) {
+        if (floats <= 0.dp) return
+        val deep = (floats + Layout.glassGap).toPx().coerceAtMost(size.height)
+        val back = BACK.toPx().coerceAtMost(deep * 0.75f)
+        val steps = Array(EDGE.size) { (deep - back * (1f - it / (EDGE.size - 1f))) / deep to canvas.copy(alpha = EDGE[it]) }
+        val brush = if (fromTop) Brush.verticalGradient(*steps, startY = 0f, endY = deep)
+        else Brush.verticalGradient(*steps, startY = size.height, endY = size.height - deep)
+        drawRect(brush, Offset(0f, if (fromTop) 0f else size.height - deep), Size(size.width, deep))
     }
 
     companion object
 }
 
-/** Strong enough at the [edge] for the clock and the battery sign, and gone at [inside]. */
-private fun softEdge(canvas: Color, edge: Float, inside: Float) = Brush.verticalGradient(
-    0f to canvas.copy(alpha = 0.86f), 0.35f to canvas.copy(alpha = 0.62f), 0.65f to canvas.copy(alpha = 0.3f), 1f to canvas.copy(alpha = 0f),
-    startY = edge, endY = inside,
-)
+/** Over how much the words come back, and how strongly they are covered on the way: soft at both ends. */
+private val BACK = 36.dp
+private val EDGE = floatArrayOf(1f, 0.99f, 0.96f, 0.9f, 0.77f, 0.5f, 0.18f, 0f)
 
 private data class GlassElement(val shape: Shape) : ModifierNodeElement<GlassNode>() {
     override fun create() = GlassNode(shape)
