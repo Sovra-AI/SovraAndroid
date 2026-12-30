@@ -81,7 +81,6 @@ class CodeLookTest {
             "More results" to MORE_RESULTS,
             "To start it, tap + in the message box, then “Run the project”. The helper starts it and asks first if it has to." to howToStart("Run the project"),
             "You can read here. Type commands on your computer." to READ_ONLY,
-            "Changed by the helper" to CHANGED_BY_HELPER,
         )) assertEquals(words, said)
     }
 }

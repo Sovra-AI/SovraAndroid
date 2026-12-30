@@ -56,7 +56,6 @@ internal fun FilesPart(
     files.problem?.let { SText(it, Modifier.padding(horizontal = Space.small), style = Type.caption, tone = TextTone.Danger) }
     PartList(place, Space.hair) {
         files.changed?.let { changed ->
-            item(key = "changed-title") { GroupTitle(CHANGED_BY_HELPER) }
             item(key = "changed") {
                 PageRow(
                     { press(changed.element) }, if (changed.chosen) "Hide them" else "List them", chosen = changed.chosen, enabled = !busy,
@@ -80,8 +79,6 @@ internal fun FilesPart(
         }
     }
 }
-
-internal const val CHANGED_BY_HELPER = "Changed by the helper"
 
 @Composable
 private fun FileRow(name: String, icon: ImageVector, depth: Int, color: Color, enabled: Boolean, hint: String, onClick: () -> Unit) = PageRow(

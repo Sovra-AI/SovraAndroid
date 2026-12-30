@@ -154,6 +154,9 @@ and the references are missing, pull down to refresh or check the conversation o
 - A session's goal shows above the message box with **Pause**, **Resume** or **Clear**. When
   you give a session with a goal more words, Code asks whether to **Add to its current goal**
   or **Start it as a separate goal**.
+- **Rename** behind the round button, or beside the name on a wide screen, gives the session
+  another name. For a project with a board, **Runs on …** there shows where it runs: choose
+  another board or computer, or set its address.
 - **More** (behind the round button) shows the
   session's name (tap it to rename), folder, and any branch, goal and worktree reported by
   the computer. **How it works** shows who does the coding,

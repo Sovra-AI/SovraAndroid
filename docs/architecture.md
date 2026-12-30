@@ -682,7 +682,10 @@ How the page is laid out:
   folds and the reading place survive rotation and unfolding, and nothing is pressed twice on the
   computer. A part is brought forward on the computer once, when the person opens it.
 - **Everything in the project** (`ProjectSheet`, and `PartSwitcher` on wide windows) always lists the
-  same six parts. One with nothing in it says so. Opening it then presses nothing.
+  same six parts. One with nothing in it says so. Opening it then presses nothing, except that Review
+  changes looks under More on the computer: that is where its button is in a very narrow window.
+- **Where this project runs** (`ui/CodeConnect.kt`) is a page for a project that has a board. **Runs on …**
+  in the sheet, in the row of a wide window and in More leads there. The computer takes the address on Enter.
 - **Folding and finishing are plain Kotlin** (`protocol/CodeSteps.kt`). Two or more finished steps in
   a row become one line; whatever runs, waits, failed or was answered by the person stays in sight.
   The finish card says only what the turn's own ending says (`Changed 2 files · +10 −3`), and there
