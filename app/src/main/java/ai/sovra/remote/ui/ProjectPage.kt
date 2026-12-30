@@ -453,6 +453,8 @@ private fun ProjectOpenPart(
                 embedded = split,
                 savedOffsets = page.readerOffsets,
                 onOffsetsChange = { page.readerOffsets = it },
+                // An item chosen in the full list goes back to that list.
+                backLabel = if (page.list == ProjectDetail.Library) "Back to ${(page.filter?.label ?: "Artifacts").lowercase()}" else back,
             )
         }
         ProjectDetail.Meeting -> Readable(Modifier.fillMaxHeight()) {
