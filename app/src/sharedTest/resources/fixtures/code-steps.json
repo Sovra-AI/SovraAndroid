@@ -938,5 +938,226 @@
     "spoken": "Finished. 2 files changed, 10 lines added, 3 taken out"
    }
   }
+ ],
+ "states": [
+  {
+   "what": "Run: npm install",
+   "state": "Running",
+   "waits": false,
+   "says": "Running"
+  },
+  {
+   "what": "Ask: Sign-ups",
+   "state": "Running",
+   "waits": true,
+   "says": "Waiting for you"
+  },
+  {
+   "what": "Edit src/app.js",
+   "state": "Waiting for you",
+   "waits": true,
+   "says": "Waiting for you"
+  },
+  {
+   "what": "Ask: Sign-ups",
+   "state": "Done",
+   "waits": false,
+   "says": "Done"
+  },
+  {
+   "what": "Run: npm start",
+   "state": "Running in background",
+   "waits": false,
+   "says": "Running in background"
+  }
+ ],
+ "working": [
+  {
+   "headline": "Now: Run: npm install",
+   "says": "Running npm install"
+  },
+  {
+   "headline": "Now: Read src/app.js",
+   "says": "Reading app.js"
+  },
+  {
+   "headline": "Now: Explore · Edit pages/menu.html",
+   "says": "Changing menu.html"
+  },
+  {
+   "headline": "Now: Read /home/sam/.claude/skills/design/SKILL.md",
+   "says": "Getting ready"
+  },
+  {
+   "headline": "Now: Fetch https://example.com",
+   "says": "Fetch https://example.com"
+  },
+  {
+   "headline": "Thinking…",
+   "says": "Thinking…"
+  },
+  {
+   "headline": "Run the tests before you stop",
+   "says": "Run the tests before you stop"
+  }
+ ],
+ "plan": [
+  {
+   "name": "above the finish card",
+   "entries": [
+    {
+     "kind": "request",
+     "text": "Do it"
+    },
+    {
+     "kind": "step",
+     "what": "Edit a",
+     "state": "Done"
+    },
+    {
+     "kind": "reply",
+     "text": "All right."
+    },
+    {
+     "kind": "note",
+     "text": "Changed 2 files · +10 −3",
+     "problem": false
+    }
+   ],
+   "working": false,
+   "waiting": false,
+   "plan": [
+    "Done",
+    "Done"
+   ],
+   "before": 3
+  },
+  {
+   "name": "above the finish card, also when a word of the computer follows it",
+   "entries": [
+    {
+     "kind": "request",
+     "text": "Do it"
+    },
+    {
+     "kind": "step",
+     "what": "Edit a",
+     "state": "Done"
+    },
+    {
+     "kind": "step",
+     "what": "Edit b",
+     "state": "Done"
+    },
+    {
+     "kind": "note",
+     "text": "Changed 2 files · +10 −3",
+     "problem": false
+    },
+    {
+     "kind": "note",
+     "text": "Older messages were summarised to make room.",
+     "problem": false
+    }
+   ],
+   "working": false,
+   "waiting": false,
+   "plan": [
+    "Done",
+    "To do"
+   ],
+   "before": 3
+  },
+  {
+   "name": "last while it works",
+   "entries": [
+    {
+     "kind": "request",
+     "text": "Do it"
+    },
+    {
+     "kind": "step",
+     "what": "Edit a",
+     "state": "Done"
+    },
+    {
+     "kind": "step",
+     "what": "Run: npm test",
+     "state": "Running"
+    }
+   ],
+   "working": true,
+   "waiting": false,
+   "plan": [
+    "Done",
+    "Doing now"
+   ],
+   "before": null
+  },
+  {
+   "name": "last when something went wrong",
+   "entries": [
+    {
+     "kind": "request",
+     "text": "Do it"
+    },
+    {
+     "kind": "step",
+     "what": "Edit a",
+     "state": "Done"
+    },
+    {
+     "kind": "note",
+     "text": "Changed 2 files · +10 −3",
+     "problem": false
+    },
+    {
+     "kind": "note",
+     "text": "The model stopped answering.",
+     "problem": true
+    }
+   ],
+   "working": false,
+   "waiting": false,
+   "plan": [
+    "Done",
+    "To do"
+   ],
+   "before": null
+  },
+  {
+   "name": "the ending of an earlier turn does not move it",
+   "entries": [
+    {
+     "kind": "request",
+     "text": "Do it"
+    },
+    {
+     "kind": "step",
+     "what": "Edit a",
+     "state": "Done"
+    },
+    {
+     "kind": "note",
+     "text": "Changed 2 files · +10 −3",
+     "problem": false
+    },
+    {
+     "kind": "request",
+     "text": "Now the menu"
+    },
+    {
+     "kind": "step",
+     "what": "Read menu.html",
+     "state": "Running"
+    }
+   ],
+   "working": true,
+   "waiting": false,
+   "plan": [
+    "Doing now"
+   ],
+   "before": null
+  }
  ]
 }

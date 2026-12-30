@@ -42,6 +42,11 @@ class CodeStepsTest {
         }
     }
 
+    private fun finish(case: JsonObject, entries: List<CodeEntry>): CodeFinish? {
+        val plan = case.getValue("plan").jsonArray.mapIndexed { at, state -> PlanItem("$at", "Part $at", state.jsonPrimitive.contentOrNull!!) }
+        return codeFinish(entries, plan, case.getValue("working").jsonPrimitive.boolean, case.getValue("waiting").jsonPrimitive.boolean)
+    }
+
     @Test
     fun finishedStepsInARowBecomeOneLine() {
         for (case in cases("folds")) {
@@ -62,11 +67,39 @@ class CodeStepsTest {
     }
 
     @Test
+    fun whatWaitsForThePersonIsNotCalledRunning() {
+        for (case in cases("states")) {
+            assertEquals("${case.text("what")} · ${case.text("state")}", case.text("says"), stepState(case.text("state")!!, case.getValue("waits").jsonPrimitive.boolean))
+        }
+        val question = checkNotNull(codeScreen(CodeFixtures.observed(CodeFixtures.QUESTION))?.conversation?.waiting)
+        assertEquals("Running", question.state)
+        assertEquals("Waiting for you", stepState(question.state, question.waiting))
+    }
+
+    @Test
+    fun whatItDoesNowIsSaidAsTheStepSaysIt() {
+        for (case in cases("working")) assertEquals(case.text("headline"), case.text("says"), workingWords(case.text("headline")!!))
+        val talk = checkNotNull(codeScreen(CodeFixtures.observed(CodeFixtures.WORKING))?.conversation)
+        val step = talk.entries.filterIsInstance<CodeEntry.Step>().last { it.running }
+        assertEquals(stepWords(step.what, step.state), workingWords(talk.working!!.headline))
+    }
+
+    @Test
+    fun thePlanStandsAboveTheFinishCard() {
+        for (case in cases("plan")) {
+            val entries = entries(case.getValue("entries").jsonArray)
+            val lines = codeLines(entries)
+            val before = lines.getOrNull(planPlace(lines, finish(case, entries)))
+            val expected = case.getValue("before").jsonPrimitive.contentOrNull?.let { CodeLine.One(entries[it.toInt()]) }
+            assertEquals(case.text("name"), expected, before)
+        }
+    }
+
+    @Test
     fun theEndOfATurnBecomesOneAnswer() {
         for (case in cases("finish")) {
             val entries = entries(case.getValue("entries").jsonArray)
-            val plan = case.getValue("plan").jsonArray.mapIndexed { at, state -> PlanItem("$at", "Part $at", state.jsonPrimitive.contentOrNull!!) }
-            val finish = codeFinish(entries, plan, case.getValue("working").jsonPrimitive.boolean, case.getValue("waiting").jsonPrimitive.boolean)
+            val finish = finish(case, entries)
             val expected = case.getValue("expect")
             if (expected is JsonNull) {
                 assertNull(case.text("name"), finish)

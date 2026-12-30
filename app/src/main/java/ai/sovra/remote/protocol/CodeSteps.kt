@@ -33,6 +33,8 @@ data class CodeFinish(
 private val HELPER_HOMES = listOf("/.grok/", "/.claude/", "/.codex/", "/.gemini/", "/.config/opencode/", "/.agents/skills/")
 private val GETTING_READY = listOf("search memory", "search tools", "search_knowledge", "load the ", "update todos")
 private const val READY = "Getting ready"
+private const val WAITING_FOR_YOU = "Waiting for you"
+private const val NOW = "Now: "
 private const val PROJECT_FOLDER = "the project folder"
 private val FILES_OF_A_KIND = Regex("""\*\.([A-Za-z0-9]+)""")
 private val TURN_CHANGED = Regex("""^Changed (\d+) files?(?: · \+(\d+) [−-](\d+))?$""")
@@ -106,6 +108,13 @@ fun stepWords(what: String, state: String): String {
     }
 }
 
+/** What stands beside a step. A question or a step that waits is the person's turn, whatever else the computer calls it. */
+fun stepState(state: String, waits: Boolean) = if (waits) WAITING_FOR_YOU else state
+
+/** What the helper does now, in the same words as the step that does it. What is no step stays as the computer says it. */
+fun workingWords(headline: String) =
+    if (headline.startsWith(NOW)) stepWords(headline.removePrefix(NOW), "Running") else headline
+
 /** What a waiting step wants, from what the step itself says. Never guessed: what it does not say is "do this". */
 fun waitingTitle(step: CodeEntry.Step): String {
     val kind = stepKind(step.what)
@@ -139,6 +148,10 @@ fun codeFinish(entries: List<CodeEntry>, plan: List<PlanItem>, working: Boolean,
     val lines = if (added.isEmpty()) "" else ", ${added.toIntOrNull()?.let { counted(it, "line") } ?: "$added lines"} added, $removed taken out"
     return CodeFinish(note, title, says, added.ifEmpty { null }, removed.ifEmpty { null }, "$title. $says$lines")
 }
+
+/** Before which line the plan stands: the finish card ends a turn, so nothing comes after it. Otherwise it is the last. */
+fun planPlace(lines: List<CodeLine>, finish: CodeFinish?): Int =
+    lines.indexOfFirst { it is CodeLine.One && finish != null && it.entry == finish.note }.takeIf { it >= 0 } ?: lines.size
 
 /** The plan in one line. */
 fun planWords(plan: List<PlanItem>) = "Plan: ${plan.count { it.done }} of ${plan.size} done"
