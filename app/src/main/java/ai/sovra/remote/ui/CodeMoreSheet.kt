@@ -36,7 +36,6 @@ import ai.sovra.remote.protocol.codeHelpers
 import ai.sovra.remote.protocol.fillInCode
 import ai.sovra.remote.protocol.ref
 import ai.sovra.remote.protocol.tidyLabel
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -52,6 +51,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -89,7 +91,10 @@ internal fun CodeMoreSheet(
     fallbackName: String?,
     busy: Boolean,
     press: (UiElement) -> Unit,
-    onClose: () -> Unit,
+    /** Gets what closes the chooser or the list of modes that is open on the computer, for whoever leaves this part. */
+    closeInside: MutableState<() -> Unit>,
+    /** Its own way out. Null on a phone, where the pill on top is that. */
+    onClose: (() -> Unit)?,
 ) {
     var picking by remember(session) { mutableStateOf<Picking?>(null) }
     val pick: (MoreItem.Setting?) -> Unit = { item -> picking = item?.let { Picking(it, session) } }
@@ -110,17 +115,18 @@ internal fun CodeMoreSheet(
         asking = opening
         if (modeButton != null && opening != modesOpen) press(modeButton)
     }
-    val close: () -> Unit = {
-        if (picking != null) closeChooser()
-        if (asking && modesOpen && modeButton != null) press(modeButton)
-        asking = false
-        onClose()
+    SideEffect {
+        closeInside.value = {
+            if (picking != null) closeChooser()
+            if (asking && modesOpen && modeButton != null) press(modeButton)
+            asking = false
+        }
     }
+    DisposableEffect(closeInside) { onDispose { closeInside.value = {} } }
 
-    BackHandler(onBack = close)
     ScrollingPartPage(place) {
         Column {
-            Header(name, sheet.rename, busy, press, close)
+            Header(name, sheet.rename, busy, press, onClose)
             sheet.folder?.let {
                 SText(it, Modifier.padding(horizontal = Space.small), style = Type.caption, tone = TextTone.Muted)
             }
@@ -337,7 +343,7 @@ private fun WhereRunsSection(
 
 /** The agent's name (tap to rename) and the close button at the far end. */
 @Composable
-private fun Header(name: String, rename: UiElement?, busy: Boolean, press: (UiElement) -> Unit, onClose: () -> Unit) {
+private fun Header(name: String, rename: UiElement?, busy: Boolean, press: (UiElement) -> Unit, onClose: (() -> Unit)?) {
     val p = LocalPalette.current
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.compact)) {
         val canRename = rename != null && !busy && rename.disabled != true
@@ -359,7 +365,7 @@ private fun Header(name: String, rename: UiElement?, busy: Boolean, press: (UiEl
                 if (rename != null) SIcon(SovraIcons.Compose, null, tint = p.link, size = 16.dp)
             }
         }
-        IconAction(SovraIcons.Close, "Close More", onClose)
+        if (onClose != null) IconAction(SovraIcons.Close, "Close More", onClose)
     }
 }
 

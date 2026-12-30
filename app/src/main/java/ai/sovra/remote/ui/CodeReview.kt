@@ -39,6 +39,7 @@ internal fun ReviewPart(
     }
     CompareBox(store, review, busy)
     LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(bottom = place.bottomRoom + Space.medium), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+        review.status?.let { item(key = "state") { SText(it, Modifier.padding(horizontal = Space.small), style = Type.caption, tone = TextTone.Secondary) } }
         if (review.files.isEmpty()) item { SText("No changed files to review.", Modifier.padding(Space.small), tone = TextTone.Secondary) }
         items(review.files, key = { it.mark.target }) { ReviewedFile(it, busy, press) }
     }
@@ -49,15 +50,17 @@ internal fun ReviewPart(
 private fun CompareBox(store: RemoteStore, review: CodeReviewPanel, busy: Boolean) {
     val input = review.compareInput ?: return
     var base by rememberSaveable(input.target) { mutableStateOf("") }
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.small)) {
+    val box = @Composable { modifier: Modifier ->
         SearchBox(
-            base, { base = it }, "Branch or commit (empty = last commit)", Modifier.weight(1f),
+            base, { base = it }, "Branch or commit (empty = last commit)", modifier,
             icon = SovraIcons.Link, clearLabel = "Clear compare target", enabled = !busy && input.disabled != true,
             onSearch = {
                 val words = base
                 store.launch { store.perform { fillCodeBox(it, input.ref(), words) } }
             },
         )
+    }
+    val button = @Composable {
         review.compareButton?.let { compare ->
             SButton(
                 "Compare",
@@ -71,6 +74,13 @@ private fun CompareBox(store: RemoteStore, review: CodeReviewPanel, busy: Boolea
                 pill = true, enabled = !busy && compare.disabled != true,
             )
         }
+    }
+    if (largeText()) Column(verticalArrangement = Arrangement.spacedBy(Space.small)) {
+        box(Modifier.fillMaxWidth())
+        button()
+    } else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.small)) {
+        box(Modifier.weight(1f))
+        button()
     }
 }
 

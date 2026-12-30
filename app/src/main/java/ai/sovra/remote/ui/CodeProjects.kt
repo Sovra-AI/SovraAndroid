@@ -36,6 +36,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 @Composable
@@ -75,13 +76,15 @@ internal fun ProjectsPart(
             projects == null -> CodeWaiting("Getting your projects from your computer…", Modifier.padding(bottom = place.bottomRoom))
             projects.projectEntries.isNotEmpty() -> {
                 projects.search?.let { box -> SearchBox(words, { words = it }, "Find a project", onSearch = { search(box) }) }
-                ProjectList(place) { entryRows(projects, words, busy, press, onRemove = { removing = it }) { press(it.element); place.onBack() } }
-                projects.startNew?.let { NewProject(!busy, main = true) { place.onBack(); press(it) } }
+                ProjectList(if (projects.startNew == null) place.bottomRoom else 0.dp) {
+                    entryRows(projects, words, busy, press, onRemove = { removing = it }) { press(it.element); place.onBack() }
+                }
+                projects.startNew?.let { NewProject(place, !busy, main = true) { place.onBack(); press(it) } }
             }
             projects.separateProjects && board != null && onProjectAgents != null -> {
                 if (board.projects.size > 5 || words.isNotEmpty()) SearchBox(words, { words = it }, "Find a project")
-                ProjectList(place) { boardRows(board, projects, words, currentFolder, starting, busy, onProjectAgents, onOpen) }
-                NewProject(!busy) { if (starting?.request != null) place.onBack() else browsing = true }
+                ProjectList(0.dp) { boardRows(board, projects, words, currentFolder, starting, busy, onProjectAgents, onOpen) }
+                NewProject(place, !busy) { if (starting?.request != null) place.onBack() else browsing = true }
             }
             else -> {
                 projects.search?.let { box -> SearchBox(words, { words = it }, "Find a project", onSearch = { search(box) }) }
@@ -90,21 +93,22 @@ internal fun ProjectsPart(
                 if (recent != null && archived != null) Segmented(
                     listOf("Recent", "Archived"), if (archived.chosen) 1 else 0, { index -> press(if (index == 0) recent.element else archived.element) },
                 )
-                ProjectList(place) { olderRows(projects, busy, onOpen) }
-                projects.startNew?.let { NewProject(!busy, hint = "Open another folder") { place.onBack(); press(it) } }
+                ProjectList(if (projects.startNew == null) place.bottomRoom else 0.dp) { olderRows(projects, busy, onOpen) }
+                projects.startNew?.let { NewProject(place, !busy, hint = "Open another folder") { place.onBack(); press(it) } }
             }
         }
     }
 }
 
+/** @param end how much of its end the tabs stand over: nothing while [NewProject] stands under it. */
 @Composable
-private fun ColumnScope.ProjectList(place: PartPlace, rows: LazyListScope.() -> Unit) = LazyColumn(
-    Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(bottom = place.bottomRoom + Space.medium), verticalArrangement = Arrangement.spacedBy(Space.compact), content = rows,
+private fun ColumnScope.ProjectList(end: Dp, rows: LazyListScope.() -> Unit) = LazyColumn(
+    Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(bottom = end + Space.medium), verticalArrangement = Arrangement.spacedBy(Space.compact), content = rows,
 )
 
 @Composable
-private fun NewProject(enabled: Boolean, main: Boolean = false, hint: String? = null, onClick: () -> Unit) = SButton(
-    "New project", onClick, Modifier.fillMaxWidth().padding(bottom = Space.small),
+private fun NewProject(place: PartPlace, enabled: Boolean, main: Boolean = false, hint: String? = null, onClick: () -> Unit) = SButton(
+    "New project", onClick, Modifier.fillMaxWidth().padding(bottom = place.bottomRoom + Space.small),
     variant = if (main) ButtonVariant.Primary else ButtonVariant.Secondary, enabled = enabled, hint = hint, pill = true,
 )
 

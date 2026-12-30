@@ -1,6 +1,7 @@
 /* What every part of a project that opens over or beside the conversation has in common. */
 package ai.sovra.remote.ui
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
@@ -25,6 +27,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
@@ -35,6 +41,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 
 /** A part of the project that opens from the sheet and from the switcher. Its name is the same everywhere. */
@@ -89,7 +96,7 @@ internal fun ScrollingPartPage(place: PartPlace, content: @Composable ColumnScop
 
 /** On a phone the pill in the row on top says all of this. */
 @Composable
-private fun PartTitle(place: PartPlace) {
+internal fun PartTitle(place: PartPlace) {
     if (!place.titled) return
     val head = place.head
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.compact)) {
@@ -100,6 +107,33 @@ private fun PartTitle(place: PartPlace) {
         }
         if (head.back == BACK_TO_TALK) IconAction(SovraIcons.Close, "Close ${head.title}", place.onBack)
     }
+}
+
+/** How far something that scrolls fades where it goes on. */
+private val SOFT_END = 28.dp
+
+/**
+ * What scrolls in here fades into its own [ground] at an end where there is more, so that a cut
+ * line is never taken for the last one. To stand before the scrolling itself.
+ */
+internal fun Modifier.softEnds(scroll: ScrollState, ground: Color, sideways: Boolean = false) = drawWithContent {
+    drawContent()
+    val whole = if (sideways) size.width else size.height
+    val soft = SOFT_END.toPx().coerceAtMost(whole / 3)
+    // It grows with what is hidden, and is gone at the very end.
+    fun fade(hidden: Int, edge: Float, inwards: Float) {
+        val deep = minOf(soft, hidden.toFloat())
+        if (deep <= 0f) return
+        val inside = edge + deep * inwards
+        val colours = listOf(ground, ground.copy(alpha = 0f))
+        if (sideways) drawRect(Brush.horizontalGradient(colours, edge, inside), Offset(minOf(edge, inside), 0f), Size(deep, size.height))
+        else drawRect(Brush.verticalGradient(colours, edge, inside), Offset(0f, minOf(edge, inside)), Size(size.width, deep))
+    }
+    val before = scroll.value
+    val after = scroll.maxValue - scroll.value
+    val mirrored = sideways && layoutDirection == LayoutDirection.Rtl
+    fade(if (mirrored) after else before, 0f, 1f)
+    fade(if (mirrored) before else after, whole, -1f)
 }
 
 /** Something is on its way from the computer. */
@@ -189,6 +223,12 @@ internal fun ChoicePill(label: String, chosen: Boolean, enabled: Boolean, hint: 
             .padding(horizontal = Space.medium),
         contentAlignment = Alignment.Center,
     ) { SText(label, style = Type.label, tone = if (chosen) TextTone.Link else TextTone.Secondary, maxLines = 1) }
+}
+
+/** Something runs now, where the line above the message box is what turns. */
+@Composable
+internal fun StillDot(place: Dp = 18.dp) = Box(Modifier.size(place), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(Space.small).clip(CircleShape).background(LocalPalette.current.ring))
 }
 
 /** A small turning circle beside words. */

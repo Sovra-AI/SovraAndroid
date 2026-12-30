@@ -136,10 +136,13 @@ fun CodePanel(
             CodePane.More -> if (code.more == null) code.bar.more?.let { more -> store.act(Intent.Click(more.ref())) }
         }
     }
+    // What More has open on the computer, a chooser or the list of modes, is closed there before More is.
+    val closeInMore = remember { mutableStateOf<() -> Unit>({}) }
     val back: () -> Unit = {
         when (pane) {
             CodePane.File -> pane = CodePane.Files
             CodePane.More -> {
+                closeInMore.value()
                 pane = CodePane.Talk
                 if (code.more != null) code.bar.more?.let(press)
             }
@@ -227,7 +230,7 @@ fun CodePanel(
                         store, PartPlace(room, end, titled = false, head, back), remember(snapshot) { codeMore(snapshot, group) },
                         remember(snapshot) { codeModelChoices(snapshot.elements) }, code.composer,
                         session = snapshot.codeSession, fallbackName = agentTitle ?: code.bar.project,
-                        busy = busy, press = press, onClose = back,
+                        busy = busy, press = press, closeInside = closeInMore, onClose = if (titled) back else null,
                     )
                 }
             }
@@ -313,7 +316,8 @@ private fun partHead(pane: CodePane, code: CodeScreen, project: String?, session
     CodePane.Projects -> PartHead("Projects", project?.let { "Open now: $it" })
     CodePane.Files -> PartHead(CodePart.Files.title, project)
     CodePane.File -> fileHead(code.viewer)
-    CodePane.Review -> PartHead(CodePart.Review.title, code.review?.status)
+    // How far a review is stands in full on its page, where a pill would cut it.
+    CodePane.Review -> PartHead(CodePart.Review.title)
     CodePane.Git -> PartHead(if (code.gitMap?.reviewMode == true) "Review Git changes" else CodePart.Git.title, "Branches and history")
     CodePane.Terminal -> PartHead(CodePart.Terminal.title, "Read-only output")
     CodePane.Live -> PartHead(CodePart.Running.title, project)

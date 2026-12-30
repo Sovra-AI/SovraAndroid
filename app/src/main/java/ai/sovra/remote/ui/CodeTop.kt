@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
@@ -25,18 +27,29 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -104,8 +117,9 @@ internal fun CodeTop(
  *
  * @param session the open session's name.
  * @param line what an older computer says instead: "Session 2 · Fix login · Claude".
- * @param beside the session stands beside the project and not under it: in a wide window.
+ * @param beside the session stands beside the project where both fit: in a wide window.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ProjectPill(project: String?, session: String?, line: String?, onClick: () -> Unit, modifier: Modifier = Modifier, beside: Boolean = false) {
     val second = session ?: line
@@ -118,9 +132,10 @@ internal fun ProjectPill(project: String?, session: String?, line: String?, onCl
     TopRowPill(says, "Choose a project", onClick, modifier) {
         val name = @Composable { SText(project ?: "Choose a project", style = PillName, maxLines = 1) }
         val under = @Composable { if (second != null && !largeText()) SText(second, style = PillDetail.copy(color = LocalPalette.current.glassQuiet), maxLines = 1) }
-        if (beside) Row(Modifier.weight(1f, fill = false), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Box(Modifier.weight(1f, fill = false)) { name() }
-            Box(Modifier.weight(1f, fill = false)) { under() }
+        // Without the room for both on one line the second goes under the first, and neither is cut.
+        if (beside) FlowRow(Modifier.weight(1f, fill = false), horizontalArrangement = Arrangement.spacedBy(10.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+            name()
+            under()
         } else Column(Modifier.weight(1f)) { name(); under() }
         SIcon(SovraIcons.Chevron, null, Modifier.rotate(90f), tint = LocalPalette.current.glassQuiet, size = 17.dp)
     }
@@ -129,7 +144,7 @@ internal fun ProjectPill(project: String?, session: String?, line: String?, onCl
 /** The name of the part that is open, and the way back from it. */
 @Composable
 internal fun PartPill(head: PartHead, onBack: () -> Unit, modifier: Modifier = Modifier) {
-    TopRowPill("${head.title}. ${head.back}", head.back, onBack, modifier) {
+    TopRowPill(listOfNotNull(head.title, head.detail, head.back).joinToString(". "), head.back, onBack, modifier, heading = true) {
         SIcon(SovraIcons.Back, null, tint = LocalPalette.current.glassQuiet, size = 18.dp)
         Column(Modifier.weight(1f)) {
             SText(head.title, style = PillName, maxLines = 1)
@@ -142,12 +157,15 @@ private val PillName = Type.body.copy(lineHeight = 19.sp, fontWeight = FontWeigh
 private val PillDetail = Type.caption.copy(fontSize = 12.5.sp, lineHeight = 16.sp)
 
 @Composable
-private fun TopRowPill(says: String, hint: String, onClick: () -> Unit, modifier: Modifier, content: @Composable RowScope.() -> Unit) = Row(
+private fun TopRowPill(says: String, hint: String, onClick: () -> Unit, modifier: Modifier, heading: Boolean = false, content: @Composable RowScope.() -> Unit) = Row(
     modifier
         .heightIn(min = Layout.control)
         .glass(RoundedCornerShape(Radius.field))
         .clickable(role = Role.Button, onClickLabel = hint, onClick = onClick)
-        .semantics(mergeDescendants = true) { contentDescription = says }
+        .semantics(mergeDescendants = true) {
+            contentDescription = says
+            if (heading) heading()
+        }
         .padding(horizontal = Space.medium, vertical = Space.snug),
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(Space.small),
@@ -183,14 +201,24 @@ internal fun TopOfTalk(
 @Composable
 internal fun PartSwitcher(open: CodePane, onPart: (CodePart) -> Unit, modifier: Modifier = Modifier) {
     val p = LocalPalette.current
+    val scroll = rememberScrollState()
+    val chosenPart = remember { BringIntoViewRequester() }
     BoxWithConstraints(modifier) {
         // As wide as the pane when every word fits there, and otherwise it scrolls sideways.
         val share = (maxWidth - Space.compact * 2) / CodePart.entries.size
         val fits = constraints.hasBoundedWidth && share >= SWITCH_WORD * LocalDensity.current.fontScale
+        val beyond = with(LocalDensity.current) { SWITCH_WORD.toPx() / 2 }
+        var width by remember { mutableIntStateOf(0) }
+        // The open one is in sight, with a part of its neighbours: that says that there are more.
+        LaunchedEffect(open, fits, maxWidth) {
+            if (fits || open == CodePane.Talk) return@LaunchedEffect
+            withFrameNanos {} // where it stands is known then
+            chosenPart.bringIntoView(Rect(-beyond, 0f, width + beyond, 0f))
+        }
         Row(
             Modifier
                 .glass(RoundedCornerShape(Radius.field))
-                .then(if (fits) Modifier.fillMaxWidth() else Modifier.horizontalScroll(rememberScrollState()))
+                .then(if (fits) Modifier.fillMaxWidth() else Modifier.softEnds(scroll, p.surface, sideways = true).horizontalScroll(scroll))
                 .padding(Space.compact),
         ) {
             CodePart.entries.forEach { part ->
@@ -199,6 +227,7 @@ internal fun PartSwitcher(open: CodePane, onPart: (CodePart) -> Unit, modifier: 
                     Modifier
                         .then(if (fits) Modifier.weight(1f) else Modifier.widthIn(min = SWITCH_WORD))
                         .heightIn(min = 52.dp)
+                        .then(if (chosen) Modifier.bringIntoViewRequester(chosenPart).onSizeChanged { width = it.width } else Modifier)
                         .clip(RoundedCornerShape(20.dp))
                         .background(if (chosen) p.selection else Color.Transparent)
                         .clickable(role = Role.Tab, onClickLabel = if (chosen) "Close ${part.title}" else "Open ${part.title}") { onPart(part) }
