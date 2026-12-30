@@ -99,10 +99,12 @@ fun EmptyChat(
     val hello = remember(chat) { greeting(LocalTime.now().hour) }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val room = maxHeight - topRoom
-        val speaking = remember(maxWidth, room, density, forYou?.says, offered) {
+        // Measured once and then only compared: the room changes on every frame while the keyboard comes or goes.
+        val needed = remember(maxWidth, density, measurer, forYou?.says, offered) {
             val words = offered.map { it.says } + listOfNotNull(forYou?.says)
-            Speaking.entries.firstOrNull { measurer.fits(it, words, density, maxWidth, room) } ?: Speaking.Small
+            Speaking.entries.map { size -> lazy(LazyThreadSafetyMode.NONE) { measurer.heightNeeded(size, words, density, maxWidth) } }
         }
+        val speaking = Speaking.entries[largestThatFits(needed.size, room) { needed[it].value }]
         Column(
             Modifier
                 .fillMaxSize()
@@ -152,8 +154,15 @@ private fun Starter.icon() = when (this) {
     Starter.Document -> SovraIcons.Document
 }
 
-/** Everything in view at this size, for the longest thing that can be said here. */
-private fun TextMeasurer.fits(speaking: Speaking, words: List<String>, density: Density, width: Dp, room: Dp): Boolean = with(density) {
+/**
+ * Which of [count] sizes, largest first, to use in [room]. The smallest when none fits: then it
+ * scrolls. Asks for the height of a size only when every larger one is too tall.
+ */
+internal fun largestThatFits(count: Int, room: Dp, needed: (Int) -> Dp): Int =
+    (0 until count).firstOrNull { needed(it) <= room } ?: (count - 1)
+
+/** The height that has everything in view at this size, for the longest thing that can be said here. */
+private fun TextMeasurer.heightNeeded(speaking: Speaking, words: List<String>, density: Density, width: Dp): Dp = with(density) {
     fun height(text: String, style: TextStyle, width: Dp) =
         measure(text, style, constraints = Constraints(maxWidth = width.roundToPx().coerceAtLeast(1)), density = density).size.height.toDp()
     val inside = width - BUBBLE_PAD * 2
@@ -165,7 +174,7 @@ private fun TextMeasurer.fits(speaking: Speaking, words: List<String>, density: 
     val starter = maxOf(Layout.control, height("A", Type.body, inside) + Space.medium)
     height("A", Type.greeting, inside) + UNDER_GREETING +
         BUBBLE_PAD + said + OVER_BUTTONS + (if (buttons > inside) button * 2 + Space.small else button) + BUBBLE_FOOT +
-        OVER_BIRD + speaking.bird + UNDER_BIRD + starter * Starter.entries.size <= room
+        OVER_BIRD + speaking.bird + UNDER_BIRD + starter * Starter.entries.size
 }
 
 /** In the bubble's own two colours: the one to press has them the other way round. */
