@@ -170,14 +170,20 @@ private fun asksForOk(card: AgentCard) = card.asks.firstOrNull() is AgentAsk.Ste
 
 private fun sentence(words: String) = words.trim().let { if (it.isEmpty() || it.last() in ".!?…") it else "$it." }
 
-/** Which session needs the person, under **Sessions** behind the bird. Null when none does. */
-fun sessionsNote(board: AgentBoard?): String? {
+/**
+ * Which session needs the person, under **Sessions** behind the bird. Null when none does, and when
+ * the card above it ([shown]) is about that same session: once is enough. They are compared by
+ * session, because the computer puts its title in other words ("Garden website: needs your OK").
+ */
+fun sessionsNote(board: AgentBoard?, shown: List<DesktopNotice> = emptyList()): String? {
     val needing = board?.agents.orEmpty().filter { it.state == AgentState.NeedsYou }
     val count = board?.needsYou ?: return null
     val one = needing.singleOrNull()
     return when {
         count <= 0 -> null
         count > 1 || one == null -> if (count == 1L) "One needs you" else "$count need you"
+        // A card about several things names none of them.
+        shown.singleOrNull()?.agent == one.id -> null
         else -> one.title.trim().ifEmpty { "One" } + if (asksForOk(one)) " needs your OK" else " has a question"
     }
 }

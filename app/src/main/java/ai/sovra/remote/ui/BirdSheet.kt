@@ -153,9 +153,7 @@ private fun BirdSheetRows(
             SheetRow(SovraIcons.Bell, "Notifications", null, unread, "$unread unread") { onOpen(BirdPlace.Notifications) }
         }
         places.sessionsNeedYou?.let { count ->
-            // Said once: not here too where the same words are already above.
-            val note = places.sessionsNote?.takeIf { words -> places.waiting.none { it.title == words } }
-            SheetRow(SovraIcons.Sessions, "Sessions", note, count, if (count == 1L) "1 needs you" else "$count need you") { onOpen(BirdPlace.Sessions) }
+            SheetRow(SovraIcons.Sessions, "Sessions", places.sessionsNote, count, if (count == 1L) "1 needs you" else "$count need you") { onOpen(BirdPlace.Sessions) }
         }
         places.model?.let { model ->
             val waits = state.working && !used

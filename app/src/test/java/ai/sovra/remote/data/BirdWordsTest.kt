@@ -209,4 +209,15 @@ class BirdWordsTest {
         assertEquals("Kitchen refit needs your OK", sessionsNote(board(card("a", ask = AgentAsk.Step("c", "Edit", null)))))
         assertEquals("2 need you", sessionsNote(board(card("a"), card("b"))))
     }
+
+    @Test
+    fun theSessionsRowDoesNotRepeatTheCardAboveIt() {
+        // The computer puts it in other words, so the two are compared by session.
+        val about = notice("agent:a", agent = "a", title = "Kitchen refit: has a question")
+        assertNull(sessionsNote(board(card("a")), listOf(about)))
+        assertEquals("Kitchen refit has a question", sessionsNote(board(card("a")), listOf(notice("agent:b", agent = "b"))))
+        val several = listOf(about, notice("agent:b", agent = "b"))
+        assertEquals("A card about several names none of them", "Kitchen refit has a question", sessionsNote(board(card("a")), several))
+        assertEquals("2 need you", sessionsNote(board(card("a"), card("b")), listOf(about)))
+    }
 }
