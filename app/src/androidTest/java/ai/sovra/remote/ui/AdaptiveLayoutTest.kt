@@ -164,7 +164,9 @@ class AdaptiveLayoutTest {
             compose.onNodeWithText("Review request").assertIsDisplayed().performClick()
             compose.onNodeWithText("Tell it what to do instead")
                 .performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(Layout.control)
-            compose.onNodeWithContentDescription("Answer later").performScrollTo().performClick()
+            // Whatever scrolls in the card, these two stay.
+            compose.onNodeWithContentDescription("Stop the helper").assertIsDisplayed()
+            compose.onNodeWithContentDescription("Answer later").assertIsDisplayed().performClick()
             compose.onNodeWithContentDescription("Stop the helper").assertIsDisplayed()
         } finally {
             compose.runOnUiThread { store.stopLive() }
