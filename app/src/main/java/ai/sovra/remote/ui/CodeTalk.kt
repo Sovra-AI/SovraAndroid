@@ -201,11 +201,14 @@ internal fun Talk(
             Modifier.fillMaxSize().then(if (split) Modifier.padding(top = topRoom, bottom = bottomRoom) else Modifier),
             hasDetail = split, split = split, splitGap = CARD_GAP, detailShare = share.takeIf { split },
             conversation = {
-                UnderGlass(under.takeIf { !split }, if (split) 0.dp else overHeight) {
-                    Box(Modifier.fillMaxSize().padding(bottom = if (split) boxHeight + Space.small else 0.dp).then(seen)) {
+                // Beside the card the conversation ends where the tabs begin.
+                val over = if (split) (overHeight - bottomRoom).coerceAtLeast(0.dp) else overHeight
+                val listTop = if (split || topRoom == 0.dp) Space.hair + Layout.glassGap else topRoom + Space.small
+                UnderGlass(under.takeIf { !split }, over, softTop = true) {
+                    Box(Modifier.fillMaxSize().then(seen)) {
                         Conversation(
                             store, code, talk, session, previews, sent, busy, press, top, wide,
-                            topRoom = if (split) 0.dp else topRoom, bottomRoom = if (split) 0.dp else overHeight, onPart = onPart,
+                            topRoom = listTop, bottomRoom = clearOf(over), onPart = onPart,
                         )
                     }
                 }
@@ -304,7 +307,7 @@ private fun Conversation(
         ClearOfWhatFloats(topRoom, { bottomRoom }) {
             LazyColumn(
                 Modifier.fillMaxSize().nestedScroll(top).nestedScroll(follow), list,
-                contentPadding = PaddingValues(start = side, end = side, top = topRoom + Space.small, bottom = bottomRoom + Space.medium),
+                contentPadding = PaddingValues(start = side, end = side, top = topRoom, bottom = bottomRoom),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 if (code.partial) item(key = "partial") {
@@ -331,7 +334,7 @@ private fun lineKey(line: CodeLine) = when (line) {
 
 @Composable
 private fun EmptyTalk(project: String?, wide: Boolean, topRoom: Dp, bottomRoom: Dp) = Column(
-    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = topRoom + Space.small, bottom = bottomRoom + Space.large, start = Space.small, end = Space.small),
+    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = topRoom, bottom = bottomRoom + Space.small, start = Space.small, end = Space.small),
     // On a phone the words are where the thumb and the box are.
     verticalArrangement = Arrangement.spacedBy(Space.small, if (wide) Alignment.CenterVertically else Alignment.Bottom),
     horizontalAlignment = if (wide) Alignment.CenterHorizontally else Alignment.Start,
@@ -357,7 +360,7 @@ private fun Elsewhere(code: CodeScreen, busy: Boolean, topRoom: Dp, bottomRoom: 
             code.gitMap != null -> "Your computer is showing Git history."
             else -> "Your computer is showing another part of Code."
         },
-        Modifier.padding(top = topRoom, bottom = bottomRoom), spinning = busy,
+        Modifier.padding(top = topRoom, bottom = clearOf(bottomRoom)), spinning = busy,
     ) {
         SButton(if (choose) "Choose a project" else "Show the conversation", if (choose) onProjects else onReturn, variant = ButtonVariant.Primary, pill = true, enabled = !busy)
     }

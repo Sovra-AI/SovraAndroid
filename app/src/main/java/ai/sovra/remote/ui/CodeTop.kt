@@ -87,10 +87,11 @@ internal fun largeText() = LocalDensity.current.fontScale >= 1.5f
  *
  * @param top the row on top, when it floats over this.
  * @param covered how much of the end something stands over.
+ * @param softTop nothing floats over its beginning, and what scrolls there ends softly at its own edge.
  */
 @Composable
-internal fun UnderGlass(top: ChatTopState? = null, covered: Dp = 0.dp, content: @Composable BoxScope.() -> Unit) =
-    Box(Modifier.fillMaxSize().underGlass(fadeTop = { top?.fade() ?: 0.dp }, fadeBottom = { covered }), content = content)
+internal fun UnderGlass(top: ChatTopState? = null, covered: Dp = 0.dp, softTop: Boolean = false, content: @Composable BoxScope.() -> Unit) =
+    Box(Modifier.fillMaxSize().underGlass(fadeTop = { top?.fade() ?: if (softTop) Space.hair else 0.dp }, fadeBottom = { covered }), content = content)
 
 /** The floating row: [row] takes the width that the bird leaves. The rest goes under it, as in Chat. */
 @Composable

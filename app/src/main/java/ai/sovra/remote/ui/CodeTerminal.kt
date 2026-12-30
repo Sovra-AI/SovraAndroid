@@ -39,15 +39,15 @@ internal fun TerminalPart(place: PartPlace, terminal: CodeTerminalPanel?, busy: 
                     AboveTheOutput(terminal, busy, press)
                 }
                 TerminalOutput(terminal.output)
-                SText("You can read here. Type commands on your computer.", Modifier.padding(horizontal = Space.small, vertical = Space.small), style = Type.caption, tone = TextTone.Secondary)
+                SText("You can read here. Type commands on your computer.", Modifier.padding(start = Space.small, top = Space.small, end = Space.small), style = Type.caption, tone = TextTone.Secondary)
             },
-            modifier = Modifier.verticalScroll(rememberScrollState()).padding(top = place.topRoom, bottom = place.bottomRoom),
+            modifier = Modifier.verticalScroll(rememberScrollState()).padding(top = place.topRoom, bottom = place.endRoom),
         ) { (above, output, under), bounds ->
             val head = above.measure(bounds)
             val foot = under.measure(bounds)
             val gap = 12.dp.roundToPx()
             val at = head.height + if (head.height > 0) gap else 0
-            val free = page - (place.topRoom + place.bottomRoom).roundToPx() - at - foot.height
+            val free = page - (place.topRoom + place.endRoom).roundToPx() - at - foot.height
             val text = output.measure(Constraints.fixed(bounds.maxWidth, maxOf(free, OUTPUT_LEAST.roundToPx())))
             layout(bounds.maxWidth, at + text.height + foot.height) {
                 head.place(0, 0)

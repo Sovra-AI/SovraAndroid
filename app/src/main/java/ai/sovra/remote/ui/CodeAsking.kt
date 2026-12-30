@@ -51,7 +51,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -115,9 +114,6 @@ internal fun rememberAskingCard(step: String?): AskingCard {
     return remember(writing, words, scroll) { AskingCard(writing, words, scroll) }
 }
 
-/** The warning's tone over a surface. Opaque: the conversation runs on behind it. */
-internal fun askingGround(p: Palette): Color = p.warning.copy(alpha = if (p.dark) 0.14f else 0.09f).compositeOver(p.surface)
-
 /**
  * @param comfortable how tall it is at most while all that matters fits in that.
  * @param room how tall it may be otherwise.
@@ -130,7 +126,7 @@ internal fun Asking(
     press: (UiElement) -> Unit, reply: (UiElement, String) -> Unit, collapsed: Boolean = false,
 ) {
     val question = step.question
-    val ground = askingGround(LocalPalette.current)
+    val ground = LocalPalette.current.warningGround
     val need = card.need(LocalDensity.current, short)
     val limit = if (collapsed) 0.dp else if (need == null || need <= comfortable) comfortable else room
     // The answers stand still while the step scrolls. But nobody shall allow what they cannot read.

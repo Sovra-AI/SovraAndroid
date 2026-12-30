@@ -75,7 +75,7 @@ enum class CodePane { Talk, Projects, Files, File, Review, Git, Terminal, Live, 
 private val READING_ON = 12.dp
 
 /** The row on top, until it has been measured. */
-private val ROW_ROOM = Space.small + Layout.control + 12.dp
+private val ROW_ROOM = Space.small + Layout.control + Layout.glassGap
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -170,7 +170,7 @@ fun CodePanel(
         when (pane) {
             CodePane.File -> pane = CodePane.Files
             // From one merge to the branches first.
-            CodePane.Git -> if (gitReview != null && gitFolder != null && live && !git.waiting) store.launch {
+            CodePane.Git -> if (gitReview != null && live && !git.waiting) store.launch {
                 store.agents.git.run(GitOperation(gitFolder, GitAction.List), ask = store::ask)
             } else pane = CodePane.Talk
             CodePane.Review -> {

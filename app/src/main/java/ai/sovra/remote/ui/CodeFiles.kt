@@ -43,7 +43,7 @@ internal fun FilesPart(
     var words by rememberSaveable { mutableStateOf("") }
     if (files == null) {
         if (!offered) NothingHere("No files to show right now", "Open a project on your computer to read its files here.")
-        else CodeWaiting("Getting the files from your computer…", Modifier.padding(bottom = place.bottomRoom), spinning = busy) {
+        else CodeWaiting("Getting the files from your computer…", Modifier.padding(bottom = place.endRoom), spinning = busy) {
             SButton("Open the files", { store.launch { store.perform { showCodeFiles(it) } } }, pill = true, enabled = !busy)
         }
         return@PartPage
@@ -56,7 +56,7 @@ internal fun FilesPart(
         })
     }
     files.problem?.let { SText(it, Modifier.padding(horizontal = Space.small), style = Type.caption, tone = TextTone.Danger) }
-    LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(bottom = place.bottomRoom + Space.medium), verticalArrangement = Arrangement.spacedBy(Space.hair)) {
+    LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(bottom = maxOf(place.endRoom, Space.medium)), verticalArrangement = Arrangement.spacedBy(Space.hair)) {
         files.changed?.let { changed ->
             item(key = "changed") {
                 PageRow(
@@ -97,7 +97,7 @@ internal fun fileHead(viewer: CodeViewer?): PartHead {
 @Composable
 internal fun FilePart(place: PartPlace, viewer: CodeViewer?, busy: Boolean, press: (UiElement) -> Unit) = PartPage(place) {
     if (viewer == null || viewer.empty) {
-        CodeWaiting(if (viewer == null) "Opening the file on your computer…" else "Choose a file to read it here.", Modifier.padding(bottom = place.bottomRoom), spinning = viewer == null)
+        CodeWaiting(if (viewer == null) "Opening the file on your computer…" else "Choose a file to read it here.", Modifier.padding(bottom = place.endRoom), spinning = viewer == null)
         return@PartPage
     }
     if (viewer.tabs.size > 1) PillRow {
@@ -111,7 +111,7 @@ internal fun FilePart(place: PartPlace, viewer: CodeViewer?, busy: Boolean, pres
     val document = viewer.document
     // Another file starts at its beginning.
     key(document?.path ?: change?.path) {
-        Box(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = place.bottomRoom + Space.medium)) {
+        Box(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = maxOf(place.endRoom, Space.medium))) {
             when {
                 change != null -> OneGround { ChangeView(change, tall = true) }
                 document != null -> Document(document)

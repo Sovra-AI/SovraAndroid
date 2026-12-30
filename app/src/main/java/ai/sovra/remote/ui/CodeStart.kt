@@ -48,7 +48,7 @@ internal fun Start(store: RemoteStore, start: CodeStart, busy: Boolean, press: (
             filled = offered
         }
     }
-    if (browsing && start.review == null) return Box(Modifier.fillMaxSize().padding(top = topRoom, bottom = bottomRoom)) {
+    if (browsing && start.review == null) return Box(Modifier.fillMaxSize().padding(top = topRoom, bottom = clearOf(bottomRoom))) {
         FolderPicker(store, live = !busy, madeLater = true, onClose = { browsing = false }) {
             folder = it.path
             filled = null

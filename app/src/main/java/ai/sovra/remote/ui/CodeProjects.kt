@@ -49,7 +49,7 @@ internal fun ProjectsPart(
     var removing by remember { mutableStateOf<CodeProjectEntry?>(null) }
     val agents by store.agents.state.collectAsState()
     val board = agents.board
-    if (browsing && onProjectAgents != null) return Box(Modifier.fillMaxSize().padding(top = place.topRoom, bottom = place.bottomRoom)) {
+    if (browsing && onProjectAgents != null) return Box(Modifier.fillMaxSize().padding(top = place.topRoom, bottom = place.endRoom)) {
         FolderPicker(store, live = !busy, madeLater = false, onClose = { browsing = false }) { chosen ->
             when (val result = store.ask(AgentRequest.OpenProject(chosen.folder.path, chosen.newFolder))) {
                 is Outcome.Failed -> result.message
@@ -73,10 +73,10 @@ internal fun ProjectsPart(
             store.launch { store.perform { fillCodeBox(it, box.ref(), text) } }
         }
         when {
-            projects == null -> CodeWaiting("Getting your projects from your computer…", Modifier.padding(bottom = place.bottomRoom))
+            projects == null -> CodeWaiting("Getting your projects from your computer…", Modifier.padding(bottom = place.endRoom))
             projects.projectEntries.isNotEmpty() -> {
                 projects.search?.let { box -> SearchBox(words, { words = it }, "Find a project", onSearch = { search(box) }) }
-                ProjectList(if (projects.startNew == null) place.bottomRoom else 0.dp) {
+                ProjectList(if (projects.startNew == null) place.endRoom else 0.dp) {
                     entryRows(projects, words, busy, press, onRemove = { removing = it }) { press(it.element); place.onBack() }
                 }
                 projects.startNew?.let { NewProject(place, !busy, main = true) { place.onBack(); press(it) } }
@@ -93,7 +93,7 @@ internal fun ProjectsPart(
                 if (recent != null && archived != null) Segmented(
                     listOf("Recent", "Archived"), if (archived.chosen) 1 else 0, { index -> press(if (index == 0) recent.element else archived.element) },
                 )
-                ProjectList(if (projects.startNew == null) place.bottomRoom else 0.dp) { olderRows(projects, busy, onOpen) }
+                ProjectList(if (projects.startNew == null) place.endRoom else 0.dp) { olderRows(projects, busy, onOpen) }
                 projects.startNew?.let { NewProject(place, !busy, hint = "Open another folder") { place.onBack(); press(it) } }
             }
         }
@@ -103,12 +103,12 @@ internal fun ProjectsPart(
 /** @param end how much of its end the tabs stand over: nothing while [NewProject] stands under it. */
 @Composable
 private fun ColumnScope.ProjectList(end: Dp, rows: LazyListScope.() -> Unit) = LazyColumn(
-    Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(bottom = end + Space.medium), verticalArrangement = Arrangement.spacedBy(Space.compact), content = rows,
+    Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(bottom = maxOf(end, Space.medium)), verticalArrangement = Arrangement.spacedBy(Space.compact), content = rows,
 )
 
 @Composable
 private fun NewProject(place: PartPlace, enabled: Boolean, main: Boolean = false, hint: String? = null, onClick: () -> Unit) = SButton(
-    "New project", onClick, Modifier.fillMaxWidth().padding(bottom = place.bottomRoom + Space.small),
+    "New project", onClick, Modifier.fillMaxWidth().padding(bottom = maxOf(place.endRoom, Space.small)),
     variant = if (main) ButtonVariant.Primary else ButtonVariant.Secondary, enabled = enabled, hint = hint, pill = true,
 )
 

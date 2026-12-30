@@ -20,7 +20,7 @@ class CodeLookTest {
     @Test
     fun whatNeedsAnOkReads() {
         for (theme in themes) {
-            val ground = askingGround(theme)
+            val ground = theme.warningGround
             assertEquals("the conversation does not show through", 1f, ground.alpha, 0f)
             for ((name, ink) in mapOf("text" to theme.text, "secondary" to theme.secondaryText, "link" to theme.link, "warning" to theme.warning, "what was not allowed" to theme.removedText)) {
                 reads("$name on a step that asks", theme, ink, ground)
