@@ -77,7 +77,9 @@ internal fun ProjectGitPage(
     val git = store.agents.git
     val state by git.state.collectAsState()
     val operation = state.operation?.takeIf { it.project == project }
-    val report = state.report?.takeIf { operation != null }
+    // As a part of Code it has the branches that were read before in view while they are read again.
+    val again = state.before?.takeIf { place != null && state.waiting && operation?.action == GitAction.List && it.project == project }
+    val report = again ?: state.report?.takeIf { operation != null }
     val preview = report != null && state.mergeUnderReview(project) != null
     val enabled = live && !state.waiting
     var query by rememberSaveable(project) { mutableStateOf("") }
@@ -94,8 +96,12 @@ internal fun ProjectGitPage(
     }
 
     // Never overwrite an in-flight result on rotation or after stepping out to see an agent.
+    var opened by remember(project) { mutableStateOf(false) }
     LaunchedEffect(project, live, operation == null, state.waiting) {
-        if (enabled && operation == null) read()
+        if (!enabled) return@LaunchedEffect
+        // Branches change while the part is closed. A review or a pull keeps its result.
+        if (operation == null || (place != null && !opened && operation.action == GitAction.List)) read()
+        opened = true
     }
     val back = place?.onBack ?: { if (preview && enabled) read() else close() }
     if (place == null) BackHandler(onBack = back)
@@ -121,7 +127,8 @@ internal fun ProjectGitPage(
         away?.let { NoticeBanner(Tone.Warning, it) }
         key(operation?.request) {
             PullToUpdate(
-                onUpdate = { if (enabled) readNow(if (preview) report.source else "") },
+                // Its end is waited for also when this page closes meanwhile.
+                onUpdate = { if (enabled) store.launch { readNow(if (preview) report.source else "") }.join() },
                 modifier = Modifier.weight(1f).fillMaxWidth(),
             ) {
                 LazyColumn(
@@ -138,6 +145,9 @@ internal fun ProjectGitPage(
                                 IconAction(SovraIcons.Refresh, "Refresh Git", { read(if (preview) report.source else "") }, enabled = enabled)
                             }
                         }
+                    }
+                    if (again != null) item("again") {
+                        LinearProgressIndicator(Modifier.fillMaxWidth().semantics { contentDescription = "Reading branches again" }, color = p.primary, trackColor = p.surfaceContainerHigh)
                     }
                     if (operation == null) {
                         item("loading") {
@@ -240,7 +250,7 @@ internal fun ProjectGitPage(
                                 ) {
                                     if (report.upstream.isNotEmpty()) {
                                         SText("Tracks ${report.upstream}", style = Type.caption, tone = TextTone.Secondary)
-                                        if (report != board.git) {
+                                        if (again == null && report != board.git) {
                                             SText("Refresh Git before pulling updates.", style = Type.caption, tone = TextTone.Warning)
                                         }
                                         WriteButton(store, report, enabled && report == board.git)

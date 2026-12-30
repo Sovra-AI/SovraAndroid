@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -31,9 +32,10 @@ import androidx.compose.ui.unit.dp
  */
 @Composable
 internal fun OwnGitPart(store: RemoteStore, place: PartPlace, board: AgentBoard, folder: String, live: Boolean, onProject: (String) -> Unit) {
-    // It reads what the computer says of its projects, and that comes more often while somebody looks.
-    DisposableEffect(store) {
-        store.agents.watching = true
+    // The answer comes with what the computer says of its projects, and that is read more often for as long as one is awaited.
+    val git by store.agents.git.state.collectAsState()
+    DisposableEffect(store, git.waiting) {
+        store.agents.watching = git.waiting
         onDispose { store.agents.watching = false }
     }
     ProjectGitPage(store, board, folder, live, away = null, place = place, projects = {
@@ -66,7 +68,7 @@ internal fun GitPart(
     press: (UiElement) -> Unit, onOpenOnComputer: () -> Unit,
 ) {
     if (git == null && available) return PartPage(place) {
-        CodeWaiting("Opening Git branches and history…", Modifier.padding(bottom = place.endRoom)) { SButton("Open Git view", onOpenOnComputer, pill = true, enabled = !busy) }
+        CodeWaiting("Opening Git branches and history…", Modifier.padding(bottom = place.endRoom), spinning = busy) { SButton("Open Git view", onOpenOnComputer, pill = true, enabled = !busy) }
     }
     ScrollingPartPage(place) {
         if (git == null) {
