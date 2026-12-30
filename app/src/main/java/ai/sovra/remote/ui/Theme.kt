@@ -261,6 +261,8 @@ object Type {
     val speech = TextStyle(fontSize = 27.sp, lineHeight = 33.5.sp, fontWeight = FontWeight.Medium, letterSpacing = (-0.27).sp)
     val speechMedium = TextStyle(fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.Medium, letterSpacing = (-0.2).sp)
     val speechSmall = TextStyle(fontSize = 18.sp, lineHeight = 24.sp, fontWeight = FontWeight.Medium, letterSpacing = (-0.1).sp)
+    /** No larger than the page's own words: for large text on a small phone. */
+    val speechLeast = TextStyle(fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.Medium)
     val greeting = TextStyle(fontSize = 16.sp, lineHeight = 23.sp, fontWeight = FontWeight.Medium)
 }
 

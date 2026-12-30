@@ -11,6 +11,7 @@ import ai.sovra.remote.protocol.NoticePriority
 import ai.sovra.remote.protocol.Route
 import ai.sovra.remote.protocol.desktopAddress
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -54,20 +55,48 @@ class BirdWordsTest {
 
     @Test
     fun theButtonSaysEverythingAloud() {
-        assertEquals("Home desktop, connected. Opens notifications, sessions and settings", birdSays(connected, 0))
-        assertEquals("Home desktop, connected. 2 things need you. Opens notifications, sessions and settings", birdSays(connected, 2))
-        assertEquals("Home desktop, connected. Working. 1 thing needs you. Opens notifications, sessions and settings", birdSays(connected.copy(working = true), 1))
-        assertEquals("Home desktop, connecting. Opens notifications, sessions and settings", birdSays(connected.copy(phase = Phase.Connecting), 0))
-        assertEquals("Home desktop, phone control is off. Opens your computers and settings", birdSays(connected.copy(phase = Phase.Disabled), 0))
-        assertEquals("Home desktop, can’t reach your computer. Sovra keeps trying. Opens notifications, sessions and settings", birdSays(connected.copy(phase = Phase.Unreachable), 0))
-        assertTrue(birdSays(RemoteState(), 0).startsWith("Your computer, starting."))
+        assertEquals("Home desktop, connected. Opens notifications, sessions and settings", birdSays(connected, 0, 0))
+        assertEquals("Home desktop, connected. 2 need you. Opens notifications, sessions and settings", birdSays(connected, 2, 2))
+        assertEquals("Home desktop, connected. Working. 1 needs you. Opens notifications, sessions and settings", birdSays(connected.copy(working = true), 1, 1))
+        assertEquals("Home desktop, connecting. Opens notifications, sessions and settings", birdSays(connected.copy(phase = Phase.Connecting), 0, 0))
+        assertEquals("Home desktop, phone control is off. Opens your computers and settings", birdSays(connected.copy(phase = Phase.Disabled), 0, 0))
+        assertEquals("Home desktop, can’t reach your computer. Sovra keeps trying. Opens notifications, sessions and settings", birdSays(connected.copy(phase = Phase.Unreachable), 0, 0))
+        assertTrue(birdSays(RemoteState(), 0, 0).startsWith("Your computer, starting."))
+    }
+
+    @Test
+    fun newsIsNotSaidToNeedAnybody() {
+        assertEquals("Home desktop, connected. 3 new. Opens notifications, sessions and settings", birdSays(connected, 3, 0))
+        assertEquals("The two add up to the number that is drawn", "Home desktop, connected. 1 needs you. 3 new. Opens notifications, sessions and settings", birdSays(connected, 4, 1))
     }
 
     @Test
     fun theSheetSaysInWordsThatSovraWorks() {
-        assertEquals("Connected directly", sheetWords(connected))
-        assertEquals("Connected directly · Working…", sheetWords(connected.copy(working = true)))
-        assertEquals("Connected through an encrypted relay · Working…", sheetWords(connected.copy(route = Route.Relay, working = true)))
+        assertEquals("Connected directly", sheetWords(connected, 0))
+        assertEquals("Connected directly · Working…", sheetWords(connected.copy(working = true), 0))
+        assertEquals("Connected through an encrypted relay · Working…", sheetWords(connected.copy(route = Route.Relay, working = true), 0))
+    }
+
+    @Test
+    fun theSheetSaysWhenTheNextTryIs() {
+        val lost = connected.copy(phase = Phase.Unreachable, progress = ConnectionProgress(ConnectionProgress.Step.Waiting, 2, 0, 9_000))
+        assertEquals("Can’t reach your computer. Trying again in 8 s", sheetWords(lost, 1_000))
+        assertEquals("Can’t reach your computer. Trying again in 1 s", sheetWords(lost, 9_500))
+        assertEquals("Can’t reach your computer. Trying again shortly", sheetWords(lost.copy(progress = lost.progress?.copy(retryAt = null)), 1_000))
+        assertEquals("Connecting…", sheetWords(lost.copy(progress = lost.progress?.copy(step = ConnectionProgress.Step.Reaching)), 1_000))
+        assertEquals("Phone control is off", sheetWords(connected.copy(phase = Phase.Disabled), 1_000))
+    }
+
+    /** A button that comes for every quick reconnect would only move the sheet. */
+    @Test
+    fun aWaitCanBeCutShortOnlyWhereThereIsOne() {
+        val lost = connected.copy(phase = Phase.Unreachable, progress = ConnectionProgress(ConnectionProgress.Step.Waiting, 1, 0, 9_000))
+        assertTrue(offersTryNow(lost, 1))
+        val trying = lost.copy(phase = Phase.Connecting, progress = ConnectionProgress(ConnectionProgress.Step.Reaching, 2, 0, null))
+        assertTrue("It keeps its place during a try", offersTryNow(trying, 1))
+        assertFalse(offersTryNow(trying.copy(progress = trying.progress?.copy(attempt = 1)), QUIET_MS - 1))
+        assertFalse(offersTryNow(connected, 1_000))
+        assertFalse("Another try alone does not help", offersTryNow(lost.copy(phase = Phase.Disabled), 1))
     }
 
     @Test
@@ -88,11 +117,29 @@ class BirdWordsTest {
 
     @Test
     fun laterIsAboutTheEmptyChatOnly() {
-        val asks = checkNotNull(forYou(listOf(notice("agent:a", "a"), notice("agent:b", "b")), board(card("a"), card("b"))))
-        assertEquals(asks, asks.unlessPutOff(emptyList(), begun = false))
-        assertNull(asks.unlessPutOff(listOf("agent:a", "agent:b", "update"), begun = false))
-        assertEquals("One of them is new", asks, asks.unlessPutOff(listOf("agent:a"), begun = false))
-        assertEquals("The chat has begun: it may be said over it", asks, asks.unlessPutOff(listOf("agent:a", "agent:b"), begun = true))
+        val board = board(card("a"), card("b"))
+        val one = checkNotNull(forYou(listOf(notice("agent:a", "a")), board))
+        val both = checkNotNull(forYou(listOf(notice("agent:a", "a"), notice("agent:b", "b")), board))
+        assertEquals(both, both.unlessPutOff(PutOff().inChat("trip"), begun = false))
+        val put = PutOff().adding(both, "trip")
+        assertNull(both.unlessPutOff(put.inChat("trip"), begun = false))
+        assertNull("One of them was answered since", one.unlessPutOff(put.inChat("trip"), begun = false))
+        assertEquals("One of them is new", both, both.unlessPutOff(PutOff().adding(one, "trip").inChat("trip"), begun = false))
+        assertEquals("The chat has begun: it may be said over it", both, both.unlessPutOff(put.inChat("trip"), begun = true))
+        assertEquals("Another chat says it again", both, both.unlessPutOff(put.inChat("lake"), begun = false))
+        assertNull("Put off one after the other", both.unlessPutOff(PutOff().adding(one, "trip").adding(both, "trip").inChat("trip"), begun = false))
+    }
+
+    /** The same session's next question comes under the key of the one before. */
+    @Test
+    fun laterPutsOffWhatWaitedThenAndNotWhatComesLater() {
+        val first = notice("agent:a", "a")
+        val put = PutOff().adding(checkNotNull(forYou(listOf(first), board(card("a")))), "trip").inChat("trip")
+        for (next in listOf(first.copy(atMs = 2), first.copy(count = 2))) {
+            val asks = checkNotNull(forYou(listOf(next), board(card("a"))))
+            assertEquals(asks, asks.unlessPutOff(put, begun = false))
+        }
+        assertNull("Only its words changed", checkNotNull(forYou(listOf(first.copy(body = "Edit b.md")), board(card("a")))).unlessPutOff(put, begun = false))
     }
 
     @Test
@@ -106,13 +153,23 @@ class BirdWordsTest {
     }
 
     @Test
+    fun onlyWhatReallyWaitsIsSaidToNeedThePerson() {
+        assertEquals(0, thingsThatWait(emptyList(), null))
+        assertEquals("News alone needs nobody", 0, thingsThatWait(emptyList(), board(card("b", state = AgentState.Finished))))
+        assertEquals("A session and its own notification", 1, thingsThatWait(listOf(notice("agent:a", "a")), board(card("a"))))
+        assertEquals("It was read or put aside, and the session still waits", 1, thingsThatWait(emptyList(), board(card("a"))))
+        assertEquals("A workflow's question, and a session", 2, thingsThatWait(listOf(notice("workflow-question:q", question = "q")), board(card("a"))))
+        assertEquals("One could not finish: it does not wait on the list of sessions", 2, thingsThatWait(listOf(notice("agent:b", "b")), board(card("a"), card("b", state = AgentState.Stuck))))
+    }
+
+    @Test
     fun oneSessionIsNamedAndSaidPlainly() {
         assertNull(forYou(emptyList(), null))
         val asks = checkNotNull(forYou(listOf(notice("agent:a", "a")), board(card("a"))))
         assertEquals("Kitchen refit has a question for you.", asks.says)
         assertEquals("Kitchen refit asks", asks.short)
         assertEquals("Answer", asks.action)
-        assertEquals(setOf("agent:a"), asks.keys)
+        assertEquals("With when and how often it was told", setOf("agent:a 1 1"), asks.keys)
         val step = checkNotNull(forYou(listOf(notice("agent:a", "a")), board(card("a", ask = AgentAsk.Step("c", "Edit a.md", null)))))
         assertEquals("Kitchen refit needs your OK to go on.", step.says)
         assertEquals("Kitchen refit needs your OK", step.short)

@@ -1,6 +1,6 @@
 /*
- * What the bird button and the bird itself say: how the connection is, how many things need
- * the person, and which one to say first. Pure, so the words and the counting are tested
+ * What the bird button and the bird itself say: how the connection is, how much is new, how
+ * much of it needs the person, and which one to say first. Pure, so the words and the counting are tested
  * without a screen. The iPhone app says the same.
  */
 package ai.sovra.remote.data
@@ -46,8 +46,22 @@ fun connectionWords(state: RemoteState): String = when {
     }
 }
 
-/** Under the computer's name behind the bird: the connection, and that something was asked of the computer and is not done yet. */
-fun sheetWords(state: RemoteState): String = connectionWords(state) + if (state.working) " · Working…" else ""
+/**
+ * Under the computer's name behind the bird: the connection, also when the next try is, and that
+ * something was asked of the computer and is not done yet.
+ */
+fun sheetWords(state: RemoteState, now: Long): String {
+    val waiting = connectionView(state, now)?.takeIf { it.mood == ConnectionMood.Waiting }
+    val words = if (waiting != null) "Can’t reach your computer. ${waiting.message.removeSuffix(".")}" else connectionWords(state)
+    return words + if (state.working) " · Working…" else ""
+}
+
+/**
+ * The connection is gone for longer than a quick reconnect takes, and Sovra goes on trying: only
+ * then is there a wait to cut short.
+ */
+fun offersTryNow(state: RemoteState, now: Long): Boolean =
+    (state.phase == Phase.Connecting || state.phase == Phase.Unreachable) && state.progress?.let { showConnectionCard(it, now) } == true
 
 /**
  * Under **AI model** behind the bird: the one in use, or why the row waits. It waits only for what
@@ -61,8 +75,9 @@ fun modelNote(model: String, waits: Boolean): String = if (waits) "Wait a moment
 fun lostAloud(state: RemoteState): String = "No connection to ${state.desktop?.name ?: "your computer"}. Sovra keeps trying."
 
 /**
- * How many things need the person: what is unread in the computer's notifications, and the
- * sessions that wait for them. A session whose own notification is unread counts once.
+ * The number on the bird, which leaves nothing out: what is unread in the computer's
+ * notifications, and the sessions that wait for the person. A session whose own notification is
+ * unread counts once. Most of it may be only news: [thingsThatWait] says how much is not.
  */
 fun thingsForYou(inbox: DesktopInbox?, board: AgentBoard?): Long {
     val unread = inbox?.unread ?: 0
@@ -72,15 +87,32 @@ fun thingsForYou(inbox: DesktopInbox?, board: AgentBoard?): Long {
     return unread + (board.needsYou - counted).coerceAtLeast(0)
 }
 
-private fun things(count: Long) = if (count == 1L) "1 thing needs you" else "$count things need you"
+/**
+ * How many of [thingsForYou] really wait for the person: what the pill and the empty chat speak of
+ * ([waiting], decided in `notify/Plan.kt`), and the sessions that wait without being among it.
+ */
+fun thingsThatWait(waiting: List<DesktopNotice>, board: AgentBoard?): Long {
+    val told = waiting.mapNotNull { it.agent }.toSet()
+    val counted = board?.agents.orEmpty().count { it.state == AgentState.NeedsYou && it.id in told }
+    return waiting.size + ((board?.needsYou ?: 0) - counted).coerceAtLeast(0)
+}
 
-/** Read aloud for the bird button: the computer, the connection, what needs the person, and what it opens. */
-fun birdSays(state: RemoteState, needs: Long): String {
+private fun needYou(count: Long) = if (count == 1L) "1 needs you" else "$count need you"
+
+/**
+ * Read aloud for the bird button: the computer, the connection, what needs the person, what is
+ * only new, and what the button opens.
+ *
+ * @param all the number on the bird.
+ * @param waits how many of those need the person. The rest is news.
+ */
+fun birdSays(state: RemoteState, all: Long, waits: Long): String {
     val words = if (state.phase == Phase.Connected) "connected" else connectionWords(state).replaceFirstChar { it.lowercase() }.removeSuffix("…")
     return listOfNotNull(
         "${state.desktop?.name ?: "Your computer"}, $words",
         "Working".takeIf { state.working },
-        things(needs).takeIf { needs > 0 },
+        needYou(waits).takeIf { waits > 0 },
+        "${all - waits} new".takeIf { all > waits },
         // The connection page has nothing to notify about and no sessions to show.
         if (state.connectionHasThePage) "Opens your computers and settings" else "Opens notifications, sessions and settings",
     ).joinToString(". ")
@@ -89,15 +121,23 @@ fun birdSays(state: RemoteState, needs: Long): String {
 /**
  * What waits for the person, in one sentence for the bird and a few words for the pill.
  *
- * @property keys what it is about, so that the same things can be put off for a while and a
- *   new one is still said.
+ * @property keys what it is about, each with when and how often it was told, so that the same
+ *   things can be put off for a while and something new is still said: also a session's next
+ *   question, which has the key of the one before.
  */
 data class ForYou(val keys: Set<String>, val says: String, val short: String, val action: String) {
     /**
      * Null while the person has put all of it off. **Later** is said in an empty chat and is
      * about that: once the chat has begun, what still waits may be said over it again.
      */
-    fun unlessPutOff(putOff: Collection<String>, begun: Boolean): ForYou? = takeIf { begun || !putOff.containsAll(keys) }
+    fun unlessPutOff(putOff: Set<String>, begun: Boolean): ForYou? = takeIf { begun || !putOff.containsAll(keys) }
+}
+
+/** What **Later** put off, and the empty chat it was said in: another chat says all of it again. */
+data class PutOff(private val chat: String? = null, private val keys: Set<String> = emptySet()) {
+    fun inChat(now: String): Set<String> = if (now == chat) keys else emptySet()
+
+    fun adding(more: ForYou, now: String) = PutOff(now, inChat(now) + more.keys)
 }
 
 private const val ANSWER = "Answer"
@@ -106,7 +146,7 @@ private const val SEE_THEM = "See them"
 /** Null when nothing waits. [waiting] is decided in `notify/Plan.kt`. */
 fun forYou(waiting: List<DesktopNotice>, board: AgentBoard?): ForYou? {
     if (waiting.isEmpty()) return null
-    val keys = waiting.map { it.key }.toSet()
+    val keys = waiting.map { "${it.key} ${it.atMs} ${it.count}" }.toSet()
     val cards = waiting.map { notice -> board?.agents?.firstOrNull { it.id == notice.agent && it.state == AgentState.NeedsYou } }
     val one = waiting.singleOrNull()
     return when {

@@ -183,6 +183,19 @@ class RemoteStore internal constructor(
         storage.moreFields.getOrPut(it.address.device) { mutableMapOf() }
     } ?: mutableMapOf<String, String>()
     internal val hints get() = storage.hints
+
+    /** What **Later** put off. Kept here, so it is still put off on the way back from Settings. It does not outlive the app. */
+    internal val putOff = MutableStateFlow(PutOff())
+
+    /**
+     * What an empty chat is called while the computer does not say which chat is open, as older
+     * ones do not. **New chat** gives it another name: there is nothing else to tell two apart by.
+     */
+    internal val unnamedChat = MutableStateFlow("chat")
+
+    internal fun anotherUnnamedChat() {
+        unnamedChat.value = "chat ${System.currentTimeMillis()}"
+    }
     val computers get() = storage.savedComputers()
 
     // A new store owns every callback and client for the next computer. Old work

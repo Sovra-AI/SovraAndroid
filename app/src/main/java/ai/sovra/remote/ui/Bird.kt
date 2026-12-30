@@ -1,8 +1,8 @@
 /*
  * The bird: Sovra's own mark, drawn as in `SovraHarness/assets/branding/sovra-logo.svg`, and
  * the round button it is on. The button takes the place of a bar across the top. It shows how
- * the connection is and how many things need the person, and one tap opens the sheet with
- * everything that is about the computer and not about the page (`BirdSheet.kt`).
+ * the connection is and how much is new, and one tap opens the sheet with everything that is
+ * about the computer and not about the page (`BirdSheet.kt`).
  */
 package ai.sovra.remote.ui
 
@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
@@ -43,11 +44,13 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
@@ -122,15 +125,17 @@ fun ConnectionDot(link: Link, size: Dp, modifier: Modifier = Modifier, ground: C
 }
 
 /**
- * The bird on its round button. A dot shows the connection. When something needs the person a
- * number takes its place. [says] has both in words for a screen reader.
+ * The bird on its round button. A dot at the bottom shows the connection, always. A number at
+ * the top counts what is new and what waits for the person. [says] has both in words for a
+ * screen reader.
  *
+ * @param count the number. With 0 there is none.
  * @param ground what the button stands on, which shows as a thin edge round the dot.
  * @param floats it stands over something that moves by underneath, and is of glass.
  */
 @Composable
 fun BirdButton(
-    says: String, link: Link, needs: Long, working: Boolean, modifier: Modifier = Modifier,
+    says: String, link: Link, count: Long, working: Boolean, modifier: Modifier = Modifier,
     ground: Color = LocalPalette.current.canvas, floats: Boolean = false, onClick: () -> Unit,
 ) {
     val p = LocalPalette.current
@@ -147,12 +152,13 @@ fun BirdButton(
         ) { Bird(30.dp) }
         // Something is on its way to or from the computer.
         if (working) CircularProgressIndicator(Modifier.size(Layout.control).clearAndSetSemantics {}, color = if (floats) p.glassLink else p.ring, strokeWidth = 2.dp, trackColor = Color.Transparent)
-        if (needs > 0) {
-            Box(Modifier.align(Alignment.TopEnd).offset(x = 3.dp, y = (-3).dp).clearAndSetSemantics {}) { CountBadge(needs) }
-        } else {
-            Box(Modifier.align(Alignment.BottomEnd).size(15.dp).clip(CircleShape).background(ground), contentAlignment = Alignment.Center) {
-                ConnectionDot(link, 11.dp, ground = ground)
-            }
+        Box(Modifier.align(Alignment.BottomEnd).size(15.dp).clip(CircleShape).background(ground), contentAlignment = Alignment.Center) {
+            ConnectionDot(link, 11.dp, ground = ground)
+        }
+        if (count > 0) Box(Modifier.align(Alignment.TopEnd).offset(x = 3.dp, y = (-3).dp).clearAndSetSemantics {}) {
+            // Larger, "99+" would cover the bird. The sheet has the same numbers at the size of the text.
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale.coerceAtMost(1.5f))) { CountBadge(count) }
         }
     }
 }

@@ -480,14 +480,17 @@ including each element's label, role, state and bounds.
 - Tapping **Chat** starts a fresh conversation through the computer’s New chat button. Restoring a tab or selecting a history row keeps its conversation. **Chat** reads the conversation's labelled messages and sends through Sovra's own chat box.
   Typing `/` offers the enabled skills from the paired computer.
 - **No top bar.** `ui/Bird.kt` draws the bird and its button: the connection dot, the number of
-  things that need the person (`thingsForYou`, `data/BirdWords.kt`) and a ring while a request runs.
-  `ui/BirdSheet.kt` is what it opens. In Chat on a phone, `ChatTop` (`ui/ChatTop.kt`) floats the bird
+  things that are new (`thingsForYou`, `data/BirdWords.kt`) and a ring while a request runs. The number
+  leaves nothing out that is unread, so most of it may be news. Only what `thingsThatWait` counts, by
+  the rule of the pill (`waitingForYou`), is said to need the person and keeps the buttons in view.
+  `ui/BirdSheet.kt` is what it opens. Opened from Chat it begins with all of what the pill says in a
+  few words, and while the connection is lost it counts down to the next try, with **Try now**. In Chat on a phone, `ChatTop` (`ui/ChatTop.kt`) floats the bird
   and **New chat** over the conversation, with a pill between them only for what needs the person or
   a lost connection; the project bar, a notice and the developer panel stand under them. The
   conversation starts below all of it (`topRoom`) and runs up behind the status bar, where it
   fades (`ChatTopState.fade`).
   `ReadingScroll` (pure) decides when reading sends them away. They stay for a screen reader, a
-  keyboard in use, the top of the conversation, an empty chat, and anything that needs the person.
+  keyboard in use, the top of the conversation, an empty chat, and anything that waits for the person, which news does not.
   With the keyboard open in a very low window only the two buttons go (`noRoomForButtons`): the
   pill, the project bar and a notice stay. A lost connection is called out to a screen reader once
   (`CallOutLoss`), because the words of its pill change with every try. In Code the row of parts
@@ -523,13 +526,18 @@ including each element's label, role, state and bounds.
 - **An empty chat** shows `ui/EmptyChat.kt`: a hint, what waits for the person in its place, and
   three starters. The hints, their order and which one comes next are plain Kotlin
   (`data/Hints.kt`); the last one said is stored, so each new chat goes on to the next and none
-  repeats before all were said. A hint that cannot work with this computer is left out, and so
+  repeats before all were said. An older computer does not say which chat is open: there **New chat**
+  itself begins another one (`RemoteStore.unnamedChat`). A hint that cannot work with this computer is left out, and so
   is one whose skill (`Hint.skill`) is switched off there. That is read from the skill list the
   phone already has, and only when it came from the skill records (`skillsComplete`), which hold
-  every enabled skill. Without such a list every hint may be said. **Try it** and the starters only
+  every enabled skill. Without such a list every hint may be said; one that is on the screen is
+  replaced only when the list says that its own skill is off. What **Later** puts off is kept in
+  the store (`PutOff`) by key, time and count, so a session's next question is said again. How large
+  the bird speaks follows the room (`Speaking`): the least size has no greeting, so that **Try it**
+  stands above the message box at 200% text on a small phone too. **Try it** and the starters only
   fill the message box, and ask before they replace typed words. With no working AI, the page that
-  helps set one up shows instead. Without the connection the bubble gives way to the greeting, but
-  only after `QUIET_MS` (`rememberCutOff`), so a quick reconnect moves nothing. The iPhone app has the same hints in the same order.
+  helps set one up shows instead. Without the connection the page says what is wrong and what to
+  check (`OutOfReach`, the same list as the connection page), but only after `QUIET_MS` (`rememberCutOff`), so a quick reconnect moves nothing. The iPhone app has the same hints in the same order.
 - **Chats** and **Skills** list Sovra's sidebar chats and its `/` skills.
 - **More** opens a directory of every non-Chat desktop page (`nav_tabs` from `Inspect`,
   including badges and active state, falling back to `pages` for older desktops) plus native

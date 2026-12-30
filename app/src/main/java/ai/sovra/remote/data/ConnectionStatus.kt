@@ -72,6 +72,14 @@ fun connectionChecks(computer: String): List<String> = listOf(
     "It is connected to the internet",
 )
 
+fun cannotReach(computer: String) = "Can’t reach $computer"
+
+/**
+ * In an empty chat while the computer is out of reach, under [cannotReach]. The same through every
+ * try, so the page does not change with each of them; how the tries go is said above it.
+ */
+const val CHAT_OUT_OF_REACH = "Sovra keeps trying. You can write here again once it is connected."
+
 private fun progressDetails(progress: ConnectionProgress, now: Long, lastError: String?): List<String> {
     val lines = mutableListOf("Trying for ${seconds(now - progress.since)} s" + if (progress.attempt > 1) ", try ${progress.attempt}" else "")
     if (lastError != null && (progress.step == ConnectionProgress.Step.Waiting || progress.attempt > 1)) lines += "Last answer: $lastError"
@@ -85,7 +93,7 @@ fun describeConnection(progress: ConnectionProgress, computer: String, now: Long
         val wait = progress.retryAt?.let { maxOf(1L, seconds(it - now)) }
         return ConnectionView(
             mood = ConnectionMood.Waiting,
-            title = "Can’t reach $computer",
+            title = cannotReach(computer),
             message = if (wait != null) "Trying again in $wait s." else "Trying again shortly.",
             checks = connectionChecks(computer),
             primary = ConnectionAction.TryNow,

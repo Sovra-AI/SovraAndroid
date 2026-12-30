@@ -58,7 +58,7 @@ private val TOUR = listOf(
     ),
     TourPage(
         SovraIcons.Sessions, "Watch your coding sessions",
-        "Tap the bird, then Sessions, to see what’s happening on your computer. A number on the bird means something needs you. You can answer questions, approve steps, send a message or start a new session.",
+        "Tap the bird, then Sessions, to see what’s happening on your computer. A number on the bird means something is new or needs you. You can answer questions, approve steps, send a message or start a new session.",
     ),
     TourPage(
         SovraIcons.Lock, "Private by design",
