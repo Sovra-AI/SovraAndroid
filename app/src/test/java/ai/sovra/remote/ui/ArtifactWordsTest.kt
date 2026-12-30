@@ -125,4 +125,10 @@ class ArtifactWordsTest {
         assertEquals("Note", artifactCaption(item.copy(kind = LibraryKind.Note, detail = "Note"), now))
         assertEquals("Folder", artifactCaption(item.copy(kind = LibraryKind.Folder, detail = "Folder"), now))
     }
+
+    @Test
+    fun theWordBesideTheArrowIsThePlaceItGoesBackTo() {
+        assertEquals("Artifacts", backWord("Back to artifacts"))
+        assertEquals("Kitchen refit", backWord("Back to Kitchen refit"))
+    }
 }

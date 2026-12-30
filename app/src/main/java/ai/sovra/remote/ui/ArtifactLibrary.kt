@@ -32,7 +32,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
 
 /**
@@ -88,6 +90,8 @@ internal fun LibraryBrowser(
         }
         val next = request.copy(offset = listing.offset)
         val reply = store.library(next)
+        // A read this page gave up on answers "reconnect", which is not true of the computer.
+        currentCoroutineContext().ensureActive()
         if (reply is Outcome.Ok) {
             memory.previews.listWasRead()
             onProjectsLoaded(reply.value.projects)
@@ -252,6 +256,7 @@ internal fun WorkReader(
     LaunchedEffect(work.key, offset, retry) {
         if (!recording && content == null) {
             val reply = store.libraryItem(selected.item, offset, selected.page.project)
+            currentCoroutineContext().ensureActive()
             if (reply is Outcome.Ok) memory.keep(ReadPart(work, selected.page.project, offset, reply.value))
             content = reply
         }
@@ -315,7 +320,7 @@ internal fun WorkReader(
                     // The word beside the arrow goes back too. A screen reader has the arrow for it.
                     Modifier.clearAndSetSemantics {}.heightIn(min = Layout.control).clickable(enabled = !changing, onClick = close).padding(end = Space.medium),
                     contentAlignment = Alignment.CenterStart,
-                ) { SText("Artifacts", style = Type.label, tone = TextTone.Secondary) }
+                ) { SText(backWord(backLabel), style = Type.label, tone = TextTone.Secondary) }
             }
             if (embedded) notices()
             key(work.key, offset) {
