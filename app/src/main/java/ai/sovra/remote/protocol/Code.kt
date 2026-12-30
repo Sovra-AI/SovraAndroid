@@ -261,8 +261,7 @@ sealed interface CodeEntry {
         // file changes, on the fresh inspection used for every click and stale retry.
         override fun matches(snapshot: InspectResult, button: UiElement, label: String?): Boolean {
             val current = codeScreen(snapshot)?.conversation?.waiting ?: return false
-            if (button.label != label || current.id != id || current.element.label != element.label ||
-                current.note != note || current.changes != changes || current.output != output ||
+            if (button.label != label || !current.asksTheSame(this) || current.note != note || current.changes != changes || current.output != output ||
                 current.exactStep != exactStep || current.changeWarning != changeWarning
             ) return false
             val question = current.question
@@ -271,6 +270,10 @@ sealed interface CodeEntry {
                 question?.options?.any { it.element == button } == true || question?.skip == button ||
                 question?.own == button || question?.sendAnswers == button
         }
+
+        /** The same step, still asking the same. One step can ask several questions in turn. */
+        fun asksTheSame(step: Step) = element.ref() == step.element.ref() && question?.heading == step.question?.heading &&
+            question?.text == step.question?.text && question?.options?.map { it.label } == step.question?.options?.map { it.label }
 
         override val id get() = element.target
         val change get() = changes.firstOrNull()

@@ -298,13 +298,13 @@ fun CodePanel(
         kept.SaveableStateProvider("$pane of ${currentAgent?.project?.ifBlank { null } ?: code.bar.project}") {
             if (away) PartPage(place) {
                 CodeWaiting(codeElsewhere(code, way) + " The conversation comes back there first.", Modifier.padding(bottom = place.endRoom), spinning = busy) {
-                    val open = when (pane) {
+                    val label = when (pane) {
                         CodePane.Files -> "Open the files"
                         CodePane.Review -> "Open Review changes"
                         CodePane.More -> "Open More"
                         else -> "Show the conversation"
                     }
-                    SButton(open, { store.launch { bring() } }, pill = true, enabled = !busy)
+                    SButton(label, { store.launch { bring() } }, pill = true, enabled = !busy)
                 }
             } else when (pane) {
                 CodePane.Talk -> Unit

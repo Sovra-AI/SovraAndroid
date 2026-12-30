@@ -223,21 +223,30 @@ suspend fun searchChatModels(client: RemoteClient, query: String): Outcome<Unit>
  * Answer a waiting card in your own words: press `open` (Type your own answer, or Tell it
  * what to do instead), which opens a box under the card on the computer, type `text` into
  * it and send it with the box's own Send (Enter when Sovra shows none).
+ *
+ * @param review the step the words were written for. When another one waits there now, or this one
+ * asks something else, nothing is typed.
  */
-suspend fun replyInCode(client: RemoteClient, open: ElementRef, text: String, review: CodeEntry.Step? = null): Outcome<Unit> {
+suspend fun replyInCode(client: RemoteClient, open: ElementRef, text: String, review: CodeEntry.Step? = null, session: String? = null): Outcome<Unit> {
     val words = text.replace("\u0000", "").trim()
     if (words.isEmpty()) return fail(ErrorCode.InvalidRequest, "Write your answer first.")
     pressInCode(client, open, review).orStop { return it }
-    var reply: CodeReply? = null
-    repeat(5) {
-        reply = codeScreen(client.inspect().orStop { return it })?.conversation?.waiting?.reply
-        if (reply != null) return@repeat
+    suspend fun reply(): Outcome<CodeReply?> {
+        val view = client.inspect().orStop { return it }
+        val now = codeScreen(view)?.conversation?.waiting
+        if ((session != null && view.codeSession != session) || (review != null && now?.asksTheSame(review) != true)) return gone()
+        return ok(now?.reply)
     }
-    val box = reply?.box ?: return fail(ErrorCode.InvalidRequest, "The answer box did not open on your computer.")
+    var opened: CodeReply? = null
+    for (look in 0 until 5) {
+        opened = reply().orStop { return it }
+        if (opened != null) break
+    }
+    val box = opened?.box ?: return fail(ErrorCode.InvalidRequest, "The answer box did not open on your computer.")
     pressInCode(client, box.ref()).orStop { return it }
-    val shown = codeScreen(client.inspect().orStop { return it })?.conversation?.waiting?.reply ?: return gone()
+    val shown = reply().orStop { return it } ?: return gone()
     fill(client, shown.box, words).orStop { return it }
-    val send = codeScreen(client.inspect().orStop { return it })?.conversation?.waiting?.reply?.send
+    val send = reply().orStop { return it }?.send
     if (send != null) return pressInCode(client, send.ref())
     client.act(Intent.Key("enter")).orStop { return it }
     return ok(Unit)
@@ -343,13 +352,17 @@ suspend fun sendCodeRequest(client: RemoteClient, text: String, session: String?
             }
         }
     }
-    return client.withUserPriority { sendCodeRequestLegacy(client, message) }
+    return client.withUserPriority { sendCodeRequestLegacy(client, message, session) }
 }
 
-private suspend fun sendCodeRequestLegacy(client: RemoteClient, message: String): Pair<Outcome<String?>, Boolean> {
+private suspend fun sendCodeRequestLegacy(client: RemoteClient, message: String, session: String?): Pair<Outcome<String?>, Boolean> {
     val page = showCodeConversation(client)
     if (page is Outcome.Failed) return page to false
-    val box = codeScreen((page as Outcome.Ok).value)?.composer?.box
+    val view = (page as Outcome.Ok).value
+    if (session != null && view.codeSession != null && view.codeSession != session) {
+        return fail(ErrorCode.InvalidRequest, "The coding session changed. Reopen the original session before sending.") to false
+    }
+    val box = codeScreen(view)?.composer?.box
         ?: return fail(ErrorCode.InvalidRequest, "Open a project first: there is no message box on your computer yet.") to false
     // The phone's text is the whole request: clear anything left in the box there first.
     for (step in listOf(Intent.Click(box.ref()), Intent.Key("secondary-a"), Intent.Key("backspace"))) {

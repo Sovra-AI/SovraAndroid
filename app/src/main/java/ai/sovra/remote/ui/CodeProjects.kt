@@ -81,18 +81,17 @@ internal fun ProjectsPart(
         if (projects == null) return@PartPage CodeWaiting("Getting your projects from your computer…", Modifier.padding(bottom = place.endRoom))
         val archived = projects.archived?.chosen == true
         val all = codeProjectLines(projects, board, words)
-        // Where the computer keeps projects and sessions apart, a session is only offered to go on with a request that waits.
+        // Where the computer keeps projects and sessions apart, a session of no known folder is only offered to go on with a request that waits.
         val apart = projects.separateProjects && board != null && !archived
-        val (sessions, folders) = if (apart) all.partition { it.session != null } else emptyList<CodeProjectLine>() to all
+        val (sessions, folders) = all.partition { apart && it.session != null && it.listed == null }
 
         val box = projects.search
         if (box != null) SearchBox(words, { words = it }, "Find a project", onSearch = {
             val text = words
             store.launch { store.perform { fillCodeBox(it, box.ref(), text) } }
         }) else if (all.size > 5 || words.isNotEmpty()) SearchBox(words, { words = it }, "Find a project")
-        projects.recent?.takeIf { projects.archived != null }?.let { recent ->
-            Segmented(listOf("Recent", "Archived"), if (archived) 1 else 0, { index -> press(if (index == 0) recent.element else projects.archived!!.element) })
-        }
+        val filters = listOfNotNull(projects.recent, projects.archived)
+        if (filters.size == 2) Segmented(filters.map { it.label }, if (archived) 1 else 0, { index -> press(filters[index].element) })
         // A new project comes from this app's own list of folders where the computer opens one for it.
         val start: (() -> Unit)? = when {
             requestWaits -> place.onBack
@@ -131,7 +130,7 @@ internal fun ProjectsPart(
             }
             if (requestWaits && sessions.isNotEmpty()) {
                 item(key = "sessions") { GroupTitle("Continue a session") }
-                items(sessions, key = { it.key }) { row(it.copy(listed = null)) }
+                items(sessions, key = { it.key }) { row(it) }
             }
         }
         start?.let {

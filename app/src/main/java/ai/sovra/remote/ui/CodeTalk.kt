@@ -192,7 +192,7 @@ internal fun Talk(
             if (waiting != null) Asking(
                 waiting, card, busy, comfortable, room, short,
                 press = { button -> store.launch { store.perform { pressInCode(it, button.ref(), waiting) } } },
-                reply = { open, words -> store.launch { if (!store.perform { replyInCode(it, open.ref(), words, waiting) }) card.again(words) } },
+                reply = { open, words -> store.launch { if (!store.perform { replyInCode(it, open.ref(), words, waiting, session) }) card.again(words) } },
                 collapsed = reviewInComposer,
             )
         }

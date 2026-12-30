@@ -734,6 +734,44 @@ class CodeTest {
     }
 
     @Test
+    fun wordsForOneQuestionAreNeverTypedIntoTheNext() = runTest {
+        fun desktop(text: String) = FakeDesktop().apply {
+            codeSession = "garden"
+            elements += box("root", CODE_WORKSPACE, "Group", 256.0, 34.0, 1024.0, 760.0)
+            elements += box("log", CODE_CONVERSATION, "Log", 256.0, 87.0, 1024.0, 600.0)
+            elements += box("step", "Ask: Sign-ups · Waiting for you", "ListItem", 300.0, 120.0, 900.0, 40.0)
+            elements += box("asked", "Sign-ups: $text", "Legend", 320.0, 170.0, 860.0, 20.0)
+            elements += box("own", "Type your own answer", "Button", 410.0, 200.0, 180.0, 36.0)
+        }
+        val read = checkNotNull(codeScreen((desktop("Where should they be kept?").client().inspect() as Outcome.Ok).value)?.conversation?.waiting)
+        val own = checkNotNull(read.question?.own).ref()
+
+        // The same step asks its next question already.
+        val next = desktop("Who may see them?")
+        assertEquals(ErrorCode.StaleObservation, (replyInCode(next.client(), own, "In a file", read, "garden") as Outcome.Failed).code)
+        assertTrue(next.delivered.isEmpty())
+
+        // It goes on to it while the box opens.
+        val moves = desktop("Where should they be kept?")
+        moves.onDeliver = {
+            moves.elements.removeAll { it.target == "asked" }
+            moves.elements += box("asked", "Sign-ups: Who may see them?", "Legend", 320.0, 170.0, 860.0, 20.0)
+            moves.elements += box("reply", "Sign-ups", "TextInput", 320.0, 250.0, 600.0, 30.0)
+        }
+        assertEquals(ErrorCode.StaleObservation, (replyInCode(moves.client(), own, "In a file", read, "garden") as Outcome.Failed).code)
+        assertEquals(listOf(Input("click", "own")), moves.delivered)
+
+        // Another session took the page.
+        val other = desktop("Where should they be kept?")
+        other.onDeliver = {
+            other.codeSession = "shop"
+            other.elements += box("reply", "Sign-ups", "TextInput", 320.0, 250.0, 600.0, 30.0)
+        }
+        assertEquals(ErrorCode.StaleObservation, (replyInCode(other.client(), own, "In a file", read, "garden") as Outcome.Failed).code)
+        assertEquals(listOf(Input("click", "own")), other.delivered)
+    }
+
+    @Test
     fun theBoxOpenUnderACardIsReadAsItsReplyNotItsAnswers() = runTest {
         val desktop = FakeDesktop()
         desktop.elements += listOf(
