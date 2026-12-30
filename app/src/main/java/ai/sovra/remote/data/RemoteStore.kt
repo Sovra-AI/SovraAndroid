@@ -187,6 +187,9 @@ class RemoteStore internal constructor(
     /** What **Later** put off. Kept here, so it is still put off on the way back from Settings. It does not outlive the app. */
     internal val putOff = MutableStateFlow(PutOff())
 
+    /** What the person asked of Code, and how far the way there is. A visit to Settings does not end that. */
+    internal val codeVisits = CodeVisits()
+
     /**
      * What an empty chat is called while the computer does not say which chat is open, as older
      * ones do not. **New chat** gives it another name: there is nothing else to tell two apart by.

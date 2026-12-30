@@ -139,7 +139,7 @@ internal fun Talk(
         val onProjects = { onPart(CodePane.Projects) }
         UnderGlass(under, bottomRoom) {
             if (back.instead != null) Instead(back.instead, back, busy, topRoom, bottomRoom, onProjects)
-            else if (start != null) Start(store, start, busy, press, topRoom, bottomRoom, onFolder = { back.open(it, start.request) }, onKept = back.kept, onProjects)
+            else if (start != null) Start(store, start, busy, topRoom, bottomRoom, onFolder = { back.open(it, start.request) }, onKept = back.kept, onProjects)
         }
         return
     }

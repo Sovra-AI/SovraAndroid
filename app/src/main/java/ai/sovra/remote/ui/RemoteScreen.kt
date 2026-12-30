@@ -10,6 +10,7 @@
  */
 package ai.sovra.remote.ui
 
+import ai.sovra.remote.data.CodeVisits
 import ai.sovra.remote.data.ConnectionAction
 import ai.sovra.remote.data.ConnectionMood
 import ai.sovra.remote.data.Notice
@@ -285,7 +286,7 @@ fun RemoteScreen(
     var picturePickerShown by rememberSaveable { mutableStateOf(false) }
     var pageTitle by rememberSaveable { mutableStateOf<String?>(null) }
     // What the person asked of Code. That the app opens on its tab again is nothing they asked for.
-    val codeVisits = rememberSaveable(state.desktop?.address?.device, saver = CodeVisits.Saver) { CodeVisits() }
+    val codeVisits = rememberSaveable(store, saver = CodeVisits.saver(store.codeVisits)) { store.codeVisits }
     // Lifted above the `if (!pages)` branch so reconnects and resizes never wipe More navigation.
     val studioState = remember(store) { StudioState() }
     var stagedDraft by remember { mutableStateOf<String?>(null) }

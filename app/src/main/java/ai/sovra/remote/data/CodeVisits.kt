@@ -1,9 +1,10 @@
 /*
  * What the person asked of Code, and the way back to the conversation that goes on for it. The
- * screen round the page of Code holds this: that page leaves with every other tab and when the
- * connection is lost, while a way there goes on, and what it left on the computer is to be known.
+ * store of the computer holds this: the page of Code leaves with every other tab, with Settings and
+ * when the connection is lost, while a way there goes on, and what it left on the computer is to be
+ * known. Another computer has a store of its own, and nothing of this.
  */
-package ai.sovra.remote.ui
+package ai.sovra.remote.data
 
 import ai.sovra.remote.protocol.CodeAsk
 import ai.sovra.remote.protocol.CodeLeft
@@ -37,6 +38,10 @@ class CodeVisits(now: CodeVisit = CodeVisit(), arrivals: Int = 0) {
 
     /** What the last one was for, when it did not come to the conversation. */
     var failed by mutableStateOf<CodeAsk?>(null)
+
+    /** More and Review changes were opened there from here, and are still to be closed there. */
+    var moreIsOpen = false
+    var reviewIsOpen = false
 
     fun goes(ask: CodeAsk) {
         walking = ask
@@ -80,25 +85,29 @@ class CodeVisits(now: CodeVisit = CodeVisit(), arrivals: Int = 0) {
         /** A person who opened Code just now. */
         fun first() = CodeVisits().apply { came() }
 
-        val Saver: Saver<CodeVisits, Any> = listSaver(
+        /** Fills [into] when Android put the app away meanwhile. One that is in use knows better. */
+        fun saver(into: CodeVisits): Saver<CodeVisits, Any> = listSaver(
             save = { visits ->
                 val visit = visits.now
                 val left = visit.left
                 listOf(
                     visit.asked != null, (visit.asked as? CodeAsk.Opened)?.session, visit.askedAt, visit.asks, visit.waits?.name, visit.startedFor,
-                    left != null, left?.session, left?.project, left?.folder, left?.seen == true, visits.arrivals,
+                    left != null, left?.session, left?.project, left?.folder, left?.seen == true, visits.arrivals, visits.moreIsOpen, visits.reviewIsOpen,
                 )
             },
             restore = { saved ->
-                CodeVisits(
-                    CodeVisit(
+                into.apply {
+                    if (now != CodeVisit() || arrivals != 0) return@apply
+                    now = CodeVisit(
                         asked = if (saved[0] == true) (saved[1] as String?)?.let(CodeAsk::Opened) ?: CodeAsk.Came else null,
                         askedAt = saved[2] as Long, asks = saved[3] as Int,
                         waits = (saved[4] as String?)?.let(CodeWaits::valueOf), startedFor = saved[5] as String?,
                         left = if (saved[6] == true) CodeLeft(saved[7] as String?, saved[8] as String?, saved[9] as String?, saved[10] == true) else null,
-                    ),
-                    arrivals = saved[11] as Int,
-                )
+                    )
+                    arrivals = saved[11] as Int
+                    moreIsOpen = saved[12] == true
+                    reviewIsOpen = saved[13] == true
+                }
             },
         )
     }

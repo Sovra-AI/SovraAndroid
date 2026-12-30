@@ -9,6 +9,7 @@
  */
 package ai.sovra.remote.ui
 
+import ai.sovra.remote.data.CodeVisits
 import ai.sovra.remote.data.Notice
 import ai.sovra.remote.data.RemoteStore
 import ai.sovra.remote.data.Tone
@@ -39,6 +40,7 @@ import ai.sovra.remote.protocol.codeMore
 import ai.sovra.remote.protocol.codeOpenProject
 import ai.sovra.remote.protocol.codeScreen
 import ai.sovra.remote.protocol.comesBack
+import ai.sovra.remote.protocol.covered
 import ai.sovra.remote.protocol.hasProject
 import ai.sovra.remote.protocol.keepsPrivate
 import ai.sovra.remote.protocol.offersFiles
@@ -115,7 +117,7 @@ fun CodePanel(
     /** Shows the sessions of the project in this folder here, or all of them. */
     onProjectAgents: ((String?) -> Unit)? = null,
     /** What the person asked of Code. The computer's page is turned only for that. */
-    visits: CodeVisits = rememberSaveable(saver = CodeVisits.Saver) { CodeVisits.first() },
+    visits: CodeVisits = remember { CodeVisits.first() },
     /** On a phone: the bird and the words that share the floating row, and the status bar the page runs under. */
     over: OverCode? = null,
 ) {
@@ -132,9 +134,6 @@ fun CodePanel(
     }
     // The project whose Git shows. The page stays, and a review on it too, when the computer stops saying which one is open.
     var lastGit by rememberSaveable { mutableStateOf<String?>(null) }
-    // More and Review changes were opened here and are still to be closed there.
-    var moreIsOpen by rememberSaveable { mutableStateOf(false) }
-    var reviewIsOpen by rememberSaveable { mutableStateOf(false) }
     // The computer shows something private, and nothing of its window can be seen or pressed from here.
     val closed = live && keepsPrivate(state.detail)
     val busy = !live || closed || state.working
@@ -218,12 +217,14 @@ fun CodePanel(
 
     // Another page has the computer's window, and the parts of the project are reached from the conversation.
     val comes = comesBack(code, openSession, now)
-    val away = comes && when (pane) {
-        CodePane.Files -> code.files == null
-        CodePane.Review -> code.review == null
-        CodePane.More -> code.more == null
-        CodePane.Terminal -> code.terminal == null
-        CodePane.Live -> code.liveOutput == null
+    // All but the files show only beside the conversation, or in its place.
+    val covered = comes || (code.covered && !openSession.isNullOrBlank())
+    val away = when (pane) {
+        CodePane.Files -> comes && code.files == null
+        CodePane.Review -> covered && code.review == null
+        CodePane.More -> covered && code.more == null
+        CodePane.Terminal -> covered && code.terminal == null
+        CodePane.Live -> covered && code.liveOutput == null
         else -> false
     }
 
@@ -291,17 +292,17 @@ fun CodePanel(
         // It is seen when the person has left what is private there, and nothing is made up for then.
         if (closed) visits.now = visits.now.answered()
         if (!live || closed || cut || visits.walking != null) return@LaunchedEffect
-        if (pane == CodePane.More) moreIsOpen = true
-        else if (moreIsOpen) {
+        if (pane == CodePane.More) visits.moreIsOpen = true
+        else if (visits.moreIsOpen) {
             val (chooser, modes) = inMore.value
             store.perform { closeCodeMore(it, chooser, modes) }
             inMore.value = InMore()
-            moreIsOpen = false
+            visits.moreIsOpen = false
         }
-        if (pane == CodePane.Review) reviewIsOpen = true
-        else if (reviewIsOpen) {
+        if (pane == CodePane.Review) visits.reviewIsOpen = true
+        else if (visits.reviewIsOpen) {
             store.perform { closeCodeReview(it) }
-            reviewIsOpen = false
+            visits.reviewIsOpen = false
         }
         if (pane == CodePane.Git && gitPage == CodeGitPage.NotKnown) return@LaunchedEffect
         if (visits.now.due(System.currentTimeMillis()) == null) visits.now = visits.now.answered()
@@ -353,8 +354,8 @@ fun CodePanel(
 
     val project = open?.name
     val session = code.sessionHeading?.title
-    // The computer's list of sessions can be the one of another project by now.
-    val line = agent.takeUnless { left != null || code.overview != null || code.start != null }
+    // The computer's list of sessions can be the one of another project by now, and what waits for a project is of none yet.
+    val line = agent.takeUnless { left != null || code.overview != null || code.start != null || project == null || now.waits != null }
     val rename = code.sessionHeading?.rename
     val onRename: () -> Unit = {
         rename?.let(press)
@@ -446,7 +447,7 @@ fun CodePanel(
                 else if (gitPage == CodeGitPage.NotKnown) PartPage(place) { CodeWaiting("Getting your projects from your computer…", Modifier.padding(bottom = end)) }
                 else GitPart(store, place, code.gitMap, code.bar.git != null, busy, press, again)
                 CodePane.Terminal -> TerminalPart(place, code.terminal, busy, press)
-                CodePane.Live -> RunningPart(place, code.liveOutput, code.bar.seeRunning, busy, press)
+                CodePane.Live -> RunningPart(place, code.liveOutput, code.bar.seeRunning, code.runsAt, code.bar.run, busy, press)
                 CodePane.More -> {
                     val group = code.more
                     if (group == null) PartPage(place) {

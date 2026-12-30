@@ -1,6 +1,7 @@
 package ai.sovra.remote.ui
 
 import ai.sovra.remote.data.Appearance
+import ai.sovra.remote.data.CodeVisits
 import ai.sovra.remote.data.Phase
 import ai.sovra.remote.data.RemoteStore
 import ai.sovra.remote.data.SavedDesktop
@@ -8,6 +9,7 @@ import ai.sovra.remote.data.Storage
 import ai.sovra.remote.protocol.CodeFixtures
 import ai.sovra.remote.protocol.CodeVisit
 import ai.sovra.remote.protocol.CodeWindow
+import ai.sovra.remote.protocol.CodeWindow.Live
 import ai.sovra.remote.protocol.CodeWindow.Page
 import ai.sovra.remote.protocol.CodeWire
 import ai.sovra.remote.protocol.NOT_BACK
@@ -344,7 +346,7 @@ class CodeWayBackTest {
     fun aRequestThatWaitsIsNotDroppedByNewProject() {
         val window = open(CodeWindow(Page.Start, small = true, request = "A shop for bulbs"))
         tap(hasText("Choose one of your projects"))
-        wait("the projects", hasText(REQUEST_WAITS_ON))
+        wait("the projects", hasText(REQUEST_STAYS, substring = true))
         window.fake.delivered.clear()
         tap(hasText("New project"))
         assertEquals("A shop for bulbs", window.request)
@@ -353,20 +355,132 @@ class CodeWayBackTest {
     }
 
     @Test
-    fun aFolderThatWasOpenedIsNotLeftForTheOldSession() {
+    fun aFolderThatWasOpenedShowsItsNewSession() {
         val window = open(CodeWindow(Page.Start))
         val folder = SemanticsMatcher("the box for the folder") { it.config.contains(SemanticsActions.SetText) }
         wait("the box for the folder", folder)
         compose.onAllNodes(folder).onFirst().performTextReplacement("~/Projects/pottery")
         tap(hasText("Open this folder"))
-        wait("whose sessions show", hasText("Your computer is showing the sessions of pottery."))
+        wait("its project", hasContentDescription("Project pottery", substring = true))
+        wait("the conversation", hasText("The opening hours are on the page now."))
+        assertEquals(CodeWindow.NEW_SESSION, window.fake.codeSession)
         window.fake.delivered.clear()
         tab("Chat")
         tab("Code")
         look()
-        wait("the same after a visit to Chat", hasText("Your computer is showing the sessions of pottery."))
+        wait("the same after a visit to Chat", hasContentDescription("Project pottery", substring = true))
+        assertEquals(CodeWindow.NEW_SESSION, window.fake.codeSession)
         assertTrue("${window.pressed}", window.pressed.isEmpty())
     }
+
+    @Test
+    fun test8LeavingTheRunningPageBringsTheConversationBack() {
+        val window = open(CodeWindow(Page.Session).apply {
+            live = Live.Beside
+            runs = "localhost:5173"
+            draw()
+        })
+        part("See it running")
+        tap(hasText("Give the page all the room"))
+        look()
+        assertEquals(Live.Full, window.live)
+        back()
+        wait("the conversation", hasText("The opening hours are on the page now."))
+        assertEquals(Live.Beside, window.live)
+
+        // Somebody there gives it all the room again: that is said, and not taken away.
+        window.fake.delivered.clear()
+        window.press("live-full")
+        look()
+        wait("what the computer shows", hasText("Your computer is showing your project running."))
+        assertTrue("${window.pressed}", window.pressed.isEmpty())
+        tap(hasText("Show the conversation"))
+        wait("the conversation again", hasText("The opening hours are on the page now."))
+        assertEquals(listOf("live-full"), window.pressed)
+    }
+
+    @Test
+    fun test9WhatAnswersOnlyThereIsNoButton() {
+        val window = open(CodeWindow(Page.Session).apply {
+            live = Live.Beside
+            runs = "localhost:5173"
+            draw()
+        })
+        part("See it running")
+        val browser = hasText("Open this page in your own browser")
+        wait("its name", browser)
+        assertTrue(shows(hasText("On your computer")) && shows(hasText("This answers only at your computer.")))
+        assertTrue(!shows(browser and SemanticsMatcher.keyIsDefined(SemanticsActions.OnClick)))
+        assertTrue(shows(SemanticsMatcher("a row to press") { it.config.getOrNull(SemanticsActions.OnClick)?.label == "Load the page again" }))
+
+        // It goes on running when its page is closed there, and the phone can not open that again.
+        window.press("live-close")
+        look()
+        wait("that it runs", hasText("Your project is running on your computer."))
+        assertTrue(shows(hasText("localhost:5173")) && !shows(hasText("Not running right now")))
+        assertTrue(!shows(hasText("See it running") and SemanticsMatcher.keyIsDefined(SemanticsActions.OnClick) and !SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)))
+
+        window.press("live-stop")
+        window.starts = "Run"
+        window.draw()
+        look()
+        wait("how to start it", hasText("To start it, tap + in the message box, then “Run the project”. The helper starts it and asks first if it has to."))
+        assertTrue(window.declined.isEmpty())
+    }
+
+    @Test
+    fun testH5ARequestForABoardStaysOnTheStartPage() {
+        val window = open(CodeWindow(Page.Start, small = true, carried = CodeWindow.Carried("A garden light", board = true)))
+        wait("what Keep working does", hasText("Your request starts there right away. That session then works for your Raspberry Pi 5."))
+        assertTrue("An Open does not take it along", !shows(hasText(REQUEST_WAITS_ON)))
+        tap(hasText("Choose one of your projects"))
+        tap(SemanticsMatcher("Shop") { it.config.getOrNull(SemanticsActions.OnClick)?.label?.contains("Shop") == true })
+        tap(hasText("See its sessions"))
+        tap(hasText("Open") and SemanticsMatcher.keyIsDefined(SemanticsActions.OnClick))
+        wait("what comes first", hasText(PLACE_FIRST))
+        assertEquals(Page.Start, window.page)
+        assertTrue(window.boards.isEmpty() && window.boxes.isEmpty() && window.sent.isEmpty())
+    }
+
+    @Test
+    fun test11AWayThatWasCutIsKnownAfterAVisitToSettings() {
+        val window = CodeWindow(Page.Git, small = true)
+        val wire = CodeWire(window)
+        val press = window.fake.onDeliver
+        window.fake.onDeliver = { input ->
+            press?.invoke(input)
+            // The Start page is open there now, and nobody asked for it.
+            if (window.pressed == listOf("projects", "new")) wire.dies = wire.count
+        }
+        var settings by mutableStateOf(false)
+        open(window, wire = wire) { if (settings) Box(Modifier) else RemoteScreen(it, onSettings = {}, onUnpaired = {}, startTab = Tab.Chat) }
+        look()
+        tab("Code")
+        compose.waitUntil("the connection to go", 20_000) { wire.dies != null && checkNotNull(store).state.value.phase != Phase.Connected }
+        assertEquals(Page.Start, window.page)
+        settings = true
+        compose.waitForIdle()
+        settings = false
+        compose.waitForIdle()
+        wire.dies = null
+        wait("the tabs", hasText("Code"))
+        tab("Code")
+        wait("the conversation", hasText("The opening hours are on the page now."))
+        assertEquals(listOf("projects", "new", "projects", "new"), window.pressed)
+    }
+
+    /** Opens a part of the project, from the sheet or from the row of parts. */
+    private fun part(title: String) {
+        wait("the conversation", hasText("The opening hours are on the page now."))
+        if (shows(hasContentDescription("Everything in this project"))) tap(hasContentDescription("Everything in this project"))
+        tap(SemanticsMatcher("Open $title") { it.config.getOrNull(SemanticsActions.OnClick)?.label == "Open $title" })
+    }
+
+    /** The way back from a part, on a phone or in a wide window. */
+    private fun back() = tap(SemanticsMatcher("the way back") {
+        val label = it.config.getOrNull(SemanticsActions.OnClick)?.label.orEmpty()
+        label == BACK_TO_TALK || label.startsWith("Close See")
+    })
 
     @Test
     fun wordsThatWereNotSentAreThereAfterAVisitToChat() {

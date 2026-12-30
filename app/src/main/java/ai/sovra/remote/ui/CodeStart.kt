@@ -8,8 +8,9 @@ import ai.sovra.remote.data.RemoteStore
 import ai.sovra.remote.protocol.CodeFolderDraft
 import ai.sovra.remote.protocol.CodeFolderReview
 import ai.sovra.remote.protocol.CodeStart
+import ai.sovra.remote.protocol.CodeWaits
 import ai.sovra.remote.protocol.UiElement
-import ai.sovra.remote.protocol.pressInCode
+import ai.sovra.remote.protocol.pressOnStart
 import ai.sovra.remote.protocol.ref
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -34,7 +35,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 
 @Composable
-internal fun Start(store: RemoteStore, start: CodeStart, busy: Boolean, press: (UiElement) -> Unit, topRoom: Dp, bottomRoom: Dp,
+internal fun Start(store: RemoteStore, start: CodeStart, busy: Boolean, topRoom: Dp, bottomRoom: Dp,
     onFolder: (String) -> Unit,
     /** The folder is not made after all, and so what is open stays. */
     onKept: () -> Unit,
@@ -70,6 +71,7 @@ internal fun Start(store: RemoteStore, start: CodeStart, busy: Boolean, press: (
         }
     }
     val open: () -> Unit = { if (folder.isNotBlank()) onFolder(folder) }
+    val keep: (UiElement) -> Unit = { button -> store.launch { store.perform { pressOnStart(it, button.ref()) } } }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(
             Modifier.widthIn(max = Layout.readable).fillMaxSize().verticalScroll(rememberScrollState())
@@ -89,10 +91,10 @@ internal fun Start(store: RemoteStore, start: CodeStart, busy: Boolean, press: (
             when {
                 start.review != null -> NewFolderReview(start.review, busy) { button ->
                     if (button == start.review.cancel) onKept()
-                    store.launch { store.perform { pressInCode(it, button.ref(), start.review) } }
+                    store.launch { store.perform { pressOnStart(it, button.ref(), start.review) } }
                 }
-                saving -> Saving(start, folder, choose, busy, press, onBrowse = { browsing = true }, onStart = open, onProjects)
-                else -> Choosing(start, folder, choose, busy, press, onBrowse = { browsing = true }, onOpen = open, onProjects)
+                saving -> Saving(start, folder, choose, busy, keep, onBrowse = { browsing = true }, onStart = open, onProjects)
+                else -> Choosing(start, folder, choose, busy, keep, onBrowse = { browsing = true }, onOpen = open, onProjects)
             }
         }
     }
@@ -128,7 +130,7 @@ private fun NewFolderReview(review: CodeFolderReview, busy: Boolean, answer: (Ui
 /** A new project for a request from chat: a place is suggested, and it starts there with one tap. */
 @Composable
 private fun Saving(
-    start: CodeStart, folder: String, onFolder: (String) -> Unit, busy: Boolean, press: (UiElement) -> Unit,
+    start: CodeStart, folder: String, onFolder: (String) -> Unit, busy: Boolean, onKeep: (UiElement) -> Unit,
     onBrowse: () -> Unit, onStart: () -> Unit, onProjects: () -> Unit,
 ) {
     SText("Your new project gets a folder of its own on your computer. Keep this one or choose another place. Nothing is made until you start.", tone = TextTone.Secondary)
@@ -136,9 +138,9 @@ private fun Saving(
     if (folder.isNotBlank()) SText("It will be saved in ${folder.trim()}", Modifier.padding(horizontal = Space.small), style = Type.caption, tone = TextTone.Secondary)
     WideButton("Start here", onStart, main = true, enabled = !busy && folder.isNotBlank())
     WideButton("Choose another folder…", onBrowse, enabled = !busy)
-    KeepWorking(start, busy, press)
+    KeepWorking(start, busy, onKeep)
     WideButton("Choose one of your projects", onProjects, enabled = !busy)
-    if (start.request != null) Under(REQUEST_WAITS_ON)
+    ChosenProject(start)
 }
 
 /** What a button does with the request, right under it. */
@@ -147,21 +149,27 @@ private fun Under(words: String) = SText(words, Modifier.padding(horizontal = Sp
 
 /** The project that is open already. Unlike a project that is chosen, this one gets the request at once. */
 @Composable
-private fun KeepWorking(start: CodeStart, busy: Boolean, press: (UiElement) -> Unit, main: Boolean = false) {
+private fun KeepWorking(start: CodeStart, busy: Boolean, onKeep: (UiElement) -> Unit, main: Boolean = false) {
     val keep = start.keepWorking ?: return
-    WideButton(keep.label, { press(keep.element) }, main = main, enabled = !busy)
-    if (start.request != null && start.sends) Under("Your request starts there right away.")
+    WideButton(keep.label, { onKeep(keep.element) }, main = main, enabled = !busy)
+    start.keepWorkingDoes?.let { Under(it) }
+}
+
+/** The next session of a project that is chosen takes the words. It does not take a request for a board, which needs its own place first. */
+@Composable
+private fun ChosenProject(start: CodeStart) {
+    if (start.waits == CodeWaits.Request && start.sends) Under(REQUEST_WAITS_ON)
 }
 
 @Composable
 private fun Choosing(
-    start: CodeStart, folder: String, onFolder: (String) -> Unit, busy: Boolean, press: (UiElement) -> Unit,
+    start: CodeStart, folder: String, onFolder: (String) -> Unit, busy: Boolean, onKeep: (UiElement) -> Unit,
     onBrowse: () -> Unit, onOpen: () -> Unit, onProjects: () -> Unit,
 ) {
     if (start.waits == null) SText("Open a project. Then tell the helper what you want, and it writes the code on your computer.", tone = TextTone.Secondary)
-    KeepWorking(start, busy, press, main = true)
+    KeepWorking(start, busy, onKeep, main = true)
     WideButton(if (start.keepWorking != null) "Choose another project" else "Choose one of your projects", onProjects, main = start.keepWorking == null, enabled = !busy)
-    if (start.request != null && start.sends) Under(REQUEST_WAITS_ON)
+    ChosenProject(start)
     if (start.folder == null) return
     GroupTitle("Or start in a folder")
     WideButton("Choose a folder…", onBrowse, enabled = !busy)

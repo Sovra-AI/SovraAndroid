@@ -36,6 +36,9 @@ import androidx.compose.ui.unit.dp
 internal const val PLUS_SAYS = "Attach, undo, and how much it may do"
 internal const val HOW_MUCH = "How much may it do without asking?"
 
+/** What the button that starts the project is called behind the +. */
+internal fun runName(run: CodeAnswer) = "${run.label} the project"
+
 /** Whether anything is behind the +. */
 internal fun offersPlus(composer: CodeComposer?, run: CodeAnswer?, deploy: CodeAnswer?) =
     run != null || deploy != null || composer != null &&
@@ -59,7 +62,7 @@ internal fun PlusSheet(
             SheetLine(SovraIcons.Undo, "Undo the last change", "Puts the files back as they were", ready(it)) { choose { press(it) } }
         }
         composer?.redo?.let { SheetLine(SovraIcons.Refresh, "Bring back what Go back took away", null, ready(it)) { choose { press(it) } } }
-        run?.let { SheetLine(SovraIcons.Play, "${it.label} the project", "On your computer", ready(it.element)) { choose { press(it.element) } } }
+        run?.let { SheetLine(SovraIcons.Play, runName(it), "On your computer", ready(it.element)) { choose { press(it.element) } } }
         deploy?.let { SheetLine(SovraIcons.Up, it.label, null, ready(it.element)) { choose { press(it.element) } } }
         composer?.setup?.let { SheetLine(SovraIcons.Chip, "AI model", it.label, chevron = true) { choose(onModel) } }
     }
