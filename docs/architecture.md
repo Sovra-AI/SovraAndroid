@@ -313,6 +313,13 @@ different step. Each control uses the button from the inspection. Opening it sen
 answer. A computer without those toggles may already show all choices. The separate
 **Sessions** list still offers one-time approval or refusal only.
 
+What needs an OK has the first right to the room. The card is as tall as its words need, up to 60
+percent of the room or 440 dp, and more where the title, two lines of the step and the answers need
+it. A goal and waiting messages shrink to one line and then step aside. In a low window the card
+stands beside the conversation from 480 dp of width. Where even that is too little, **Review
+request** gives the card the place of the message box. Its first row, with **Stop** and the way back
+to the message box, stays outside what scrolls. A card whose own box has the cursor keeps its room.
+
 ### Switching projects on Sessions
 
 A session is a coding conversation with a helper. Each card represents one session.
@@ -324,7 +331,8 @@ and archive controls. The phone uses **Sessions** in either case.
 the current page of sessions locally, before grouping by goal. The optional `project_folder`
 matches `projects[].folder` exactly, including when the session works in its own `worktree`.
 Code also uses this list when its Projects panel separates projects from coding sessions.
-**New project** opens the folder browser or returns to the Start page when a request is waiting.
+**New project** opens the folder browser. When a request is waiting it goes to the phone's Start
+page and presses nothing on the computer, where the same button would drop the request.
 Older computers only send a name. When two projects share it, their unassigned cards remain
 under **All projects**. **See all** shows waiting sessions elsewhere, and opening a notification
 reveals the target. A fresh form suggests the active project. A draft keeps its own project.
@@ -341,13 +349,15 @@ long paths leave room for **Rename** and **Close**. An older computer can send a
 ### Reviewing Git changes from a phone
 
 **Sessions → Git** needs a single open project and a desktop that advertises
-`git_available`. It reads progress from the existing `agents` poll, including when the
+`git_available`. The **Git** part of Code shows the same page (`ui/CodeGit.kt`, `codeGitPage`) for the
+project of the open session, or asks which one, and leaves the computer's window alone. Only an
+older computer's own Git page is read from its window. It reads progress from the existing `agents` poll, including when the
 computer’s window is closed. The desktop shares a single latest `git` snapshot.
 `data/ProjectGit.kt` matches both the exact project folder and a fresh request ID
 before displaying a result. Only a ready review can authorize a change. A confirmation
 names the branch and full commit IDs from that review. A pull has its own confirmation
 and names the tracked branch. It can only move the current branch forward without
-a merge. Neither operation pushes. After 90 seconds without a result, check the
+a merge. Neither operation pushes. After 90 seconds without a result, also with the page closed, check the
 computer before trying again. No write is replayed.
 
 Checklists stay in memory per project and source branch and are cleared when leaving
@@ -628,9 +638,27 @@ the harness into `app/src/sharedTest/resources/fixtures/code/`.
   wholly into it first; otherwise the press could land on what is drawn over the rest.
 - A narrow Sovra window shows one of the projects, the files, the open file and the
   conversation at a time. The phone brings forward the part it is showing
-  (`showCodeConversation`, `showCodeFiles`, `showCodeProjects`). They also come back from the
-  computer's **All sessions** and **New session** pages, and leave a projects list that only
+  (`showCodeConversation`, `showCodeFiles`, `showCodeProjects`), and leaves a projects list that only
   stands beside the conversation open.
+- **The way back.** On a current computer Git, the sessions and New session are pages of their own, with
+  no button that leads back. `open` opens a session there, but the window keeps the page it shows. So
+  `CodeWayBack` (`protocol/CodeWays.kt`) goes over the computer's own buttons: **Projects**, then
+  **Start something new**, which shows the Start page, and the same button once more, which goes back to
+  the open session. It chooses nothing and sends nothing. Each step is decided from a fresh look, and
+  there are at most six presses. An older computer goes back with its **Sessions** button. If the way
+  ends on the sessions of another project it stops there, and Code says whose sessions they are.
+- The phone goes that way only as an answer to the person, once each time (`protocol/CodeVisit.kt`,
+  held by `ui/CodeVisits.kt`): they opened the Code tab, came back to the conversation, opened a part or
+  pressed **Open** on a session. After **Open** it presses nothing until the computer names that session.
+  It does not go because the connection came back, a sheet closed or somebody turned a page of Code
+  there. The one exception is older than this: when the computer leaves Code for another tab while
+  Code is open here, the phone presses **Code** there.
+- A request that waits on the computer's Start page is not left there by accident. After a project was
+  chosen, the session of the one before is held back for as long as `code_session` still names it.
+- What was typed and not sent is kept for its session and step in `store.drafts`
+  (`protocol/CodeDrafts.kt`), in memory only.
+- The computer's own full terminal and other private pages are not shown to phones. Code then says that
+  the page has to be left at the computer.
 - The project's settings scroll above the conversation, and Sovra reports each as tall as
   its content, so on paper they overlap and positions cannot say which is which.
   `settingsElements` takes the controls inside the settings that the conversation and the

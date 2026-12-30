@@ -116,12 +116,21 @@ and the references are missing, pull down to refresh or check the conversation o
   in a row fold into one line, such as **Read 4 files**. Tap it to see each step, and tap a step
   for the change or output behind it. **…** beside something you asked goes back to before it or
   starts a new session from there.
-- The project's name at the top opens **Projects**: your folders and their sessions.
-  **New project** lets you browse or create a folder on the computer. If you have a request
-  waiting, check the folder before tapping **Start here**.
+- The project's name at the top opens **Projects**: each project once, with what needs you in
+  it. Tap one to see its sessions. **New project** lets you browse or create a folder on the
+  computer.
+- A request you sent from Chat waits until it has a project. **Start here** and **Open this
+  folder** start it in that folder, and **Keep working on …** starts it there right away. If you
+  choose another project you already have, your words wait in the message box on your computer,
+  in the session you open next.
+- When your computer shows something else, such as Git or its sessions, open Code or tap
+  **Show the conversation** and your phone brings the conversation back there. A session you
+  open from **Sessions** shows on your computer too. If the computer has moved on to another
+  project, Code says so, and **See its sessions** takes you to them.
 - The round button with four squares opens everything in the project: **Files**, **Review
   changes**, **See it running**, **Git**, **Terminal** and **More**. Tap the name at the top to go
-  back to the conversation. On a wide screen the six stand in a row, and the one you open stays
+  back to the conversation (from **Review merge** it goes to the branches first). **See it
+  running** can start or open your project on the computer. On a wide screen the six stand in a row, and the one you open stays
   beside the conversation.
 - When a request is finished and files changed, a card says how many. **Open it** shows the
   result, **See changes** shows every file that is different, and **Undo** puts the files back.
@@ -131,8 +140,9 @@ and the references are missing, pull down to refresh or check the conversation o
   words, or **Stop** it.
 - **Needs your OK** says in plain words what the helper wants to do, with the exact step under
   it. **Allow** approves that one step and **Don’t allow** refuses it. **Show details** shows more.
-  When the keyboard leaves little room, **Review request** brings the card back without losing
-  your unfinished message. **More choices** reveals any wider permissions the computer offers, with an explanation
+  When there is little room, **Review request** in the message box shows the card, and **Stop**
+  stays in reach. Words you have not sent, also an answer of your own, are still there after you
+  look at another page. **More choices** reveals any wider permissions the computer offers, with an explanation
   of which future steps they cover. **Fewer choices** closes them without answering.
 - Visual progress appears inside the Code conversation as a page or picture changes.
   Tap **Open it** to use a finished website or HTML app on your phone. A wide Code screen
@@ -182,7 +192,8 @@ back requests in other projects. A fresh **New session** form suggests the selec
 ### Project Git
 
 **Project Git** is available from **Sessions** after you choose one project on an updated
-computer. Tap **Git** to see the current branch, worktrees and who’s working in each.
+computer, and in **Code** behind the round button, where you can also pick another project.
+Looking there changes nothing on your computer's screen. Tap **Git** to see the current branch, worktrees and who’s working in each.
 Tap **Review changes** to see the commits and files that would come into the current
 branch. Add a checklist if you need one. You can ask a helper in an idle session on that branch
 to check it, read the reply in Sessions, then review the branch again. Confirm that

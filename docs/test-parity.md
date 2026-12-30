@@ -98,6 +98,13 @@ on changes in both themes. `AdaptiveLayoutTest` opens a part, folds and a draft 
 narrow window to a wide one and back. `CodeEndsTest` checks on a device that the finish card and the
 last file can be scrolled clear of the message box and the tabs, at 100% and 200% text and in a low window.
 
+`CodeWaysTest` covers where each part is found and which project Git is about. `CodeVisitTest` covers when
+the phone goes back to the conversation by itself, and `CodeDraftsTest` the words that were typed and not
+sent. `CodeDeskTest` walks the way back against `Desk` in `CodeWindow.kt`, a computer that turns its pages
+as the desktop does: `open` turns none, lists cover or stand beside, replies get lost, the connection goes,
+and somebody works there at the same time. `CodeWayBackTest` does the same with the whole screen on a
+device. The iPhone app has the same rules in `CodeWayTest` and `CodeDraftsTest`.
+
 `CodeTest` covers older approval controls, exact step details, multiple files and a
 reused permission button after a stale response. `NeedsYouTest` opens and closes
 **More choices** and checks that only the final refusal answers the request.
