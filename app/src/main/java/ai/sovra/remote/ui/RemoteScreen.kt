@@ -21,6 +21,7 @@ import ai.sovra.remote.data.WINDOW_CLOSED
 import ai.sovra.remote.data.WINDOW_CLOSED_HELP
 import ai.sovra.remote.data.WorkflowCenter
 import ai.sovra.remote.data.WorkflowPlace
+import ai.sovra.remote.data.actionLabel
 import ai.sovra.remote.data.agentsAwayNote
 import ai.sovra.remote.data.birdSays
 import ai.sovra.remote.data.connectionHasThePage
@@ -996,7 +997,7 @@ fun RemoteScreen(
                                             {
                                                 // These two take turns with every try. `CallOutLoss` has said it once.
                                                 if (gone.mood == ConnectionMood.Trying) TopPill("Reconnecting…", null, {}, busy = true, aloud = false)
-                                                else TopPill("Can’t reach $computer", gone.primary?.let { "Try again" }, { gone.primary?.let(act) }, aloud = false)
+                                                else TopPill("Can’t reach $computer", gone.primary?.let(::actionLabel), { gone.primary?.let(act) }, aloud = false)
                                             }
                                         }
                                         // The empty chat says it itself, in full.
