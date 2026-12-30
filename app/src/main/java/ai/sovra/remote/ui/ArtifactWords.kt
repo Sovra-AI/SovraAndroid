@@ -187,3 +187,6 @@ internal fun readsAsDocument(kind: LibraryKind, detail: String): Boolean = when 
 
 /** The bottom bar puts words under its icons, or beside them where the page is short. */
 internal fun barStacks(height: Float): Boolean = height >= 480f
+
+/** The word beside the back arrow: the place [label] ("Back to artifacts") goes back to. */
+internal fun backWord(label: String): String = label.removePrefix("Back to ").replaceFirstChar { it.uppercase() }
