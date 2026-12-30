@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -172,14 +173,14 @@ internal fun ArtifactTabs(chosen: LibraryKind?, scroll: ScrollState, choose: (Li
                 Modifier
                     .heightIn(min = Layout.control)
                     .widthIn(min = Layout.control)
-                    .clip(RoundedCornerShape(Radius.control))
+                    .clip(RoundedCornerShape(Radius.field))
                     .background(if (selected) p.selection else Color.Transparent)
                     .selectable(selected, role = Role.Tab) { choose(kind) }
                     .semantics { contentDescription = kind?.label ?: "All types" }
                     .padding(horizontal = 14.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                SText(kind?.label ?: "All", style = Type.label, tone = if (selected) TextTone.Primary else TextTone.Secondary, maxLines = 1)
+                SText(kind?.label ?: "All", style = Type.label.copy(color = if (selected) p.text else p.glassQuiet), maxLines = 1)
             }
         }
     }
@@ -197,22 +198,20 @@ internal data class ReaderAction(
 @Composable
 internal fun ReaderBar(actions: List<ReaderAction>, stacked: Boolean) {
     val p = LocalPalette.current
-    Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.sheet)).background(p.surfaceContainerHigh).padding(Space.compact),
-        horizontalArrangement = Arrangement.spacedBy(Space.compact),
-    ) {
+    Row(horizontalArrangement = Arrangement.spacedBy(Space.compact)) {
         actions.forEach { action ->
             val button = Modifier
                 .weight(1f)
                 .heightIn(min = Layout.control)
-                .clip(RoundedCornerShape(Radius.card))
+                .alpha(if (action.enabled) 1f else 0.4f)
+                .clip(RoundedCornerShape(Radius.field))
+                .background(p.buttonGround)
                 .clickable(enabled = action.enabled, role = Role.Button, onClickLabel = action.says, onClick = action.run)
                 .semantics { contentDescription = action.says }
                 .padding(horizontal = Space.small, vertical = Space.small)
             val content: @Composable () -> Unit = {
-                val tone = if (action.enabled) TextTone.Primary else TextTone.Muted
-                SIcon(action.icon, null, tint = toneColor(tone))
-                SText(action.label, style = Type.label, tone = tone, maxLines = 1)
+                SIcon(action.icon, null, tint = p.text)
+                SText(action.label, style = Type.label, maxLines = 1)
             }
             if (stacked) Column(button, Arrangement.spacedBy(Space.compact, Alignment.CenterVertically), Alignment.CenterHorizontally) { content() }
             else Row(button, Arrangement.spacedBy(Space.small, Alignment.CenterHorizontally), Alignment.CenterVertically) { content() }
