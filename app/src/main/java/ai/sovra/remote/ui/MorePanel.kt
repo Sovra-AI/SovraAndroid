@@ -196,37 +196,25 @@ fun MorePanel(
             }
         }
     }
+    // The notebook is what is open here while it holds a meeting. Leaving it with words
+    // that are not saved asks first; keeping them leaves everything as it is.
+    val leaveMeetings = rememberDraftGate(store.meetings, onDraft = {})
     val openEntry: (DirectoryEntry) -> Unit = { entry ->
         val idLower = entry.id.trim().lowercase()
         if (onLibrary != null && idLower in setOf("projects", "artifacts")) {
-            store.meetings.reset()
+            // Its project shows the unsaved meeting there.
+            store.meetings.closeIfSaved()
             onActiveFieldChange(null)
             onLibrary(idLower)
-        } else when (idLower) {
-            "chat" -> {
-                store.meetings.reset()
-                onActiveFieldChange(null)
-                onChat()
-            }
-            "code" -> {
-                store.meetings.reset()
-                onActiveFieldChange(null)
-                onCode()
-            }
-            "workflows" -> {
-                store.meetings.reset()
-                onActiveFieldChange(null)
-                onOpenWorkflows()
-            }
-            "groups" -> {
-                store.meetings.reset()
-                onActiveFieldChange(null)
-                onOpenGroups()
-            }
-            else -> {
-                store.meetings.reset()
-                onActiveFieldChange(null)
-                store.launch {
+        } else leaveMeetings {
+            store.meetings.reset()
+            onActiveFieldChange(null)
+            when (idLower) {
+                "chat" -> onChat()
+                "code" -> onCode()
+                "workflows" -> onOpenWorkflows()
+                "groups" -> onOpenGroups()
+                else -> store.launch {
                     if (store.perform { client -> openSidebarPage(client, id = entry.id, label = entry.label) }) {
                         onOpened(entry.label)
                         onBrowsingDirectoryChange(false)
@@ -237,13 +225,16 @@ fun MorePanel(
     }
     val openMeetings: () -> Unit = {
         onActiveFieldChange(null)
-        store.meetings.open()
+        // With unsaved words the notebook is open already, at those words.
+        if (!notebook.unsaved) store.meetings.open()
     }
     val backToDirectory: () -> Unit = {
-        pressedAt = null
-        onActiveFieldChange(null)
-        store.meetings.reset()
-        onBrowsingDirectoryChange(true)
+        leaveMeetings {
+            pressedAt = null
+            onActiveFieldChange(null)
+            store.meetings.reset()
+            onBrowsingDirectoryChange(true)
+        }
     }
 
     // Back priority: close active field -> close chooser -> desktop sub-page back -> Directory.

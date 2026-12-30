@@ -486,8 +486,9 @@ including each element's label, role, state and bounds.
   - **Projects and Artifacts (`ProjectStudio.kt`):** `StudioState` is hoisted above the layout
     branches in `RemoteScreen`, so resizing and reconnects keep where the person is. Artifacts
     is `LibraryBrowser` with `WorkReader` over it, or beside it from 560 dp. `WorkReader` shows
-    a `Part N` indicator and a **Copy text** action (hidden for recordings, empty text, and any
-    text containing `sovra://remote-control`).
+    a `Part N` indicator and a **Copy** action (hidden for recordings, empty text, and any
+    text containing `sovra://remote-control`). Its actions sit in a bottom bar on a full page
+    and at the top right beside the list.
   - **One project (`ProjectPage.kt`):** a single `LazyColumn` of fixed sections, with full
     lists, the reader and a meeting over it, or beside it from 560 dp. The gap between the
     panes is empty and falls on the middle of a foldable's window (`projectListWidth`).
@@ -500,6 +501,18 @@ including each element's label, role, state and bounds.
   - **`ProjectPageState`** keeps one project's lists, open item, searches, type and scroll
     places. `StudioState` holds one for the project opened from More and one for the project of
     the open chat, so nothing of one project shows in another.
+  - **Artifacts gallery (`LibraryBrowser`):** measures its own pane. `ArtifactWords.kt` holds
+    the pure decisions: `galleryColumns` from width and text size, an even number so a fold falls
+    between two, `showsRows` when a reader is beside the list or the pane is under 270 dp,
+    `artifactTone`, captions and preview lines. `Palette.artifactTint` in `ArtifactTiles.kt` is
+    the only place that picks a tile's colours.
+  - **Tile previews (`PreviewLoader`):** read the first part of visible saved text, notes and
+    meetings with the ordinary `library_item` request, at most two at a time, after the list has
+    loaded. Only up to five short lines are kept, in memory, per item and `updated_at_ms`. A tile
+    that leaves the screen drops a read still waiting its turn; one already sent finishes. A failed
+    read shows the icon until the person refreshes the list, and text containing
+    `sovra://remote-control` is never shown. `ArtifactMemory` also hands the loaded list, scroll
+    place and open text from one layout to the next when the phone folds.
   - **Side-by-side Project Chat:** while viewing a project chat on a wide window that fits
     `historyWidth + conversationMinimum`, `RemoteScreen` shows `ProjectChatSidePane`, the same
     page as one stack, with **All chats** to see regular history. Compact screens show a project

@@ -4,27 +4,41 @@ import ai.sovra.remote.data.RemoteStore
 import ai.sovra.remote.data.Tone
 import ai.sovra.remote.protocol.*
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridScope
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 
-private enum class Picker { Project, Kind }
-
+/**
+ * The gallery. Tiles, or rows while an item is read beside it: see [showsRows].
+ * It measures its own space, so every page that shows it gets the right one without asking.
+ */
 @Composable
 internal fun LibraryBrowser(
     store: RemoteStore,
@@ -45,35 +59,50 @@ internal fun LibraryBrowser(
     onProjectsLoaded: (List<LibraryProject>) -> Unit,
     onSelect: (SelectedWork) -> Unit,
 ) {
-    var picker by remember { mutableStateOf<Picker?>(null) }
+    var choosingProject by remember { mutableStateOf(false) }
+    val memory = remember(store) { artifactMemory(store) }
     val request = LibraryQuery(project ?: scope?.id, filter, search.trim())
-    var offset by remember(request, refresh) { mutableLongStateOf(0L) }
-    var locations by remember(request, refresh) { mutableStateOf(emptyList<SelectedWork>()) }
-    var page by remember(request, refresh) { mutableStateOf<LibraryPage?>(null) }
-    var problem by remember(request, refresh, offset) { mutableStateOf<String?>(null) }
-    var loading by remember(request, refresh, offset) { mutableStateOf(true) }
-    val list = rememberLazyListState()
-    LaunchedEffect(request, refresh, offset) {
-        if (offset == 0L) list.scrollToItem(0)
-        if (request.search.isNotBlank() && offset == 0L) delay(300)
-        val next = request.copy(offset = offset)
-        when (val reply = store.library(next)) {
-            is Outcome.Ok -> {
-                page = reply.value
-                onProjectsLoaded(reply.value.projects)
-                if (scope != null) {
-                    val updated = reply.value.projects.firstOrNull { it.id == scope.id } ?: scope
-                    if (updated != scope) onScopeChange(updated)
-                }
-                locations = (locations + reply.value.items.map { SelectedWork(it, next) }).distinctBy { it.item.key }
-            }
-            is Outcome.Failed -> problem = reply.message
+    val listing = remember(memory, request, refresh) { memory.listing(request, refresh) }
+    val grid = remember(memory) { LazyGridState(memory.firstItem, memory.firstOffset) }
+    val tabs = remember(memory) { ScrollState(memory.tabsScrolled) }
+    DisposableEffect(memory) {
+        memory.lists++
+        onDispose { memory.lists-- }
+    }
+    LaunchedEffect(memory, grid, tabs) {
+        snapshotFlow { Triple(grid.firstVisibleItemIndex, grid.firstVisibleItemScrollOffset, tabs.value) }.collect { (item, offset, tab) ->
+            memory.firstItem = item
+            memory.firstOffset = offset
+            memory.tabsScrolled = tab
         }
-        loading = false
+    }
+    LaunchedEffect(listing, listing.offset) {
+        // Taken over from the page this one replaced: already read, and already where it was left.
+        if (!listing.loading) {
+            listing.page?.let { onProjectsLoaded(it.projects) }
+            return@LaunchedEffect
+        }
+        if (listing.offset == 0L) {
+            grid.scrollToItem(0)
+            if (request.search.isNotBlank()) delay(300)
+        }
+        val next = request.copy(offset = listing.offset)
+        val reply = store.library(next)
+        if (reply is Outcome.Ok) {
+            memory.previews.listWasRead()
+            onProjectsLoaded(reply.value.projects)
+            if (scope != null) {
+                val updated = reply.value.projects.firstOrNull { it.id == scope.id } ?: scope
+                if (updated != scope) onScopeChange(updated)
+            }
+        }
+        listing.answered(next, reply)
     }
 
-    val projects = page?.projects.orEmpty()
+    val projects = listing.page?.projects.orEmpty()
     val names = remember(projects) { projects.associate { it.id to it.name } }
+    val now = rememberNow(60_000)
+    val refreshAll = { memory.previews.allowAgain(); onRefresh() }
 
     Row(verticalAlignment = Alignment.CenterVertically) {
         SearchBox(
@@ -82,70 +111,94 @@ internal fun LibraryBrowser(
             "Search artifacts",
             Modifier.weight(1f),
         )
-        IconAction(SovraIcons.Refresh, "Refresh library", onRefresh, enabled = !disabled)
-    }
-    if (picker == Picker.Kind) {
-        LibraryPicker("Type of work", dismiss = { picker = null }) {
-            item { ListRow("All types", selected = filter == null) { onFilterChange(null); picker = null } }
-            items(LibraryKind.entries) { kind ->
-                ListRow(kind.label, selected = kind == filter) { onFilterChange(kind); picker = null }
-            }
-        }
-    } else if (picker == Picker.Project) {
-        LibraryPicker("Filter by project", dismiss = { picker = null }) {
-            item { ListRow("All projects", selected = scope == null) { onScopeChange(null); picker = null } }
-            items(projects) { row ->
-                ListRow(row.name, selected = row.id == scope?.id) { onScopeChange(row); picker = null }
-            }
-        }
-    }
-    LazyColumn(Modifier.fillMaxSize(), state = list, verticalArrangement = Arrangement.spacedBy(0.dp)) {
-        item {
-            Row(Modifier.padding(bottom = Space.small), horizontalArrangement = Arrangement.spacedBy(Space.small)) {
-                if (project == null) SButton(scope?.name ?: "All projects", { picker = Picker.Project }, Modifier.weight(1f), compact = true, pill = true)
-                SButton(filter?.label ?: "All types", { picker = Picker.Kind }, Modifier.weight(1f), compact = true, pill = true)
-            }
-        }
-        confirmation?.let { item { Box(Modifier.padding(bottom = Space.small)) { NoticeBanner(Tone.Info, it, onDismissConfirmation) } } }
-        page?.notice?.let { item { Box(Modifier.padding(bottom = Space.small)) { NoticeBanner(Tone.Warning, it) } } }
-        itemsIndexed(locations, key = { _, work -> work.item.key }) { index, work ->
-            val row = work.item
-            val hint = if (row.kind == LibraryKind.Recording) "Recording · Play on computer" else row.detail
-            val subtitle = (listOf(hint) + row.projects.mapNotNull { names[it] }).joinToString(" · ")
-            GroupedRow(
-                title = row.title.ifBlank { row.kind.label },
-                subtitle = subtitle,
-                selected = selectedKey == row.key,
-                icon = when (row.kind) {
-                    LibraryKind.Recording -> SovraIcons.Lock
-                    LibraryKind.Meeting -> SovraIcons.Calendar
-                    LibraryKind.Folder -> SovraIcons.Folder
-                    else -> SovraIcons.Document
-                },
-                chevron = true,
-                position = groupPosition(index, locations.size),
-                showDivider = index < locations.lastIndex,
-            ) { onSelect(work) }
-        }
-        if (locations.isEmpty() && !loading && problem == null) item {
-            SText(
-                if (filter != null || search.isNotBlank()) "Nothing matches these filters." else "No artifacts yet. Save a reply or add files on your computer.",
-                Modifier.padding(vertical = Space.small),
-                tone = TextTone.Secondary,
+        if (project == null) {
+            IconAction(
+                SovraIcons.Folder,
+                "Filter by project, ${scope?.name ?: "All projects"}",
+                { choosingProject = true },
+                tint = if (scope == null) LocalPalette.current.text else LocalPalette.current.link,
             )
         }
-        if (!loading && problem == null) page?.next?.let { next ->
-            item { SButton("Show more", { offset = next }, Modifier.fillMaxWidth().padding(top = Space.small), enabled = !disabled) }
+        IconAction(SovraIcons.Refresh, "Refresh library", refreshAll, enabled = !disabled)
+    }
+    if (project == null && scope != null) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            SText("In ${scope.name}", Modifier.weight(1f, fill = false), style = Type.label, tone = TextTone.Link, maxLines = 2)
+            IconAction(SovraIcons.Close, "Show all projects", { onScopeChange(null) })
         }
-        if (loading) item { SText("Loading…", Modifier.padding(vertical = Space.small), tone = TextTone.Secondary) }
-        problem?.let { message ->
-            item {
-                Column(Modifier.padding(top = Space.small), verticalArrangement = Arrangement.spacedBy(Space.small)) {
-                    Retry(message, disabled, onRefresh)
-                    SButton("Use computer controls", computer, enabled = !disabled)
+    }
+    if (choosingProject) {
+        LibraryPicker("Filter by project", dismiss = { choosingProject = false }) {
+            item { ListRow("All projects", selected = scope == null) { onScopeChange(null); choosingProject = false } }
+            items(projects) { row ->
+                ListRow(row.name, selected = row.id == scope?.id) { onScopeChange(row); choosingProject = false }
+            }
+        }
+    }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val rows = showsRows(selectedKey != null, maxWidth.value)
+        val columns = if (rows) 1 else galleryColumns(maxWidth.value, LocalDensity.current.fontScale)
+        LazyVerticalGrid(
+            GridCells.Fixed(columns),
+            Modifier.fillMaxSize(),
+            state = grid,
+            contentPadding = PaddingValues(bottom = Space.medium),
+            horizontalArrangement = Arrangement.spacedBy(TILE_GAP.dp),
+            verticalArrangement = Arrangement.spacedBy(if (rows) Space.hair else TILE_GAP.dp),
+        ) {
+            line { ArtifactTabs(filter, tabs, onFilterChange) }
+            confirmation?.let { line { NoticeBanner(Tone.Info, it, onDismissConfirmation) } }
+            listing.page?.notice?.let { line { NoticeBanner(Tone.Warning, it) } }
+            items(listing.locations, key = { it.item.key }, contentType = { rows }) { work ->
+                val item = work.item
+                val caption = artifactCaption(item, now)
+                val memberships = item.projects.mapNotNull { names[it] }.joinToString(" · ")
+                if (rows) {
+                    ArtifactRow(item, caption, memberships, selectedKey == item.key) { onSelect(work) }
+                } else {
+                    LoadPreview(store, memory.previews, grid, listing, work, disabled)
+                    ArtifactTile(item, caption, memberships, memory.previews.lines(item)) { onSelect(work) }
+                }
+            }
+            if (listing.locations.isEmpty() && !listing.loading && listing.problem == null) line {
+                SText(
+                    if (filter != null || search.isNotBlank()) "Nothing matches these filters." else "No artifacts yet. Save a reply or add files on your computer.",
+                    Modifier.padding(vertical = Space.small),
+                    tone = TextTone.Secondary,
+                )
+            }
+            if (!listing.loading && listing.problem == null) listing.page?.next?.let { next ->
+                line { SButton("Show more", { listing.more(next) }, Modifier.fillMaxWidth(), enabled = !disabled) }
+            }
+            if (listing.loading) line { SText("Loading…", Modifier.padding(vertical = Space.small), tone = TextTone.Secondary) }
+            listing.problem?.let { message ->
+                line {
+                    Column(verticalArrangement = Arrangement.spacedBy(Space.small)) {
+                        Retry(message, disabled, refreshAll)
+                        SButton("Use computer controls", computer, enabled = !disabled)
+                    }
                 }
             }
         }
+    }
+}
+
+/** Something that takes the whole width, whatever the number of tiles beside each other. */
+private fun LazyGridScope.line(content: @Composable () -> Unit) = item(span = { GridItemSpan(maxLineSpan) }) { content() }
+
+/** Reads the tile's first lines once it is on screen. Off screen, one still waiting its turn is dropped. */
+@Composable
+private fun LoadPreview(store: RemoteStore, previews: PreviewLoader, grid: LazyGridState, listing: Listing, work: SelectedWork, disabled: Boolean) {
+    val key = work.item.key
+    // Tiles are prepared ahead of the scroll, so being composed is not yet being seen.
+    val visible by remember(grid, key) { derivedStateOf { grid.layoutInfo.visibleItemsInfo.any { it.key == key } } }
+    val held by rememberUpdatedState(disabled)
+    LaunchedEffect(previews, listing, key, work.item.updated, visible) {
+        if (!visible) return@LaunchedEffect
+        // A tile that only flies past asks for nothing.
+        delay(200)
+        snapshotFlow { previewMayLoad(visible, listing.loading, held) }.first { it }
+        previews.load(work.item) { store.libraryItem(work.item, 0, work.page.project) }
     }
 }
 
@@ -181,7 +234,13 @@ internal fun WorkReader(
     }
     val offset = offsets.lastOrNull() ?: 0L
     var retry by remember(work.key) { mutableIntStateOf(0) }
-    var content by remember(work.key, offset, retry) { mutableStateOf<Outcome<LibraryText>?>(null) }
+    val memory = remember(store) { artifactMemory(store) }
+    // Folding swaps the full page for the pane beside the list: carry on with what was already read.
+    val kept = remember(work.key, offset) { memory.part(work, selected.page.project, offset) }
+    val scroll = remember(work.key, offset) { ScrollState(0) }
+    var content by remember(work.key, offset, retry) {
+        mutableStateOf<Outcome<LibraryText>?>(kept?.takeIf { retry == 0 }?.let { Outcome.Ok(it.text) })
+    }
     var managing by remember(work.key) { mutableStateOf(false) }
     var confirm by remember(work.key) { mutableStateOf<LibraryProject?>(null) }
     var changing by remember(work.key) { mutableStateOf(false) }
@@ -190,74 +249,113 @@ internal fun WorkReader(
     val recording = work.kind == LibraryKind.Recording
 
     LaunchedEffect(work.key, offset, retry) {
-        if (!recording) {
-            content = null
-            content = store.libraryItem(selected.item, offset, selected.page.project)
+        if (!recording && content == null) {
+            val reply = store.libraryItem(selected.item, offset, selected.page.project)
+            if (reply is Outcome.Ok) memory.keep(ReadPart(work, selected.page.project, offset, reply.value))
+            content = reply
         }
+    }
+    DisposableEffect(memory) {
+        memory.readers++
+        onDispose { memory.readers-- }
+    }
+    LaunchedEffect(scroll) {
+        // Folding changes the width, so the place is kept as a share of the length.
+        val from = kept?.progress ?: 0f
+        val length = snapshotFlow { scroll.maxValue }.first { it != Int.MAX_VALUE }
+        if (from > 0f) scroll.scrollTo((from * length).roundToInt())
+        snapshotFlow { if (scroll.maxValue in 1 until Int.MAX_VALUE) scroll.value.toFloat() / scroll.maxValue else 0f }
+            .collect { memory.part(work, selected.page.project, offset)?.progress = it }
     }
 
     BackHandler { if (!changing) close() }
 
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconAction(SovraIcons.Back, "Back to artifacts", close, enabled = !changing)
-            SText(work.title, Modifier.weight(1f).semantics { heading() }, style = Type.sectionTitle, maxLines = 2)
+    val text = (content as? Outcome.Ok)?.value?.text
+    val actions = buildList {
+        if (!text.isNullOrBlank() && !holdsPairingLink(text)) add(
+            ReaderAction(SovraIcons.Copy, "Copy", "Copy text", enabled = true) {
+                runCatching {
+                    clipboard.setText(AnnotatedString(text))
+                    copied = true
+                }
+            },
+        )
+        if (work.kind == LibraryKind.Saved && projects.isNotEmpty()) add(
+            ReaderAction(
+                SovraIcons.Folder,
+                if (changing) "Updating…" else "Projects",
+                if (changing) "Updating…" else if (work.projects.isEmpty()) "Add to project" else "Manage projects",
+                enabled = !disabled && !changing,
+            ) { managing = true },
+        )
+    }
+    // Outside the scroll, so the answer to a press at the end of a long text is seen.
+    val notices: @Composable () -> Unit = {
+        linkError?.let { message ->
+            NoticeBanner(Tone.Warning, message) { linkError = null }
+            SButton("Refresh library", { changed("Refreshed library.") }, enabled = !disabled && !changing)
         }
-        key(work.key, offset) {
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.small)) {
-                SText(
-                    (listOf(work.detail) + projects.filter { it.id in work.projects }.map { it.name }).joinToString(" · "),
-                    tone = TextTone.Secondary,
-                )
-                if (recording) {
-                    SText("Play on computer", style = Type.sectionTitle)
-                    SText("Open Artifacts → Recordings on your computer. Audio and video stay there.")
-                    return@Column
-                }
-                if (work.kind == LibraryKind.Saved && projects.isNotEmpty()) {
-                    SButton(
-                        if (changing) "Updating…" else if (work.projects.isEmpty()) "Add to project" else "Manage projects",
-                        { managing = true },
-                        enabled = !disabled && !changing,
-                    )
-                }
-                linkError?.let { message ->
-                    NoticeBanner(Tone.Warning, message) { linkError = null }
-                    SButton("Refresh library", { changed("Refreshed library.") }, enabled = !disabled && !changing)
-                }
-                when (val result = content) {
-                    null -> SText("Opening…", tone = TextTone.Secondary)
-                    is Outcome.Failed -> Retry(result.message, disabled) { retry++ }
-                    is Outcome.Ok -> {
-                        val text = result.value.text
-                        if (offsets.size > 1 || result.value.next != null) {
-                            SText("Part ${offsets.size}", style = Type.caption, tone = TextTone.Secondary)
-                        }
-                        if (text.isNotBlank() && !text.contains("sovra://remote-control", ignoreCase = true)) {
-                            SButton(
-                                "Copy text",
-                                {
-                                    runCatching {
-                                        clipboard.setText(AnnotatedString(text))
-                                        copied = true
-                                    }
-                                },
-                                variant = ButtonVariant.Ghost,
-                                compact = true,
+        if (copied) NoticeBanner(Tone.Success, "Copied to clipboard.") { copied = false }
+    }
+    val now = rememberNow(60_000)
+    val pane = if (embedded) {
+        Modifier.clip(RoundedCornerShape(Radius.sheet)).background(LocalPalette.current.surfaceContainerLow).padding(Space.medium)
+    } else Modifier
+
+    BoxWithConstraints(Modifier.fillMaxSize().then(pane)) {
+        val stacked = barStacks(maxHeight.value)
+        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconAction(SovraIcons.Back, "Back to artifacts", close, enabled = !changing)
+                if (embedded) {
+                    Spacer()
+                    actions.forEach { IconAction(it.icon, it.says, it.run, enabled = it.enabled) }
+                } else Box(
+                    // The word beside the arrow goes back too. A screen reader has the arrow for it.
+                    Modifier.clearAndSetSemantics {}.heightIn(min = Layout.control).clickable(enabled = !changing, onClick = close).padding(end = Space.medium),
+                    contentAlignment = Alignment.CenterStart,
+                ) { SText("Artifacts", style = Type.label, tone = TextTone.Secondary) }
+            }
+            if (embedded) notices()
+            key(work.key, offset) {
+                Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll)) {
+                    Readable {
+                        Column(Modifier.fillMaxWidth().padding(bottom = Space.medium), verticalArrangement = Arrangement.spacedBy(Space.small)) {
+                            SText(work.title.ifBlank { work.kind.label }, Modifier.semantics { heading() }, style = Type.title)
+                            SText(
+                                (listOf(artifactCaption(work, now)) + projects.filter { it.id in work.projects }.map { it.name }).joinToString(" · "),
+                                style = Type.caption,
+                                tone = TextTone.Secondary,
                             )
-                        }
-                        if (copied) {
-                            NoticeBanner(Tone.Success, "Copied to clipboard.") { copied = false }
-                        }
-                        if (offsets.size > 1) {
-                            SButton("Previous part", { setOffsets(offsets.dropLast(1)) })
-                        }
-                        SelectionContainer { SText(text.ifEmpty { "No text to show." }) }
-                        result.value.next?.let { next ->
-                            SButton("Next part", { setOffsets(offsets + next) }, enabled = !disabled)
+                            if (recording) {
+                                SText("Play on computer", style = Type.sectionTitle)
+                                SText("Open Artifacts → Recordings on your computer. Audio and video stay there.")
+                            } else when (val result = content) {
+                                null -> SText("Opening…", tone = TextTone.Secondary)
+                                is Outcome.Failed -> Retry(result.message, disabled) { retry++ }
+                                is Outcome.Ok -> {
+                                    if (offsets.size > 1 || result.value.next != null) {
+                                        SText("Part ${offsets.size}", style = Type.caption, tone = TextTone.Secondary)
+                                    }
+                                    if (offsets.size > 1) SButton("Previous part", { setOffsets(offsets.dropLast(1)) })
+                                    val words = result.value.text
+                                    when {
+                                        words.isBlank() -> SText("No text to show.")
+                                        readsAsDocument(work.kind, work.detail) -> Markdown(words)
+                                        else -> SelectionContainer { SText(words) }
+                                    }
+                                    result.value.next?.let { next ->
+                                        SButton("Next part", { setOffsets(offsets + next) }, enabled = !disabled)
+                                    }
+                                }
+                            }
                         }
                     }
                 }
+            }
+            if (!embedded) {
+                notices()
+                if (actions.isNotEmpty()) ReaderBar(actions, stacked)
             }
         }
     }
