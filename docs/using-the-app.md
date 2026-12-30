@@ -107,24 +107,36 @@ and the references are missing, pull down to refresh or check the conversation o
 
 ## Code and sessions
 
-- **Code:** follow Sovra's coding helper as it works in a project on your computer: what
-  you asked, what it wrote, and each step with the change or output behind it. Allow or
-  decline a step, answer its questions, send the next request, **Stop** it, **Undo
-  changes**, **Run** the project, read the files and what changed in them, and start in
-  one of your projects. Tap the project at the top to see other folders and their sessions.
+- **Code:** follow Sovra's coding helper as it works in a project on your computer. The
+  conversation has the whole page: what you asked, what it wrote and what it did. Finished steps
+  in a row fold into one line, such as **Read 4 files**. Tap it to see each step, and tap a step
+  for the change or output behind it. **…** beside something you asked goes back to before it or
+  starts a new session from there.
+- The project's name at the top opens **Projects**: your folders and their sessions.
   **New project** lets you browse or create a folder on the computer. If you have a request
-  waiting, check the folder before tapping **Start here**. When the keyboard leaves little room,
-  **Review request** reveals the approval without losing your unfinished message.
-- Use **Show details** to inspect the exact step. **Allow** approves one step.
-  **More choices** reveals any wider permissions the computer offers, with an explanation
+  waiting, check the folder before tapping **Start here**.
+- The round button with four squares opens everything in the project: **Files**, **Review
+  changes**, **See it running**, **Git**, **Terminal** and **More**. Tap the name at the top to go
+  back to the conversation. On a wide screen the six stand in a row, and the one you open stays
+  beside the conversation.
+- When a request is finished and files changed, a card says how many. **Open it** shows the
+  result, **See changes** shows every file that is different, and **Undo** puts the files back.
+- **+** in the message box holds the rest: attach pictures or files from your computer, undo,
+  run the project, the AI model, and how much the helper may do without asking. A setting other
+  than **Ask first** stays in sight above the box. While the helper works you can send it more
+  words, or **Stop** it.
+- **Needs your OK** says in plain words what the helper wants to do, with the exact step under
+  it. **Allow** approves that one step and **Don’t allow** refuses it. **Show details** shows more.
+  When the keyboard leaves little room, **Review request** brings the card back without losing
+  your unfinished message. **More choices** reveals any wider permissions the computer offers, with an explanation
   of which future steps they cover. **Fewer choices** closes them without answering.
 - Visual progress appears inside the Code conversation as a page or picture changes.
-  Tap **Open website** to use a finished HTML app on your phone. A wide Code screen
+  Tap **Open it** to use a finished website or HTML app on your phone. A wide Code screen
   shows the result beside the conversation. You can also save a copy.
 - A session's goal shows above the message box with **Pause**, **Resume** or **Clear**. When
   you give a session with a goal more words, Code asks whether to **Add to its current goal**
   or **Start it as a separate goal**.
-- **More** (the gear above the conversation) shows the
+- **More** (behind the round button) shows the
   session's name (tap it to rename), folder, and any branch, goal and worktree reported by
   the computer. **How it works** shows who does the coding,
   the model, how much it thinks and how much it asks, each a row you tap to change. A change

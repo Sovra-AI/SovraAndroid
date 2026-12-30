@@ -304,7 +304,9 @@ there is none, or when no computer is paired.
 
 ### Reviewing a step in Code
 
-The Code approval card mirrors the computer’s visible choices. **Show details** and
+The Code approval card mirrors the computer’s visible choices. Its title says in plain words what
+the step would do (`waitingTitle` in `protocol/CodeSteps.kt`, from the step’s own data), and the exact
+step always stands under it. **Show details** and
 **Hide details** open or close the exact step on the computer. **More choices** and
 **Fewer choices** reveal or hide the additional permissions and the option to suggest a
 different step. Each control uses the button from the inspection. Opening it sends no
@@ -489,8 +491,9 @@ including each element's label, role, state and bounds.
   keyboard in use, the top of the conversation, an empty chat, and anything that needs the person.
   With the keyboard open in a very low window only the two buttons go (`noRoomForButtons`): the
   pill, the project bar and a notice stay. A lost connection is called out to a screen reader once
-  (`CallOutLoss`), because the words of its pill change with every try. In Code the row of parts
-  carries the bird when the pane is too low for the project's bar.
+  (`CallOutLoss`), because the words of its pill change with every try. Code on a phone has the same
+  floating row and the same rules (`ui/CodeTop.kt`, handed over as `OverCode`): the bird, the project,
+  and the button to everything in it.
   Other pages take the bird from `LocalBird` into their own heading row (`PageHeading`,
   `HeadingRow`, `PageBird`), so it takes no row of its own. A page without a heading row that can
   carry it gets the bird above it (`birdAbove` in `RemoteScreen`: the connection page, the
@@ -602,6 +605,23 @@ the harness into `app/src/sharedTest/resources/fixtures/code/`.
 - The phone follows the computer into Code: when Code appears while the Chat tab is open
   (a request to build something does that), the Code tab opens. Nothing on the Code page
   counts as the chat box.
+
+How the page is laid out:
+
+- **The conversation first.** `CodePanel` decides which part is open and where it stands; each part
+  has a file of its own (`ui/Code*.kt`). On a phone one part takes the page. From `CODE_SPLIT_WIDTH`
+  on, the open part stands beside the conversation (`CodePanes`). Both are movable content, so
+  drafts, folds and the reading place survive rotation and unfolding, and nothing is pressed twice
+  on the computer. A part is brought forward on the computer once, when the person opens it.
+- **Everything in the project** (`ProjectSheet`, and `PartSwitcher` on wide windows) always lists the
+  same six parts. One with nothing in it says so. Opening it then presses nothing.
+- **Folding and finishing are plain Kotlin** (`protocol/CodeSteps.kt`). Two or more finished steps in
+  a row become one line; whatever runs, waits, failed or was answered by the person stays in sight.
+  The finish card says only what the turn's own ending says (`Changed 2 files · +10 −3`), and there
+  is none while the helper works, waits or had a problem. The iPhone app has the same rules: both are
+  tested with the same cases, `fixtures/code-steps.json`. Change it in both repositories.
+- **What runs under the row and the message box** sits in `UnderGlass`, one place for the effect that
+  lets it show through.
 
 Phones get a bottom tab bar (Chat, Code, Chats, Skills, More) that steps aside while typing. Wider
 windows get a side rail with the bird and **New chat** above the tabs, and content keeps a readable width of at most 640 dp. A

@@ -91,6 +91,12 @@ switches projects, checks branch and worktree details, starts a form in the sele
 folder and checks cancellation before bringing in a copy. `NeedsYouTest` also opens
 the project from Code and checks a folder can be browsed before sending anything.
 
+`CodeStepsTest` runs every case of `fixtures/code-steps.json`: which steps fold and what the line
+says, the plain words of a step, and when a turn is finished. The iPhone app runs the same file. It
+also checks what a waiting step is called. `CodeLookTest` measures the words on the approval card and
+on changes in both themes. `AdaptiveLayoutTest` opens a part, folds and a draft and goes from a
+narrow window to a wide one and back.
+
 `CodeTest` covers older approval controls, exact step details, multiple files and a
 reused permission button after a stale response. `NeedsYouTest` opens and closes
 **More choices** and checks that only the final refusal answers the request.
@@ -115,7 +121,7 @@ groups from the computer's real new panel with Advanced closed and open (`code-m
 `code-more-advanced`), from the older panel kept as `code-more-older`, and from the newer one
 with its own section titles, the older Git words in the shared words with the branch name right
 above its buttons,
-How much it asks read from More's words, from the button under the message box or left out when
+How much it asks read from More's words, from the computer's button at the message box or left out when
 neither says it, Git in plain words with the branch and refresh under Advanced, a caption kept
 under its row and said once, another helper's own choices kept with Who does the coding, and the
 name box while renaming),
