@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
@@ -118,7 +119,7 @@ fun ChatsView(
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
             SearchRow(newChat) { SearchBox(query, { query = it }, "Search your chats", Modifier.fillMaxWidth()) }
             PullToUpdate(onRefresh, Modifier.weight(1f).fillMaxWidth()) {
-                LazyColumn(Modifier.fillMaxSize()) {
+                LazyColumn(Modifier.fillMaxSize().clip(RoundedCornerShape(Radius.card))) {
                     if (shown.isEmpty()) item {
                         SText(
                             if (searching) "No chats match “${query.trim()}”." else "No chats yet. Tap New chat to start one.",
@@ -155,7 +156,7 @@ fun ChatsView(
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
         SearchRow(newChat) { SearchBox(query, { query = it }, "Search your chats", Modifier.fillMaxWidth()) }
         PullToUpdate(onRefresh, Modifier.weight(1f).fillMaxWidth()) {
-            LazyColumn(Modifier.fillMaxSize()) {
+            LazyColumn(Modifier.fillMaxSize().clip(RoundedCornerShape(Radius.card))) {
                 if (shown.isEmpty()) {
                     item {
                         SText(
@@ -223,7 +224,7 @@ fun SkillsView(
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
         SearchRow { SearchBox(query, { query = it }, "What do you want to do?", Modifier.fillMaxWidth()) }
         PullToUpdate(onRefresh, Modifier.weight(1f).fillMaxWidth()) {
-            LazyColumn(Modifier.fillMaxSize()) {
+            LazyColumn(Modifier.fillMaxSize().clip(groupShape(GroupPosition.Last))) {
                 item {
                     SText(
                         "${shown.size} of ${skills.size} skills · Tap a skill for help and examples.",

@@ -98,7 +98,7 @@ internal class BarOverPage(private val atBottom: Boolean, private val toEdge: ()
 
     /** Read while the page is measured, just after the bar was: both change in the same frame. */
     val room = object : PaddingValues {
-        private val covered get() = if (height > 0.dp) height + TILE_GAP.dp else 0.dp
+        private val covered get() = if (height > 0.dp) height + Layout.glassGap else 0.dp
         override fun calculateTopPadding() = if (atBottom) 0.dp else covered
         override fun calculateBottomPadding() = if (atBottom) maxOf(covered, Space.medium) else Space.medium
         override fun calculateLeftPadding(layoutDirection: LayoutDirection) = 0.dp

@@ -388,7 +388,7 @@ fun NoticeBanner(tone: Tone, text: String, onDismiss: (() -> Unit)? = null) {
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(Radius.field),
         // Opaque: in Chat it stands over the conversation.
-        color = accent.copy(alpha = if (p.dark) 0.14f else 0.09f).compositeOver(p.canvas),
+        color = if (tone == Tone.Warning) p.warningGround else accent.copy(alpha = if (p.dark) 0.14f else 0.09f).compositeOver(p.canvas),
     ) {
         Row(
             Modifier

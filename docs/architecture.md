@@ -506,7 +506,11 @@ including each element's label, role, state and bounds.
   never asks which version it gets. `underGlass` draws the page through a `GraphicsLayer`; `glass`
   draws that layer again, moved into place, blurred and under the tint `Palette.glass`. It records
   this again before each frame that the window draws anyway, so scrolling composes nothing and a
-  still page costs nothing. It is solid, in the tone of a card, before Android 12, while Android
+  still page costs nothing. Beside the glass `underGlass` covers the page with its own ground, from
+  the edge to the middle of what floats there, so no line of words is cut by the edge of a button;
+  the words come back softly and are untouched from `Layout.glassGap` past it, where the page rests.
+  Where nothing floats above the conversation, on wide windows, it ends as softly at its own edge.
+  Inside the glass the page goes on. Glass is solid, in the tone of a card, before Android 12, while Android
   draws no blur between windows (battery saver, a slow graphics chip, the person's own setting),
   on a phone that Android marks as having little memory, with high-contrast text on Android 16 and
   later (`glassMayBlur`), where no page runs under it,

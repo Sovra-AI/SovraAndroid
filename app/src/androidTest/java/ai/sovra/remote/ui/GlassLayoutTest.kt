@@ -53,6 +53,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
@@ -88,13 +89,13 @@ class GlassLayoutTest {
     private var composed = 0
     private var taps = 0
 
-    /** A page of one colour after another, with a round glass over its middle. */
-    private fun page(blurs: Boolean) = compose.setContent {
+    /** A page of one colour after another, with a round glass over its middle. It is soft over what [floats] at its end. */
+    private fun page(blurs: Boolean, floats: Dp = 0.dp) = compose.setContent {
         SovraTheme(Appearance.Light) {
             CompositionLocalProvider(LocalGlassPages provides GlassPages(blurs)) {
-                Box(Modifier.size(200.dp)) {
+                Box(Modifier.size(200.dp).testTag("page")) {
                     list = rememberLazyListState()
-                    LazyColumn(Modifier.fillMaxSize().underGlass(), state = list) {
+                    LazyColumn(Modifier.fillMaxSize().underGlass(fadeBottom = { floats }), state = list) {
                         items(4) { index ->
                             SideEffect { composed++ }
                             Box(Modifier.fillMaxWidth().height(400.dp).background(if (index % 2 == 0) Color.Red else Color.Blue).clickable { taps++ })
@@ -122,6 +123,19 @@ class GlassLayoutTest {
         compose.runOnUiThread { list.dispatchRawDelta(with(compose.density) { 400.dp.toPx() }) }
         compose.waitForIdle()
         assertLooks(LightPalette.glass.compositeOver(Color.Blue), middle())
+    }
+
+    /** So no line of words is cut by the edge of the glass, and the glass still shows what passes under it. */
+    @Test
+    fun besideTheGlassThePageIsGoneAndWhereItRestsItIsUntouched() {
+        assumeTrue("Android can blur from version 12 on", Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
+        page(blurs = true, floats = 140.dp) // The glass covers 60 to 140 dp of 200.
+        val beside = compose.onNodeWithTag("page").captureToImage().toPixelMap()
+        fun at(y: Dp) = beside[2, with(compose.density) { y.roundToPx() }]
+        assertLooks(LightPalette.canvas, at(198.dp))
+        assertLooks(LightPalette.canvas, at(102.dp))
+        assertLooks(Color.Red, at(60.dp - Layout.glassGap - 1.dp))
+        assertLooks(LightPalette.glass.compositeOver(Color.Red), middle())
     }
 
     @Test
@@ -191,7 +205,8 @@ class GlassLayoutTest {
         val attached = compose.onNodeWithText("Remove menu.pdf").getUnclippedBoundsInRoot()
         val box = compose.onNode(hasSetTextAction()).getUnclippedBoundsInRoot()
         val tabs = compose.onAllNodes(tab)
-        assertTrue("$where: the last message is behind the message box", last.bottom <= attached.top)
+        // With a gap, or its last line would stand in the soft edge.
+        assertTrue("$where: the last message is behind the message box", last.bottom + Layout.glassGap <= attached.top)
         assertTrue("$where: what is attached stands above the words", attached.bottom <= box.top)
         for (index in 0 until tabs.fetchSemanticsNodes().size) {
             assertTrue("$where: the message box is behind the tabs", box.bottom <= tabs[index].getUnclippedBoundsInRoot().top)

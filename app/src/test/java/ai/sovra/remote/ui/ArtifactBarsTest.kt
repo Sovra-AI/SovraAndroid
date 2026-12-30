@@ -60,10 +60,10 @@ class ArtifactBarsTest {
     }
 
     @Test fun thePageKeepsRoomForTheBarAtItsEnd() {
-        assertEquals((50 + TILE_GAP).dp, bar(600).room.calculateTopPadding())
+        assertEquals(50.dp + Layout.glassGap, bar(600).room.calculateTopPadding())
         assertEquals(Space.medium, bar(600).room.calculateBottomPadding())
         assertEquals(0.dp, bar(600, atBottom = true).room.calculateTopPadding())
-        assertEquals((50 + TILE_GAP).dp, bar(600, atBottom = true).room.calculateBottomPadding())
+        assertEquals(50.dp + Layout.glassGap, bar(600, atBottom = true).room.calculateBottomPadding())
         val none = BarOverPage(atBottom = true) { 0 }.apply { measured(0, 600, 0.dp) }
         assertEquals(Space.medium, none.room.calculateBottomPadding())
         assertEquals(0.dp, none.fade())

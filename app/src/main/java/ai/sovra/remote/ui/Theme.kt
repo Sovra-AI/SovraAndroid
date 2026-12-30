@@ -116,6 +116,13 @@ data class Palette(
     val buttonGround: Color get() = text.copy(alpha = if (dark) 0.10f else 0.07f)
 
     /**
+     * The ground of what waits for the person's OK, and of a warning: a warm amber. A tone of its
+     * own and not a veil of [warning], which is so dark in the light theme that it gave a dusty
+     * pink. Opaque, so it may stand over a page. All coloured words read on it (`ThemeTest`).
+     */
+    val warningGround: Color get() = if (dark) Color(0xFF36260F) else Color(0xFFFDEED2)
+
+    /**
      * The tint of [glass] over the blurred page. Over the bare page it gives [surface]. It is as
      * see-through as the words on it allow over a white or a black photo (`GlassTest`).
      */
@@ -221,6 +228,8 @@ object Layout {
     /** Android's own minimum, kept as an alias for screens that name it explicitly. */
     val touch = 48.dp
     val compactControl = 36.dp
+    /** Between glass and what rests beside it on the page. The words that go under the glass are soft over this distance. */
+    val glassGap = 16.dp
     /** Widest a column of text and controls grows on tablets, foldables and landscape. */
     val readable = 640.dp
     val navigationRail = 88.dp

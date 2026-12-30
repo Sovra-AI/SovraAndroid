@@ -258,7 +258,7 @@ internal fun ProjectNote(
             .fillMaxWidth()
             .clip(RoundedCornerShape(Radius.field))
             // As strong as `NoticeBanner`, which stands on the same pages.
-            .background(accent.copy(alpha = if (p.dark) 0.14f else 0.09f)),
+            .background(if (tone == Tone.Warning) p.warningGround else accent.copy(alpha = if (p.dark) 0.14f else 0.09f)),
     ) {
         Row(
             Modifier.fillMaxWidth().padding(start = 12.dp),
