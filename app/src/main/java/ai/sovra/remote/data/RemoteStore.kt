@@ -168,7 +168,12 @@ class RemoteStore internal constructor(
 
     /** The computer's workflows, and the presses about them. */
     val workflows = WorkflowCenter()
-    internal val meetings = MeetingNotebook(scope) { if (retired) null else client }
+    internal val meetings = MeetingNotebook(scope, object : MeetingShelf {
+        override fun read() = storage.loadDesktop()?.let { storage.loadMeeting(it.address.device) }
+        override fun write(kept: KeptMeeting?) {
+            _state.value.desktop?.let { storage.saveMeeting(it.address.device, kept) }
+        }
+    }) { if (retired) null else client }
     internal val groups = GroupBook(scope) { if (retired) null else client }
 
     /** The paired computer was forgotten or replaced: drop what was shown of it. */
@@ -200,7 +205,7 @@ class RemoteStore internal constructor(
         _state.value.desktop?.let { storage.agentWriting[it.address.device] = agents.unsent() }
         agents.reset()
         workflows.reset()
-        meetings.reset()
+        meetings.leave()
         groups.reset()
         onComputerGone?.invoke()
         onComputerGone = null
@@ -678,6 +683,7 @@ class RemoteStore internal constructor(
     }
 
     fun stopLive() {
+        meetings.keep()
         if (!foreground && kept) return
         foreground = false
         if (!kept) return shut(releaseHost = true)

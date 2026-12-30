@@ -150,7 +150,8 @@ Settings and the computer menu select by desktop public key. A switch creates a 
 view, stops polling the old computer and prevents late requests from obtaining
 the new client. When the connection preference stays the same, the new client
 reuses the phone's transport endpoint while the old session closes.
-Chat and Code text drafts stay in memory by device and session.
+Chat and Code text drafts stay in memory by device and session. An unsaved meeting is kept
+per device in the app's private storage (see **Meeting notes** below).
 Switching keeps unsent session messages and new task text in memory for that
 computer. Project choices, pending requests and confirmations stay behind.
 Disconnect removes only the selected record and leaves the choice of another
@@ -208,9 +209,11 @@ picture of the moment, one sentence ("Connecting to Studio Mac…", then "Can’
 Mac. Trying again in 8 s."), what to check on the computer once a try has failed, and one
 button, **Try now**. How long it has been trying, which try it is and the last answer are
 under **Details**, with the transport's log. With the computer's last view still on screen
-(coming back to the app, or a dropped connection), that view stays, dimmed, under a one-line
+(coming back to the app, or a dropped connection), that view stays under a one-line
 banner; a reconnect that finishes within 1.5 s shows nothing but "Connecting…" in the status
-line.
+line. The conversation, Code and the notifications are dimmed as a whole. In **Chats**,
+**Skills**, **More** and beside a conversation only what cannot be pressed is dimmed, once and
+by itself (rows to `WAITING`), so what was loaded can still be read.
 
 The connection page explains how to recover when phone control is off, the
 computer is busy or an update is needed. After a confirmed disconnect, the
@@ -461,6 +464,14 @@ to typing into a different chat. Older computers retain their mirrored pages
 through the computer icon.
 
 **Meeting notes.** `MeetingNotebook` holds one draft for the current paired computer.
+While it is unsaved, or a save has no answer yet, `KeptMeeting` (draft, project name, saved
+version, whether a save is unconfirmed) is written through `MeetingShelf` to `Storage`, one
+per device key: a second after typing stops, before a save is sent, when the live view stops
+and when the computer is switched. It is sealed with the same Keystore key as the pairing
+records, and backup is off. It is removed on save, on discard and by `deleteDesktop`. A record
+that cannot be read is dropped. Text with a pairing link stays in memory only, and the
+version written before it is removed. Without the Keystore the draft also stays in memory only.
+A restored draft with an unconfirmed save opens at **Check save**; nothing is sent by itself.
 The native Meetings page reads `meeting_projects`, `meetings` and `meeting` only as
 needed. Typing a leading `@` in ordinary Chat also reads the project list. Selecting
 a unique name inserts an explicit project reference into the draft.
@@ -536,8 +547,11 @@ including each element's label, role, state and bounds.
 - **More** opens a directory of every non-Chat desktop page (`nav_tabs` from `Inspect`,
   including badges and active state, falling back to `pages` for older desktops) plus native
   **Meetings**, **Projects** and **Artifacts**.
-  - **Projects and Artifacts (`ProjectStudio.kt`):** `StudioState` is hoisted above the layout
-    branches in `RemoteScreen`, so resizing and reconnects keep where the person is. Artifacts
+  - **Projects and Artifacts (`ProjectStudio.kt`):** `studioState(store)` gives each store one
+    `StudioState`, in memory, so resizing, reconnects, a change of theme and a visit to Settings
+    keep where the person is. It also remembers one way back: `chatFrom` is the project whose
+    page opened the chat, `fromChat` says that the bar over a chat opened the page. Changing
+    tabs, opening another chat or starting the app forgets it (`forgetWay`). Artifacts
     is `LibraryBrowser` with `WorkReader` over it, or beside it from 560 dp. `WorkReader` shows
     a `Part N` indicator and a **Copy** action (hidden for recordings, empty text, and any
     text containing `sovra://remote-control`). Its actions sit in a bottom bar on a full page
@@ -550,7 +564,11 @@ including each element's label, role, state and bounds.
     read into sections. One `library` request without a filter serves files, notes, saved work
     and recordings. `kindsToAsk` adds one request per kind only for a section that is still
     empty while the computer has more. A section is called empty only after that, and a count
-    is shown only when it is complete. After a failed refresh the old rows stay.
+    is shown only when it is complete. After a failed refresh the old rows stay. A saved meeting
+    that is being changed is one row, **Not saved yet**.
+  - **Notices of a project** stand under the way back and the title of what is open. In a low
+    window or at large text (`newsStays`) they scroll with the page, which goes to them when they
+    say something new; elsewhere they stand still, long words scroll and the button stays in sight.
   - **`ProjectPageState`** keeps one project's lists, open item, searches, type and scroll
     places. `StudioState` holds one for the project opened from More and one for the project of
     the open chat, so nothing of one project shows in another.

@@ -99,6 +99,7 @@ internal fun Meetings(book: MeetingNotebook, page: NotebookState, connected: Boo
  * @param list null until the computer sent it.
  * @param main the new meeting is the main thing to do here, not a second one beside another.
  * @param unsaved the title of this project's meeting that is not saved yet, which [toUnsaved] opens.
+ * @param editing which meeting that is. It has no second row as a saved one.
  */
 @Composable
 internal fun MeetingRows(
@@ -112,16 +113,13 @@ internal fun MeetingRows(
     create: () -> Unit,
     open: (String) -> Unit,
     unsaved: String? = null,
+    editing: String? = null,
     toUnsaved: () -> Unit = {},
 ) {
     StayAtTop(scroll, joined = problem != null)
     LazyColumn(Modifier.fillMaxSize(), state = scroll, contentPadding = PaddingValues(bottom = Space.medium)) {
         if (problem != null) item(key = "problem") { Retry(problem, !connected || busy, retry) }
-        if (list == null) {
-            if (problem == null) item(key = "waiting") { ProjectWaiting("Loading meetings…") }
-            return@LazyColumn
-        }
-        item(key = "new") {
+        if (list != null) item(key = "new") {
             SButton(
                 "New meeting", create, Modifier.fillMaxWidth().padding(bottom = Space.small),
                 if (main) ButtonVariant.Primary else ButtonVariant.Secondary, enabled = !busy,
@@ -133,10 +131,14 @@ internal fun MeetingRows(
                 hint = "Go back to what you were writing", subtitleTone = TextTone.Warning, onClick = toUnsaved,
             )
         }
+        if (list == null) {
+            if (problem == null) item(key = "waiting") { ProjectWaiting("Loading meetings…") }
+            return@LazyColumn
+        }
         if (list.meetings.isEmpty() && unsaved == null) item(key = "none") { ProjectHint("Take notes and turn follow-ups into tasks.") }
-        items(list.meetings, key = { "meeting-${it.id}" }) {
+        items(otherMeetings(list.meetings, editing.takeIf { unsaved != null }), key = { "meeting-${it.id}" }) {
             ProjectRow(
-                it.title, "${whenSaved(it.updated)} · ${counted(it.actionCount, "card")}", SovraIcons.Calendar,
+                it.title, withCards(whenSaved(it.updated), it.actionCount), SovraIcons.Calendar,
                 enabled = connected && !busy, hint = "Open these meeting notes",
             ) { open(it.id) }
         }
@@ -146,6 +148,7 @@ internal fun MeetingRows(
 /**
  * One meeting. Leaving it with words that are not saved asks first.
  *
+ * @param notices what is said under its title about the rest of the project.
  * @param later leaves the meeting and keeps its words.
  * @param onClosed after the notebook has closed the meeting.
  */
@@ -156,6 +159,7 @@ internal fun MeetingEditor(
     connected: Boolean,
     back: String,
     backIcon: ImageVector = SovraIcons.Back,
+    notices: @Composable () -> Unit = {},
     later: () -> Unit,
     onClosed: () -> Unit,
 ) {
@@ -179,6 +183,7 @@ internal fun MeetingEditor(
                     IconAction(SovraIcons.Refresh, "Refresh meetings", book::refresh, enabled = connected && !page.busy)
                 }
             }
+            notices()
         },
     ) { key(draft.id) { MeetingFields(book, page, draft, connected) } }
 }

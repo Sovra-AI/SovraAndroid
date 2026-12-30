@@ -54,6 +54,19 @@ class ThemeTest {
         }
     }
 
+    /** A row that waits for the computer can still be read. */
+    @Test
+    fun whatWaitsForTheComputerIsStillRead() {
+        for (theme in themes) for ((ground, under) in mapOf("canvas" to theme.canvas, "the open row" to theme.selection.compositeOver(theme.canvas))) {
+            val inks = mapOf("a name" to theme.text, "a quiet line" to theme.secondaryText, "a warning" to theme.warning)
+            for ((word, ink) in inks) {
+                val least = if (ink == theme.text) 4.5f else 3f
+                val ratio = contrast(ink.copy(alpha = WAITING).compositeOver(under), under)
+                assertTrue("$word on $ground, dark ${theme.dark}: $ratio", ratio >= least)
+            }
+        }
+    }
+
     @Test
     fun whatSovraSaysAndEveryFilledButtonReads() {
         for (theme in themes) {

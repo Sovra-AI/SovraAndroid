@@ -19,8 +19,11 @@ internal data class MeetingDraft(
     val project: String, val id: String, val revision: Long,
     val title: String, val notes: String, val addActions: Boolean = true,
 ) {
+    /** It says which meeting it is, in a way the computer can look up. */
+    val named get() = meetingId.matches(project) && meetingId.matches(id) && revision >= 0
+
     fun problem(): String? = when {
-        !meetingId.matches(project) || !meetingId.matches(id) || revision < 0 -> "Open the meeting again."
+        !named -> "Open the meeting again."
         title.isBlank() -> "Give your meeting a title."
         title.trim().codePointCount(0, title.trim().length) > 120 -> "Use up to 120 characters for the title."
         title.any { it.isISOControl() } -> "Keep the title on one line."
@@ -99,6 +102,8 @@ internal fun meetingList(value: JsonElement, project: String): MeetingList? {
     return MeetingList(project, root.title("name") ?: return null, meetings)
 }
 
+private val COLUMNS = mapOf("to_do" to "To do", "in_progress" to "In progress", "done" to "Done")
+
 internal fun meetingDetail(value: JsonElement, project: String, id: String): Meeting? {
     val root = value as? JsonObject ?: return null
     if (root.textField("project") != project) return null
@@ -106,12 +111,7 @@ internal fun meetingDetail(value: JsonElement, project: String, id: String): Mee
     val details = summary(row)?.takeIf { it.id == id } ?: return null
     val notes = row.textField("notes")?.takeIf { utf8Length(it) <= 32_000 } ?: return null
     val cards = row.rows("actions", 200) { action ->
-        val status = when (action.textField("column")) {
-            "to_do" -> "To do"
-            "in_progress" -> "In progress"
-            "done" -> "Done"
-            else -> return null
-        }
+        val status = COLUMNS[action.textField("column")] ?: return null
         MeetingCard(
             action.title() ?: return null,
             action.numberField("card_id")?.takeIf { it > 0 } ?: return null,
@@ -122,6 +122,31 @@ internal fun meetingDetail(value: JsonElement, project: String, id: String): Mee
     val added = root.count("added") ?: return null
     if (cards.size != details.actionCount || added > cards.size || cards.distinctBy { it.id }.size != cards.size) return null
     return Meeting(details, notes, cards, added)
+}
+
+/** What [meetingDetail] reads, for a meeting this phone keeps beside a draft of it. It is never sent. */
+internal fun Meeting.toJson(project: String): JsonObject = buildJsonObject {
+    put("project", project)
+    put("meeting", buildJsonObject {
+        put("id", summary.id)
+        put("title", summary.title)
+        put("revision", summary.revision)
+        put("created_at_ms", summary.created)
+        put("updated_at_ms", summary.updated)
+        put("action_count", summary.actionCount)
+        put("notes", notes)
+        put("actions", JsonArray(cards.map { card ->
+            buildJsonObject {
+                put("title", card.original)
+                put("card_id", card.id)
+                put("card_title", card.title)
+                put("column", COLUMNS.entries.first { it.value == card.status }.key)
+                put("archived", card.archived)
+                card.reminder?.let { put("reminder", it) }
+            }
+        }))
+    })
+    put("added", added)
 }
 
 /** Only suggest names that can be addressed unambiguously. Never send while typing. */

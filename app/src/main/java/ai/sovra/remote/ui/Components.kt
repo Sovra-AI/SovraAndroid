@@ -284,6 +284,13 @@ fun GroupedSection(
 }
 
 /**
+ * How much is left to see of a row that cannot be pressed now, such as while the connection is
+ * lost. It is dimmed once and by itself, never by the page around it as well: its name still reads
+ * at 4.5:1 and its quiet line at 3:1, in both themes. The iPhone app has the same.
+ */
+internal const val WAITING = 0.8f
+
+/**
  * Seamless row for [GroupedSection] or (via [position]) a `LazyColumn` grouped card.
  * Enforces a 48 dp minimum touch target and ripple feedback. Its own space sets it apart from
  * the next: there is no line.
@@ -324,7 +331,7 @@ fun GroupedRow(
             Modifier
                 .fillMaxWidth()
                 .heightIn(min = Layout.control)
-                .alpha(if (enabled) 1f else 0.55f)
+                .alpha(if (enabled) 1f else WAITING)
                 .then(
                     if (onClick != null) {
                         Modifier.clickable(
@@ -511,7 +518,7 @@ fun ListRow(
                 .fillMaxWidth()
                 .heightIn(min = Layout.control + 8.dp)
                 .semantics { this.selected = selected }
-                .alpha(if (enabled) 1f else 0.55f)
+                .alpha(if (enabled) 1f else WAITING)
                 .clickable(enabled = enabled, role = Role.Button, onClickLabel = hint, onClick = onClick)
                 .padding(horizontal = Space.medium, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,

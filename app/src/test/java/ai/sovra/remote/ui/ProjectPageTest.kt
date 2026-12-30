@@ -61,10 +61,10 @@ class ProjectPageTest {
     private fun lines(
         chats: ChatList? = ChatList(emptyList(), 0, null, true), items: ProjectItems? = found(null),
         meetings: List<MeetingSummary>? = emptyList(), openChat: String? = null, ownDraft: String? = null, otherDraft: Boolean = false,
-        itemsFailed: Boolean = false,
+        itemsFailed: Boolean = false, editing: String? = null,
     ) = projectLines(
         chats, chatsFailed = false, openChat = openChat, items = items, itemsFailed = itemsFailed,
-        meetings = meetings, meetingsFailed = false, ownDraft = ownDraft, otherDraft = otherDraft,
+        meetings = meetings, meetingsFailed = false, ownDraft = ownDraft, editing = editing, otherDraft = otherDraft,
     )
 
     private fun List<PageLine>.under(section: ProjectSection): List<PageLine> =
@@ -113,6 +113,39 @@ class ProjectPageTest {
         val page = lines(items = found(40, item("f", LibraryKind.File), item("s", LibraryKind.Saved)))
         assertEquals("See all", page.filterIsInstance<PageLine.Title>().first { it.section == ProjectSection.Artifacts }.all)
         assertTrue(lines().filterIsInstance<PageLine.Title>().all { it.all == null })
+    }
+
+    @Test fun aSavedMeetingThatIsBeingChangedIsListedOnce() {
+        val all = listOf(meeting("fitter", 9), meeting("colours", 8), meeting("money", 7), meeting("keys", 6))
+        val page = lines(meetings = all, ownDraft = "Colours", editing = "colours")
+        assertEquals(
+            listOf("meeting-fitter", "meeting-money", "meeting-keys", "own-draft"),
+            page.under(ProjectSection.Meetings).map { it.key },
+        )
+        // It is one of them all the same.
+        assertEquals("See all 4", page.filterIsInstance<PageLine.Title>().first { it.section == ProjectSection.Meetings }.all)
+        assertEquals(listOf("fitter", "money", "keys"), otherMeetings(all, "colours").map { it.id })
+        assertEquals(all, otherMeetings(all, null))
+        // The only one there is: the section is not called empty.
+        val single = lines(meetings = all.take(1), ownDraft = "Fitter", editing = "fitter")
+        assertEquals(listOf("own-draft"), single.under(ProjectSection.Meetings).map { it.key })
+        assertEquals("See all 1", single.filterIsInstance<PageLine.Title>().first { it.section == ProjectSection.Meetings }.all)
+    }
+
+    @Test fun aMeetingWithoutCardsSaysNothingOfThem() {
+        assertEquals("Today", withCards("Today", 0))
+        assertEquals("Today · 1 card", withCards("Today", 1))
+        assertEquals("Today · 2 cards", withCards("Today", 2))
+        val now = Instant.parse("2027-05-20T12:00:00Z").toEpochMilli()
+        assertEquals("Today", meetingLine(MeetingSummary("a", "a", 1, now, now, 0), now))
+    }
+
+    /** The list on the left has nothing to pick from while it is read, when it is empty and when nothing fits. */
+    @Test fun nobodyIsSentToAnEmptyListOfProjects() {
+        assertEquals(BesideProjects.Nothing, besideProjects(null, ""))
+        assertEquals(BesideProjects.WhatFor, besideProjects(emptyList(), ""))
+        assertEquals(BesideProjects.Nothing, besideProjects(listOf(kitchen, garden), "attic"))
+        assertEquals(BesideProjects.Pick, besideProjects(listOf(kitchen, garden), " kit"))
     }
 
     @Test fun theChatOpenOnTheComputerIsMarked() {
@@ -317,6 +350,122 @@ class ProjectPageTest {
         assertEquals(listOf(0L, 900L), page.readerOffsets)
         page.close(ProjectDetail.Work)
         assertEquals(ProjectDetail.Page, page.showing(null))
+    }
+
+    // ---- Between a project and its chats ----
+
+    @Test fun backFromAChatShowsThePageAsItWasLeft() {
+        val state = StudioState()
+        state.open(StudioMode.Projects, kitchen)
+        state.studioPage("kitchen").run {
+            openList(ProjectDetail.Chats)
+            chatSearch = "worktop"
+        }
+        state.toChat(kitchen)
+        // Chat stands on its own: nothing of the project is open beside it.
+        assertNull(state.active)
+        assertEquals(ProjectDetail.Page, state.chatPage("kitchen").showing(null))
+        assertEquals("", state.chatPage("kitchen").chatSearch)
+        assertEquals(kitchen, state.chatFrom)
+        state.backToPage()
+        assertEquals(StudioMode.Projects, state.active)
+        assertEquals(kitchen, state.selectedProject)
+        assertEquals(ProjectDetail.Chats, state.studioPage("kitchen").showing(null))
+        assertEquals("worktop", state.studioPage("kitchen").chatSearch)
+        // Once. From here Back leads to the projects.
+        assertNull(state.chatFrom)
+        assertFalse(state.fromChat)
+    }
+
+    /** The bar over the chat opened the same page at another part in between. */
+    @Test fun backFromAChatKeepsHowFarThePageWasScrolled() {
+        val state = StudioState()
+        state.open(StudioMode.Projects, kitchen)
+        val page = state.studioPage("kitchen")
+        page.jump = null
+        page.scroll.requestScrollToItem(4, 12)
+        state.toChat(kitchen)
+        state.openFromChat(kitchen, ProjectTab.Meetings)
+        page.scroll.requestScrollToItem(9)
+        state.backToChat()
+        state.backToPage()
+        assertEquals(4 to 12, page.scroll.run { firstVisibleItemIndex to firstVisibleItemScrollOffset })
+        assertNull(page.jump)
+    }
+
+    @Test fun backFromAPageOfTheBarLeadsToTheChatAndFromThereToWhereThatCameFrom() {
+        val state = StudioState()
+        state.open(StudioMode.Projects, kitchen)
+        state.toChat(kitchen)
+        state.openFromChat(kitchen, ProjectTab.Meetings)
+        assertTrue(state.fromChat)
+        assertEquals(kitchen, state.selectedProject)
+        assertEquals(ProjectSection.Meetings, state.studioPage("kitchen").jump)
+        state.backToChat()
+        assertNull(state.active)
+        assertFalse(state.fromChat)
+        assertEquals(kitchen, state.chatFrom)
+        state.backToPage()
+        assertEquals(kitchen, state.selectedProject)
+    }
+
+    @Test fun whoeverGoesSomewhereThemselvesIsNotLedBack() {
+        val state = StudioState()
+        state.open(StudioMode.Projects, kitchen)
+        state.toChat(kitchen)
+        state.forgetWay()
+        assertNull(state.chatFrom)
+        state.openFromChat(garden, ProjectTab.Tasks)
+        state.toProjects()
+        assertFalse(state.fromChat)
+        state.openFromChat(garden, ProjectTab.Tasks)
+        state.toDraft(NotebookState(projectName = "Kitchen", draft = MeetingDraft("kitchen", "m", 0, "Visit", "")))
+        assertFalse(state.fromChat)
+        state.openFromChat(garden, ProjectTab.Tasks)
+        state.reset()
+        assertFalse(state.fromChat)
+        assertNull(state.chatFrom)
+    }
+
+    @Test fun aMeetingThatWasClosedMeanwhileIsNotOpenedAgainByBack() {
+        val page = ProjectPageState("kitchen")
+        page.openMeeting("m", overList = false, opening = false)
+        page.goToChat()
+        page.leave()
+        page.comeBack(draft = null)
+        assertEquals(ProjectDetail.Page, page.showing(null))
+        assertNull(page.meeting)
+        page.openMeeting("m", overList = false, opening = false)
+        page.goToChat()
+        page.leave()
+        page.comeBack(draft = "m")
+        assertEquals(ProjectDetail.Meeting, page.showing("m"))
+    }
+
+    // ---- What is said above the page ----
+
+    @Test fun aNoticeIsBroughtIntoViewOnlyWhenItSaysSomethingNew() {
+        val page = ProjectPageState("kitchen")
+        assertFalse(page.news(emptyList()))
+        assertTrue(page.news(listOf("Your computer is away.")))
+        assertFalse(page.news(listOf("Your computer is away.")))
+        assertTrue(page.news(listOf("Your computer is away.", "“Visit”: not saved.")))
+        assertFalse(page.news(listOf("“Visit”: not saved.")))
+        // Gone and there again is new.
+        assertFalse(page.news(emptyList()))
+        assertTrue(page.news(listOf("Your computer is away.")))
+    }
+
+    /** The two pictures where the button under the words was not to be seen: 592 by 800 and 320 by 568, both at 200%. */
+    @Test fun aNoticeScrollsWithThePageWhereItWouldFillIt() {
+        assertFalse(newsStays(690.dp, 2f))
+        assertFalse(newsStays(440.dp, 2f))
+        assertFalse(newsStays(440.dp, 1f))
+        assertTrue(newsStays(620.dp, 1f))
+        // Where it stands still, the header above it does too.
+        for (scale in listOf(1f, 1.3f, 2f)) for (height in 100..1200 step 10) {
+            if (newsStays(height.dp, scale)) assertTrue(fixedParts(height.dp, scale).top)
+        }
     }
 
     @Test fun aChangeIsSaidWhereverThePersonIs() {

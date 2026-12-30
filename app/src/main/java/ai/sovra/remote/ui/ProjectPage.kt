@@ -24,11 +24,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -70,7 +69,7 @@ internal fun ProjectPanes(split: Boolean, listWidth: Dp, open: Boolean, list: @C
 }
 
 /**
- * @param back to the list of projects; null beside a chat, where there is none.
+ * @param back to the list of projects or to the chat, as [backLabel] says; null beside a chat, where there is none.
  * @param allChats beside a chat, the way to the chats outside this project.
  * @param toDraft shows the unsaved meeting in the notebook.
  */
@@ -84,6 +83,7 @@ internal fun ProjectWorkspace(
     currentChatId: String?,
     disabled: Boolean,
     back: (() -> Unit)?,
+    backLabel: String,
     allChats: (() -> Unit)?,
     chat: () -> Unit,
     computer: () -> Unit,
@@ -165,7 +165,10 @@ internal fun ProjectWorkspace(
     }
 
     val otherDraft = book.otherDraft(project.id)
-    val meetings = PagePart(own != null, book.error.takeIf { !book.busy && !otherDraft && book.draft == null && page.meetingProblem == null })
+    val meetings = PagePart(
+        own != null,
+        if (book.draft != null) book.listProblem.takeIf { !otherDraft } else book.error.takeIf { !book.busy && page.meetingProblem == null },
+    )
     val parts = listOf(
         PagePart(page.chats != null, page.chatsProblem),
         PagePart(page.items != null, page.itemsProblem),
@@ -175,33 +178,40 @@ internal fun ProjectWorkspace(
         chats = page.chats, chatsFailed = page.chatsProblem != null, openChat = currentChatId,
         items = page.items, itemsFailed = page.itemsProblem != null,
         meetings = own?.meetings, meetingsFailed = meetings.problem != null,
-        ownDraft = book.ownDraft(project.id),
+        ownDraft = book.ownDraft(project.id), editing = book.draft?.id.takeIf { book.ownDraft(project.id) != null },
         otherDraft = otherDraft, saidAbove = nothingRead(parts),
     )
-    val notices: @Composable () -> Unit = {
+    val problem = pageProblem(parts)
+    val meeting = hiddenMeeting(book, project.id, onScreen = showing == ProjectDetail.Meeting)
+    val notices: @Composable (Boolean) -> Unit = { inList ->
         ProjectNotices(
-            page, pageProblem(parts), hiddenMeeting(book, project.id, onScreen = showing == ProjectDetail.Meeting),
-            disabled, actions, closeMeeting = { store.meetings.reloadMeetings(project, shown = false) },
+            page, problem, meeting, disabled, actions, inList,
+            closeMeeting = { store.meetings.reloadMeetings(project, shown = false) },
         )
     }
 
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
-        if (!split && showing != ProjectDetail.Page) notices()
-        Box(Modifier.weight(1f)) {
-            ProjectPanes(
-                split, listWidth, open = showing != ProjectDetail.Page,
-                list = {
-                    Readable(Modifier.fillMaxHeight()) {
-                        ProjectOverview(project, page, lines, book, showing, disabled, back, allChats, notices, actions)
-                    }
-                },
-                detail = { ProjectOpenPart(store, project, page, book, showing, split, currentChatId, disabled, actions) },
-            )
-        }
-    }
+    ProjectPanes(
+        split, listWidth, open = showing != ProjectDetail.Page,
+        list = {
+            Readable(Modifier.fillMaxHeight()) {
+                ProjectOverview(
+                    project, page, lines, book, showing, disabled, back, backLabel, allChats,
+                    said = listOfNotNull(problem, page.notice?.text, meeting?.text), notices, actions,
+                )
+            }
+        },
+        // Beside the page, the page says it.
+        detail = { ProjectOpenPart(store, project, page, book, showing, split, currentChatId, disabled, actions) { if (!split) notices(false) } },
+    )
 }
 
-/** What just happened in the project, or went wrong, wherever the person is in it. */
+/**
+ * What just happened in the project, or went wrong, wherever the person is in it. It stands under
+ * the way back and the title of the page, never over them.
+ *
+ * @param inList it scrolls with the page, as high as it is. Standing still, it leaves room for the
+ *   page: long words scroll then, and the button under them stays in sight.
+ */
 @Composable
 private fun ProjectNotices(
     page: ProjectPageState,
@@ -209,21 +219,29 @@ private fun ProjectNotices(
     meeting: MeetingWords?,
     disabled: Boolean,
     actions: ProjectActions,
+    inList: Boolean,
     closeMeeting: () -> Unit,
 ) {
-    if (!page.openingChat && problem == null && page.notice == null && meeting == null) return
-    Column(Modifier.atMostHalf().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.small)) {
-        if (page.openingChat) ProjectWaiting("Opening chat…")
-        if (problem != null) Retry(problem, disabled || page.reading, actions.refresh)
-        page.notice?.let { ProjectNote(it.tone, it.text, onDismiss = { page.notice = null }) }
+    val opening = page.openingChat && !inList
+    if (!opening && problem == null && page.notice == null && meeting == null) return
+    Column(if (inList) Modifier.padding(bottom = Space.small) else Modifier.atMostHalf(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
+        val each = if (inList) Modifier else Modifier.weight(1f, fill = false)
+        if (opening) ProjectWaiting(OPENING_CHAT)
+        if (problem != null) ProjectNote(
+            Tone.Danger, problem, each, scrolls = !inList,
+            action = "Try again", enabled = !disabled && !page.reading, onAction = actions.refresh,
+        )
+        page.notice?.let { ProjectNote(it.tone, it.text, each, scrolls = !inList, onDismiss = { page.notice = null }) }
         if (meeting != null) ProjectNote(
-            meeting.tone, meeting.text,
+            meeting.tone, meeting.text, each, scrolls = !inList,
             action = if (meeting.opens) "Go to the meeting" else null,
             onDismiss = if (meeting.opens) null else closeMeeting,
             onAction = actions.draft,
         )
     }
 }
+
+private const val OPENING_CHAT = "Opening chat…"
 
 /** What is said above a page takes at most half of the height, so that it never covers the page itself. */
 private fun Modifier.atMostHalf(): Modifier = layout { measurable, room ->
@@ -240,14 +258,16 @@ private fun ProjectOverview(
     showing: ProjectDetail,
     disabled: Boolean,
     back: (() -> Unit)?,
+    backLabel: String,
     allChats: (() -> Unit)?,
-    notices: @Composable () -> Unit,
+    said: List<String>,
+    notices: @Composable (inList: Boolean) -> Unit,
     actions: ProjectActions,
 ) {
     val now = rememberNow(60_000)
     val header: @Composable () -> Unit = {
         ProjectHeader(
-            project.name, back = if (back == null) null else "Back to projects", onBack = { back?.invoke() },
+            project.name, back = if (back == null) null else backLabel, onBack = { back?.invoke() },
             working = page.reading && page.chats != null, main = true,
         ) {
             MenuButton(
@@ -275,9 +295,15 @@ private fun ProjectOverview(
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val fixed = fixedParts(maxHeight, LocalDensity.current.fontScale)
-        val before = listOf(!fixed.top, allChats != null).count { it }
+        val still = newsStays(maxHeight, LocalDensity.current.fontScale)
+        val inList = !still && said.isNotEmpty()
+        val before = listOf(!fixed.top, inList, allChats != null).count { it }
 
         StayAtTop(page.scroll, joined = !fixed.top && page.jump == null)
+        // In the list it would be missed by whoever has scrolled on, but only the first time it is said.
+        LaunchedEffect(page, said, still, page.jump == null) {
+            if (page.jump == null && page.news(said) && !still) page.scroll.scrollToItem(0)
+        }
         // Brought to the section another screen asked for, and again when rows arrive above it.
         // The person's own scrolling ends that.
         LaunchedEffect(page, page.jump, lines) {
@@ -289,9 +315,12 @@ private fun ProjectOverview(
 
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
             if (fixed.top) header()
-            notices()
-            LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = page.scroll, contentPadding = PaddingValues(bottom = Space.medium)) {
+            if (still) notices(false)
+            // Above the button the words fade out, as they do beside what floats in Chat.
+            val fades = if (fixed.bottom) Modifier.underGlass(fadeBottom = { Space.compact }) else Modifier
+            LazyColumn(Modifier.weight(1f).fillMaxWidth().then(fades), state = page.scroll, contentPadding = PaddingValues(bottom = Space.medium)) {
                 if (!fixed.top) item(key = "header") { header() }
+                if (inList) item(key = "notices") { notices(true) }
                 if (allChats != null) item(key = "all-chats") {
                     SButton("All chats", allChats, compact = true, variant = ButtonVariant.Ghost, hint = "Shows the chats outside this project too")
                 }
@@ -300,6 +329,7 @@ private fun ProjectOverview(
                 }
                 if (!fixed.bottom) item(key = "ask") { AskAboutProject(page, disabled, actions) }
             }
+            if (!still && page.openingChat) ProjectWaiting(OPENING_CHAT)
             if (fixed.bottom) AskAboutProject(page, disabled, actions)
         }
     }
@@ -383,7 +413,7 @@ private fun ProjectLine(
             val why = when (line.section) {
                 ProjectSection.Chats -> page.chatsProblem
                 ProjectSection.Files, ProjectSection.Artifacts -> page.itemsProblem ?: page.items?.problem
-                ProjectSection.Meetings -> book.error
+                ProjectSection.Meetings -> book.listProblem ?: book.error
                 ProjectSection.Tasks, ProjectSection.Ask -> null
             }
             if (line.saidAbove || why == null) ProjectHint("Not loaded yet.") else Retry(why, disabled || page.reading, actions.refresh)
@@ -408,7 +438,11 @@ private fun questionIcon(question: ProjectQuestion): ImageVector = when (questio
 // What is open from the page
 // ---------------------------------------------------------------------------------------
 
-/** A full list, an item or a meeting: over the page on a phone, beside it on a wide screen. */
+/**
+ * A full list, an item or a meeting: over the page on a phone, beside it on a wide screen.
+ *
+ * @param notices what is said under the title of each.
+ */
 @Composable
 private fun ProjectOpenPart(
     store: RemoteStore,
@@ -420,6 +454,7 @@ private fun ProjectOpenPart(
     currentChatId: String?,
     disabled: Boolean,
     actions: ProjectActions,
+    notices: @Composable () -> Unit,
 ) {
     val back = if (split) "Close" else "Back to ${project.name}"
     val icon = if (split) SovraIcons.Close else SovraIcons.Back
@@ -427,10 +462,13 @@ private fun ProjectOpenPart(
     when (showing) {
         ProjectDetail.Page -> Quiet("Choose something in ${project.name} to see it here.", title = "Nothing open yet")
         ProjectDetail.Chats -> Readable(Modifier.fillMaxHeight()) {
-            ProjectChats(page, currentChatId, disabled, back, icon, close, actions, main = !split)
+            ProjectChats(page, currentChatId, disabled, back, icon, close, actions, main = !split, notices)
         }
         // The browser measures its own space, so it gets all there is.
-        ProjectDetail.Library -> ProjectColumn(header = { ProjectHeader(page.filter?.label ?: "Artifacts", back, close, icon) }) {
+        ProjectDetail.Library -> ProjectColumn(header = {
+            ProjectHeader(page.filter?.label ?: "Artifacts", back, close, icon)
+            notices()
+        }) {
             LibraryBrowser(
                 store = store,
                 project = project.id,
@@ -457,6 +495,7 @@ private fun ProjectOpenPart(
                 ProjectHeader("Meetings", back, close, icon, working = book.busy && book.list?.project == project.id) {
                     IconAction(SovraIcons.Refresh, "Refresh meetings", actions.refresh, enabled = !disabled && !book.busy)
                 }
+                notices()
                 if (book.otherDraft(project.id)) ProjectNote(
                     Tone.Warning,
                     "${otherDraftWords(book.shownProject)} Save or discard it before opening meetings for ${project.name}.",
@@ -466,31 +505,38 @@ private fun ProjectOpenPart(
                     busy = book.busy,
                     connected = !disabled,
                     // Without a list the reason belongs here. With one it stands above, over the rows that are left.
-                    problem = book.error.takeIf { book.draft == null && book.list?.project != project.id },
+                    problem = if (book.draft != null) book.listProblem else book.error.takeIf { book.list?.project != project.id },
                     retry = actions.refresh,
                     scroll = page.meetingScroll,
                     main = !split,
                     create = { actions.meeting(NEW_MEETING, true) },
                     open = { actions.meeting(it, true) },
                     unsaved = book.ownDraft(project.id),
+                    editing = book.draft?.id,
                     toUnsaved = { book.draft?.let { page.openMeeting(it.id, overList = true, opening = false) } },
                 )
             }
         }
         ProjectDetail.Work -> page.work?.let { work ->
-            WorkReader(
-                store = store,
-                selected = work,
-                projects = page.projects,
-                disabled = disabled,
-                close = close,
-                changed = { page.changed(work.item, it) },
-                embedded = split,
-                savedOffsets = page.readerOffsets,
-                onOffsetsChange = { page.readerOffsets = it },
-                // An item chosen in the full list goes back to that list.
-                backLabel = if (page.list == ProjectDetail.Library) "Back to ${(page.filter?.label ?: "Artifacts").lowercase()}" else back,
-            )
+            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
+                Box(Modifier.weight(1f)) {
+                    WorkReader(
+                        store = store,
+                        selected = work,
+                        projects = page.projects,
+                        disabled = disabled,
+                        close = close,
+                        changed = { page.changed(work.item, it) },
+                        embedded = split,
+                        savedOffsets = page.readerOffsets,
+                        onOffsetsChange = { page.readerOffsets = it },
+                        // An item chosen in the full list goes back to that list.
+                        backLabel = if (page.list == ProjectDetail.Library) "Back to ${(page.filter?.label ?: "Artifacts").lowercase()}" else back,
+                    )
+                }
+                // The reader's title is its own, so this stands under all of it.
+                notices()
+            }
         }
         ProjectDetail.Meeting -> Readable(Modifier.fillMaxHeight()) {
             val backWords = if (page.meetingFromList && !split) "Back to meetings" else back
@@ -499,12 +545,13 @@ private fun ProjectOpenPart(
             if (page.openingMeeting || problem != null) {
                 Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
                     ProjectHeader(if (asked == NEW_MEETING) "New meeting" else "Meeting", backWords, close, icon)
+                    notices()
                     if (problem == null) ProjectWaiting("Opening meeting…")
                     else Retry(problem, disabled) { if (asked != null) actions.meeting(asked, page.meetingFromList) }
                 }
             } else {
                 MeetingEditor(
-                    store.meetings, book, connected = !disabled, back = backWords, backIcon = icon,
+                    store.meetings, book, connected = !disabled, back = backWords, backIcon = icon, notices = notices,
                     // The words stay in the notebook. A row of this page and one of More lead back to them.
                     later = {
                         page.closeMeeting()
@@ -531,6 +578,7 @@ private fun ProjectChats(
     close: () -> Unit,
     actions: ProjectActions,
     main: Boolean,
+    notices: @Composable () -> Unit,
 ) {
     val list = page.chats
     val fontScale = LocalDensity.current.fontScale
@@ -539,6 +587,7 @@ private fun ProjectChats(
             ProjectHeader("Chats", back, close, backIcon, working = page.reading && list != null) {
                 IconAction(SovraIcons.Refresh, "Refresh project chats", actions.refresh, enabled = !disabled && !page.reading)
             }
+            notices()
         },
     ) { height ->
         // The search box is above the rows already. With little height left, they get the button's place.

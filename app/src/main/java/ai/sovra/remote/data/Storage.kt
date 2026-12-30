@@ -1,8 +1,8 @@
 /*
- * On-device persistence. The phone's private key is encrypted with a key held in the
- * Android Keystore and never leaves this device (backup is off in the manifest). Only
- * public routing hints for the paired computer are saved; the pairing invitation itself
- * is never written anywhere.
+ * On-device persistence. The phone's private key and a meeting that is not saved yet are
+ * encrypted with a key held in the Android Keystore and never leave this device (backup is off
+ * in the manifest). Only public routing hints for the paired computer are saved; the pairing
+ * invitation itself is never written anywhere.
  */
 package ai.sovra.remote.data
 
@@ -10,6 +10,7 @@ import ai.sovra.remote.notify.Told
 import ai.sovra.remote.notify.decodeTold
 import ai.sovra.remote.notify.encodeTold
 import ai.sovra.remote.protocol.PeerAddress
+import ai.sovra.remote.protocol.holdsPairingLink
 import ai.sovra.remote.protocol.parseAddress
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
@@ -130,12 +131,20 @@ data class Preferences(
     }
 }
 
-class Storage(context: Context) {
-    // Unsent writing lives only for this app run and belongs to one paired device.
-    internal val drafts = mutableMapOf<String, MutableMap<String, String>>()
-    internal val moreFields = mutableMapOf<String, MutableMap<String, String>>()
-    internal val agentWriting = mutableMapOf<String, AgentDrafts>()
-    private val prefs = context.getSharedPreferences("sovra", Context.MODE_PRIVATE)
+/** Closes what only this phone may read, before it is written down. */
+internal interface Seal {
+    fun close(text: String): String
+
+    /** Throws when it cannot be opened, or not just now. */
+    fun open(sealed: String): String
+}
+
+/** With a key that never leaves the Android Keystore. */
+private object KeystoreSeal : Seal {
+    private const val KEYSTORE = "AndroidKeyStore"
+    private const val KEY_ALIAS = "sovra.phone-secret.v1"
+    private const val TRANSFORMATION = "AES/GCM/NoPadding"
+    private const val IV_BYTES = 12
 
     private fun key(): SecretKey {
         val store = KeyStore.getInstance(KEYSTORE).apply { load(null) }
@@ -150,24 +159,69 @@ class Storage(context: Context) {
         return generator.generateKey()
     }
 
+    override fun close(text: String): String {
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        cipher.init(Cipher.ENCRYPT_MODE, key())
+        return Base64.encodeToString(cipher.iv + cipher.doFinal(text.toByteArray(Charsets.UTF_8)), Base64.NO_WRAP)
+    }
+
+    override fun open(sealed: String): String {
+        val bytes = Base64.decode(sealed, Base64.NO_WRAP)
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, bytes, 0, IV_BYTES))
+        return String(cipher.doFinal(bytes, IV_BYTES, bytes.size - IV_BYTES), Charsets.UTF_8)
+    }
+}
+
+class Storage internal constructor(context: Context, private val seal: Seal) {
+    constructor(context: Context) : this(context, KeystoreSeal)
+
+    // Unsent writing lives only for this app run and belongs to one paired device.
+    internal val drafts = mutableMapOf<String, MutableMap<String, String>>()
+    internal val moreFields = mutableMapOf<String, MutableMap<String, String>>()
+    internal val agentWriting = mutableMapOf<String, AgentDrafts>()
+    // The same, and written down as well: a meeting is a page of words, not a line.
+    private val meetings = mutableMapOf<String, KeptMeeting>()
+    private val prefs = context.getSharedPreferences("sovra", Context.MODE_PRIVATE)
+
     /** What reading the phone's key found. "Not there" and "cannot be read right now" are different. */
     fun readPhoneSecret(): SecretRead {
         val sealed = prefs.getString(PHONE_SECRET, null) ?: return SecretRead.Missing
-        return runCatching {
-            val bytes = Base64.decode(sealed, Base64.NO_WRAP)
-            val cipher = Cipher.getInstance(TRANSFORMATION)
-            cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, bytes, 0, IV_BYTES))
-            String(cipher.doFinal(bytes, IV_BYTES, bytes.size - IV_BYTES), Charsets.UTF_8)
-        }.fold({ SecretRead.Found(it) }, { SecretRead.Unavailable })
+        return runCatching { seal.open(sealed) }.fold({ SecretRead.Found(it) }, { SecretRead.Unavailable })
     }
 
     fun loadPhoneSecret(): String? = (readPhoneSecret() as? SecretRead.Found)?.secret
 
     fun savePhoneSecret(secret: String) {
-        val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.ENCRYPT_MODE, key())
-        val sealed = cipher.iv + cipher.doFinal(secret.toByteArray(Charsets.UTF_8))
-        prefs.edit().putString(PHONE_SECRET, Base64.encodeToString(sealed, Base64.NO_WRAP)).commit()
+        prefs.edit().putString(PHONE_SECRET, seal.close(secret)).commit()
+    }
+
+    /** The meeting of [device] that is not saved, null without one or when it cannot be read. */
+    internal fun loadMeeting(device: String): KeptMeeting? {
+        meetings[device]?.let { return it }
+        val sealed = prefs.getString(MEETING + device, null) ?: return null
+        // The Keystore may fail just now and not the next time: the words stay for that.
+        val text = runCatching { seal.open(sealed) }.getOrNull() ?: return null
+        return KeptMeeting.decode(text).also { if (it == null) prefs.edit().remove(MEETING + device).apply() }
+    }
+
+    /** Keeps the one meeting of [device] that is not saved; null forgets it. */
+    internal fun saveMeeting(device: String, kept: KeptMeeting?) {
+        if (kept == null) {
+            meetings.remove(device)
+            prefs.edit().remove(MEETING + device).apply()
+            return
+        }
+        meetings[device] = kept
+        val text = kept.encode()
+        // A pairing link is never written anywhere, closed or not. Nor does the version before it come back.
+        if (holdsPairingLink(text)) {
+            prefs.edit().remove(MEETING + device).apply()
+            return
+        }
+        // Without the Keystore it is there until the app is closed, and never lies open on the phone.
+        val sealed = runCatching { seal.close(text) }.getOrNull() ?: return
+        prefs.edit().putString(MEETING + device, sealed).apply()
     }
 
     // One atomic record keeps the selected computer and its address together.
@@ -214,6 +268,7 @@ class Storage(context: Context) {
             drafts.remove(it)
             moreFields.remove(it)
             agentWriting.remove(it)
+            saveMeeting(it, null)
         }
         return removed
     }
@@ -254,12 +309,10 @@ class Storage(context: Context) {
     }
 
     private companion object {
-        const val KEYSTORE = "AndroidKeyStore"
-        const val KEY_ALIAS = "sovra.phone-secret.v1"
-        const val TRANSFORMATION = "AES/GCM/NoPadding"
-        const val IV_BYTES = 12
         const val PHONE_SECRET = "sovra.phone-secret.v1"
         const val DESKTOP = "sovra.desktop.v1"
+        /** The computer it belongs to follows. */
+        const val MEETING = "sovra.meeting.v1."
         const val APPEARANCE = "sovra.appearance"
         const val LOCAL_ONLY = "sovra.local-only"
         const val RELAY_ONLY = "sovra.relay-only"

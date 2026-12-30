@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -37,6 +36,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
+import java.lang.ref.WeakReference
+import java.util.WeakHashMap
 import kotlinx.coroutines.ensureActive
 
 internal enum class StudioMode { Projects, Artifacts }
@@ -47,7 +48,9 @@ internal enum class StudioMode { Projects, Artifacts }
  * @param notebook put away by [reset], so that More shows its list or the page a command opened.
  */
 @Stable
-internal class StudioState(private val notebook: MeetingNotebook? = null) {
+internal class StudioState(notebook: MeetingNotebook? = null) {
+    // Weakly, as the notebook knows its store and this is kept for as long as the store is.
+    private val book = WeakReference(notebook)
     var active by mutableStateOf<StudioMode?>(null)
         private set
     var selectedProject by mutableStateOf<LibraryProject?>(null)
@@ -55,7 +58,15 @@ internal class StudioState(private val notebook: MeetingNotebook? = null) {
     var projectSearch by mutableStateOf("")
     /** Every project the computer named last; null before its first answer. */
     var projects by mutableStateOf<List<LibraryProject>?>(null)
-    val projectScroll by lazy { LazyListState(0, 0) }
+    private val projectsScrolled = ListPlace()
+    val projectScroll get() = projectsScrolled.list
+
+    /** The project from whose page the open chat was reached. Back leads there, once. */
+    var chatFrom by mutableStateOf<LibraryProject?>(null)
+        private set
+    /** This page was opened by the bar over a chat, so Back leads to that chat. */
+    var fromChat by mutableStateOf(false)
+        private set
 
     // Artifacts of all projects. A project's own page keeps its own search, type and open item.
     var artifactSearch by mutableStateOf("")
@@ -102,12 +113,55 @@ internal class StudioState(private val notebook: MeetingNotebook? = null) {
         libraryNotice = null
         chatSidebarShowingAllChats = false
         pages.values.forEach { it.leave() }
-        notebook?.putAway()
+        forgetWay()
+        book.get()?.putAway()
+    }
+
+    /** The person went somewhere by themselves: Back leads nowhere special any more. */
+    fun forgetWay() {
+        chatFrom = null
+        fromChat = false
+    }
+
+    /** From the page of [project] to a chat. Back returns to the page as it is now. */
+    fun toChat(project: LibraryProject) {
+        studioPage(project.id).goToChat()
+        reset()
+        chatFrom = project
+    }
+
+    /** Back from the chat to the page it was opened from. */
+    fun backToPage() {
+        val project = chatFrom ?: return
+        forgetWay()
+        active = StudioMode.Projects
+        selectedProject = project
+        studioPage(project.id).comeBack(book.get()?.state?.value?.draft?.id)
+    }
+
+    /** From the bar over a chat to its project. The chat keeps its own way back. */
+    fun openFromChat(project: LibraryProject, tab: ProjectTab) {
+        open(StudioMode.Projects, project, tab)
+        fromChat = true
+    }
+
+    /** Back from there to the chat. */
+    fun backToChat() {
+        val from = chatFrom
+        reset()
+        chatFrom = from
+    }
+
+    /** The screen is gone, and with it everything of it that the lists held. */
+    fun letGo() {
+        projectsScrolled.letGo()
+        pages.values.forEach { it.letGo() }
     }
 
     /** Opens Projects or Artifacts. A project opens on its page, at the section that took the place of [tab]. */
     fun open(mode: StudioMode, project: LibraryProject? = null, tab: ProjectTab = ProjectTab.Chats) {
         active = mode
+        fromChat = false
         selectWork(null)
         if (mode == StudioMode.Artifacts && project == null) artifactScope = null
         selectedProject = project
@@ -121,12 +175,14 @@ internal class StudioState(private val notebook: MeetingNotebook? = null) {
 
     fun toProjects() {
         selectedProject = null
+        fromChat = false
     }
 
     /** To the unsaved meeting in the notebook, in the project it belongs to. */
     fun toDraft(book: NotebookState) {
         val draft = book.draft ?: return
         active = StudioMode.Projects
+        if (selectedProject?.id != draft.project) fromChat = false
         selectedProject = selectedProject?.takeIf { it.id == draft.project }
             ?: projects?.firstOrNull { it.id == draft.project }
             ?: LibraryProject(draft.project, book.shownProject, 1L)
@@ -146,13 +202,38 @@ internal class StudioState(private val notebook: MeetingNotebook? = null) {
     }
 }
 
+/** Keyed weakly, and holding nothing of the store or of a screen that is gone. */
+private val studios = WeakHashMap<RemoteStore, StudioState>()
+
+/** Where the person is with [store]'s computer, also after Android made the screen anew or Settings took its place. */
+internal fun studioState(store: RemoteStore): StudioState = studios.getOrPut(store) { StudioState(store.meetings) }
+
+/** The projects that fit what was typed. */
+internal fun matching(projects: List<LibraryProject>, search: String): List<LibraryProject> =
+    projects.filter { it.name.contains(search.trim(), true) }.distinctBy { it.id }
+
+/** What stands beside the list of projects in a wide window: never to pick from a list that has nothing in it. */
+internal enum class BesideProjects { Pick, WhatFor, Nothing }
+
+internal fun besideProjects(projects: List<LibraryProject>?, search: String): BesideProjects = when {
+    projects == null -> BesideProjects.Nothing
+    projects.isEmpty() -> BesideProjects.WhatFor
+    matching(projects, search).isEmpty() -> BesideProjects.Nothing
+    else -> BesideProjects.Pick
+}
+
+/**
+ * @param chat a chat of the project was opened from its page.
+ * @param backToChat to the chat whose bar opened the page.
+ */
 @Composable
 internal fun ProjectStudio(
     store: RemoteStore,
     state: StudioState,
     disabled: Boolean,
     back: () -> Unit,
-    chat: () -> Unit,
+    chat: (LibraryProject) -> Unit,
+    backToChat: () -> Unit,
     computer: (StudioMode) -> Unit,
     onRunProjectCommand: (LibraryProject, String) -> Unit,
     onStageProjectDraft: (LibraryProject, String) -> Unit,
@@ -176,7 +257,16 @@ internal fun ProjectStudio(
                         ProjectList(store, state, disabled, back, computer = { computer(StudioMode.Projects) })
                     }
                 },
-                detail = { Quiet("Pick a project on the left to open it.", title = "Choose a project") },
+                detail = {
+                    when (besideProjects(state.projects, state.projectSearch)) {
+                        BesideProjects.Pick -> Quiet("Pick a project on the left to open it.", title = "Choose a project")
+                        BesideProjects.WhatFor -> Quiet(
+                            "It keeps the chats, files and notes, tasks, meetings and artifacts of one piece of work together, on one page.",
+                            title = "What a project is for",
+                        )
+                        BesideProjects.Nothing -> Unit
+                    }
+                },
             )
             else -> {
                 val page = remember(state, project.id) { state.studioPage(project.id) }
@@ -189,9 +279,10 @@ internal fun ProjectStudio(
                     listWidth = listWidth,
                     currentChatId = currentChatId,
                     disabled = disabled,
-                    back = state::toProjects,
+                    back = if (state.fromChat) backToChat else state::toProjects,
+                    backLabel = if (state.fromChat) "Back to chat" else "Back to projects",
                     allChats = null,
-                    chat = chat,
+                    chat = { chat(project) },
                     computer = { computer(StudioMode.Projects) },
                     run = { onRunProjectCommand(project, it) },
                     stage = { onStageProjectDraft(project, it) },
@@ -230,6 +321,7 @@ internal fun ProjectChatSidePane(
             currentChatId = currentChatId,
             disabled = disabled,
             back = null,
+            backLabel = "",
             allChats = { state.chatSidebarShowingAllChats = true },
             chat = chat,
             computer = { computer(StudioMode.Projects) },
@@ -351,7 +443,7 @@ private fun ProjectList(store: RemoteStore, state: StudioState, disabled: Boolea
             Modifier.fillMaxWidth(),
         )
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = state.projectScroll, contentPadding = PaddingValues(bottom = Space.medium)) {
-            val choices = projects.orEmpty().filter { it.name.contains(state.projectSearch.trim(), true) }.distinctBy { it.id }
+            val choices = matching(projects.orEmpty(), state.projectSearch)
             problem?.let { item(key = "problem") { Retry(it, disabled || loading) { refresh++ } } }
             if (projects == null) {
                 if (loading) item(key = "waiting") { ProjectWaiting("Loading…") }

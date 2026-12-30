@@ -205,14 +205,20 @@ updating the project if it can move forward without a merge. Neither action push
     to your other chats. On a small screen, the project bar at the top of Chat opens the
     page: tap the project's name for its chats, or a button for **Artifacts**, **Meetings**
     or **Tasks**.
+  - Back leads to where you came from. From a chat you opened on a project's page it leads
+    to that page, as you left it. From a page you opened with the bar over a project's chat
+    it leads back to that chat. Once you change tabs yourself, Back in Chat leaves the app.
   - Searches and the chosen type belong to one project. They are cleared when you open
     another one.
-  - The phone keeps one unsaved meeting. Its project shows it as **Not saved yet**, and
+  - The phone keeps one unsaved meeting for each computer, also when Android closes the app
+    or you switch to another computer. Its project shows it as **Not saved yet**, and
     any other project tells you where it is and takes you there. **Meetings** in **More**
     says **Not saved yet** too, and opens it. Leaving the meeting asks first: **Keep for
     later** keeps it, **Discard changes** drops it. Tapping **More** again, changing tabs or
     opening a page with a command like `/help` keeps it without asking. Starting another
-    meeting asks too, because that would replace it.
+    meeting asks too, because that would replace it. The words are removed from the phone
+    when you save or discard them, or disconnect that computer. Notes with a pairing link in
+    them are kept only while the app is open.
 - Open **More → Artifacts** for the whole library as a gallery. A tile shows an
   item's first lines, or an icon for files, folders, recordings, pictures and web
   pages. Search by name, or swipe the tabs under the search box to see one kind:
@@ -245,8 +251,8 @@ updating the project if it can move forward without a merge. Neither action push
   the phone shows the reason and keeps your draft in the original chat. If
   delivery is uncertain, check the computer before sending again.
 - A lost save reply offers **Check save**. If someone changed the notes, compare
-  their version with your draft before choosing which to keep. Save your draft
-  before closing the app or switching computers.
+  their version with your draft before choosing which to keep. If the app closes
+  before the answer arrives, **Check save** is still there when you come back.
 
 ## Skills and plugin workspaces
 

@@ -66,7 +66,7 @@ internal const val PREVIEW_LINES = 5
 private const val PREVIEW_TEXT = 4_096
 private const val PREVIEW_LINE = 80
 
-internal fun holdsPairingLink(text: String): Boolean = text.contains("sovra://remote-control", ignoreCase = true)
+internal fun holdsPairingLink(text: String): Boolean = ai.sovra.remote.protocol.holdsPairingLink(text)
 
 /** The first lines of an item, without markup. Empty when the tile should show its icon. */
 internal fun previewLines(kind: LibraryKind, detail: String, title: String, text: String): List<PreviewLine> {

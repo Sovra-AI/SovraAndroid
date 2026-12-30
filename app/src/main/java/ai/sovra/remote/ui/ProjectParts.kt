@@ -26,7 +26,9 @@ import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -48,6 +50,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -56,6 +59,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
@@ -113,7 +117,7 @@ internal fun ProjectRow(
             .background(if (selected) p.selection else Color.Transparent)
             .clickable(enabled = enabled, role = Role.Button, onClickLabel = hint, onClick = onClick)
             .then(if (selected) Modifier.semantics { this.selected = true } else Modifier)
-            .alpha(if (enabled) 1f else 0.55f)
+            .alpha(if (enabled) 1f else WAITING)
             .padding(horizontal = Space.small, vertical = Space.snug),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -235,12 +239,15 @@ internal fun MenuButton(icon: ImageVector, label: String, choices: List<MenuChoi
 /**
  * Something that went wrong, waits, or was done: an icon, the words, and the button that deals
  * with it. Never colour alone, and never the grey of a hint.
+ *
+ * @param scrolls in a place of limited height the words scroll and the button stays in sight.
  */
 @Composable
 internal fun ProjectNote(
     tone: Tone,
     text: String,
     modifier: Modifier = Modifier,
+    scrolls: Boolean = false,
     action: String? = null,
     enabled: Boolean = true,
     onDismiss: (() -> Unit)? = null,
@@ -261,7 +268,7 @@ internal fun ProjectNote(
             .background(if (tone == Tone.Warning) p.warningGround else accent.copy(alpha = if (p.dark) 0.14f else 0.09f)),
     ) {
         Row(
-            Modifier.fillMaxWidth().padding(start = 12.dp),
+            (if (scrolls) Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()) else Modifier).fillMaxWidth().padding(start = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -351,10 +358,27 @@ internal fun DiscardDialog(page: NotebookState, dismiss: () -> Unit, keep: () ->
     onDismissRequest = dismiss,
     containerColor = LocalPalette.current.surface,
     title = { SText("Discard your unsaved changes?", style = Type.sectionTitle) },
-    text = { SText("Your meeting in ${page.shownProject} has changes you have not saved.") },
-    confirmButton = { SButton("Discard changes", discard, variant = ButtonVariant.Danger, enabled = !page.busy) },
-    dismissButton = {
-        if (later != null) SButton("Keep for later", later)
-        SButton("Keep writing", keep)
+    text = { SText("Your meeting in ${page.shownProject} has changes you have not saved.", Modifier.verticalScroll(rememberScrollState())) },
+    confirmButton = {
+        Choices {
+            SButton("Keep writing", keep)
+            if (later != null) SButton("Keep for later", later)
+            SButton("Discard changes", discard, variant = ButtonVariant.Danger, enabled = !page.busy)
+        }
     },
 )
+
+/** The buttons of a question: in one row when all of them fit, and else one under the other over the whole width. */
+@Composable
+internal fun Choices(buttons: @Composable () -> Unit) = Layout(buttons) { all, bounds ->
+    val gap = Space.small.roundToPx()
+    val loose = bounds.copy(minWidth = 0, minHeight = 0)
+    val row = all.sumOf { it.maxIntrinsicWidth(Constraints.Infinity) } + gap * (all.size - 1) <= bounds.maxWidth
+    val shown = all.map { it.measure(if (row) loose else loose.copy(minWidth = bounds.maxWidth)) }
+    val gaps = gap * (shown.size - 1)
+    if (row) layout(shown.sumOf { it.width } + gaps, shown.maxOf { it.height }) {
+        shown.fold(0) { x, button -> button.placeRelative(x, 0); x + button.width + gap }
+    } else layout(bounds.maxWidth, shown.sumOf { it.height } + gaps) {
+        shown.fold(0) { y, button -> button.placeRelative(0, y); y + button.height + gap }
+    }
+}

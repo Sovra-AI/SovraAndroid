@@ -167,7 +167,15 @@ internal fun chatLine(chat: ChatSummary, open: Boolean, nowMs: Long): String =
 
 /** The line under a meeting's name: the day it was held and the cards it put on the board. */
 internal fun meetingLine(meeting: MeetingSummary, nowMs: Long): String =
-    listOfNotNull(dayWords(meeting.created, nowMs), counted(meeting.actionCount, "card")).joinToString(" · ")
+    withCards(dayWords(meeting.created, nowMs), meeting.actionCount)
+
+/** The cards a meeting put on the board, after its [day]. A meeting without any says nothing of them. */
+internal fun withCards(day: String?, cards: Int): String =
+    listOfNotNull(day, counted(cards, "card").takeIf { cards > 0 }).joinToString(" · ")
+
+/** The [meetings] that have a row of their own. The one being edited is there already, as not saved yet. */
+internal fun otherMeetings(meetings: List<MeetingSummary>, editing: String?): List<MeetingSummary> =
+    if (editing == null) meetings else meetings.filterNot { it.id == editing }
 
 internal fun counted(count: Int, what: String) = if (count == 1) "1 $what" else "$count ${what}s"
 
@@ -247,13 +255,14 @@ internal fun pageProblem(parts: List<PagePart>): String? =
  * could not be read says that, and only one that was looked through is called empty.
  *
  * @param ownDraft the title of this project's unsaved meeting, null without one.
+ * @param editing which meeting that is. A saved one that is being changed is listed once, as not saved yet.
  * @param otherDraft another project's unsaved meeting is in the notebook, which holds only one.
  */
 internal fun projectLines(
     chats: ChatList?, chatsFailed: Boolean, openChat: String?,
     items: ProjectItems?, itemsFailed: Boolean,
     meetings: List<MeetingSummary>?, meetingsFailed: Boolean,
-    ownDraft: String? = null, otherDraft: Boolean = false, saidAbove: Boolean = false,
+    ownDraft: String? = null, editing: String? = null, otherDraft: Boolean = false, saidAbove: Boolean = false,
 ): List<PageLine> = buildList<PageLine> {
     fun unknown(section: ProjectSection, failed: Boolean) {
         add(if (failed) PageLine.Failed(section, saidAbove) else PageLine.Loading(section))
@@ -287,8 +296,8 @@ internal fun projectLines(
     add(PageLine.Title(ProjectSection.Tasks))
     TASK_QUESTIONS.forEach { add(PageLine.Question(ProjectSection.Tasks, it)) }
 
-    val newestMeetings = meetings.orEmpty().sortedByDescending { it.updated }.take(NEWEST)
-    add(if (meetings != null && newestMeetings.isNotEmpty()) title(ProjectSection.Meetings, meetings.size, "meetings") else PageLine.Title(ProjectSection.Meetings))
+    val newestMeetings = otherMeetings(meetings.orEmpty(), editing).sortedByDescending { it.updated }.take(NEWEST)
+    add(if (!meetings.isNullOrEmpty()) title(ProjectSection.Meetings, meetings.size, "meetings") else PageLine.Title(ProjectSection.Meetings))
     when {
         otherDraft -> add(PageLine.OtherDraft)
         meetings == null -> unknown(ProjectSection.Meetings, meetingsFailed)
@@ -324,6 +333,35 @@ internal fun dayWords(thenMs: Long, nowMs: Long, zone: ZoneId = ZoneId.systemDef
 
 /** Stands for a meeting that is being started and has no name of its own yet. */
 internal const val NEW_MEETING = ""
+
+/**
+ * How far a list is scrolled. What a list works with holds on to the screen it is drawn on, and
+ * Android makes a new screen when its theme changes: [letGo] keeps the place and nothing else.
+ */
+internal class ListPlace {
+    private var item = 0
+    private var offset = 0
+    private var held: LazyListState? = null
+    val list: LazyListState get() = held ?: LazyListState(item, offset).also { held = it }
+
+    fun letGo() {
+        val shown = held ?: return
+        item = shown.firstVisibleItemIndex
+        offset = shown.firstVisibleItemScrollOffset
+        held = null
+    }
+
+    /** Remembers this place for a list that is off the screen. Calling the answer leads back to it. */
+    fun mark(): () -> Unit {
+        letGo()
+        val place = item to offset
+        return {
+            held = null
+            item = place.first
+            offset = place.second
+        }
+    }
+}
 
 /**
  * One project's page: what was read for it, what is open over it, and the searches and places in
@@ -377,9 +415,59 @@ internal class ProjectPageState(val project: String) {
     /** Every project, for the names in the reader and for linking saved work. */
     var projects by mutableStateOf<List<LibraryProject>>(emptyList())
 
-    val scroll by lazy { LazyListState(0, 0) }
-    val chatScroll by lazy { LazyListState(0, 0) }
-    val meetingScroll by lazy { LazyListState(0, 0) }
+    private val scrolled = ListPlace()
+    private val chatsScrolled = ListPlace()
+    private val meetingsScrolled = ListPlace()
+    val scroll get() = scrolled.list
+    val chatScroll get() = chatsScrolled.list
+    val meetingScroll get() = meetingsScrolled.list
+
+    /** The screen is gone. Only how far its lists were scrolled is left of it. */
+    fun letGo() = listOf(scrolled, chatsScrolled, meetingsScrolled).forEach { it.letGo() }
+
+    /** What was said above the page last. */
+    private var said = emptyList<String>()
+
+    /** Whether [words] say something that was not said yet. Asked once for each time they change. */
+    fun news(words: List<String>): Boolean {
+        val new = words.any { it !in said }
+        said = words
+        return new
+    }
+
+    /** What was open and typed when a chat opened from here took its place. */
+    private var left: (() -> Unit)? = null
+
+    /** A chat opens from here. [comeBack] shows the page as it is now. */
+    fun goToChat() {
+        val open = list
+        val thing = work
+        val offsets = readerOffsets
+        val notes = meeting
+        val overList = meetingFromList
+        val words = chatSearch to librarySearch
+        val kind = filter
+        val places = listOf(scrolled, chatsScrolled, meetingsScrolled).map { it.mark() }
+        left = {
+            jump = null
+            places.forEach { it() }
+            openList(open)
+            work = thing
+            readerOffsets = offsets
+            meeting = notes
+            meetingFromList = overList
+            chatSearch = words.first
+            librarySearch = words.second
+            filter = kind
+        }
+    }
+
+    /** @param draft the meeting that is in the notebook now: one that was closed meanwhile is not opened again. */
+    fun comeBack(draft: String?) {
+        left?.invoke()
+        left = null
+        if (meeting != draft) closeMeeting()
+    }
 
     /** @param draft the meeting that is in the notebook now, whichever project it belongs to. */
     fun showing(draft: String?): ProjectDetail = when {
@@ -576,12 +664,13 @@ internal fun MeetingNotebook.showMeetings(project: LibraryProject) {
 
 /**
  * Reads [project]'s meetings again. Unsaved words, and a meeting that is on screen ([shown]),
- * are left alone. One that only stayed behind is closed.
+ * are left alone, and only miss their list when they come from the phone's own storage. One that
+ * only stayed behind is closed.
  */
 internal fun MeetingNotebook.reloadMeetings(project: LibraryProject, shown: Boolean) {
     val now = state.value
     when {
-        now.draft != null && (shown || now.busy || now.unsaved) -> Unit
+        now.draft != null && (shown || now.busy || now.unsaved) -> if (now.draft.project == project.id) readList()
         now.draft != null && now.draft.project == project.id -> back()
         now.draft == null && now.list?.project == project.id -> if (!now.busy) refresh()
         else -> showMeetings(project)
@@ -636,6 +725,13 @@ internal val PROJECT_GUTTER = 18.dp
  */
 internal fun projectListWidth(available: Dp): Dp =
     ((available - Layout.navigationRail - PROJECT_GUTTER) / 2).coerceIn(220.dp, 360.dp)
+
+/**
+ * What just happened, or went wrong, stands still above a project's list only where the list keeps
+ * most of the height beside it. With less it is the first thing in the list, so that all of it,
+ * and the button that deals with it, can be reached.
+ */
+internal fun newsStays(height: Dp, fontScale: Float): Boolean = height >= 480.dp * fontScale
 
 /** What keeps its place around a project's scrolling list. The rest scrolls along with the rows. */
 internal data class FixedParts(val top: Boolean, val bottom: Boolean)

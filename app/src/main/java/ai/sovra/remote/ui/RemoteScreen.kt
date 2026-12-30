@@ -59,6 +59,7 @@ import ai.sovra.remote.protocol.ref
 import ai.sovra.remote.protocol.searchChats
 import ai.sovra.remote.protocol.showsCode
 import ai.sovra.remote.protocol.startFreshChat
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -283,7 +284,15 @@ fun RemoteScreen(
     var picturePickerShown by rememberSaveable { mutableStateOf(false) }
     var pageTitle by rememberSaveable { mutableStateOf<String?>(null) }
     // Lifted above the `if (!pages)` branch so reconnects and resizes never wipe More navigation.
-    val studioState = remember(store) { StudioState(store.meetings) }
+    // With the store it also outlives this screen: Settings, and Android making the screen anew.
+    val studioState = remember(store) { studioState(store) }
+    DisposableEffect(studioState) { onDispose { studioState.letGo() } }
+    // An app that is opened afresh starts at the chat, and Back leaves it from there.
+    var wayKept by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        if (!wayKept) studioState.forgetWay()
+        wayKept = true
+    }
     var stagedDraft by remember { mutableStateOf<String?>(null) }
     var runningProjectCommand by remember { mutableStateOf(false) }
     var moreBrowsingDirectory by rememberSaveable { mutableStateOf(true) }
@@ -436,6 +445,7 @@ fun RemoteScreen(
     val newChat: () -> Unit = {
         if (!busy && !startingChat) {
             startingChat = true
+            studioState.forgetWay()
             tab = Tab.Chat
             store.launch {
                 try {
@@ -454,6 +464,9 @@ fun RemoteScreen(
         over = null
         focus = null
         forgetAgents()
+        // From a chat that a project's page opened, More still is that page.
+        if (destination == Tab.More && tab == Tab.Chat) studioState.backToPage()
+        studioState.forgetWay()
         when {
             destination == Tab.Chat && live -> newChat()
             destination == Tab.More && tab == Tab.More -> {
@@ -498,6 +511,7 @@ fun RemoteScreen(
     val openSavedChat: (String) -> Unit = { title ->
         store.launch {
             if (store.perform { openConversation(it, title) }) {
+                studioState.forgetWay()
                 tab = Tab.Chat
                 store.fetchChats()
             }
@@ -506,6 +520,7 @@ fun RemoteScreen(
     val runProjectCommand: (LibraryProject, String) -> Unit = { project, command ->
         if (!runningProjectCommand && !store.state.value.working && live) {
             runningProjectCommand = true
+            val fromPage = tab == Tab.More
             store.launch {
                 try {
                     val currentSnap = store.state.value.snapshot
@@ -513,6 +528,7 @@ fun RemoteScreen(
                     val opened = alreadyOpen || store.openProjectChat(project.id, null)
                     if (opened) {
                         val session = store.state.value.snapshot?.chatSession
+                        if (fromPage) studioState.toChat(project)
                         tab = Tab.Chat
                         if (session != null) store.send(command, projectChat = session)
                     }
@@ -525,13 +541,14 @@ fun RemoteScreen(
     val projectName = snapshot?.chatProjectName ?: "Project"
     val openProjectPart: (ProjectTab) -> Unit = { part ->
         snapshot?.chatProject?.let { id ->
-            studioState.open(StudioMode.Projects, LibraryProject(id, projectName, 1L), part)
+            studioState.openFromChat(LibraryProject(id, projectName, 1L), part)
             tab = Tab.More
         }
     }
     val stageProjectDraft: (LibraryProject, String) -> Unit = { project, text ->
         if (!runningProjectCommand && live) {
             runningProjectCommand = true
+            val fromPage = tab == Tab.More
             store.launch {
                 try {
                     val currentSnap = store.state.value.snapshot
@@ -539,6 +556,7 @@ fun RemoteScreen(
                     val opened = alreadyOpen || store.openProjectChat(project.id, null)
                     if (opened) {
                         stagedDraft = text
+                        if (fromPage) studioState.toChat(project)
                         tab = Tab.Chat
                     }
                 } finally {
@@ -630,8 +648,9 @@ fun RemoteScreen(
                         tab = Tab.Chat
                         store.launch { store.perform { pressInCode(it, opener.ref()) } }
                     }
-                    BirdPlace.AddComputer -> onAdd()
-                    BirdPlace.Settings -> onSettings()
+                    // These take the place of this screen, which is as it was when they are left.
+                    BirdPlace.AddComputer -> { birdOpen = false; onAdd() }
+                    BirdPlace.Settings -> { birdOpen = false; onSettings() }
                 }
             },
             onClose = { birdOpen = false },
@@ -716,7 +735,11 @@ fun RemoteScreen(
                             // the window closing or opening while one is in use must not start it afresh and lose
                             // an open New session form, a folder being chosen or an answer being picked.
                             // The agents page says in words why its buttons wait, so it is not dimmed as well.
-                            val dimmed = !(live || windowClosed || over == Over.Agents || over == Over.Workflows || over == Over.Groups)
+                            val waits = !(live || windowClosed || over == Over.Agents || over == Over.Workflows || over == Over.Groups)
+                            // What was read stays readable: in Chats, Skills and More each row that cannot be pressed is
+                            // dimmed by itself, and so is what stands beside a conversation.
+                            val sidePane = showHistory || showProjectPane
+                            val dimmed = waits && (over != null || (tab == Tab.Chat && !sidePane) || tab == Tab.Code)
                             val pageBird: @Composable () -> Unit = { bird(Modifier.onGloballyPositioned { birdAt = it }, p.canvas, false) }
                             Box(Modifier.weight(1f)) {
                                 var page by remember { mutableStateOf<LayoutCoordinates?>(null) }
@@ -780,6 +803,10 @@ fun RemoteScreen(
                                             }
                                             else -> when (tab) {
                                                 Tab.Chat -> Row(Modifier.fillMaxSize()) {
+                                                    BackHandler(enabled = studioState.chatFrom != null) {
+                                                        studioState.backToPage()
+                                                        tab = Tab.More
+                                                    }
                                                     if (showProjectPane && snapshot.chatProject != null) {
                                                         val projectId = checkNotNull(snapshot.chatProject)
                                                         ProjectChatSidePane(
@@ -825,7 +852,13 @@ fun RemoteScreen(
                                                         Box(Modifier.width(splitGutter))
                                                     }
                                                     // The composer remains at the same call site as the history pane yields.
-                                                    Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
+                                                    Column(
+                                                        Modifier.weight(1f).fillMaxHeight().drawWithContent {
+                                                            drawContent()
+                                                            if (waits && sidePane) dimAround(p.canvas, null)
+                                                        },
+                                                        verticalArrangement = Arrangement.spacedBy(Space.small),
+                                                    ) {
                                                         // On a phone it floats over the conversation, with the two buttons.
                                                         if (snapshot.chatProject != null && !showProjectPane && !floats) ProjectChatBar(projectName, openProjectPart)
                                                         chatState.SaveableStateProvider(snapshot.chatSession ?: "chat") {
@@ -917,8 +950,12 @@ fun RemoteScreen(
                                                             studioState.reset()
                                                             moreBrowsingDirectory = true
                                                         },
-                                                        chat = {
-                                                            studioState.reset()
+                                                        chat = { project ->
+                                                            studioState.toChat(project)
+                                                            tab = Tab.Chat
+                                                        },
+                                                        backToChat = {
+                                                            studioState.backToChat()
                                                             tab = Tab.Chat
                                                         },
                                                         computer = { mode ->
@@ -1201,7 +1238,7 @@ private fun NavRail(tab: Tab?, onSelect: (Tab) -> Unit, width: Dp, low: Boolean,
 private fun LayoutCoordinates.within(page: LayoutCoordinates?): Rect? =
     if (isAttached && page?.isAttached == true) page.localBoundingBoxOf(this, clipBounds = false) else null
 
-/** What waits is dimmed: half of the page's own colour over all of it but the bird, which still works. */
+/** A page that waits is dimmed: half of its own colour over all of it but the bird, which still works. */
 private fun DrawScope.dimAround(canvas: Color, bird: Rect?) {
     val dim = canvas.copy(alpha = 0.5f)
     if (bird == null) return drawRect(dim)
