@@ -1,0 +1,189 @@
+/*
+ * What the Artifacts pages decide, kept apart from how they draw it: how many tiles fit, which
+ * tint and words an item gets, and what a tile may show of an item's text.
+ */
+package ai.sovra.remote.ui
+
+import ai.sovra.remote.protocol.LibraryItem
+import ai.sovra.remote.protocol.LibraryKind
+import ai.sovra.remote.protocol.RichBlock
+import ai.sovra.remote.protocol.parseRichBlocks
+import ai.sovra.remote.protocol.parseRichInline
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+import java.util.Locale
+
+/** The desktop's six tile categories, in its order, and the neutral one. */
+internal enum class ArtifactTone { Violet, Sky, Green, Amber, Pink, Teal, Neutral }
+
+internal fun artifactTone(kind: LibraryKind, detail: String): ArtifactTone = when (kind) {
+    LibraryKind.Meeting -> ArtifactTone.Sky
+    LibraryKind.Recording -> ArtifactTone.Pink
+    LibraryKind.Note, LibraryKind.File, LibraryKind.Folder -> ArtifactTone.Teal
+    LibraryKind.Saved -> when (detail) {
+        "Document", "Workflow" -> ArtifactTone.Violet
+        "Table" -> ArtifactTone.Green
+        "Checklist" -> ArtifactTone.Amber
+        "Web page", "Picture" -> ArtifactTone.Pink
+        "Note" -> ArtifactTone.Teal
+        else -> ArtifactTone.Neutral
+    }
+}
+
+/** Space between two tiles, in dp. */
+internal const val TILE_GAP = 14f
+
+/** Narrower than this, two tiles side by side cannot hold a title. */
+private const val TILE_MIN = 128f
+
+/** A third and later column needs this much for every tile. */
+private const val TILE_ROOMY = 170f
+
+/** Text may grow this much before a tile has to grow with it. */
+private const val TILE_TEXT_SLACK = 1.4f
+
+/**
+ * Two tiles on a phone, then four or six, and one when the text is very large. Even counts leave
+ * a gap in the middle, where a folding screen folds.
+ */
+internal fun galleryColumns(width: Float, fontScale: Float): Int {
+    val grown = (fontScale / TILE_TEXT_SLACK).coerceAtLeast(1f)
+    fun fitting(tile: Float) = ((width + TILE_GAP) / (tile * grown + TILE_GAP)).toInt()
+    if (fitting(TILE_MIN) < 2) return 1
+    return fitting(TILE_ROOMY).let { it - it % 2 }.coerceAtLeast(2)
+}
+
+/** Rows while an item is read beside the list, and in a pane too narrow for two tiles. */
+internal fun showsRows(selected: Boolean, pane: Float): Boolean = selected || pane < 2 * TILE_MIN + TILE_GAP
+
+/** Kinds whose text says something at a glance. The others show their icon. */
+private val PREVIEWED = setOf("Document", "Checklist", "Table", "Code", "Data", "Diagram", "Note", "Workflow", "Screen")
+
+internal fun hasPreview(kind: LibraryKind, detail: String): Boolean = when (kind) {
+    LibraryKind.Saved -> detail in PREVIEWED
+    LibraryKind.Note, LibraryKind.Meeting -> true
+    LibraryKind.File, LibraryKind.Folder, LibraryKind.Recording -> false
+}
+
+/** A preview waits for the list and for anything the person asked for. */
+internal fun previewMayLoad(visible: Boolean, listLoading: Boolean, disabled: Boolean): Boolean =
+    visible && !listLoading && !disabled
+
+internal enum class PreviewLook { Heading, Body, Done, ToDo, Step, Cells }
+
+/** One line on a tile. [value] is a table's second column. [number] is a step's place. */
+internal data class PreviewLine(val look: PreviewLook, val text: String, val value: String = "", val number: Int = 0)
+
+/** Lines kept for a tile. It shows as many as its height and the text size allow. */
+internal const val PREVIEW_LINES = 5
+
+/** Enough text for [PREVIEW_LINES]. The rest of a long reply is not read. */
+private const val PREVIEW_TEXT = 4_096
+private const val PREVIEW_LINE = 80
+
+internal fun holdsPairingLink(text: String): Boolean = text.contains("sovra://remote-control", ignoreCase = true)
+
+/** The first lines of an item, without markup. Empty when the tile should show its icon. */
+internal fun previewLines(kind: LibraryKind, detail: String, title: String, text: String): List<PreviewLine> {
+    if (!hasPreview(kind, detail) || holdsPairingLink(text)) return emptyList()
+    // A line cut in the middle by the limit is left out.
+    val start = if (text.length <= PREVIEW_TEXT) text else text.take(PREVIEW_TEXT).let { it.substringBeforeLast('\n', it) }
+    val lines = when (if (kind == LibraryKind.Saved) detail else "") {
+        "Table" -> csvRows(start).map { cells(it) }
+        "Code", "Data", "Diagram", "Screen" -> start.lines().map { PreviewLine(PreviewLook.Body, it.replace("\t", "  ")) }
+        // A workflow the computer could not read comes as its saved data, which is not for reading.
+        "Workflow" -> if (start.trimStart().startsWith("{")) emptyList() else start.lines()
+            .filter { it.isNotBlank() && !it.startsWith("This is a workflow.") }
+            .mapIndexed { index, line -> PreviewLine(PreviewLook.Step, line, number = index + 1) }
+        else -> parseRichBlocks(start).flatMap(::blockLines)
+    }
+    return lines
+        .map { it.copy(text = it.text.trimEnd().take(PREVIEW_LINE), value = it.value.trim().take(PREVIEW_LINE)) }
+        .filter { it.text.isNotBlank() || it.value.isNotBlank() }
+        // The title is already under the tile.
+        .let { if (it.firstOrNull()?.look == PreviewLook.Heading && it.first().text.trim().equals(title.trim(), true)) it.drop(1) else it }
+        .take(PREVIEW_LINES)
+}
+
+private fun plain(text: String) = parseRichInline(text).joinToString("") { it.text }
+
+private fun cells(row: List<String>) =
+    PreviewLine(PreviewLook.Cells, row.firstOrNull().orEmpty(), row.getOrNull(1).orEmpty())
+
+private fun blockLines(block: RichBlock): List<PreviewLine> = when (block) {
+    is RichBlock.Heading -> listOf(PreviewLine(PreviewLook.Heading, plain(block.text)))
+    is RichBlock.Paragraph -> plain(block.text).lines().map { PreviewLine(PreviewLook.Body, it) }
+    is RichBlock.Quote -> plain(block.text).lines().map { PreviewLine(PreviewLook.Body, it) }
+    is RichBlock.Code -> block.text.lines().map { PreviewLine(PreviewLook.Body, it) }
+    is RichBlock.ListBlock -> block.items.map {
+        val words = plain(it.text)
+        when {
+            it.checked != null -> PreviewLine(if (it.checked) PreviewLook.Done else PreviewLook.ToDo, words)
+            it.ordered -> PreviewLine(PreviewLook.Step, words, number = it.orderIndex)
+            else -> PreviewLine(PreviewLook.Body, "• $words")
+        }
+    }
+    is RichBlock.Table -> (listOf(block.header) + block.rows).map { row -> cells(row.map(::plain)) }
+    RichBlock.Rule -> emptyList()
+}
+
+/** A saved table reaches the phone as comma-separated text, with quotes around cells that need them. */
+internal fun csvRows(text: String): List<List<String>> {
+    val rows = mutableListOf<List<String>>()
+    var row = mutableListOf<String>()
+    val cell = StringBuilder()
+    var quoted = false
+    fun endCell() { row.add(cell.toString().trim()); cell.clear() }
+    fun endRow() { endCell(); if (row.any(String::isNotEmpty)) rows.add(row); row = mutableListOf() }
+    var at = 0
+    while (at < text.length) {
+        val c = text[at]
+        when {
+            quoted && c == '"' && text.getOrNull(at + 1) == '"' -> { cell.append('"'); at++ }
+            c == '"' -> quoted = !quoted
+            !quoted && c == ',' -> endCell()
+            !quoted && c == '\n' -> endRow()
+            c == '\n' || c == '\r' -> cell.append(' ')
+            else -> cell.append(c)
+        }
+        at++
+    }
+    endRow()
+    return rows
+}
+
+/** How many preview lines fit a tile at this text size. */
+internal fun previewLinesShown(fontScale: Float): Int =
+    (PREVIEW_LINES / fontScale.coerceAtLeast(1f)).toInt().coerceIn(1, PREVIEW_LINES)
+
+/**
+ * "Document · 2 h ago". The computer does not send who made an item, so this does not guess.
+ * Notes, files and folders carry the time their project last changed, not their own: it is left out.
+ */
+internal fun artifactCaption(item: LibraryItem, now: Long, zone: ZoneId = ZoneId.systemDefault(), locale: Locale = Locale.getDefault()): String {
+    val changed = changedWords(item.updated, now, zone, locale)
+    return when (item.kind) {
+        LibraryKind.Recording -> listOf("Recording", "Play on computer", item.detail, changed)
+        LibraryKind.Saved, LibraryKind.Meeting -> listOf(item.detail.ifBlank { item.kind.label }, changed)
+        LibraryKind.Note, LibraryKind.File, LibraryKind.Folder -> listOf(item.detail.ifBlank { item.kind.label })
+    }.filterNot { it.isNullOrBlank() }.joinToString(" · ")
+}
+
+/** "2 h ago" within a week, then the date. Null when the computer gave no time. */
+internal fun changedWords(then: Long, now: Long, zone: ZoneId = ZoneId.systemDefault(), locale: Locale = Locale.getDefault()): String? = when {
+    then <= 0 -> null
+    now - then < 7 * 24 * 60 * 60_000L -> agoWords(then, now)
+    else -> Instant.ofEpochMilli(then).atZone(zone).format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale))
+}
+
+/** Text written with headings and lists is laid out. Code, data and extracted files stay as they are. */
+internal fun readsAsDocument(kind: LibraryKind, detail: String): Boolean = when (kind) {
+    LibraryKind.Saved -> detail == "Document" || detail == "Checklist" || detail == "Note"
+    LibraryKind.Note, LibraryKind.Meeting -> true
+    LibraryKind.File, LibraryKind.Folder, LibraryKind.Recording -> false
+}
+
+/** The bottom bar puts words under its icons, or beside them where the page is short. */
+internal fun barStacks(height: Float): Boolean = height >= 480f

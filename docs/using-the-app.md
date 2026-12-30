@@ -167,8 +167,8 @@ updating the project if it can move forward without a merge. Neither action push
   back to regular history). On compact screens, the project bar above Chat
   opens **Chats**, **Artifacts**, **Meetings**, or **Tools** directly.
   - **Chats:** search project chats or tap **New project chat**.
-  - **Artifacts:** filter by type, read inline with **Part N** indicators,
-    **Next part** / **Previous part**, and **Copy text** (hidden when content
+  - **Artifacts:** pick a kind from the tabs, read inline with **Part N** indicators,
+    **Next part** / **Previous part**, and **Copy** (hidden when content
     is empty or holds a pairing link).
   - **Meetings:** view, create, edit, resolve conflicts, and add board cards
     directly inside the project without losing an unsaved draft.
@@ -176,12 +176,17 @@ updating the project if it can move forward without a merge. Neither action push
     **Files & sources**, **Project notes**, **Reminders**, **Recordings**),
     stage quick drafts (**Add a to-do**, **Write a quick note**) without
     auto-sending, or open project controls on your computer.
-- Open **More → Artifacts** for the whole library. Search by name or filter
-  by project and type. On wide screens, select an artifact on the left to read
-  it inline on the right. Tap a result to read saved text, a note, a meeting,
-  extracted file text or a folder listing. Use **Next part** for longer text.
+- Open **More → Artifacts** for the whole library as a gallery. A tile shows an
+  item's first lines, or an icon for files, folders, recordings, pictures and web
+  pages. Search by name, or swipe the tabs under the search box to see one kind:
+  **Saved work**, **Files**, **Notes**, **Folders**, **Meetings** or **Recordings**.
+  Tap the folder button to show one project. “In Kitchen” then stays under the search
+  box; tap the cross beside it to see all projects again.
+- Tap an item to read saved text, a note, a meeting, extracted file text or a
+  folder listing. On wide screens the list becomes rows on the left and the item
+  opens on the right. Use **Next part** for longer text.
   Recording details are visible here. Play recordings on the computer.
-- To reuse saved work, tap **Add to project** or **Manage projects**. Choose
+- To reuse saved work, open it and tap **Projects** (the folder button on wide screens). Choose
   a project and confirm the change. **Remove link** keeps the saved work.
   A project always includes work from its own chats. If the connection drops,
   refresh before trying again. On older versions, tap the computer icon to

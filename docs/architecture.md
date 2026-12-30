@@ -489,9 +489,22 @@ including each element's label, role, state and bounds.
     splits into a searchable project list and a 4-tab workspace (**Chats**, **Artifacts**,
     **Meetings**, **Tools**) using a wrapping `FlowRow` `ProjectToolBar`; Artifacts splits
     into the paginated browser and an inline `WorkReader`. Compact panes use single-pane
-    navigation with Back handling. `WorkReader` shows a `Part N` indicator and a **Copy text**
+    navigation with Back handling. `WorkReader` shows a `Part N` indicator and a **Copy**
     action (hidden for recordings, empty text, and any text containing
-    `sovra://remote-control`).
+    `sovra://remote-control`). Its actions sit in a bottom bar on a full page and at the
+    top right beside the list.
+  - **Artifacts gallery (`LibraryBrowser`):** measures its own pane. `ArtifactWords.kt` holds
+    the pure decisions: `galleryColumns` from width and text size, an even number so a fold falls
+    between two, `showsRows` when a reader is beside the list or the pane is under 270 dp,
+    `artifactTone`, captions and preview lines. `Palette.artifactTint` in `ArtifactTiles.kt` is
+    the only place that picks a tile's colours.
+  - **Tile previews (`PreviewLoader`):** read the first part of visible saved text, notes and
+    meetings with the ordinary `library_item` request, at most two at a time, after the list has
+    loaded. Only up to five short lines are kept, in memory, per item and `updated_at_ms`. A tile
+    that leaves the screen drops a read still waiting its turn; one already sent finishes. A failed
+    read shows the icon until the person refreshes the list, and text containing
+    `sovra://remote-control` is never shown. `ArtifactMemory` also hands the loaded list, scroll
+    place and open text from one layout to the next when the phone folds.
   - **Side-by-side Project Chat:** while viewing a project chat on a wide window that fits
     `historyWidth + conversationMinimum`, `RemoteScreen` shows `ProjectChatSidePane` with
     the same 4 tabs and an **All chats** toggle to inspect regular history. Compact screens

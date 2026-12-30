@@ -8,7 +8,10 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ## [Unreleased]
 
-- The Artifacts list and reader moved into source files of their own. Nothing changes on screen.
+- **Artifacts is a gallery.** Each item is a tinted tile with its first lines or its icon, and its kind, when it changed and its projects under it. Notes, files and folders show no time, because the computer only knows when their project changed. Two tiles sit side by side on a phone, four or six where there is room, one at very large text. With a reader beside the list, the tiles become rows.
+- The kinds in **Artifacts** are tabs you swipe through, and the folder button beside the search box filters by project. The chosen project shows as “In Kitchen” under the search box, with a cross to clear it.
+- An open item shows headings and lists laid out, at a comfortable reading width. **Copy** and **Projects** sit in a bar at the bottom on a phone and at the top right beside the list.
+- **Artifacts** keeps its place when you fold or turn the phone, and when you come back from an item.
 
 - Synced **Workflows** with `SovraHarness #170` (`52e1e501`): merged `main` (Material 3 adaptive UI, foldables, Groups, Media, Maps, Projects), copied updated core workflow and phone fixtures byte-for-byte, parsed `chat`/`chats` beside workflow questions, hid the **Turn on** switch for manual workflows (`when.at_a_time == false`), and updated unit/UI test expectations (including too-long `not_ready` new-change refusal without `ask`).
 - A message or another press is no longer refused as “stale” because it ended the phone’s own look at the computer a moment before that look was sent.
