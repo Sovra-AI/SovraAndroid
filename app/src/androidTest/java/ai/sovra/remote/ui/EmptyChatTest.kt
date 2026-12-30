@@ -92,7 +92,7 @@ class EmptyChatTest {
 
     private fun shown(text: String) = compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
 
-    private fun hints() = hintsFor(checkNotNull(store.state.value.snapshot).photoInput)
+    private fun hints() = hintsFor(checkNotNull(store.state.value.snapshot).photoInput, skillsOn = null)
 
     @Test
     fun aHintAndAStarterFillTheMessageBoxAndSendNothing() {

@@ -202,7 +202,7 @@ through them with Development MCP, see [Native development](development.md).
 
 `HintsTest` keeps the hints and their order the same as in the iPhone app, and checks that none
 repeats before all were said, that a new chat goes on to the next one, also after a restart, and
-that a hint this computer cannot follow is left out. `BirdWordsTest` checks what the bird button
+that a hint this computer cannot follow, or whose skill is switched off there, is left out. `BirdWordsTest` checks what the bird button
 says, how it counts what needs the person, and what is said when one or several sessions wait.
 `ReadingScrollTest` checks when the buttons over the conversation go and come back. `ThemeTest`
 checks that every pair of text and background reaches 4.5:1 in both themes and that surfaces

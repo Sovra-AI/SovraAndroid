@@ -495,9 +495,12 @@ including each element's label, role, state and bounds.
 - **An empty chat** shows `ui/EmptyChat.kt`: a hint, what waits for the person in its place, and
   three starters. The hints, their order and which one comes next are plain Kotlin
   (`data/Hints.kt`); the last one said is stored, so each new chat goes on to the next and none
-  repeats before all were said. A hint that cannot work with this computer is left out. **Try it** and the
-  starters only fill the message box, and ask before they replace typed words. With no working AI,
-  the page that helps set one up shows instead. The iPhone app has the same hints in the same order.
+  repeats before all were said. A hint that cannot work with this computer is left out, and so
+  is one whose skill (`Hint.skill`) is switched off there. That is read from the skill list the
+  phone already has, and only when it came from the skill records (`skillsComplete`), which hold
+  every enabled skill. Without such a list every hint may be said. **Try it** and the starters only
+  fill the message box, and ask before they replace typed words. With no working AI, the page that
+  helps set one up shows instead. The iPhone app has the same hints in the same order.
 - **Chats** and **Skills** list Sovra's sidebar chats and its `/` skills.
 - **More** opens a directory of every non-Chat desktop page (`nav_tabs` from `Inspect`,
   including badges and active state, falling back to `pages` for older desktops) plus native

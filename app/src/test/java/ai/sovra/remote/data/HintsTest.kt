@@ -1,5 +1,6 @@
 package ai.sovra.remote.data
 
+import ai.sovra.remote.protocol.Skill
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -76,13 +77,55 @@ class HintsTest {
 
     @Test
     fun aHintAboutPhotosIsNotSaidWhenTheComputerTakesNone() {
-        val offered = hintsFor(takesPhotos = false)
+        val offered = hintsFor(takesPhotos = false, skillsOn = null)
         assertFalse(Hint.Letter in offered)
         assertEquals(Hint.Quotes, hintAfter(null, offered))
         assertEquals("Round again, still without it", Hint.Quotes, hintAfter(Hint.Explain, offered))
         // Said before on another computer: this chat moves on instead of keeping it.
         assertEquals(Hint.Quotes, turns(SaidHint(Hint.Letter, "one")).inChat("one", offered))
-        assertEquals(Hint.entries.toList(), hintsFor(takesPhotos = true))
+        assertEquals(Hint.entries.toList(), hintsFor(takesPhotos = true, skillsOn = null))
+    }
+
+    private fun on(vararg names: String) = names.map { Skill(name = it, title = it, description = "", hint = "") }
+
+    @Test
+    fun eachHintNamesTheSkillTheDesktopNames() {
+        assertEquals(
+            listOf(
+                "read-files", "table", "deep-research", "knowledge", "document-author", "scheduler",
+                "communications", "spreadsheet", "todos", "coding", "document-reader", null,
+            ),
+            Hint.entries.map { it.skill },
+        )
+    }
+
+    @Test
+    fun aHintAboutASkillThatIsOffIsNotSaid() {
+        val names = Hint.entries.mapNotNull { it.skill }
+        assertEquals(Hint.entries.toList(), hintsFor(takesPhotos = true, skillsOn = on(*names.toTypedArray())))
+        val offered = hintsFor(takesPhotos = true, skillsOn = on(*(names - "table" - "deep-research").toTypedArray()))
+        assertEquals(Hint.entries - setOf(Hint.Quotes, Hint.Research), offered)
+        assertEquals(Hint.Remember, hintAfter(Hint.Letter, offered))
+        // It was said before the list was here, or before the skill was switched off.
+        assertEquals(Hint.Remember, turns(SaidHint(Hint.Quotes, "one")).inChat("one", offered))
+        // What any chat can do needs no skill.
+        assertEquals(listOf(Hint.Explain), hintsFor(takesPhotos = true, skillsOn = emptyList()))
+        // The desktop finds a skill by its other names as well.
+        assertTrue(Hint.Quotes in hintsFor(takesPhotos = true, skillsOn = on("compare").map { it.copy(aliases = listOf("table")) }))
+    }
+
+    @Test
+    fun everyHintIsSaidWhileNobodyKnowsWhatIsOff() {
+        assertEquals(Hint.entries.toList(), hintsFor(takesPhotos = true, skillsOn = null))
+    }
+
+    @Test
+    fun withNothingToSayNothingIsSaidOrKept() {
+        assertNull(hintAfter(null, emptyList()))
+        assertNull(hintAfter(Hint.Quotes, emptyList()))
+        assertNull(turns(SaidHint(Hint.Quotes, "one")).inChat("one", emptyList()))
+        assertNull(turns().next("one", emptyList()))
+        assertTrue(kept.isEmpty())
     }
 
     @Test

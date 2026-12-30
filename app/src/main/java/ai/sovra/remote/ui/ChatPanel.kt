@@ -555,7 +555,9 @@ fun ChatPanel(
                 }
                 readsWhole -> Box(Modifier.padding(top = topRoom)) { ConversationText(snapshot, area, live && !state.working, onScroll) }
                 empty && !noModel -> {
-                    val offered = remember(snapshot.photoInput) { hintsFor(snapshot.photoInput) }
+                    // Only what the phone has read anyway. The computer is asked for nothing more.
+                    val skillsOn = skills?.takeIf { state.skillsComplete }
+                    val offered = remember(snapshot.photoInput, skillsOn) { hintsFor(snapshot.photoInput, skillsOn) }
                     var hint by remember(thisChat, offered) { mutableStateOf(store.hints.inChat(thisChat, offered)) }
                     EmptyChat(
                         thisChat, hint, offered, forYou, enabled = live, topRoom = topRoom, low = low,

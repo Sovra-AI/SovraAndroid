@@ -56,9 +56,9 @@ rail. Tap it for **Notifications**, **Sessions**, **AI model**, **Add a computer
 ## Chat
 
 - An empty chat starts with something Sovra can do. **Try it** puts the start of a message in
-  the message box, ready for your own words. **Something else** shows another idea. Under it are
-  **Plan my week**, **Write an email** and **Sum up a document**. None of these sends
-  anything, and Sovra asks before it replaces words you typed. When something is waiting for
+  the message box, ready for your own words. **Something else** shows another idea. Ideas for skills
+  that are switched off on your computer are left out. Under it are **Plan my week**,
+  **Write an email** and **Sum up a document**. None of these sends anything, and Sovra asks before it replaces words you typed. When something is waiting for
   you, Sovra says that first, with **Answer** and **Later**.
 - On a phone the bird and **New chat** are over the conversation. They go away while you read
   on and come back when you scroll up a little. They stay while something needs you, and while
