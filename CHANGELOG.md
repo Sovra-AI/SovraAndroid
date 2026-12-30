@@ -8,6 +8,8 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ## [Unreleased]
 
+- The Artifacts list and reader moved into source files of their own. Nothing changes on screen.
+
 - Synced **Workflows** with `SovraHarness #170` (`52e1e501`): merged `main` (Material 3 adaptive UI, foldables, Groups, Media, Maps, Projects), copied updated core workflow and phone fixtures byte-for-byte, parsed `chat`/`chats` beside workflow questions, hid the **Turn on** switch for manual workflows (`when.at_a_time == false`), and updated unit/UI test expectations (including too-long `not_ready` new-change refusal without `ask`).
 - A message or another press is no longer refused as “stale” because it ended the phone’s own look at the computer a moment before that look was sent.
 
