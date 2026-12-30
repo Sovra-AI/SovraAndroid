@@ -91,8 +91,10 @@ class NeedsYouTest {
     private lateinit var notifier: PhoneNotifier
 
     private fun agent(id: String, needs: Boolean) = """{"id":"$id","title":"Shop $id","project":"shop","helper":"Claude","state":"${if (needs) "needs_you" else "working"}","label":"${if (needs) "Needs you" else "Working"}","since_ms":1,"doing":"Working on it","asks":[${if (needs) """{"kind":"step","call":"c-$id","summary":"Edit $id.md"}""" else ""}]}"""
-    private fun notice(id: String) = """{"key":"agent:$id","kind":"agent","priority":"high","title":"Shop $id needs your OK","body":"Edit $id.md","at_ms":5,"read":false,"count":1,"action":{"label":"Open","detail":{"type":"open_agent","session_id":"$id"}}}"""
+    private fun notice(id: String) = """{"key":"agent:$id","kind":"agent","priority":"high","title":"Shop $id needs your OK","body":"Edit $id.md","at_ms":$toldAt,"read":false,"count":1,"action":{"label":"Open","detail":{"type":"open_agent","session_id":"$id"}}}"""
 
+    /** When the computer told of those that wait. The same session's next question comes later, under the same key. */
+    @Volatile private var toldAt = 5
     private var readyHelpers = """[{"id":null,"name":"Sovra"}]"""
     private val desktop = FakeDesktop().apply {
         paired = true
@@ -340,6 +342,43 @@ class NeedsYouTest {
         compose.onNodeWithText("Later").performClick()
         appears("Something else")
         assertFalse(shown("Shop a needs your OK to go on."))
+        assertTrue(desktop.delivered.isEmpty() && asked.isEmpty())
+    }
+
+    /** Settings are another screen: this one is gone meanwhile. */
+    @Test
+    fun laterIsStillPutOffOnTheWayBackFromSettingsButNotForTheNextQuestion() {
+        waiting += "a"
+        desktop.chatSession = "new"
+        desktop.element("composer", "Message Sovra", "MultilineTextInput", 600.0)
+        open(Tab.Chat)
+        appears("Shop a needs your OK to go on.")
+        compose.onNodeWithText("Later").performClick()
+        appears("Something else")
+        compose.runOnUiThread { compose.activity.setContent { SovraTheme(look) { SettingsScreen(store, storage, onDone = {}, onForgotten = {}, onTour = {}, notifier = notifier) } } }
+        compose.waitUntil(15_000) { !shown("Something else") }
+        compose.runOnUiThread { compose.activity.setContent { SovraTheme(look) { RemoteScreen(store, onSettings = {}, onUnpaired = {}, startTab = Tab.Chat, notifier = notifier) } } }
+        appears("Something else")
+        assertFalse(shown("Shop a needs your OK to go on."))
+        toldAt = 6
+        appears("Shop a needs your OK to go on.")
+        assertTrue(desktop.delivered.isEmpty() && asked.isEmpty())
+    }
+
+    /** Chat has room for a few words about it only. All of them, and the way to it, are one tap away. */
+    @Test
+    fun behindTheBirdInChatIsAllOfWhatWaits() {
+        waiting += "a"
+        desktop.chatSession = "new"
+        desktop.element("composer", "Message Sovra", "MultilineTextInput", 600.0)
+        open(Tab.Chat)
+        appears("Shop a needs your OK to go on.")
+        assertFalse(shown("Edit a.md"))
+        compose.onNodeWithContentDescription("1 needs you", substring = true).performClick()
+        appears("Edit a.md")
+        compose.onNodeWithText("Shop a needs your OK").assertIsDisplayed()
+        compose.onNodeWithText("Open").performClick()
+        appears("Allow")
         assertTrue(desktop.delivered.isEmpty() && asked.isEmpty())
     }
 

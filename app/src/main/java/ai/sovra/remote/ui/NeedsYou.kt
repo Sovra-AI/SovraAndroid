@@ -33,9 +33,10 @@ fun needsYouTitle(waiting: List<DesktopNotice>) = waiting.singleOrNull()?.title 
 /**
  * @param waiting never empty.
  * @param goal the shared goal of the one agent that waits, which no heading shows here.
+ * @param whole every word of it, also what the notice adds to its title: in a sheet, which scrolls.
  */
 @Composable
-fun NeedsYouCard(waiting: List<DesktopNotice>, onOpen: () -> Unit, onDismiss: () -> Unit, goal: String? = null) {
+fun NeedsYouCard(waiting: List<DesktopNotice>, onOpen: () -> Unit, onDismiss: () -> Unit, goal: String? = null, whole: Boolean = false) {
     val p = LocalPalette.current
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -81,8 +82,9 @@ fun NeedsYouCard(waiting: List<DesktopNotice>, onOpen: () -> Unit, onDismiss: ()
                         needsYouTitle(waiting),
                         Modifier.semantics { heading(); liveRegion = LiveRegionMode.Polite },
                         style = Type.label,
-                        maxLines = 3,
+                        maxLines = if (whole) Int.MAX_VALUE else 3,
                     )
+                    waiting.singleOrNull()?.body?.takeIf { whole && it.isNotBlank() }?.let { SText(it, style = Type.caption, tone = TextTone.Secondary) }
                 }
                 IconAction(SovraIcons.Close, "Hide this", onDismiss)
             }

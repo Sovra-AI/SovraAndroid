@@ -140,6 +140,18 @@ private fun ConnectionMark(mood: ConnectionMood, phase: Phase) {
     }
 }
 
+/** What to look at on the computer when it does not answer. */
+@Composable
+fun ConnectionChecks(checks: List<String>) = Card(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}) {
+    SText("Check that", style = Type.label, tone = TextTone.Secondary)
+    checks.forEach { check ->
+        Row(horizontalArrangement = Arrangement.spacedBy(Space.small), verticalAlignment = Alignment.CenterVertically) {
+            SText("•", tone = TextTone.Muted)
+            SText(check)
+        }
+    }
+}
+
 /** A full page for the connection, shown when there is nothing from the computer to show. */
 @Composable
 fun ConnectionScreen(
@@ -180,17 +192,7 @@ fun ConnectionScreen(
                     tone = TextTone.Secondary,
                 )
             }
-            if (view.checks.isNotEmpty()) {
-                Card(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}) {
-                    SText("Check that", style = Type.label, tone = TextTone.Secondary)
-                    view.checks.forEach { check ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(Space.small), verticalAlignment = Alignment.CenterVertically) {
-                            SText("•", tone = TextTone.Muted)
-                            SText(check)
-                        }
-                    }
-                }
-            }
+            if (view.checks.isNotEmpty()) ConnectionChecks(view.checks)
             view.primary?.let { SButton(actionLabel(it), { onAction(it) }, Modifier.fillMaxWidth(), variant = ButtonVariant.Primary) }
             view.secondary?.let { SButton(actionLabel(it), { onAction(it) }, Modifier.fillMaxWidth()) }
             if (view.details.isNotEmpty() || developer) {
