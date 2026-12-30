@@ -3,8 +3,8 @@
  * tells of its projects. Pure: `CodeNavigate.kt` goes there.
  *
  * On a current computer Git, the list of sessions and the terminal can be a page of their own.
- * Then nothing of the open session is on the screen there, not even its name, and no button leads
- * back to it. The computer still says which session it is, and opens it when asked.
+ * Then nothing of the open session is on the screen there, not even its name, and no button says
+ * that it leads back. The computer still says which session it is.
  */
 package ai.sovra.remote.protocol
 
@@ -19,31 +19,91 @@ val CodeScreen.elsewhere: Boolean
  */
 val CodeScreen.ownPage: Boolean get() = elsewhere && overview == null
 
-/** How the conversation comes back to the front on the computer. */
+/** The next step of the way that brings the conversation back to the front on the computer. */
 sealed interface CodeWay {
+    /** It is there, or the page that the person needs instead of it. */
     data object Here : CodeWay
     data class Press(val button: UiElement) : CodeWay
-    /** Ask the computer for this session, as Sessions does. */
-    data class Open(val session: String) : CodeWay
-    /** Nothing leads back: a project has to be chosen. */
+    /** Nothing leads there. */
     data object None : CodeWay
 }
 
-/** @param session the session the computer says is open, unless it was asked for already or cannot be. */
-fun wayToConversation(screen: CodeScreen, session: String?): CodeWay {
-    if (screen.conversation != null || screen.start != null) return CodeWay.Here
-    if (screen.elsewhere && !session.isNullOrBlank()) return CodeWay.Open(session)
-    // From New session the button shows every agent first, and from there it goes back on an older
-    // computer. A narrow window has no such button: there the way is to choose a project.
-    val button = if (screen.elsewhere) screen.bar.agents
-    else screen.projects?.close ?: screen.projects?.let { screen.bar.projects } ?: screen.viewer?.back ?: screen.files?.close ?: screen.files?.let { screen.bar.files }
-    return button?.let(CodeWay::Press) ?: CodeWay.None
+/**
+ * The way back to the conversation, one step at a time, each from what the computer shows by then.
+ *
+ * Whatever covers the conversation is closed. From Git, the sessions and New session no button
+ * leads back: there `Start something new` in the list of projects shows the Start page, and the
+ * same button on that page goes back to the open session. In a small window the list closes with
+ * every press and has to be opened again. An older computer goes back with its Sessions button.
+ */
+class CodeWayBack {
+    /** It began at a page without a way back of its own, or came to one. */
+    var elsewhere = false
+        private set
+    /** `Start something new` was pressed for this way, so the Start page is no end of it. */
+    private var opened = false
+    private var started = false
+    /** The list of projects there has no such button. */
+    private var older = false
+    private var sessions = 0
+
+    /** @param session the session that the computer says is open. */
+    fun next(screen: CodeScreen, session: String?): CodeWay {
+        val list = screen.projects
+        val new = list?.startNew
+        return when {
+            screen.conversation != null -> CodeWay.Here
+            screen.start != null -> {
+                started = opened
+                // Without a session it leads nowhere else, and a request that waits there needs that page.
+                if (!opened || session.isNullOrBlank() || screen.start.request != null) CodeWay.Here
+                else press(new ?: screen.bar.projects.takeIf { list == null })
+            }
+            screen.elsewhere -> {
+                elsewhere = true
+                older = older || (list != null && new == null)
+                when {
+                    // The open session is one of another project than the computer shows now.
+                    started -> CodeWay.None
+                    // From New session the button shows every session first, and from there an older computer goes back.
+                    older || (list == null && screen.bar.projects == null) -> press(screen.bar.agents.takeIf { ++sessions <= 2 })
+                    else -> {
+                        opened = opened || new != null
+                        press(new ?: screen.bar.projects)
+                    }
+                }
+            }
+            // The list covers the page that this way began at.
+            elsewhere && new != null -> {
+                opened = true
+                CodeWay.Press(new)
+            }
+            else -> {
+                older = older || (elsewhere && list != null)
+                press(list?.close ?: list?.let { screen.bar.projects } ?: screen.viewer?.back ?: screen.files?.close ?: screen.files?.let { screen.bar.files })
+            }
+        }
+    }
+
+    private fun press(button: UiElement?): CodeWay = button?.let(CodeWay::Press) ?: CodeWay.None
 }
 
-/** What the computer shows in the conversation's place, and what the way back does there when it does not lead to the conversation itself. */
-fun codeElsewhere(screen: CodeScreen, way: CodeWay): String {
+/** What has the page on the computer. It is another one as soon as a press did something there. */
+fun CodeScreen.face(): List<Any?> = listOf(
+    conversation != null, start != null, projects != null, files != null, viewer != null, review != null,
+    more != null, terminal != null, gitMap != null, overview?.label,
+)
+
+/**
+ * A page with something private on it, such as a terminal of its own, has the computer's window.
+ * Then every look at the window and every press in it is refused with these words.
+ */
+fun keepsPrivate(refusal: String?) = refusal?.startsWith("Leave the private session") == true
+
+/** What the computer shows in the conversation's place. */
+fun codeElsewhere(screen: CodeScreen): String {
     val what = when {
-        screen.overview != null -> "your sessions"
+        screen.overview != null -> if (screen.overview.label?.startsWith("New ") == true) "the page for a new session" else "your sessions"
         screen.gitMap != null -> "Git history"
         screen.projects != null -> "your projects"
         screen.viewer != null -> "a file"
@@ -51,11 +111,24 @@ fun codeElsewhere(screen: CodeScreen, way: CodeWay): String {
         screen.review != null -> REVIEW_CHANGES
         else -> "another part of Code"
     }
-    val first = if (screen.ownPage && way is CodeWay.Press) " It doesn’t say which session is open, so your sessions come up there first." else ""
-    return "Your computer is showing $what.$first"
+    return "Your computer is showing $what."
 }
 
-/** The computer can be asked for [session], and every part of its project is reached from there. */
+/**
+ * The words on its page that wait there for a project.
+ *
+ * @param before whether one waited at the last look: in a small window the list of projects covers the Start page, and the request waits behind it.
+ */
+fun requestWaits(before: Boolean, screen: CodeScreen): Boolean = when {
+    screen.start != null -> screen.start.request != null
+    screen.conversation != null -> false
+    else -> before
+}
+
+/** The Start page is behind the list of projects: its button leads away from it then, and drops what waits there. */
+fun startIsBehind(projects: CodeProjects): Boolean = projects.startNew?.let { it.selected == true || it.checked == true } == true
+
+/** The open session can come back to the front, and every part of its project is reached from there. */
 fun comesBack(screen: CodeScreen, session: String?) = screen.elsewhere && !session.isNullOrBlank()
 
 /** A project is open, and so there is something to open in it: also while its Git has the page there. */
@@ -73,14 +146,18 @@ fun offersReview(screen: CodeScreen, session: String?) = screen.review != null |
 /** The project Code is about, and its folder once the computer's records say which one it is. */
 data class CodeOpenProject(val name: String, val folder: String? = null)
 
-/** The computer's bar names it, and where it does not, its page or the open session does. */
+/**
+ * The project of the open session, with the name and the folder that the computer's records have
+ * for it. Where they do not hold the session, the name that shows says which project it is. The
+ * name of one is never put to the folder of another, as the Git page there can be another project's.
+ */
 fun codeOpenProject(screen: CodeScreen, board: AgentBoard?, session: String?): CodeOpenProject? {
     if (screen.bar.project == null && screen.conversation == null && !screen.ownPage) return null
     val agent = board?.agents?.firstOrNull { it.id == session }
-    val listed = agent?.let(board::folderOf)?.let { folder -> board.projects.firstOrNull { it.folder == folder } }
-    val name = listOf(screen.bar.project, screen.gitMap?.project, listed?.name, agent?.project).firstOrNull { !it.isNullOrBlank() } ?: return null
-    // Without the session on the list, only a name that one project has says which folder it is.
-    return CodeOpenProject(name, (listed ?: board?.projects?.singleOrNull { it.name == name })?.folder)
+    val folder = agent?.let(board::folderOf)
+    board?.projects?.firstOrNull { folder != null && it.folder == folder }?.let { return CodeOpenProject(it.name, it.folder) }
+    val name = listOf(screen.bar.project, agent?.project, screen.gitMap?.project).firstOrNull { !it.isNullOrBlank() } ?: return null
+    return CodeOpenProject(name, folder ?: board?.projects?.singleOrNull { it.name == name }?.folder)
 }
 
 /** Which page about Git the phone shows. */
@@ -123,13 +200,16 @@ data class CodeProjectLine(val entry: CodeProjectEntry? = null, val session: Cod
     val key get() = element?.target ?: listed?.folder.orEmpty()
 }
 
+/** The project that the computer's list calls [name]. Two of one name have their folder in it. */
+fun AgentBoard.projectNamed(name: String): AgentProject? = projects.singleOrNull { it.name == name || "${it.name} in ${it.folder}" == name }
+
 /**
  * Every folder once. The computer's own list has all projects, so what its records know is added
  * only where that list is an older one, which holds sessions to go on with.
  */
 fun codeProjectLines(projects: CodeProjects, board: AgentBoard?, words: String): List<CodeProjectLine> {
     val known = board?.projects.orEmpty()
-    fun listed(name: String) = known.singleOrNull { it.name == name || "${it.name} in ${it.folder}" == name }
+    fun listed(name: String) = board?.projectNamed(name)
     if (projects.projectEntries.isNotEmpty()) return projects.projectEntries
         .filter { words.isBlank() || it.name.contains(words, true) || it.summary?.contains(words, true) == true }
         .map { CodeProjectLine(entry = it, listed = listed(it.name)) }

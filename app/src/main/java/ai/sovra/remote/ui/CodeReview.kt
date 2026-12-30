@@ -31,7 +31,7 @@ internal fun ReviewPart(
 ) = PartPage(place) {
     if (review == null) {
         if (!available) NothingHere("Nothing to review yet", "Open a project with changes on your computer to compare and mark files reviewed here.")
-        else CodeWaiting("Opening Review changes on your computer…", Modifier.padding(bottom = place.endRoom)) {
+        else CodeWaiting("Opening Review changes on your computer…", Modifier.padding(bottom = place.endRoom), spinning = busy) {
             SButton("Open Review changes", onOpenOnComputer, pill = true, enabled = !busy)
         }
         return@PartPage

@@ -49,17 +49,18 @@ private const val USUAL_MODE = "Ask first"
 
 /**
  * @param pills the quiet things above the box: not where a low window has no room for them.
- * @param reviewRequest the keyboard hides a request that waits. The way back to it takes the place of Hide keyboard.
+ * @param onReview there is no room for a request that waits. This is the way to it; it hides the keyboard first.
+ * @param measured what is always there: the button for the request comes on top of that.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun MessageBox(
     draft: String, onDraft: (String) -> Unit, composer: CodeComposer?, run: CodeAnswer?, deploy: CodeAnswer?,
-    live: Boolean, busy: Boolean, canSend: Boolean, wide: Boolean, pills: Boolean, reviewRequest: Boolean,
+    live: Boolean, busy: Boolean, canSend: Boolean, wide: Boolean, pills: Boolean, onReview: (() -> Unit)?,
     onSend: () -> Unit, onStop: () -> Unit, onModel: () -> Unit, onFocus: (Boolean) -> Unit, press: (UiElement) -> Unit,
     /** Closes the choices on the computer, also when they come up there only after they were left here. */
     closeModes: () -> Unit,
-    modifier: Modifier = Modifier,
+    measured: Modifier = Modifier,
 ) {
     var plus by rememberSaveable { mutableStateOf(false) }
     var choosing by rememberSaveable { mutableStateOf(false) }
@@ -83,13 +84,24 @@ internal fun MessageBox(
             plus = false
         },
     )
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(Space.small)) {
-        if (pills) QuietPills(composer, busy, press, showChoices)
-        TypingRow(
-            draft, onDraft, enabled = live && composer?.box != null, working = composer?.working == true, live = live, canSend = canSend,
-            onPlus = if (offersPlus(composer, run, deploy)) ({ plus = true }) else null,
-            reviewRequest = reviewRequest, onSend = onSend, onStop = onStop, onFocus = onFocus,
-        )
+    val focus = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    val hideKeyboard: () -> Unit = { focus.clearFocus(); keyboard?.hide() }
+    val review: (() -> Unit)? = onReview?.let { { hideKeyboard(); it() } }
+    BoxWithConstraints {
+        // On a narrow phone it has a line of its own, or the words would stand in a column of letters.
+        val narrow = maxWidth < 420.dp
+        Column(verticalArrangement = Arrangement.spacedBy(Space.small)) {
+            if (narrow) review?.let { SButton("Review request", it, Modifier.fillMaxWidth(), variant = ButtonVariant.Primary, pill = true, hint = "See what needs your OK") }
+            Column(measured, verticalArrangement = Arrangement.spacedBy(Space.small)) {
+                if (pills) QuietPills(composer, busy, press, showChoices)
+                TypingRow(
+                    draft, onDraft, enabled = live && composer?.box != null, working = composer?.working == true, live = live, canSend = canSend, narrow = narrow,
+                    onPlus = if (offersPlus(composer, run, deploy)) ({ plus = true }) else null,
+                    onReview = review.takeUnless { narrow }, hideKeyboard = hideKeyboard, onSend = onSend, onStop = onStop, onFocus = onFocus,
+                )
+            }
+        }
     }
 }
 
@@ -137,60 +149,46 @@ private fun QuietPill(icon: ImageVector, label: String, says: String, hint: Stri
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TypingRow(
-    draft: String, onDraft: (String) -> Unit, enabled: Boolean, working: Boolean, live: Boolean, canSend: Boolean,
-    onPlus: (() -> Unit)?, reviewRequest: Boolean, onSend: () -> Unit, onStop: () -> Unit, onFocus: (Boolean) -> Unit,
+    draft: String, onDraft: (String) -> Unit, enabled: Boolean, working: Boolean, live: Boolean, canSend: Boolean, narrow: Boolean,
+    onPlus: (() -> Unit)?, onReview: (() -> Unit)?, hideKeyboard: () -> Unit, onSend: () -> Unit, onStop: () -> Unit, onFocus: (Boolean) -> Unit,
 ) {
     val p = LocalPalette.current
-    val focus = LocalFocusManager.current
-    val keyboard = LocalSoftwareKeyboardController.current
-    val hideKeyboard: () -> Unit = { focus.clearFocus(); keyboard?.hide() }
     var focused by remember { mutableStateOf(false) }
     val typing = focused && WindowInsets.isImeVisible
     // What is typed while the helper works goes to it as well, so Send stands beside Stop.
     val sends = !working || draft.isNotBlank()
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val narrow = maxWidth < 420.dp
-        // On a narrow phone the words keep their room: the + waits until the keyboard is gone.
-        val crowded = typing && narrow && (reviewRequest || (working && sends))
-        // The way back to what waits has a line of its own there, or the words would stand in a column of letters.
-        val over = typing && reviewRequest && narrow
-        Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(30.dp)).padding(Space.snug)) {
-            if (over) SButton("Review request", hideKeyboard, Modifier.fillMaxWidth(), pill = true)
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.Bottom,
-                horizontalArrangement = Arrangement.spacedBy(Space.hair),
-            ) {
-                val plus = onPlus.takeIf { !crowded }
-                plus?.let { IconAction(SovraIcons.Add, PLUS_SAYS, it, tint = p.glassQuiet) }
-                Box(
-                    Modifier.weight(1f).heightIn(min = Layout.control).padding(start = if (plus != null) Space.compact else 12.dp, top = 10.dp, bottom = 10.dp),
-                    contentAlignment = Alignment.CenterStart,
-                ) {
-                    if (draft.isEmpty()) SText(if (working) "Add something while it works" else "Ask for a change", style = Type.body.copy(color = p.glassQuiet), maxLines = 2)
-                    BasicTextField(
-                        draft,
-                        onDraft,
-                        Modifier.fillMaxWidth().heightIn(max = 140.dp).onFocusChanged {
-                            focused = it.isFocused
-                            onFocus(it.isFocused)
-                        }.semantics { contentDescription = "Request for the coding helper" },
-                        enabled = enabled,
-                        textStyle = Type.body.copy(color = p.text),
-                        cursorBrush = SolidColor(p.glassLink),
-                    )
-                }
-                if (typing) {
-                    if (reviewRequest && !over) SButton("Review request", hideKeyboard, compact = true)
-                    else IconAction(SovraIcons.Keyboard, "Hide keyboard", hideKeyboard, tint = p.glassQuiet)
-                }
-                if (working) IconAction(SovraIcons.Stop, "Stop the helper", onStop, enabled = live, background = p.stopBackground, tint = p.primaryForeground)
-                if (sends) IconAction(
-                    SovraIcons.Send, "Send", onSend, enabled = canSend,
-                    background = if (canSend) p.sendReadyBackground else p.hover,
-                    tint = if (canSend) p.sendReadyForeground else p.mutedText,
-                )
-            }
+    // On a narrow phone the words keep their room: the + waits until the keyboard is gone.
+    val plus = onPlus.takeIf { !(typing && narrow && working && sends) }
+    Row(
+        Modifier.fillMaxWidth().glass(RoundedCornerShape(30.dp)).padding(Space.snug),
+        verticalAlignment = Alignment.Bottom,
+        horizontalArrangement = Arrangement.spacedBy(Space.hair),
+    ) {
+        plus?.let { IconAction(SovraIcons.Add, PLUS_SAYS, it, tint = p.glassQuiet) }
+        Box(
+            Modifier.weight(1f).heightIn(min = Layout.control).padding(start = if (plus != null) Space.compact else 12.dp, top = 10.dp, bottom = 10.dp),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            if (draft.isEmpty()) SText(if (working) "Add something while it works" else "Ask for a change", style = Type.body.copy(color = p.glassQuiet), maxLines = 2)
+            BasicTextField(
+                draft,
+                onDraft,
+                Modifier.fillMaxWidth().heightIn(max = 140.dp).onFocusChanged {
+                    focused = it.isFocused
+                    onFocus(it.isFocused)
+                }.semantics { contentDescription = "Request for the coding helper" },
+                enabled = enabled,
+                textStyle = Type.body.copy(color = p.text),
+                cursorBrush = SolidColor(p.glassLink),
+            )
         }
+        if (onReview != null) SButton("Review request", onReview, compact = true, hint = "See what needs your OK")
+        else if (typing) IconAction(SovraIcons.Keyboard, "Hide keyboard", hideKeyboard, tint = p.glassQuiet)
+        if (working) IconAction(SovraIcons.Stop, "Stop the helper", onStop, enabled = live, background = p.stopBackground, tint = p.primaryForeground)
+        if (sends) IconAction(
+            SovraIcons.Send, "Send", onSend, enabled = canSend,
+            background = if (canSend) p.sendReadyBackground else p.hover,
+            tint = if (canSend) p.sendReadyForeground else p.mutedText,
+        )
     }
 }

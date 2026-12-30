@@ -36,12 +36,22 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
-/** @param limit how tall it may be before it scrolls, so that the message box stays in sight. */
+/**
+ * @param limit how tall it may be before it scrolls, so that the message box stays in sight.
+ * @param oneLine the room belongs to what needs an OK: they only say that they are there.
+ */
 @Composable
-internal fun GoalAndWaiting(goal: CodeGoal?, choice: CodeGoalChoice?, queued: List<CodeQueuedMessage>, limit: Dp, enabled: Boolean, press: (UiElement) -> Unit) {
+internal fun GoalAndWaiting(goal: CodeGoal?, choice: CodeGoalChoice?, queued: List<CodeQueuedMessage>, limit: Dp, oneLine: Boolean, enabled: Boolean, press: (UiElement) -> Unit) {
     if (goal == null && choice == null && queued.isEmpty()) return
     val scroll = rememberScrollState()
     val ground = LocalPalette.current.surface
+    if (oneLine) return Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(Radius.card), color = ground) {
+        val messages = if (queued.isEmpty()) null else if (queued.size == 1) "1 message waits" else "${queued.size} messages wait"
+        SText(
+            listOfNotNull(if (choice != null) GOAL_CHOICE else goal?.status, messages).joinToString(" · "),
+            Modifier.heightIn(max = limit).padding(horizontal = 14.dp, vertical = Space.compact), style = Type.caption, tone = TextTone.Secondary, maxLines = 1,
+        )
+    }
     Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(Radius.card), color = ground) {
         Column(Modifier.heightIn(max = limit).softEnds(scroll, ground).verticalScroll(scroll).padding(vertical = Space.snug)) {
             if (choice != null) GoalChoiceRow(choice, enabled, press) else if (goal != null) GoalRow(goal, enabled, press)

@@ -5,6 +5,7 @@
 package ai.sovra.remote.ui
 
 import ai.sovra.remote.data.RemoteStore
+import ai.sovra.remote.protocol.CodeFolderDraft
 import ai.sovra.remote.protocol.CodeFolderReview
 import ai.sovra.remote.protocol.CodeStart
 import ai.sovra.remote.protocol.UiElement
@@ -24,6 +25,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -34,9 +36,16 @@ import androidx.compose.ui.unit.Dp
 
 @Composable
 internal fun Start(store: RemoteStore, start: CodeStart, busy: Boolean, press: (UiElement) -> Unit, topRoom: Dp, bottomRoom: Dp, onProjects: () -> Unit) {
-    var folder by rememberSaveable { mutableStateOf("") }
+    // What was typed or chosen here stays with the request it is for, also after another page.
+    val draft = remember(store, start.request) { CodeFolderDraft(store.drafts, start.request) }
+    var folder by rememberSaveable(start.request) { mutableStateOf(draft.folder.orEmpty()) }
     var browsing by rememberSaveable { mutableStateOf(false) }
-    var filled by rememberSaveable { mutableStateOf<String?>(null) }
+    var filled by rememberSaveable(start.request) { mutableStateOf<String?>(null) }
+    val choose: (String) -> Unit = {
+        folder = it
+        filled = null
+        draft.folder = it
+    }
     val saving = start.sends && start.folder != null
     LaunchedEffect(start.review?.folder) {
         start.review?.let { folder = it.folder; browsing = false }
@@ -50,15 +59,14 @@ internal fun Start(store: RemoteStore, start: CodeStart, busy: Boolean, press: (
     }
     if (browsing && start.review == null) return Box(Modifier.fillMaxSize().padding(top = topRoom, bottom = clearOf(bottomRoom))) {
         FolderPicker(store, live = !busy, madeLater = true, onClose = { browsing = false }) {
-            folder = it.path
-            filled = null
+            choose(it.path)
             browsing = false
             null
         }
     }
     val open: () -> Unit = {
         val path = folder
-        if (path.isNotBlank()) store.launch { store.perform { openCodeFolder(it, path) } }
+        if (path.isNotBlank()) store.launch { if (store.perform { openCodeFolder(it, path) }) draft.folder = null }
     }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(
@@ -80,8 +88,8 @@ internal fun Start(store: RemoteStore, start: CodeStart, busy: Boolean, press: (
                 start.review != null -> NewFolderReview(start.review, busy) { button ->
                     store.launch { store.perform { pressInCode(it, button.ref(), start.review) } }
                 }
-                saving -> Saving(start, folder, { folder = it }, busy, press, onBrowse = { browsing = true }, onStart = open, onProjects)
-                else -> Choosing(start, folder, { folder = it }, busy, press, onBrowse = { browsing = true }, onOpen = open, onProjects)
+                saving -> Saving(start, folder, choose, busy, press, onBrowse = { browsing = true }, onStart = open, onProjects)
+                else -> Choosing(start, folder, choose, busy, press, onBrowse = { browsing = true }, onOpen = open, onProjects)
             }
         }
     }
@@ -93,7 +101,7 @@ private fun WaitingRequest(request: String, sends: Boolean) = OneGround {
         SText("Your request", style = Type.caption, tone = TextTone.Secondary)
         SText(request)
         SText(
-            if (sends) "The helper starts on it as soon as you choose." else "Open a project and it will be waiting in the message box.",
+            if (sends) "The helper starts on it as soon as you choose a folder." else "Open a project and it will be waiting in the message box.",
             style = Type.caption,
             tone = TextTone.Secondary,
         )
@@ -122,7 +130,11 @@ private fun Saving(
     WideButton("Choose another folder…", onBrowse, enabled = !busy)
     start.keepWorking?.let { keep -> WideButton(keep.label, { press(keep.element) }, enabled = !busy) }
     WideButton("Choose one of your projects", onProjects, enabled = !busy)
+    if (start.request != null) NotSent()
 }
+
+@Composable
+private fun NotSent() = SText(REQUEST_WAITS_ON, Modifier.padding(horizontal = Space.small), style = Type.caption, tone = TextTone.Secondary)
 
 @Composable
 private fun Choosing(
@@ -132,6 +144,7 @@ private fun Choosing(
     if (start.request == null) SText("Open a project. Then tell the helper what you want, and it writes the code on your computer.", tone = TextTone.Secondary)
     start.keepWorking?.let { keep -> WideButton(keep.label, { press(keep.element) }, main = true, enabled = !busy) }
     WideButton(if (start.request != null) "Choose another project" else "Choose one of your projects", onProjects, main = start.keepWorking == null, enabled = !busy)
+    if (start.request != null && start.sends) NotSent()
     if (start.folder == null) return
     GroupTitle("Or start in a folder")
     WideButton("Choose a folder…", onBrowse, enabled = !busy)

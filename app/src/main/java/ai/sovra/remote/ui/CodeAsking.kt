@@ -7,10 +7,12 @@
 package ai.sovra.remote.ui
 
 import ai.sovra.remote.protocol.CodeAnswer
+import ai.sovra.remote.protocol.CodeDrafts
 import ai.sovra.remote.protocol.CodeEntry
 import ai.sovra.remote.protocol.CodeQuestion
 import ai.sovra.remote.protocol.FEWER_CHOICES
 import ai.sovra.remote.protocol.UiElement
+import ai.sovra.remote.protocol.underDraft
 import ai.sovra.remote.protocol.waitingTitle
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
@@ -36,6 +38,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -67,51 +70,82 @@ import androidx.compose.ui.unit.sp
  * person's own words for it, how far it was read, and how tall its parts are in full.
  */
 @Stable
-internal class AskingCard(writingNow: MutableState<Boolean>, wordsNow: MutableState<String>, val scroll: ScrollState) {
-    var writing by writingNow
-    var words by wordsNow
+internal class AskingCard(private val step: CodeEntry.Step?, private val drafts: CodeDrafts, wordsNow: MutableState<String?>, val scroll: ScrollState) {
+    private var kept by wordsNow
 
-    /** In pixels, and 0 until it was laid out once: the title with exactly what it asks for, the title alone, all answers, the first of them. */
+    /** The box for the person's own words is open. */
+    val writing get() = kept != null
+    var words: String
+        get() = kept.orEmpty()
+        set(value) = keep(value)
+
+    private fun keep(value: String?) {
+        kept = value
+        if (step != null) drafts.answer(step, value)
+    }
+
+    fun write() = keep(words)
+
+    /** Words that came back while this card was not on the page. */
+    fun read() {
+        if (step != null) kept = drafts.answer(step)
+    }
+
+    /**
+     * In pixels, and 0 until it was laid out once: the title with exactly what it asks for, the
+     * title alone, the main answers, the first of them, and the choices that come after them.
+     */
     var head by mutableIntStateOf(0)
     var title by mutableIntStateOf(0)
     var answers by mutableIntStateOf(0)
     var firstAnswer by mutableIntStateOf(0)
+    var others by mutableIntStateOf(0)
+    var hasOthers by mutableStateOf(false)
 
     /** What was opened last under the first two answers: 1 is more choices, 2 a box for own words. */
     val added = BringIntoViewRequester()
     var addedBefore: Int? = null
 
-    fun end() {
-        writing = false
-        words = ""
-    }
+    fun end() = keep(null)
 
-    /** They did not reach the computer: they are back in their box. */
-    fun again(unsent: String) {
-        writing = true
-        words = unsent
-    }
+    /** They did not reach the computer: they are back in their box, under what was written there meanwhile. */
+    fun again(unsent: String) = keep(underDraft(step?.let(drafts::answer).orEmpty(), unsent))
 
     /** What it takes to have the title, exactly what it asks for and all answers in sight at once. Null until that is known. */
     fun need(density: Density, short: Boolean): Dp? =
-        if (head == 0 || answers == 0) null else with(density) { (head + answers).toDp() } + Space.small + inset(short) * 2
+        main(density, short)?.let { if (hasOthers && others > 0) it + with(density) { others.toDp() } + Space.small else it }
 
-    /** Less than this shows a cut title, or a title without a single answer. */
-    fun least(density: Density, short: Boolean): Dp =
-        with(density) { title.toDp() + maxOf(firstAnswer.toDp(), Layout.control) } + Space.small + inset(short) * 2
+    /** The same with the main answers only: the other choices scroll with the step. */
+    fun main(density: Density, short: Boolean): Dp? =
+        if (head == 0) null else with(density) { (head + answers).toDp() } + Space.small + inset(short) * 2
+
+    /** Less than this is no card: its title, two lines of the step and one row of answers. */
+    fun least(density: Density, short: Boolean): Dp = with(density) {
+        // A question can be a whole paragraph. Its first lines say that it is one.
+        val title = minOf(title.toDp(), Type.label.lineHeight.toDp() + Space.compact + 26.sp.toDp() * 4)
+        val step = minOf((head - this@AskingCard.title).coerceAtLeast(0).toDp(), Space.small + STEP_AIR * 2 + Type.label.lineHeight.toDp() * 2)
+        title + step + Space.small + maxOf(firstAnswer.toDp(), Layout.control) + inset(short) * 2
+    }
 }
 
 private val MORE_BELOW = 28.dp
+
+/** Over and under the computer's words for the step. */
+private val STEP_AIR = 12.dp
 
 /** In a low window the card has less air round it. */
 private fun inset(short: Boolean) = if (short) 14.dp else 20.dp
 
 @Composable
-internal fun rememberAskingCard(step: String?): AskingCard {
-    val writing = rememberSaveable(step) { mutableStateOf(false) }
-    val words = rememberSaveable(step) { mutableStateOf("") }
-    val scroll = rememberSaveable(step, saver = ScrollState.Saver) { ScrollState(0) }
-    return remember(writing, words, scroll) { AskingCard(writing, words, scroll) }
+internal fun rememberAskingCard(step: CodeEntry.Step?, drafts: CodeDrafts): AskingCard {
+    val key = step?.let(drafts::keyOf)
+    val words = rememberSaveable(key) { mutableStateOf(step?.let(drafts::answer)) }
+    val scroll = rememberSaveable(key, saver = ScrollState.Saver) { ScrollState(0) }
+    return remember(words, scroll, drafts) {
+        // After Android put the app away only the page still has the words.
+        words.value?.let { if (step != null && drafts.answer(step) == null) drafts.answer(step, it) }
+        AskingCard(step, drafts, words, scroll)
+    }
 }
 
 /**
@@ -124,15 +158,22 @@ internal fun rememberAskingCard(step: String?): AskingCard {
 internal fun Asking(
     step: CodeEntry.Step, card: AskingCard, busy: Boolean, comfortable: Dp, room: Dp, short: Boolean,
     press: (UiElement) -> Unit, reply: (UiElement, String) -> Unit, collapsed: Boolean = false,
+    /** It took the place of the message box, and this gives that back. */
+    onClose: (() -> Unit)? = null,
 ) {
     val question = step.question
     val ground = LocalPalette.current.warningGround
-    val need = card.need(LocalDensity.current, short)
-    val limit = if (collapsed) 0.dp else if (need == null || need <= comfortable) comfortable else room
-    // The answers stand still while the step scrolls. But nobody shall allow what they cannot read.
-    val whole = collapsed || need == null || need > room
     val target = question?.own ?: step.instead
     val writing = card.writing && target != null
+    val others = !writing && question == null && hasOthers(step)
+    SideEffect { card.hasOthers = others }
+    val need = card.need(LocalDensity.current, short)
+    val main = card.main(LocalDensity.current, short)
+    val limit = if (collapsed) 0.dp else if (need == null || need <= comfortable) comfortable else room
+    // The answers stand still while the step scrolls. But nobody shall allow what they cannot read:
+    // the other choices scroll with the step first, and where even that is too much, all of it does.
+    val whole = collapsed || main == null || main > room
+    val apart = !whole && need != null && need > room
     val added = if (writing) 2 else if (step.moreChoices?.label == FEWER_CHOICES) 1 else 0
     val edge = with(LocalDensity.current) { (inset(short) * 1.5f).roundToPx() }
     LaunchedEffect(card, added) {
@@ -155,6 +196,10 @@ internal fun Asking(
         color = ground,
     ) {
         val scrolls = Modifier.softEnds(card.scroll, ground).verticalScroll(card.scroll)
+        val opened = Modifier.bringIntoViewRequester(card.added)
+        val rest = @Composable {
+            if (others) Box(Modifier.fillMaxWidth().wrapContentHeight(Alignment.Top, unbounded = true).onSizeChanged { card.others = it.height }) { OtherAnswers(step, busy, press, opened) { card.write() } }
+        }
         Box {
             Column(
                 Modifier.then(if (whole) scrolls else Modifier).padding(inset(short)),
@@ -167,24 +212,25 @@ internal fun Asking(
                     ) {
                         Column(Modifier.onSizeChanged { card.head = it.height }, verticalArrangement = Arrangement.spacedBy(Space.small)) {
                             val title = Modifier.onSizeChanged { card.title = it.height }
-                            if (question != null) Loud(question.heading ?: "The helper has a question", question.text, title)
+                            if (question != null) Loud(question.heading ?: "The helper has a question", question.text, title, onClose)
                             else {
-                                Loud("Needs your OK", waitingTitle(step), title)
+                                Loud("Needs your OK", waitingTitle(step), title, onClose)
                                 Exactly(step.what)
                             }
                         }
                         if (question == null) AboutTheStep(step, busy, press)
+                        if (apart) rest()
                     }
                     if (!whole && card.scroll.canScrollForward) MoreBelow(ground)
                 }
                 // As tall as they are, also while there is less room: that is how the card learns that it needs more.
                 Box(Modifier.wrapContentHeight(Alignment.Top, unbounded = true).onSizeChanged { card.answers = it.height }) {
                     val first = Modifier.onSizeChanged { card.firstAnswer = it.height }
-                    val opened = Modifier.bringIntoViewRequester(card.added)
                     if (writing) OwnAnswer(card, question != null, busy, opened, first) { reply(target, it) }
-                    else if (question != null) QuestionAnswers(question, busy, press, first) { card.writing = true }
-                    else StepAnswers(step, busy, press, first, opened) { card.writing = true }
+                    else if (question != null) QuestionAnswers(question, busy, press, first) { card.write() }
+                    else AllowOrNot(step.answers.filter { it.label in MAIN }, busy, press, first)
                 }
+                if (!apart) rest()
             }
             if (whole && card.scroll.canScrollForward) MoreBelow(ground)
         }
@@ -199,8 +245,12 @@ private fun BoxScope.MoreBelow(ground: Color) = Box(
 ) { SIcon(SovraIcons.Chevron, null, Modifier.padding(bottom = Space.hair).rotate(90f), tint = LocalPalette.current.secondaryText, size = 14.dp) }
 
 @Composable
-private fun Loud(eyebrow: String, title: String, modifier: Modifier) = Column(modifier, verticalArrangement = Arrangement.spacedBy(Space.compact)) {
-    SText(eyebrow, style = Type.label, tone = TextTone.Warning)
+private fun Loud(eyebrow: String, title: String, modifier: Modifier, onClose: (() -> Unit)?) = Column(modifier, verticalArrangement = Arrangement.spacedBy(Space.compact)) {
+    if (onClose == null) SText(eyebrow, style = Type.label, tone = TextTone.Warning)
+    else Row(verticalAlignment = Alignment.CenterVertically) {
+        SText(eyebrow, Modifier.weight(1f), style = Type.label, tone = TextTone.Warning)
+        IconAction(SovraIcons.Close, "Answer later", onClose, tint = LocalPalette.current.secondaryText)
+    }
     // A question can be a whole paragraph: then it is read as one.
     SText(title, Modifier.semantics { heading() }, style = if (title.length > 120) Type.body else Type.title.copy(fontSize = 21.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold))
 }
@@ -223,7 +273,7 @@ private fun AboutTheStep(step: CodeEntry.Step, busy: Boolean, press: (UiElement)
 /** The computer's own words for the step, all of them. */
 @Composable
 private fun Exactly(words: String) = OnTheCanvas {
-    SelectionContainer { SText(words, Modifier.padding(horizontal = 14.dp, vertical = 12.dp), style = Type.label.copy(fontFamily = Mono.fontFamily, fontWeight = FontWeight.Normal)) }
+    SelectionContainer { SText(words, Modifier.padding(horizontal = 14.dp, vertical = STEP_AIR), style = Type.label.copy(fontFamily = Mono.fontFamily, fontWeight = FontWeight.Normal)) }
 }
 
 @Composable
@@ -263,14 +313,20 @@ private fun QuestionAnswers(question: CodeQuestion, busy: Boolean, press: (UiEle
         question.skip?.let { skip -> SButton("Skip", { press(skip) }, variant = ButtonVariant.Ghost, enabled = !busy, hint = "Skip this question") }
     }
 
+/** The two answers to every step. */
+private val MAIN = setOf("Allow", "Decline")
+
+/** The answers with a lasting effect. */
+private val BROADER = setOf("Always allow", "Allow all edits")
+
+private fun hasOthers(step: CodeEntry.Step) = step.moreChoices != null || step.instead != null || step.answers.any { it.label !in MAIN }
+
 @Composable
-private fun StepAnswers(step: CodeEntry.Step, busy: Boolean, press: (UiElement) -> Unit, first: Modifier, more: Modifier, onInstead: () -> Unit) =
+private fun OtherAnswers(step: CodeEntry.Step, busy: Boolean, press: (UiElement) -> Unit, more: Modifier, onInstead: () -> Unit) =
     Column(verticalArrangement = Arrangement.spacedBy(Space.small)) {
-        val main = step.answers.filter { it.label == "Allow" || it.label == "Decline" }
-        val broader = step.answers.filter { it.label == "Always allow" || it.label == "Allow all edits" }
-        AllowOrNot(main, busy, press, first)
+        val broader = step.answers.filter { it.label in BROADER }
         // An answer that only a newer computer has, under its own name.
-        (step.answers - main - broader).forEach { answer ->
+        step.answers.filter { it.label !in MAIN && it.label !in BROADER }.forEach { answer ->
             SButton(answer.label, { press(answer.element) }, Modifier.fillMaxWidth(), enabled = !busy, pill = true, hint = "${answer.label}: ${step.what}")
         }
         if (step.moreChoices != null || step.instead != null || broader.isNotEmpty()) Column(more, verticalArrangement = Arrangement.spacedBy(Space.small)) {

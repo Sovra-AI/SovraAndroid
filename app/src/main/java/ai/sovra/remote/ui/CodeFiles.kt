@@ -97,7 +97,7 @@ internal fun fileHead(viewer: CodeViewer?): PartHead {
 @Composable
 internal fun FilePart(place: PartPlace, viewer: CodeViewer?, busy: Boolean, press: (UiElement) -> Unit) = PartPage(place) {
     if (viewer == null || viewer.empty) {
-        CodeWaiting(if (viewer == null) "Opening the file on your computer…" else "Choose a file to read it here.", Modifier.padding(bottom = place.endRoom), spinning = viewer == null)
+        CodeWaiting(if (viewer == null) "Opening the file on your computer…" else "Choose a file to read it here.", Modifier.padding(bottom = place.endRoom), spinning = viewer == null && busy)
         return@PartPage
     }
     if (viewer.tabs.size > 1) PillRow {

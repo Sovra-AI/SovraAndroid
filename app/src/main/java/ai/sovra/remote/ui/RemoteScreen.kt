@@ -282,6 +282,13 @@ fun RemoteScreen(
     val chatState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     var picturePickerShown by rememberSaveable { mutableStateOf(false) }
     var pageTitle by rememberSaveable { mutableStateOf<String?>(null) }
+    // Code turns the computer's page only for these: the tab was tapped, or something was opened to be seen in its conversation.
+    var codeVisits by rememberSaveable { mutableIntStateOf(0) }
+    var codeArrivals by rememberSaveable { mutableIntStateOf(0) }
+    val arriveInCode = {
+        codeArrivals += 1
+        tab = Tab.Code
+    }
     // Lifted above the `if (!pages)` branch so reconnects and resizes never wipe More navigation.
     val studioState = remember(store) { StudioState() }
     var stagedDraft by remember { mutableStateOf<String?>(null) }
@@ -389,7 +396,7 @@ fun RemoteScreen(
     var wasOnCode by remember { mutableStateOf(onCode) }
     val follow = onCode && !wasOnCode && tab == Tab.Chat
     LaunchedEffect(onCode) {
-        if (follow && over == null) tab = Tab.Code
+        if (follow && over == null) arriveInCode()
         wasOnCode = onCode
     }
 
@@ -462,7 +469,10 @@ fun RemoteScreen(
                 moreBrowsingDirectory = true
                 moreActiveField = null
             }
-            else -> tab = destination
+            else -> {
+                if (destination == Tab.Code) codeVisits += 1
+                tab = destination
+            }
         }
     }
     val close: () -> Unit = { over = null; focus = null; forgetAgents() }
@@ -756,7 +766,7 @@ fun RemoteScreen(
                                                     // Back returns to the page the person came from.
                                                     onBack = close,
                                                     // With the window closed there is nothing to show an opened agent in: Open waits.
-                                                    onOpened = { if (!windowClosed) { close(); tab = Tab.Code } },
+                                                    onOpened = { if (!windowClosed) { close(); arriveInCode() } },
                                                     alerts = { notifications?.let { NotificationOffer(it) } },
                                                     windowClosed = windowClosed,
                                                     // The computer does not answer just now: said in words, not only with grey buttons.
@@ -888,7 +898,8 @@ fun RemoteScreen(
                                                         }
                                                     }
                                                 }
-                                                Tab.Code -> CodePanel(
+                                                // The part that is open stays, as the pages over the tabs and the other tabs take its place.
+                                                Tab.Code -> agentsPage.SaveableStateProvider("code ${state.desktop?.address?.device}") { CodePanel(
                                                     store = store, snapshot = snapshot, live = live, onScroll = scroll,
                                                     agent = openAgentLine(agents.board, snapshot.codeSession),
                                                     agentTitle = agents.board?.agents?.firstOrNull { it.id == snapshot.codeSession }?.title,
@@ -905,7 +916,8 @@ fun RemoteScreen(
                                                         notice()
                                                         developer()
                                                     } else null,
-                                                )
+                                                    visits = codeVisits, arrivals = codeArrivals,
+                                                ) }
                                                 Tab.Chats -> ChatsView(
                                                     snapshot = snapshot,
                                                     disabled = busy,
@@ -965,7 +977,7 @@ fun RemoteScreen(
                                                     onScroll = scroll,
                                                     title = pageTitle,
                                                     onOpened = { pageTitle = it },
-                                                    onCode = { tab = Tab.Code },
+                                                    onCode = arriveInCode,
                                                     onOpenWorkspace = { pluginId ->
                                                         workspaceSkill = state.skills?.firstOrNull { it.workspace == pluginId } ?: Skill(
                                                             name = pluginId.substringAfterLast('.'),

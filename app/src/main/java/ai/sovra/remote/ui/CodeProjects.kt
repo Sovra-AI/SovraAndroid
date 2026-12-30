@@ -17,6 +17,7 @@ import ai.sovra.remote.protocol.codeProjectLines
 import ai.sovra.remote.protocol.fillCodeBox
 import ai.sovra.remote.protocol.projectLabel
 import ai.sovra.remote.protocol.ref
+import ai.sovra.remote.protocol.startIsBehind
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -44,10 +45,12 @@ internal fun ProjectsPart(
     open: String?,
     /** A request waits on the computer for its project, so that is chosen there. */
     requestWaits: Boolean, busy: Boolean, press: (UiElement) -> Unit,
+    /** Brings the list to the front on the computer. */
+    onShow: () -> Unit,
     /** Shows the sessions of a project here. Nothing is pressed on the computer for it. */
-    onSessions: ((String) -> Unit)?,
-    /** Another project is open on the computer now. */
-    onOpened: () -> Unit,
+    onSessions: ((String?) -> Unit)?,
+    /** The project with this name is open on the computer now. */
+    onOpened: (String) -> Unit,
     /** The computer's own way to a new project. */
     onStart: (UiElement) -> Unit,
     /** Chooses the project with this name on the computer. */
@@ -64,7 +67,7 @@ internal fun ProjectsPart(
                 is Outcome.Failed -> result.message
                 is Outcome.Ok -> {
                     browsing = false
-                    onOpened()
+                    onOpened(chosen.path.trimEnd('/', '\\').substringAfterLast('/').substringAfterLast('\\'))
                     onSessions(chosen.path)
                     null
                 }
@@ -78,7 +81,9 @@ internal fun ProjectsPart(
         }
     }
     PartPage(place) {
-        if (projects == null) return@PartPage CodeWaiting("Getting your projects from your computer…", Modifier.padding(bottom = place.endRoom))
+        if (projects == null) return@PartPage CodeWaiting("Getting your projects from your computer…", Modifier.padding(bottom = place.endRoom), spinning = busy) {
+            SButton("Open the projects", onShow, pill = true, enabled = !busy)
+        }
         val archived = projects.archived?.chosen == true
         val all = codeProjectLines(projects, board, words)
         // Where the computer keeps projects and sessions apart, a session of no known folder is only offered to go on with a request that waits.
@@ -92,14 +97,21 @@ internal fun ProjectsPart(
         }) else if (all.size > 5 || words.isNotEmpty()) SearchBox(words, { words = it }, "Find a project")
         val filters = listOfNotNull(projects.recent, projects.archived)
         if (filters.size == 2) Segmented(filters.map { it.label }, if (archived) 1 else 0, { index -> press(filters[index].element) })
+        // Choosing a project there does not send the request. Older lists hold sessions, and there it does.
+        if (requestWaits) SText(
+            if (projects.projectEntries.isEmpty()) "Your request goes to the project that you choose." else REQUEST_WAITS_ON,
+            Modifier.padding(horizontal = Space.small), style = Type.caption, tone = TextTone.Secondary,
+        )
         // A new project comes from this app's own list of folders where the computer opens one for it.
+        // A request that waits is on the Start page: its way there is back, as the button on the
+        // computer would leave that page and drop the request into the session before.
         val start: (() -> Unit)? = when {
-            requestWaits -> place.onBack
+            requestWaits || (board == null && startIsBehind(projects)) -> place.onBack
             board != null -> ({ browsing = true })
             else -> projects.startNew?.let { { onStart(it) } }
         }
         val row = @Composable { line: CodeProjectLine ->
-            // While a request waits, choosing a project is what sends it.
+            // While a request waits, the project is chosen on the computer, and the request goes there with it.
             val folder = line.listed?.folder?.takeUnless { board == null || requestWaits && line.element != null }
             ProjectLine(line, board, open, folder != null, busy, onRemove = { removing = it }) {
                 if (folder != null) onSessions?.invoke(folder) else line.element?.let { onChoose(line.name, it) }
@@ -186,6 +198,9 @@ private fun ProjectLine(
         about?.let { SText(it, style = Type.caption, tone = TextTone.Secondary, maxLines = 2) }
     }
 }
+
+/** What becomes of a request while a project is chosen that is there already. */
+internal const val REQUEST_WAITS_ON = "Choosing a project doesn’t send your request. It waits in the message box on your computer, in the session you open next."
 
 @Composable
 private fun NoProject(text: String) = SText(text, Modifier.padding(Space.small), tone = TextTone.Secondary)

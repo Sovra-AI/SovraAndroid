@@ -441,10 +441,10 @@ class CodeTest {
             assertNotNull(codeScreen((result as Outcome.Ok).value)?.conversation)
             assertEquals(List(presses) { Input("click", "agents") }, desktop.delivered)
         }
-        // A narrow window has no way back but choosing a project: nothing is pressed at random.
+        // A narrow window has its way back in the list of projects. When nothing comes of it, that is said and it is not pressed again.
         val narrow = overview("All sessions", wide = false)
-        assertTrue(showCodeConversation(narrow.client()) is Outcome.Ok)
-        assertTrue(narrow.delivered.isEmpty())
+        assertEquals(NOT_BACK, (showCodeConversation(narrow.client()) as Outcome.Failed).message)
+        assertEquals(listOf(Input("click", "projects")), narrow.delivered)
     }
 
     @Test

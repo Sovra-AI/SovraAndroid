@@ -7,22 +7,26 @@ package ai.sovra.remote.ui
 
 import ai.sovra.remote.data.RemoteStore
 import ai.sovra.remote.protocol.CodeConversation
+import ai.sovra.remote.protocol.CodeDrafts
 import ai.sovra.remote.protocol.CodeEntry
 import ai.sovra.remote.protocol.CodeLine
 import ai.sovra.remote.protocol.CodeScreen
 import ai.sovra.remote.protocol.CodeWay
+import ai.sovra.remote.protocol.CodeWayBack
+import ai.sovra.remote.protocol.NOT_BACK
 import ai.sovra.remote.protocol.SavedOutput
 import ai.sovra.remote.protocol.UiElement
 import ai.sovra.remote.protocol.closeCodeModes
 import ai.sovra.remote.protocol.codeElsewhere
 import ai.sovra.remote.protocol.codeFinish
 import ai.sovra.remote.protocol.codeLines
-import ai.sovra.remote.protocol.ownPage
+import ai.sovra.remote.protocol.elsewhere
 import ai.sovra.remote.protocol.planPlace
 import ai.sovra.remote.protocol.pressInCode
 import ai.sovra.remote.protocol.ref
 import ai.sovra.remote.protocol.replyInCode
 import ai.sovra.remote.protocol.stopCode
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -96,6 +100,9 @@ private val CARD_WIDTH = 290.dp
 
 private val CARD_GAP = 16.dp
 
+/** With less than this over the box, the goal and the messages that wait are one line beside a card that waits. */
+private val ROWS_LEAST = Layout.control * 2
+
 /** What the goal and the messages that wait leave to the conversation, with the line that says what it does now. */
 private val WORDS_ROOM = 160.dp
 
@@ -116,14 +123,14 @@ internal fun Talk(
     val state by store.state.collectAsState()
     val talk = code.conversation
     val composer = code.composer
-    val draftKey = "code:$session"
-    var draft by rememberSaveable(draftKey) { mutableStateOf(store.drafts[draftKey].orEmpty()) }
+    val drafts = remember(store, session) { CodeDrafts(store.drafts, session) }
+    var draft by rememberSaveable(session) { mutableStateOf(drafts.message) }
     val write: (String) -> Unit = {
         draft = it
-        if (it.isEmpty()) store.drafts.remove(draftKey) else store.drafts[draftKey] = it
+        drafts.message = it
     }
-    // Words that could not be sent while another part was open are back with the conversation.
-    LaunchedEffect(draftKey) { if (draft.isEmpty()) draft = store.drafts[draftKey].orEmpty() else store.drafts[draftKey] = draft }
+    // After Android put the app away only the page still has the words.
+    LaunchedEffect(drafts) { if (drafts.message.isEmpty()) drafts.message = draft }
     var sent by remember { mutableStateOf<Sent?>(null) }
     LaunchedEffect(state.updatedAt, sent) {
         val done = sent?.doneAt ?: return@LaunchedEffect
@@ -147,13 +154,20 @@ internal fun Talk(
         store.launch {
             if (store.sendCode(text)) sent = Sent(text, System.currentTimeMillis()) else {
                 sent = null
-                write(text)
+                drafts.unsent(text)
+                draft = drafts.message
             }
         }
     }
 
     val waiting = talk.waiting
-    val card = rememberAskingCard(waiting?.id)
+    val card = rememberAskingCard(waiting, drafts)
+    // Something that could not be sent can come back while another page was open, and an answer can outlive its step.
+    LaunchedEffect(state, card) {
+        drafts.settle(waiting)
+        draft = drafts.message
+        card.read()
+    }
     val density = LocalDensity.current
     // The box; with the rows on it; and with what the helper does or waits for as well.
     var typingHeight by remember { mutableStateOf(BOX_ROOM) }
@@ -161,6 +175,8 @@ internal fun Talk(
     var overHeight by remember { mutableStateOf(BOX_ROOM) }
     var composerFocused by remember { mutableStateOf(false) }
     val typing = composerFocused && WindowInsets.isImeVisible
+    // Without the room for a card beside the message box, it takes the place of the box when it is asked for.
+    var reviewing by rememberSaveable(waiting?.let(drafts::keyOf)) { mutableStateOf(false) }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val height = maxHeight - bottomRoom - (topRoom - UNDER_ROW).coerceAtLeast(0.dp)
@@ -169,36 +185,50 @@ internal fun Talk(
         // The rows come after everything else that must fit. Told from the box alone: they would come and go for ever otherwise.
         val spare = height - typingHeight - Space.small * 2
         val tight = spare < Layout.control
-        val need = if (waiting == null) null else card.need(density, short)
-        val rowsLimit = maxOf(
-            minOf(height * 0.4f, spare - Layout.control - Space.small),
-            minOf(height * 0.55f, spare - WORDS_ROOM * density.fontScale.coerceIn(1f, 1.5f)),
-        ).let { most ->
-            // What the helper waits for comes first. They are never gone for it, as they can be scrolled.
-            if (need == null) most else minOf(most, maxOf(spare - need - Space.small, Layout.control * 2))
-        }
+        BackHandler(enabled = waiting != null && reviewing) { reviewing = false }
         // In a low window the request stands beside the conversation, as there is no height for both.
         // Fixed geometry threshold: never multiply by fontScale so large text on tablets still splits.
         // Not while something is typed under the conversation: with the keyboard there is no height for a card at all.
         val split = waiting != null && short && maxWidth >= CARD_BESIDE && !typing
+        val need = if (waiting == null || split) null else card.need(density, short)
+        val least = if (waiting == null || split) 0.dp else card.least(density, short)
+        val rowsLimit = maxOf(
+            minOf(height * 0.4f, spare - Layout.control - Space.small),
+            minOf(height * 0.55f, spare - WORDS_ROOM * density.fontScale.coerceIn(1f, 1.5f)),
+        ).let { most ->
+            // What the helper waits for has the first right to the room: they shrink to one line, and then step aside.
+            when {
+                need == null || spare - need - Space.small >= ROWS_LEAST -> if (need == null) most else minOf(most, spare - need - Space.small)
+                spare - least - Space.small >= Layout.control -> minOf(most, Layout.control)
+                else -> 0.dp
+            }
+        }
+        // Less than its title, two lines of the step and one answer is no card. The way to it is at the box then.
+        val noRoom = waiting != null && !split && spare < least
+        val instead = noRoom && reviewing && !typing
+        val reviewInComposer = noRoom && !instead
         // Its answers side by side where the conversation keeps enough beside it.
         val share = (CARD_WIDTH * density.fontScale / maxWidth).coerceIn(0.4f, 0.56f)
         // Beside the conversation it stands beside the box as well, and has the whole height.
-        val room = (if (split) maxHeight - topRoom - bottomRoom else height - boxHeight - Space.small * 2).coerceAtLeast(0.dp)
-        val comfortable = if (short) room else minOf(height * 0.6f, room, 440.dp)
-        // Less than its title and one answer is no card. The box has the way back to it then.
-        val reviewInComposer = typing && waiting != null && room < card.least(density, short)
+        val room = (
+            when {
+                split -> maxHeight - topRoom - bottomRoom
+                instead -> height - Space.small
+                else -> height - boxHeight - Space.small * 2
+            }
+            ).coerceAtLeast(0.dp)
+        val comfortable = if (short || instead) room else minOf(height * 0.6f, room, 440.dp)
         val asking: @Composable () -> Unit = {
             if (waiting != null) Asking(
                 waiting, card, busy, comfortable, room, short,
                 press = { button -> store.launch { store.perform { pressInCode(it, button.ref(), waiting) } } },
                 reply = { open, words -> store.launch { if (!store.perform { replyInCode(it, open.ref(), words, waiting, session) }) card.again(words) } },
-                collapsed = reviewInComposer,
+                collapsed = reviewInComposer, onClose = if (instead) ({ reviewing = false }) else null,
             )
         }
 
         // Without any room the words are neither seen nor read aloud behind the card, nor through the glass.
-        val seen = if (tight) Modifier.alpha(0f).clearAndSetSemantics {} else Modifier
+        val seen = if (tight || instead) Modifier.alpha(0f).clearAndSetSemantics {} else Modifier
         CodePanes(
             Modifier.fillMaxSize().then(if (split) Modifier.padding(top = topRoom, bottom = bottomRoom) else Modifier),
             hasDetail = split, split = split, splitGap = CARD_GAP, detailShare = share.takeIf { split },
@@ -230,18 +260,18 @@ internal fun Talk(
         ) {
             if (!split) asking()
             working?.let { WorkingLine(it, talk.plan, compact = short) }
-            Column(
+            if (!instead) Column(
                 Modifier.onSizeChanged { boxHeight = with(density) { it.height.toDp() } },
                 verticalArrangement = Arrangement.spacedBy(Space.small),
             ) {
-                if (rows) GoalAndWaiting(code.goalCard, code.goalChoice, composer?.queued.orEmpty(), rowsLimit, enabled, press)
+                if (rows) GoalAndWaiting(code.goalCard, code.goalChoice, composer?.queued.orEmpty(), rowsLimit, oneLine = waiting != null && rowsLimit < ROWS_LEAST, enabled, press)
                 MessageBox(
                     draft, write, composer, code.bar.run, code.bar.deploy, live, busy,
                     canSend = live && !state.working && sent == null && draft.isNotBlank() && composer?.box != null,
-                    wide = wide, pills = pills, reviewRequest = reviewInComposer,
+                    wide = wide, pills = pills, onReview = if (reviewInComposer) ({ reviewing = true }) else null,
                     onSend = ::send, onStop = { store.launch { store.perform { stopCode(it) } } }, onModel = { onPart(CodePane.More) },
                     onFocus = { composerFocused = it }, press = press, closeModes = { store.launch { store.perform { closeCodeModes(it) } } },
-                    modifier = Modifier.onSizeChanged { typingHeight = with(density) { it.height.toDp() } },
+                    measured = Modifier.onSizeChanged { typingHeight = with(density) { it.height.toDp() } },
                 )
             }
         }
@@ -351,24 +381,36 @@ private fun EmptyTalk(project: String?, wide: Boolean, topRoom: Dp, bottomRoom: 
 /**
  * The way back to the conversation while the computer shows something else.
  *
- * @property left what the session is called that was open when another project was chosen. It is one
- * of the old project, so only a button with its name on it goes back there.
+ * @property session the session that is open there.
+ * @property failed it was tried, and the conversation did not come.
+ * @property chosen the project that was chosen there. The open session is one of the project before, so nothing leads back to it.
+ * @property sessions shows the sessions of that project here.
  */
-internal class CodeReturn(val way: CodeWay, val left: String?, val go: () -> Unit)
+internal class CodeReturn(val session: String?, val failed: Boolean, val chosen: String?, val sessions: (() -> Unit)?, val go: () -> Unit)
+
+/** The computer shows something that it keeps to itself. Only somebody there can leave it. */
+@Composable
+internal fun ComputerIsClosed(modifier: Modifier, onLook: () -> Unit) = CodeWaiting(
+    "Your computer is showing its own terminal, or something else that stays private. Leave that page at your computer, and Code is here again.",
+    modifier, spinning = false,
+) { SButton("Look again", onLook, pill = true) }
 
 /** The conversation is not what the computer shows right now: say what is, and offer the way back. */
 @Composable
 private fun Elsewhere(code: CodeScreen, back: CodeReturn, busy: Boolean, topRoom: Dp, bottomRoom: Dp, onProjects: () -> Unit) = CodeWaiting(
-    codeElsewhere(code, back.way), Modifier.padding(top = topRoom, bottom = clearOf(bottomRoom)), spinning = busy,
+    when {
+        back.failed -> NOT_BACK
+        back.chosen != null && code.overview != null -> "Your computer is showing the sessions of ${back.chosen}."
+        else -> codeElsewhere(code)
+    },
+    Modifier.padding(top = topRoom, bottom = clearOf(bottomRoom)), spinning = busy,
 ) {
     when {
-        back.left != null -> {
+        back.sessions != null -> SButton("See its sessions", back.sessions, variant = ButtonVariant.Primary, pill = true)
+        remember(code) { CodeWayBack().next(code, back.session) } == CodeWay.None ->
             SButton("Choose a project", onProjects, variant = ButtonVariant.Primary, pill = true, enabled = !busy)
-            SButton("Back to ${back.left}", back.go, variant = ButtonVariant.Ghost, pill = true, enabled = !busy)
-        }
-        back.way == CodeWay.None -> SButton("Choose a project", onProjects, variant = ButtonVariant.Primary, pill = true, enabled = !busy)
         else -> SButton(
-            if (code.ownPage && back.way is CodeWay.Press) "Show your sessions" else "Show the conversation",
+            if (back.failed) "Try again" else if (code.elsewhere && back.session.isNullOrBlank()) "Start something new" else "Show the conversation",
             back.go, variant = ButtonVariant.Primary, pill = true, enabled = !busy,
         )
     }
