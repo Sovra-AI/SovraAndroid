@@ -56,6 +56,7 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -186,7 +187,8 @@ class AdaptiveLayoutTest {
                     }
                 }
             }
-            compose.onNodeWithContentDescription("Request for the coding helper").performTextInput("Keep this request")
+            // Without the keyboard, which would take the row on top away in a low window.
+            compose.onNodeWithContentDescription("Request for the coding helper").performSemanticsAction(SemanticsActions.SetText) { it(AnnotatedString("Keep this request")) }
             val shut = does("Show these steps")
             val open = does("Hide these steps")
             compose.onNode(hasScrollToNodeAction()).performScrollToNode(shut)
