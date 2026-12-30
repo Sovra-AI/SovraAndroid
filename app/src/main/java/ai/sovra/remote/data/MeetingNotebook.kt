@@ -1,5 +1,6 @@
 package ai.sovra.remote.data
 
+import ai.sovra.remote.protocol.BoardSummary
 import ai.sovra.remote.protocol.ErrorCode
 import ai.sovra.remote.protocol.Meeting
 import ai.sovra.remote.protocol.MeetingDraft
@@ -27,6 +28,8 @@ internal data class NotebookState(
     val error: String? = null,
     val confirmation: String? = null,
 ) {
+    val boards: List<BoardSummary>
+        get() = saved?.boards?.takeIf { it.isNotEmpty() } ?: list?.boards.orEmpty()
     val dirty get() = draft != null && (
         draft.title != saved?.summary?.title.orEmpty() || draft.notes != saved?.notes.orEmpty()
     )
@@ -119,7 +122,11 @@ internal class MeetingNotebook(private val scope: CoroutineScope, private val cl
     fun create() {
         val page = current.value
         if (page.busy || page.draft != null || page.list == null) return
-        current.value = page.copy(draft = MeetingDraft(page.list.project, UUID.randomUUID().toString(), 0, "", ""), error = null)
+        val defaultBoard = page.list.boards.firstOrNull()?.id
+        current.value = page.copy(
+            draft = MeetingDraft(page.list.project, UUID.randomUUID().toString(), 0, "", "", boardId = defaultBoard.takeIf { page.list.boards.size > 1 }),
+            error = null,
+        )
     }
 
     fun read(id: String) {
@@ -137,9 +144,20 @@ internal class MeetingNotebook(private val scope: CoroutineScope, private val cl
         val project = checkNotNull(list)
         val summary = meeting.summary
         val entries = (project.meetings.filterNot { it.id == summary.id } + summary).sortedByDescending { it.updated }
+        val boards = meeting.boards.ifEmpty { project.boards }
+        val selectedBoard = draft?.boardId?.takeIf { id -> boards.any { it.id == id } }
+            ?: boards.firstOrNull()?.id?.takeIf { boards.size > 1 }
         return copy(
-            list = project.copy(meetings = entries),
-            draft = MeetingDraft(project.project, summary.id, summary.revision, summary.title, meeting.notes, draft?.addActions ?: meetingActions(meeting.notes, meeting.cards).isEmpty()),
+            list = project.copy(meetings = entries, boards = boards),
+            draft = MeetingDraft(
+                project.project,
+                summary.id,
+                summary.revision,
+                summary.title,
+                meeting.notes,
+                draft?.addActions ?: meetingActions(meeting.notes, meeting.cards).isEmpty(),
+                boardId = selectedBoard,
+            ),
             saved = meeting, checking = false, error = null, confirmation = null, newer = null,
         )
     }
@@ -151,6 +169,18 @@ internal class MeetingNotebook(private val scope: CoroutineScope, private val cl
         current.value = page.copy(
             draft = draft.copy(title = title ?: draft.title, notes = notes ?: draft.notes, addActions = addActions ?: draft.addActions),
             confirmation = null, error = if (page.checking) page.error else null,
+        )
+    }
+
+    fun chooseBoard(boardId: String?) {
+        val page = current.value
+        val draft = page.draft ?: return
+        if (page.busy || page.newer != null) return
+        if (boardId != null && page.boards.none { it.id == boardId }) return
+        current.value = page.copy(
+            draft = draft.copy(boardId = boardId),
+            confirmation = null,
+            error = if (page.checking) page.error else null,
         )
     }
 

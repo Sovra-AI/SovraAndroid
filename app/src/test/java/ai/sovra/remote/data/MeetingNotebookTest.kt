@@ -151,4 +151,51 @@ class MeetingNotebookTest {
         assertTrue(book.state.value.error!!.contains("Update Sovra"))
         assertTrue(computer.writes.isEmpty())
     }
+
+    @Test fun draftTracksSelectedBoardWhenMultipleBoardsExist() = runTest {
+        val multiBoardComputer = MeetingComputer()
+        val multiDesktop = FakeDesktop().apply {
+            onRead = { query ->
+                val base = multiBoardComputer.answer(query)
+                if (base != null && query["kind"]?.toString()?.trim('"') == "meetings") {
+                    kotlinx.serialization.json.buildJsonObject {
+                        for ((k, v) in base) put(k, v)
+                        put(
+                            "boards",
+                            kotlinx.serialization.json.buildJsonArray {
+                                add(kotlinx.serialization.json.buildJsonObject {
+                                    put("id", kotlinx.serialization.json.JsonPrimitive("main"))
+                                    put("name", kotlinx.serialization.json.JsonPrimitive("Main board"))
+                                    put("color_index", kotlinx.serialization.json.JsonPrimitive(0))
+                                })
+                                add(kotlinx.serialization.json.buildJsonObject {
+                                    put("id", kotlinx.serialization.json.JsonPrimitive("design"))
+                                    put("name", kotlinx.serialization.json.JsonPrimitive("Design"))
+                                    put("color_index", kotlinx.serialization.json.JsonPrimitive(1))
+                                })
+                            },
+                        )
+                    }
+                } else base
+            }
+        }
+        val multiClient = multiDesktop.client()
+        val book = MeetingNotebook(this) { multiClient }
+        book.open()
+        book.state.first { !it.busy }
+        book.choose("kitchen")
+        book.state.first { !it.busy }
+        book.create()
+        assertEquals(2, book.state.value.boards.size)
+        assertEquals("main", book.state.value.draft!!.boardId)
+        book.chooseBoard("design")
+        assertEquals("design", book.state.value.draft!!.boardId)
+        book.chooseBoard("nonexistent")
+        assertEquals("design", book.state.value.draft!!.boardId)
+        book.edit(title = "Design review", notes = "Action: Call Malik")
+        book.save()
+        book.state.first { !it.busy }
+        val sent = multiBoardComputer.writes.single()
+        assertEquals("design", sent["board_id"]?.toString()?.trim('"'))
+    }
 }

@@ -433,7 +433,7 @@ class RemoteClient(
         key: String? = null,
     ): Outcome<JsonElement> = withClientLock(priority, key) {
         val kind = query.textField("kind")
-        sendLocked(kind != "approval" && kind != "install_connector" && kind != "group_mutate") {
+        sendLocked(kind != "approval" && kind != "install_connector" && kind != "group_mutate" && kind != "project_board_mutate") {
             RemoteOperation.Data(it.generation, it.nonce, it.next, query)
         }
     }
@@ -601,6 +601,32 @@ class RemoteClient(
             }
         }
         lastError ?: fail(ErrorCode.StaleObservation, "The window kept changing. Try again.")
+    }
+
+    private fun unreadableBoards() =
+        fail(ErrorCode.InvalidRequest, "Couldn’t read this project’s boards. Update Sovra on both devices and try again.")
+
+    internal suspend fun projectBoards(project: String): Outcome<ProjectBoardsSnapshot> {
+        if (!validProjectId(project)) return unreadableBoards()
+        return when (val result = readRecord(projectBoardsQuery(project))) {
+            is Outcome.Failed -> if (result.code == ErrorCode.InvalidRequest && result.message == LEGACY_DECODE_ERROR) {
+                fail(result.code, "Update Sovra on your computer to manage project boards.")
+            } else result
+            is Outcome.Ok -> parseProjectBoards(result.value, project)?.let(::ok) ?: unreadableBoards()
+        }
+    }
+
+    /** Board mutations never auto-reconnect and are never replayed. */
+    internal suspend fun mutateProjectBoard(project: String, action: BoardAction): Outcome<ProjectBoardsSnapshot> {
+        if (!validProjectId(project)) return unreadableBoards()
+        action.validate()?.let { return fail(ErrorCode.InvalidRequest, it) }
+        return when (val result = readRecord(projectBoardMutateQuery(project, action))) {
+            is Outcome.Failed -> if (result.code == ErrorCode.InvalidRequest && result.message == LEGACY_DECODE_ERROR) {
+                fail(result.code, "Update Sovra on your computer to manage project boards.")
+            } else result
+            is Outcome.Ok -> parseProjectBoards(result.value, project)?.let(::ok)
+                ?: fail(ErrorCode.OutcomeUnknown, "Couldn’t confirm this board update. Refresh to check before trying again.")
+        }
     }
 
     internal suspend fun meetingProjects(): Outcome<List<MeetingProject>> =

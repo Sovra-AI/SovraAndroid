@@ -10,6 +10,7 @@ package ai.sovra.remote.data
 
 import ai.sovra.remote.protocol.AgentReply
 import ai.sovra.remote.protocol.AgentRequest
+import ai.sovra.remote.protocol.BoardAction
 import ai.sovra.remote.protocol.ChatUpdate
 import ai.sovra.remote.protocol.ErrorCode
 import ai.sovra.remote.protocol.ChatList
@@ -25,6 +26,7 @@ import ai.sovra.remote.protocol.LibraryProject
 import ai.sovra.remote.protocol.LibraryItem
 import ai.sovra.remote.protocol.Outcome
 import ai.sovra.remote.protocol.PhoneTransport
+import ai.sovra.remote.protocol.ProjectBoardsSnapshot
 import ai.sovra.remote.protocol.SavedOutput
 import ai.sovra.remote.protocol.startConnectorSetup
 import ai.sovra.remote.protocol.RemoteClient
@@ -879,6 +881,12 @@ class RemoteStore internal constructor(
 
     internal suspend fun linkWork(query: LibraryQuery, item: LibraryItem, project: LibraryProject, linked: Boolean) =
         run { it.linkWork(query, item, project, linked) } ?: offlineLibrary()
+
+    internal suspend fun projectBoards(project: String): Outcome<ProjectBoardsSnapshot> =
+        runCatching { ensureClient() }.getOrNull()?.projectBoards(project) ?: offlineLibrary()
+
+    internal suspend fun mutateProjectBoard(project: String, action: BoardAction): Outcome<ProjectBoardsSnapshot> =
+        run { it.mutateProjectBoard(project, action) } ?: offlineLibrary()
 
     internal suspend fun openProjectChat(project: String, chat: String?): Boolean {
         val result = run { remote ->

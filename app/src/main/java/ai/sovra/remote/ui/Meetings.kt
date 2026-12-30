@@ -6,17 +6,23 @@ import ai.sovra.remote.protocol.MeetingDraft
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -32,6 +38,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
@@ -40,6 +47,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.selected as semanticsSelected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
@@ -129,6 +137,7 @@ internal fun Meetings(book: MeetingNotebook, page: NotebookState, connected: Boo
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Editor(book: MeetingNotebook, page: NotebookState, draft: MeetingDraft, connected: Boolean) {
     val palette = LocalPalette.current
@@ -180,6 +189,51 @@ private fun Editor(book: MeetingNotebook, page: NotebookState, draft: MeetingDra
                         uncheckedTrackColor = palette.hover, uncheckedThumbColor = palette.mutedText,
                     ))
                 }
+                if (draft.addActions && page.boards.size > 1) {
+                    val selectedBoard = draft.boardId ?: page.boards.first().id
+                    Column(verticalArrangement = Arrangement.spacedBy(Space.compact)) {
+                        SText("Add cards to:", style = Type.caption, tone = TextTone.Secondary)
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(Space.small),
+                            verticalArrangement = Arrangement.spacedBy(Space.small),
+                        ) {
+                            page.boards.forEach { board ->
+                                val chosen = board.id == selectedBoard
+                                val chipShape = RoundedCornerShape(Radius.pill)
+                                Row(
+                                    Modifier
+                                        .heightIn(min = Layout.control)
+                                        .clip(chipShape)
+                                        .background(if (chosen) palette.selection else palette.surfaceContainerHigh)
+                                        .border(0.5.dp, if (chosen) palette.ring.copy(alpha = 0.5f) else palette.hairline, chipShape)
+                                        .clickable(enabled = enabled, role = Role.RadioButton) {
+                                            book.chooseBoard(board.id)
+                                        }
+                                        .semantics {
+                                            semanticsSelected = chosen
+                                            contentDescription = "Add cards to ${board.name}"
+                                        }
+                                        .padding(horizontal = 14.dp, vertical = Space.small),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(Space.snug),
+                                ) {
+                                    Box(
+                                        Modifier
+                                            .size(8.dp)
+                                            .clip(CircleShape)
+                                            .background(palette.boardTone(board.colorIndex)),
+                                    )
+                                    SText(
+                                        board.name,
+                                        style = Type.label,
+                                        tone = if (chosen) TextTone.Link else TextTone.Secondary,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
                 var expand by remember { mutableStateOf(false) }
                 val visible = if (expand) preview else preview.take(8)
                 visible.forEach { SText("• $it", tone = if (draft.addActions) TextTone.Primary else TextTone.Secondary) }
@@ -218,7 +272,8 @@ private fun Editor(book: MeetingNotebook, page: NotebookState, draft: MeetingDra
         if (cards.isNotEmpty()) {
             SText("On the board", Modifier.padding(top = Space.small).semantics { heading() }, style = Type.sectionTitle)
             cards.forEach { card ->
-                SText("${card.title} · ${if (card.archived) "Archived" else card.status}")
+                val boardLabel = card.boardName?.let { " · $it" }.orEmpty()
+                SText("${card.title}$boardLabel · ${if (card.archived) "Archived" else card.status}")
                 if (!card.archived && card.status != "Done") card.reminder?.let {
                     SText("Reminder ${it.replace('T', ' ')} · computer time", style = Type.caption, tone = TextTone.Secondary)
                 }
