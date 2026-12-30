@@ -37,13 +37,17 @@ fun connectionWords(state: RemoteState): String = when {
         Phase.Connecting -> "Connecting…"
         Phase.Connected -> "Connected"
         Phase.WindowClosed -> "Connected. Sovra’s window is closed"
-        Phase.Unreachable -> "Can’t reach your computer"
+        // Nobody has to press anything for the next try.
+        Phase.Unreachable -> "Can’t reach your computer. Sovra keeps trying"
         Phase.Disabled -> "Phone control is off"
         Phase.Busy -> "Busy"
         Phase.Revoked -> "Forgotten"
         Phase.Incompatible -> "Update needed"
     }
 }
+
+/** Read aloud once when the connection is lost. True through every try after that, so it is not said again. */
+fun lostAloud(state: RemoteState): String = "No connection to ${state.desktop?.name ?: "your computer"}. Sovra keeps trying."
 
 /**
  * How many things need the person: what is unread in the computer's notifications, and the
@@ -77,7 +81,13 @@ fun birdSays(state: RemoteState, needs: Long): String {
  * @property keys what it is about, so that the same things can be put off for a while and a
  *   new one is still said.
  */
-data class ForYou(val keys: Set<String>, val says: String, val short: String, val action: String)
+data class ForYou(val keys: Set<String>, val says: String, val short: String, val action: String) {
+    /**
+     * Null while the person has put all of it off. **Later** is said in an empty chat and is
+     * about that: once the chat has begun, what still waits may be said over it again.
+     */
+    fun unlessPutOff(putOff: Collection<String>, begun: Boolean): ForYou? = takeIf { begun || !putOff.containsAll(keys) }
+}
 
 private const val ANSWER = "Answer"
 private const val SEE_THEM = "See them"

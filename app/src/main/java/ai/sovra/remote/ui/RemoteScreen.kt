@@ -14,6 +14,7 @@ import ai.sovra.remote.data.ConnectionAction
 import ai.sovra.remote.data.ConnectionMood
 import ai.sovra.remote.data.Notice
 import ai.sovra.remote.data.Phase
+import ai.sovra.remote.data.RemoteState
 import ai.sovra.remote.data.RemoteStore
 import ai.sovra.remote.data.Tone
 import ai.sovra.remote.data.WINDOW_CLOSED
@@ -27,6 +28,7 @@ import ai.sovra.remote.data.connectionView
 import ai.sovra.remote.data.developerLog
 import ai.sovra.remote.data.forYou
 import ai.sovra.remote.data.linkOf
+import ai.sovra.remote.data.lostAloud
 import ai.sovra.remote.data.offersAgents
 import ai.sovra.remote.data.offersBell
 import ai.sovra.remote.data.reachesAgents
@@ -117,6 +119,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
@@ -415,7 +418,7 @@ fun RemoteScreen(
     val top = remember(snapshot?.chatSession, tab == Tab.Chat, over == null) { ChatTopState(with(density) { READING_ON.toPx() }) }
     var birdOpen by rememberSaveable { mutableStateOf(false) }
     val assisted = rememberAssisted()
-    // What the person put off in this chat. Something new is still said.
+    // What the person put off in this chat while it was empty. Something new is still said.
     var putOff by rememberSaveable(snapshot?.chatSession) { mutableStateOf(arrayListOf<String>()) }
 
     val busy = !live || state.working
@@ -463,7 +466,7 @@ fun RemoteScreen(
     }
     val hideWaiting: () -> Unit = { agents.inbox?.let { notifier?.dismiss(waiting, it) } }
     val asks = if (agents.inbox == null) null else forYou(waiting, agents.board)
-    val asksNow = asks?.takeIf { !putOff.containsAll(it.keys) }
+    val asksNow = asks?.unlessPutOff(putOff, top.begun)
     // The skill that turns a task into a plan, in the message box and ready for the task itself.
     val describeTask: () -> Unit = {
         store.launch {
@@ -628,9 +631,10 @@ fun RemoteScreen(
         )
         val edge = if (tightKeyboard) Space.compact else Space.small
         var chatRoom by remember { mutableStateOf(inset + Space.small + Layout.control + 12.dp) }
-        // A keyboard in a very low window leaves room for the words and the message box only.
+        // A keyboard in a very low window leaves no room for the two buttons. What somebody must
+        // know, such as a lost connection or a message that did not go out, is said there too.
         val noRoomForButtons = tightKeyboard && !assisted
-        val buttonsRoom = if (!floats) 0.dp else if (noRoomForButtons) inset else chatRoom
+        val buttonsRoom = if (!floats) 0.dp else maxOf(inset, chatRoom)
         var resultAbove by remember(floats) { mutableStateOf(false) }
         var outputs by remember { mutableStateOf<LayoutCoordinates?>(null) }
         Row(Modifier.fillMaxSize()) {
@@ -678,6 +682,7 @@ fun RemoteScreen(
                             val gone = if (live || windowClosed) null else rememberNow().let { now ->
                                 state.progress?.takeIf { showConnectionCard(it, now) }?.let { connectionView(state, now) }
                             }
+                            CallOutLoss(gone != null, state)
                             val developer: @Composable () -> Unit = {
                                 if (state.preferences.developer) DeveloperPanel(state.phase.name.lowercase(), state.route?.name?.lowercase(), ::developerLog)
                             }
@@ -687,7 +692,7 @@ fun RemoteScreen(
                                 if (over != null && !tightKeyboard) NoticeBanner(Tone.Info, WINDOW_CLOSED)
                             } else {
                                 if (!floats) gone?.let { ConnectionBanner(it, computer, act) }
-                                // In a wide window's chat the bird says it while the chat is empty, and what was put off stays put off.
+                                // In a wide window's chat the bird says it while the chat is empty, until the person puts it off there.
                                 if (!floats && (!chatShown || (top.empty == false && asksNow != null))) needsYou()
                                 if (!floats) developer()
                             }
@@ -948,14 +953,15 @@ fun RemoteScreen(
                                     top,
                                     // What the person may need now does not go away while they read.
                                     stay = assisted || resultAbove || needs > 0 || gone != null || asksNow != null || state.notice != null || state.preferences.developer,
-                                    hidden = noRoomForButtons, inset = inset, onRoom = { chatRoom = it },
+                                    buttons = !noRoomForButtons, inset = inset, onRoom = { chatRoom = it },
                                     bird = { bird(Modifier, p.canvas) },
                                     newChat = { there -> NewChatButton(there && !busy && !startingChat, newChat) },
                                     pill = when {
                                         gone != null -> {
                                             {
-                                                if (gone.mood == ConnectionMood.Trying) TopPill("Reconnecting…", null, {}, busy = true)
-                                                else TopPill("Can’t reach $computer", gone.primary?.let { "Try again" }, { gone.primary?.let(act) })
+                                                // These two take turns with every try. `CallOutLoss` has said it once.
+                                                if (gone.mood == ConnectionMood.Trying) TopPill("Reconnecting…", null, {}, busy = true, aloud = false)
+                                                else TopPill("Can’t reach $computer", gone.primary?.let { "Try again" }, { gone.primary?.let(act) }, aloud = false)
                                             }
                                         }
                                         // The empty chat says it itself, in full.
@@ -976,6 +982,26 @@ fun RemoteScreen(
                 // The keyboard covers the tab bar anyway; keep the chat box right above it.
                 if (!wide && !keyboard && !blocked) BottomBar(shownTab, select)
             }
+        }
+    }
+}
+
+/**
+ * Tells a screen reader once that the connection is lost, on whatever page. Not again on each
+ * try, on turning the phone or on another page: only after the computer has answered in between.
+ */
+@Composable
+private fun CallOutLoss(lost: Boolean, state: RemoteState) {
+    val view = LocalView.current
+    val answers = state.reachesAgents
+    var called by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(lost, answers) {
+        if (answers) called = false
+        else if (lost && !called) {
+            called = true
+            // A live region would speak at every change under it, and these words are not on the screen.
+            @Suppress("DEPRECATION")
+            view.announceForAccessibility(lostAloud(state))
         }
     }
 }

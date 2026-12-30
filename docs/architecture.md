@@ -487,6 +487,10 @@ including each element's label, role, state and bounds.
   conversation starts below all of it (`topRoom`) and runs up behind the status bar.
   `ReadingScroll` (pure) decides when reading sends them away. They stay for a screen reader, a
   keyboard in use, the top of the conversation, an empty chat, and anything that needs the person.
+  With the keyboard open in a very low window only the two buttons go (`noRoomForButtons`): the
+  pill, the project bar and a notice stay. A lost connection is called out to a screen reader once
+  (`CallOutLoss`), because the words of its pill change with every try. In Code the row of parts
+  carries the bird when the pane is too low for the project's bar.
   Other pages take the bird from `LocalBird` into their own heading row (`PageHeading`,
   `HeadingRow`, `PageBird`), so it takes no row of its own. A page without a heading row that can
   carry it gets the bird above it (`birdAbove` in `RemoteScreen`: the connection page, the

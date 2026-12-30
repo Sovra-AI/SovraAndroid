@@ -58,11 +58,13 @@ rail. Tap it for **Notifications**, **Sessions**, **AI model**, **Add a computer
 - An empty chat starts with something Sovra can do. **Try it** puts the start of a message in
   the message box, ready for your own words. **Something else** shows another idea. Ideas for skills
   that are switched off on your computer are left out. Under it are **Plan my week**,
-  **Write an email** and **Sum up a document**. None of these sends anything, and Sovra asks before it replaces words you typed. When something is waiting for
-  you, Sovra says that first, with **Answer** and **Later**.
+  **Write an email** and **Sum up a document**. None of these sends anything, and Sovra asks before it replaces words you typed. A skill you picked stays picked.
+  When something is waiting for you, Sovra says that first, with **Answer** and **Later**.
+  **Later** counts for the empty chat: once you have written in it, a short line at the top may say it again.
 - On a phone the bird and **New chat** are over the conversation. They go away while you read
   on and come back when you scroll up a little. They stay while something needs you, and while
-  you use a screen reader or a keyboard. On wide windows they are always in the side rail.
+  you use a screen reader or a keyboard. In a very low window they make room for the keyboard;
+  what needs you and a lost connection are still shown. On wide windows they are always in the side rail.
 - Tap the **Chat** tab or **New chat** to start a fresh conversation. Read the conversation as bubbles with Sovra's formatting, write a message that
   is typed through Sovra's real chat box, pick `/` skills, and tap **Stop**. Tap **+** to take a photo, choose from your photo library, or open the computer’s files, helpers and thinking controls. Tap the microphone to dictate into your draft, then review it and tap **Send**.
 - Tap the bird, then **AI model**, to scroll through your choices. On wide windows the model

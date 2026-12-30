@@ -122,6 +122,9 @@ import androidx.compose.ui.unit.dp
 private data class Pending(val text: String, /** `updatedAt` when sending finished. */ val doneAt: Long?)
 
 
+/** Words for the message box. [keepsSkill]: the skill the person picked goes on with them. */
+private data class NextDraft(val text: String, val keepsSkill: Boolean)
+
 @Composable
 fun ChatPanel(
     store: RemoteStore,
@@ -243,18 +246,23 @@ fun ChatPanel(
         onChosenUsed()
     }
 
-    var replacing by remember { mutableStateOf<String?>(null) }
+    var replacing by remember { mutableStateOf<NextDraft?>(null) }
     // The last beginning that was put in the box. While it is still untouched another may take its place.
     var begun by remember(draftKey) { mutableStateOf<String?>(null) }
-    /** Begins a message for the person and sends nothing. What they typed is never replaced without asking. */
+    fun fill(next: NextDraft) {
+        draft = next.text
+        begun = next.text
+        if (!next.keepsSkill) skillName = null
+        helpName = null
+        runCatching { focus.requestFocus() }
+    }
+    /**
+     * Begins a message for the person and sends nothing. What they typed is never replaced
+     * without asking, and a skill they picked stays picked.
+     */
     fun begin(text: String) {
-        if (draft.isBlank() || draft == begun) {
-            draft = text
-            begun = text
-            skillName = null
-            helpName = null
-            runCatching { focus.requestFocus() }
-        } else if (draft != text) replacing = text
+        val next = NextDraft(text, keepsSkill = true)
+        if (draft.isBlank() || draft == begun) fill(next) else if (draft != text) replacing = next
     }
     LaunchedEffect(stagedDraft) {
         val staged = stagedDraft ?: return@LaunchedEffect
@@ -262,11 +270,11 @@ fun ChatPanel(
             draft = staged
             runCatching { focus.requestFocus() }
         } else {
-            replacing = staged
+            replacing = NextDraft(staged, keepsSkill = false)
         }
         onStagedDraftUsed()
     }
-    replacing?.let { staged ->
+    replacing?.let { next ->
         AlertDialog(
             onDismissRequest = { replacing = null },
             containerColor = p.surface,
@@ -275,12 +283,8 @@ fun ChatPanel(
             dismissButton = { SButton("Keep my draft", { replacing = null }) },
             confirmButton = {
                 SButton("Use this draft", {
-                    draft = staged
-                    begun = staged
-                    skillName = null
-                    helpName = null
+                    fill(next)
                     replacing = null
-                    runCatching { focus.requestFocus() }
                 }, variant = ButtonVariant.Primary)
             },
         )
@@ -494,9 +498,14 @@ fun ChatPanel(
     val empty = helpName == null && !opening && !readsWhole && chat.messages.isEmpty() && pending == null && query == null && cards.isEmpty()
     val listed = helpName == null && !opening && !readsWhole && !empty
     val startOfList by remember(list) { derivedStateOf { !list.canScrollBackward } }
+    // Read here and not only in the effect, which runs again only when something read here changes:
+    // the buttons over the conversation leave as soon as it is scrolled, not with the next answer.
+    val atTop = !listed || startOfList
+    val begunChat = chat.messages.isNotEmpty() || pending != null || cards.isNotEmpty() || readsWhole
     SideEffect {
         top?.empty = empty && !noModel
-        top?.atTop = !listed || startOfList
+        top?.begun = begunChat
+        top?.atTop = atTop
     }
 
     val reloadOutputs = LocalReloadOutputs.current

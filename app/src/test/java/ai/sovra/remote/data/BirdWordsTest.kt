@@ -48,7 +48,7 @@ class BirdWordsTest {
     fun theWordsAreTheOnesTheBarSaid() {
         assertEquals("Connected directly", connectionWords(connected))
         assertEquals("Connected through an encrypted relay", connectionWords(connected.copy(route = Route.Relay)))
-        assertEquals("Can’t reach your computer", connectionWords(connected.copy(phase = Phase.Unreachable)))
+        assertEquals("Nobody has to keep pressing", "Can’t reach your computer. Sovra keeps trying", connectionWords(connected.copy(phase = Phase.Unreachable)))
         assertEquals("Phone control is off", connectionWords(connected.copy(phase = Phase.Disabled)))
     }
 
@@ -59,7 +59,27 @@ class BirdWordsTest {
         assertEquals("Home desktop, connected. Working. 1 thing needs you. Opens notifications, sessions and settings", birdSays(connected.copy(working = true), 1))
         assertEquals("Home desktop, connecting. Opens notifications, sessions and settings", birdSays(connected.copy(phase = Phase.Connecting), 0))
         assertEquals("Home desktop, phone control is off. Opens your computers and settings", birdSays(connected.copy(phase = Phase.Disabled), 0))
+        assertEquals("Home desktop, can’t reach your computer. Sovra keeps trying. Opens notifications, sessions and settings", birdSays(connected.copy(phase = Phase.Unreachable), 0))
         assertTrue(birdSays(RemoteState(), 0).startsWith("Your computer, starting."))
+    }
+
+    /** Said once, so the same words must be true while the phone waits and while it tries. */
+    @Test
+    fun aLostConnectionIsCalledOutInWordsThatHoldThroughEveryTry() {
+        val lost = connected.copy(phase = Phase.Unreachable, progress = ConnectionProgress(ConnectionProgress.Step.Waiting, 2, 0, 9))
+        val trying = lost.copy(phase = Phase.Connecting, progress = lost.progress?.copy(step = ConnectionProgress.Step.Reaching, attempt = 3))
+        assertEquals("No connection to Home desktop. Sovra keeps trying.", lostAloud(lost))
+        assertEquals(lostAloud(lost), lostAloud(trying))
+        assertEquals("No connection to your computer. Sovra keeps trying.", lostAloud(RemoteState()))
+    }
+
+    @Test
+    fun laterIsAboutTheEmptyChatOnly() {
+        val asks = checkNotNull(forYou(listOf(notice("agent:a", "a"), notice("agent:b", "b")), board(card("a"), card("b"))))
+        assertEquals(asks, asks.unlessPutOff(emptyList(), begun = false))
+        assertNull(asks.unlessPutOff(listOf("agent:a", "agent:b", "update"), begun = false))
+        assertEquals("One of them is new", asks, asks.unlessPutOff(listOf("agent:a"), begun = false))
+        assertEquals("The chat has begun: it may be said over it", asks, asks.unlessPutOff(listOf("agent:a", "agent:b"), begun = true))
     }
 
     @Test

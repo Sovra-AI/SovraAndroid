@@ -44,6 +44,7 @@ import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -59,6 +60,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
+import androidx.compose.ui.unit.offset
 
 /**
  * Whether reading has sent the buttons away. Fed only by the person's own scrolling, never by
@@ -91,6 +93,9 @@ class ChatTopState(step: Float) : NestedScrollConnection {
     /** The empty chat is shown. Null until the chat has said so, so that nothing is told twice for a moment. */
     var empty by mutableStateOf<Boolean?>(null)
 
+    /** Something was said in this chat. */
+    var begun by mutableStateOf(false)
+
     val readingOn get() = away && !atTop && empty != true
 
     override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
@@ -120,21 +125,23 @@ fun rememberAssisted(): Boolean {
  * The two round buttons and what stands with them, over the conversation.
  *
  * @param stay something here must not go away: it needs the person, or they could not find it again.
- * @param hidden no room for it at all: a keyboard in a very low window.
+ * @param buttons there is room for the two buttons. Not with a keyboard in a very low window, where
+ *   only the words that somebody must read are left: the pill, the project's bar and a notice.
  * @param inset the status bar, which the conversation runs under.
- * @param onRoom how much of the top all of this takes: the conversation leaves that free while it rests.
+ * @param onRoom how much of the top all of this takes, nothing if there is nothing to show: the
+ *   conversation leaves that free while it rests.
  * @param pill between the buttons, or under them when its words need more room. Usually null.
  * @param below under the buttons and going with them: the project's bar, a notice.
  */
 @Composable
 fun ChatTop(
-    top: ChatTopState, stay: Boolean, hidden: Boolean, inset: Dp, onRoom: (Dp) -> Unit,
+    top: ChatTopState, stay: Boolean, buttons: Boolean, inset: Dp, onRoom: (Dp) -> Unit,
     bird: @Composable () -> Unit, newChat: @Composable (Boolean) -> Unit, pill: (@Composable () -> Unit)?,
     below: @Composable ColumnScope.() -> Unit,
 ) {
     val p = LocalPalette.current
     val density = LocalDensity.current
-    val shown = !hidden && (stay || !top.readingOn)
+    val shown = stay || !top.readingOn
     // "Remove animations" ends this at once: they are there or they are not.
     val there = animateFloatAsState(if (shown) 1f else 0f, tween(180), label = "chat buttons")
     val drawn by remember { derivedStateOf { there.value > 0f } }
@@ -142,8 +149,9 @@ fun ChatTop(
     Box(
         Modifier.fillMaxSize().drawBehind {
             // The words behind the status bar and the buttons fade into the page.
-            val height = lerp(inset + 12.dp, maxOf(inset + 84.dp, tall + 12.dp), there.value).toPx()
-            if (inset > 0.dp || there.value > 0f) {
+            val all = if (tall > 0.dp) maxOf(inset + 84.dp, tall + 12.dp) else inset + 12.dp
+            val height = lerp(inset + 12.dp, all, there.value).toPx()
+            if (inset > 0.dp || (there.value > 0f && tall > 0.dp)) {
                 drawRect(Brush.verticalGradient(0f to p.canvas, 0.55f to p.canvas, 1f to p.canvas.copy(alpha = 0f), endY = height), size = Size(size.width, height))
             }
         },
@@ -161,13 +169,22 @@ fun ChatTop(
                     onRoom(tall)
                 }
                 .semantics { isTraversalGroup = true; traversalIndex = -1f }
-                .padding(top = inset + Space.small, bottom = 12.dp),
+                .roomAround(top = inset + Space.small, bottom = 12.dp),
             verticalArrangement = Arrangement.spacedBy(Space.small),
         ) {
-            ButtonsAndPill(bird, { newChat(shown) }, pill)
+            if (buttons) ButtonsAndPill(bird, { newChat(shown) }, pill)
+            else if (pill != null) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { pill() }
             below()
         }
     }
+}
+
+/** A padding, but none round nothing: an empty top takes no room from the conversation. */
+private fun Modifier.roomAround(top: Dp, bottom: Dp) = layout { content, bounds ->
+    val over = top.roundToPx()
+    val around = over + bottom.roundToPx()
+    val it = content.measure(bounds.offset(vertical = -around))
+    layout(it.width, if (it.height == 0) 0 else it.height + around) { it.place(0, over) }
 }
 
 /** The buttons in the corners; the pill in the middle while its words fit there on one line, or else under them. */
@@ -195,17 +212,22 @@ private fun ButtonsAndPill(bird: @Composable () -> Unit, newChat: @Composable ()
         }
     }
 
-/** A few words and the one thing to do about them. [onHide] puts them away without doing it. */
+/**
+ * A few words and the one thing to do about them. [onHide] puts them away without doing it.
+ *
+ * @param aloud read out when it comes up and when its words change. Not for words that go back
+ *   and forth by themselves: whoever cannot see them would hear them again and again.
+ */
 @Composable
-fun TopPill(words: String, action: String?, onAction: () -> Unit, busy: Boolean = false, onHide: (() -> Unit)? = null) {
+fun TopPill(words: String, action: String?, onAction: () -> Unit, busy: Boolean = false, aloud: Boolean = true, onHide: (() -> Unit)? = null) {
     val p = LocalPalette.current
     Row(
         Modifier
             .heightIn(min = Layout.control)
             .clip(RoundedCornerShape(Radius.field))
             .background(p.surface)
-            // Said when it comes up, without the person being led to it.
-            .semantics { liveRegion = LiveRegionMode.Polite }
+            // Said without the person being led to it.
+            .semantics { if (aloud) liveRegion = LiveRegionMode.Polite }
             .padding(start = Space.medium, end = if (onHide == null && action == null) Space.medium else 0.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
