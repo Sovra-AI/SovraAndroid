@@ -198,23 +198,26 @@ internal class UnderGlassNode(var fadeTop: () -> Dp, var fadeBottom: () -> Dp) :
 
     override fun ContentDrawScope.draw() {
         val canvas = currentValueOf(LocalPalette).canvas
+        // Before recording: in there Compose asks this scope for its density, which asks itself, without end.
+        val top = fadeTop().toPx()
+        val bottom = fadeBottom().toPx()
         if (currentValueOf(LocalGlassPages)?.blurs != true) {
             drawContent()
-            fade(canvas)
+            fade(canvas, top, bottom)
             return
         }
         val page = layer()
         page.record {
             this@draw.drawContent()
-            fade(canvas)
+            fade(canvas, top, bottom)
         }
         drawLayer(page)
     }
 
-    private fun DrawScope.fade(canvas: Color) {
-        val top = fadeTop().toPx().coerceAtMost(size.height)
+    private fun DrawScope.fade(canvas: Color, above: Float, below: Float) {
+        val top = above.coerceAtMost(size.height)
         if (top > 0f) drawRect(softEdge(canvas, 0f, top), size = Size(size.width, top))
-        val bottom = fadeBottom().toPx().coerceAtMost(size.height)
+        val bottom = below.coerceAtMost(size.height)
         if (bottom > 0f) drawRect(softEdge(canvas, size.height, size.height - bottom), Offset(0f, size.height - bottom), Size(size.width, bottom))
     }
 
