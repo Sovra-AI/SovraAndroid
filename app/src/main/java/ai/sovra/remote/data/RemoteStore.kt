@@ -180,6 +180,7 @@ class RemoteStore internal constructor(
     internal val moreFields = storage.loadDesktop()?.let {
         storage.moreFields.getOrPut(it.address.device) { mutableMapOf() }
     } ?: mutableMapOf<String, String>()
+    internal val hints get() = storage.hints
     val computers get() = storage.savedComputers()
 
     // A new store owns every callback and client for the next computer. Old work
