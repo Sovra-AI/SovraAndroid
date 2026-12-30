@@ -161,7 +161,7 @@ class CodeResultTest {
                     }
                 }
             }
-            // "Open it" where the turn ended says its whole name; the pane beside the conversation shows it.
+            // "Open it" says its whole name, where the turn ended and beside the conversation.
             val button = compose.onAllNodes(hasText("Open website") or hasContentDescription("Open website")).onFirst()
             compose.waitUntil(15_000) { runCatching { button.fetchSemanticsNode() }.isSuccess }
             if (InstrumentationRegistry.getArguments().getString("driveResult") != "true") button.performClick()

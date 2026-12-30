@@ -39,10 +39,12 @@ internal fun ReviewPart(
     CompareBox(store, review, busy)
     PartList(place, 20.dp) {
         review.status?.let { item(key = "state") { SText(it, Modifier.padding(horizontal = Space.small), style = Type.caption, tone = TextTone.Secondary) } }
-        if (review.files.isEmpty()) item { SText("No changed files to review.", Modifier.padding(Space.small), tone = TextTone.Secondary) }
+        if (review.files.isEmpty()) item { SText(NO_CHANGED_FILES, Modifier.padding(Space.small), tone = TextTone.Secondary) }
         items(review.files, key = { it.mark.target }) { ReviewedFile(it, busy, press) }
     }
 }
+
+internal const val NO_CHANGED_FILES = "No changed files to review."
 
 /** What the files are compared with. Empty is the last commit. */
 @Composable

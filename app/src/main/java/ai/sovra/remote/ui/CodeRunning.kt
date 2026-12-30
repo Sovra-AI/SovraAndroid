@@ -32,7 +32,7 @@ internal fun RunningPart(
         output != null -> HowItRuns(output.heading ?: "Your project, running", output.status)
         // Until it runs the computer names no address.
         opener != null -> HowItRuns(if (at != null) "Your project is running on your computer." else "Your project is starting or running on your computer.", at)
-        run != null -> NothingHere("Not running right now", "To start it, tap + in the message box, then “${runName(run)}”. The helper starts it and asks first if it has to.")
+        run != null -> NothingHere("Not running right now", howToStart(runName(run)))
         else -> NothingHere("Not running right now", "Starting the project and opening it in a browser happens on your computer.")
     }
     val (there, here) = output?.buttons.orEmpty().partition { isComputerOnlyLiveButton(it.label) }
@@ -55,6 +55,9 @@ internal fun RunningPart(
         )
     }
 }
+
+/** @param run what its button behind the + is called. */
+internal fun howToStart(run: String) = "To start it, tap + in the message box, then “$run”. The helper starts it and asks first if it has to."
 
 @Composable
 private fun HowItRuns(title: String, about: String?) = Column(Modifier.padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(Space.snug)) {

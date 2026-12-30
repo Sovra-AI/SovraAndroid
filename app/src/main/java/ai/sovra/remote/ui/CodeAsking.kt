@@ -370,6 +370,8 @@ private val MAIN = setOf("Allow", "Decline")
 
 /** The answers with a lasting effect. */
 private val BROADER = setOf("Always allow", "Allow all edits")
+internal const val ALWAYS_ALLOWS = "Sovra will stop asking about this kind of step in this project."
+internal const val ALLOWS_EDITS = "The helper can change files without asking in this session. Commands still need your OK."
 
 private fun hasOthers(step: CodeEntry.Step) = step.moreChoices != null || step.instead != null || step.answers.any { it.label !in MAIN }
 
@@ -389,8 +391,7 @@ private fun OtherAnswers(step: CodeEntry.Step, busy: Boolean, press: (UiElement)
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.compact)) {
                     SButton(answer.label, { press(answer.element) }, enabled = !busy, pill = true)
                     SText(
-                        if (answer.label == "Always allow") "Allow this kind of step in this project without asking again."
-                        else "Let the helper change files without asking. It will still ask about commands.",
+                        if (answer.label == "Always allow") ALWAYS_ALLOWS else ALLOWS_EDITS,
                         style = Type.caption,
                         tone = TextTone.Secondary,
                     )

@@ -93,7 +93,7 @@ internal fun ProjectsPart(
     }
     PartPage(place) {
         if (projects == null) return@PartPage CodeWaiting("Getting your projects from your computer…", Modifier.padding(bottom = place.endRoom), spinning = busy) {
-            SButton("Open the projects", onShow, pill = true, enabled = !busy)
+            SButton(SHOW_PROJECTS, onShow, pill = true, enabled = !busy)
         }
         val archived = projects.archived?.chosen == true
         val all = codeProjectLines(projects, board, words)
@@ -105,7 +105,7 @@ internal fun ProjectsPart(
         val searches = box != null || all.size > 5 || words.isNotEmpty()
         val filters = listOfNotNull(projects.recent, projects.archived)
         val find = @Composable {
-            if (searches) SearchBox(words, { words = it }, "Find a project", onSearch = box?.let {
+            if (searches) SearchBox(words, { words = it }, FIND_PROJECT, onSearch = box?.let {
                 {
                     val text = words
                     store.launch { store.perform { client -> fillCodeBox(client, it.ref(), text) } }
@@ -209,7 +209,7 @@ private fun ProjectLine(
         session != null -> listOfNotNull(
             when {
                 session.archived -> "Archived. Tap to bring it back"
-                session.working -> "The helper is working here"
+                session.working -> PROJECT_WORKS
                 session.open -> "Open now"
                 else -> null
             },
@@ -235,6 +235,12 @@ private fun ProjectLine(
     }
 }
 
+internal const val FIND_PROJECT = "Find a project"
+internal const val SHOW_PROJECTS = "Show the projects"
+internal const val PROJECT_WORKS = "Working"
+internal fun removeProject(name: String) = "Remove $name from the list?"
+internal const val REMOVED_PROJECT = "It leaves your projects list on the computer. Its files stay there."
+
 /** What becomes of a request while a project is chosen that is there already. */
 internal const val REQUEST_STAYS = "Choosing a project doesn’t send your request."
 private const val IS_WHERE = "waits in the message box on your computer, in the session you open next."
@@ -247,8 +253,8 @@ private fun NoProject(text: String) = SText(text, Modifier.padding(Space.small),
 private fun RemoveProject(name: String, onCancel: () -> Unit, onRemove: () -> Unit) = AlertDialog(
     onDismissRequest = onCancel,
     containerColor = LocalPalette.current.surface,
-    title = { SText("Remove $name from the list?", style = Type.sectionTitle) },
-    text = { SText("It leaves the list of projects on your computer. Its files stay where they are.") },
+    title = { SText(removeProject(name), style = Type.sectionTitle) },
+    text = { SText(REMOVED_PROJECT) },
     dismissButton = { SButton("Cancel", onCancel, variant = ButtonVariant.Ghost) },
     confirmButton = { SButton("Remove", onRemove, variant = ButtonVariant.Danger, pill = true) },
 )

@@ -36,27 +36,26 @@ internal fun TerminalPart(place: PartPlace, terminal: CodeTerminalPanel?, busy: 
             content = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     PartTitle(place)
+                    SText(READ_ONLY, Modifier.padding(horizontal = Space.small), style = Type.caption, tone = TextTone.Secondary)
                     AboveTheOutput(terminal, busy, press)
                 }
                 TerminalOutput(terminal.output)
-                SText("You can read here. Type commands on your computer.", Modifier.padding(start = Space.small, top = Space.small, end = Space.small), style = Type.caption, tone = TextTone.Secondary)
             },
             modifier = Modifier.verticalScroll(rememberScrollState()).padding(top = place.topRoom, bottom = place.endRoom),
-        ) { (above, output, under), bounds ->
+        ) { (above, output), bounds ->
             val head = above.measure(bounds)
-            val foot = under.measure(bounds)
-            val gap = 12.dp.roundToPx()
-            val at = head.height + if (head.height > 0) gap else 0
-            val free = page - (place.topRoom + place.endRoom).roundToPx() - at - foot.height
+            val at = head.height + 12.dp.roundToPx()
+            val free = page - (place.topRoom + place.endRoom).roundToPx() - at
             val text = output.measure(Constraints.fixed(bounds.maxWidth, maxOf(free, OUTPUT_LEAST.roundToPx())))
-            layout(bounds.maxWidth, at + text.height + foot.height) {
+            layout(bounds.maxWidth, at + text.height) {
                 head.place(0, 0)
                 text.place(0, at)
-                foot.place(0, at + text.height)
             }
         }
     }
 }
+
+internal const val READ_ONLY = "You can read here. Type commands on your computer."
 
 /** Which terminal, and the way back when it was scrolled on the computer. */
 @Composable

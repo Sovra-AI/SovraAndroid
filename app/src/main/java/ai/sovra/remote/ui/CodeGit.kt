@@ -2,6 +2,7 @@
 package ai.sovra.remote.ui
 
 import ai.sovra.remote.data.RemoteStore
+import ai.sovra.remote.data.Tone
 import ai.sovra.remote.protocol.AgentBoard
 import ai.sovra.remote.protocol.AgentProject
 import ai.sovra.remote.protocol.CodeGitMap
@@ -97,13 +98,18 @@ internal fun GitPart(
             git.filters.forEach { filter -> ChoicePill(filter.label, filter.chosen, ready(filter.element)) { press(filter.element) } }
         }
         git.status?.let { SText(it, Modifier.padding(horizontal = Space.small), tone = TextTone.Secondary) }
+        if (git.reviewMode) NoticeBanner(Tone.Info, GIT_REVIEW_THERE)
         if (git.reviewPull != null || git.reviewMerges.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(Space.compact)) {
             GroupTitle("Actions")
             git.reviewPull?.let { GitAction("Review pull", SovraIcons.Refresh, ready(it)) { press(it) } }
             git.reviewMerges.forEach { merge -> GitAction(merge.label, CodeIcons.Branch, ready(merge.element)) { press(merge.element) } }
         }
+        SText(GIT_HISTORY_THERE, Modifier.padding(horizontal = Space.small), tone = TextTone.Secondary)
     }
 }
+
+internal const val GIT_REVIEW_THERE = "A Git review is open on your computer. Finish or close it there."
+internal const val GIT_HISTORY_THERE = "The whole history of saves and branches shows on your computer. The search and the filters here change what it shows there."
 
 @Composable
 private fun GitAction(label: String, icon: ImageVector, enabled: Boolean, about: String? = null, hint: String = label, onClick: () -> Unit) = PageRow(

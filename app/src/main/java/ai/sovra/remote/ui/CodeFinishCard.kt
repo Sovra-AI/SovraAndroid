@@ -66,7 +66,10 @@ internal fun FinishCard(finish: CodeFinish, result: NewestResult?, pictured: Boo
     }
 }
 
-/** The newest result when no finished turn stands for it: at the end of the conversation, without a card. */
+internal const val OPEN_RESULT = "Open it"
+internal const val MORE_RESULTS = "More results"
+
+/** The newest result when no finished turn stands for it: at the end of the conversation or beside it, without a card. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ResultRow(result: NewestResult) =
@@ -74,6 +77,6 @@ internal fun ResultRow(result: NewestResult) =
 
 @Composable
 private fun ResultButtons(result: NewestResult) {
-    SButton("Open it", result.open, variant = ButtonVariant.Primary, pill = true, says = result.says)
-    result.openMore?.let { SButton("More results", it, pill = true) }
+    SButton(OPEN_RESULT, result.open, variant = ButtonVariant.Primary, pill = true, says = result.says)
+    result.openMore?.let { SButton(MORE_RESULTS, it, pill = true) }
 }

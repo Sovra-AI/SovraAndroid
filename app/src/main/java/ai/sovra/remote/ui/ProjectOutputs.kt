@@ -113,19 +113,19 @@ internal fun ProjectOutputs(
                     }
                 }
             }
+            val newest = latest?.takeIf { inConversation }?.let {
+                val text = preview
+                NewestResult(
+                    says = openName(it), open = { selected = it }, openMore = if (files.size > 1) ({ choosing = true }) else null,
+                    picture = if (split || text == null || !pictured) null else { where -> WebsiteThumbnail(text, where, bundled = it.kind == "static_website") },
+                    beside = split,
+                )
+            }
             CodePanes(
                 Modifier.fillMaxSize(),
                 hasDetail = latest != null && (split || !inConversation),
                 split = split,
                 conversation = {
-                    val newest = latest?.takeIf { inConversation }?.let {
-                        val text = preview
-                        NewestResult(
-                            says = openName(it), open = { selected = it }, openMore = if (files.size > 1) ({ choosing = true }) else null,
-                            picture = if (split || text == null || !pictured) null else { where -> WebsiteThumbnail(text, where, bundled = it.kind == "static_website") },
-                            beside = split,
-                        )
-                    }
                     CompositionLocalProvider(LocalNewestResult provides newest) { conversation(items.filter { it.isProgressPreview }) }
                 },
                 detailAbove = true,
@@ -136,7 +136,7 @@ internal fun ProjectOutputs(
                             SText("Result", Modifier.semantics { heading() }, style = Type.sectionTitle)
                             SText(latest.title, style = Type.body, tone = TextTone.Secondary)
                         }
-                        Row(
+                        if (newest != null) ResultRow(newest) else Row(
                             horizontalArrangement = Arrangement.spacedBy(Space.small),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
@@ -147,7 +147,7 @@ internal fun ProjectOutputs(
                                 variant = ButtonVariant.Primary,
                             )
                             if (files.size > 1) {
-                                SButton("More results", { choosing = true }, compact = true)
+                                SButton(MORE_RESULTS, { choosing = true }, compact = true)
                             }
                         }
                         if (split) {
@@ -194,7 +194,7 @@ internal fun ProjectOutputs(
     if (choosing) AlertDialog(
         onDismissRequest = { choosing = false },
         containerColor = p.surface,
-        title = { SText("Saved results", style = Type.sectionTitle) },
+        title = { SText(MORE_RESULTS, style = Type.sectionTitle) },
         text = {
             Column(
                 Modifier.verticalScroll(rememberScrollState()),
