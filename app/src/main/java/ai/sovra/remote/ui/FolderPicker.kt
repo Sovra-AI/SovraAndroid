@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -92,14 +91,17 @@ fun FolderPicker(store: RemoteStore, live: Boolean, madeLater: Boolean, onClose:
         }
     }
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.compact)) {
-            IconAction(SovraIcons.Close, "Close folders", onClose)
-            Column(Modifier.weight(1f).semantics(mergeDescendants = true) { heading(); liveRegion = LiveRegionMode.Polite }) {
+        PageHeading(
+            back = { IconAction(SovraIcons.Close, "Close folders", onClose) },
+            buttons = {
+                if (listing != null && (state.loading || choosing)) {
+                    CircularProgressIndicator(Modifier.size(20.dp).semantics { contentDescription = "Working" }, color = LocalPalette.current.ring, strokeWidth = 2.dp)
+                }
+            },
+        ) {
+            Column(Modifier.semantics(mergeDescendants = true) { heading(); liveRegion = LiveRegionMode.Polite }) {
                 SText(listing?.here?.name ?: "Choose a folder", style = Type.sectionTitle, maxLines = 1)
                 if (listing != null) SText(listing.here.path, style = Type.caption, tone = TextTone.Secondary, maxLines = 2)
-            }
-            if (listing != null && (state.loading || choosing)) {
-                CircularProgressIndicator(Modifier.size(20.dp).semantics { contentDescription = "Working" }, color = LocalPalette.current.ring, strokeWidth = 2.dp)
             }
         }
         if (listing == null) {

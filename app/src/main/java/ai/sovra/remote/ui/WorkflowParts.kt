@@ -205,9 +205,8 @@ internal fun SimulatedBanner(means: String? = SIMULATED_MEANS) {
 /** The title of a page with its way back. */
 @Composable
 internal fun PageTop(title: String, back: String?, onBack: () -> Unit) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.compact)) {
-        if (back != null) IconAction(SovraIcons.Back, back, onBack, size = Layout.touch)
-        SText(title, Modifier.weight(1f).semantics { heading() }, style = Type.sectionTitle)
+    PageHeading(back = { if (back != null) IconAction(SovraIcons.Back, back, onBack, size = Layout.touch) }) {
+        SText(title, Modifier.semantics { heading() }, style = Type.sectionTitle)
     }
 }
 

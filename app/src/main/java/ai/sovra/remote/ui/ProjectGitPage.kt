@@ -95,22 +95,21 @@ internal fun ProjectGitPage(store: RemoteStore, board: AgentBoard, project: Stri
     val p = LocalPalette.current
 
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
-        Row(
-            Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Space.compact),
+        PageHeading(
+            back = { IconAction(SovraIcons.Back, if (preview && enabled) "Back to branches" else "Back to sessions", back) },
+            buttons = {
+                IconAction(
+                    SovraIcons.Refresh,
+                    "Refresh Git",
+                    { read(if (preview) report.source else "") },
+                    enabled = enabled,
+                )
+            },
         ) {
-            IconAction(SovraIcons.Back, if (preview && enabled) "Back to branches" else "Back to sessions", back)
-            Column(Modifier.weight(1f)) {
+            Column {
                 SText(if (preview) "Review merge" else "Git", Modifier.semantics { heading() }, style = Type.sectionTitle, maxLines = 1)
                 SText(project, style = Type.caption, tone = TextTone.Secondary, maxLines = 2)
             }
-            IconAction(
-                SovraIcons.Refresh,
-                "Refresh Git",
-                { read(if (preview) report.source else "") },
-                enabled = enabled,
-            )
         }
         away?.let { NoticeBanner(Tone.Warning, it) }
         key(operation?.request) {

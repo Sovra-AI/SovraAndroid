@@ -183,19 +183,51 @@ fun AgentsScreen(
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
         if (!browsing) {
             BoxWithConstraints(Modifier.fillMaxWidth()) {
-                val stackedHeader = maxWidth < 380.dp || density.fontScale >= 1.3f
+                // The bird takes its place in this row as well, where this page carries it.
+                val birdRoom = if (LocalBird.current != null) Layout.control + Space.compact else 0.dp
+                val stackedHeader = maxWidth < 380.dp + birdRoom || density.fontScale >= 1.3f
                 Column(verticalArrangement = Arrangement.spacedBy(Space.compact)) {
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(Space.compact),
+                    PageHeading(
+                        back = {
+                            IconAction(
+                                SovraIcons.Back,
+                                if (starting) "Back to sessions" else "Back",
+                                { if (starting) starting = false else onBack() },
+                            )
+                        },
+                        buttons = {
+                            if (!starting && board != null) {
+                                IconAction(
+                                    SovraIcons.Refresh,
+                                    "Refresh sessions",
+                                    {
+                                        if (!refreshing) {
+                                            refreshing = true
+                                            store.launch {
+                                                try {
+                                                    store.pullScreen()
+                                                } finally {
+                                                    refreshing = false
+                                                }
+                                            }
+                                        }
+                                    },
+                                    enabled = live && !refreshing,
+                                )
+                                if (!stackedHeader) {
+                                    SButton(
+                                        "New session",
+                                        { starting = true },
+                                        variant = ButtonVariant.Primary,
+                                        compact = true,
+                                        enabled = live,
+                                        pill = true,
+                                    )
+                                }
+                            }
+                        },
                     ) {
-                        IconAction(
-                            SovraIcons.Back,
-                            if (starting) "Back to sessions" else "Back",
-                            { if (starting) starting = false else onBack() },
-                        )
-                        Column(Modifier.weight(1f)) {
+                        Column {
                             SText(
                                 if (starting) "New session" else "Sessions",
                                 Modifier.semantics { heading() },
@@ -210,35 +242,6 @@ fun AgentsScreen(
                                 tone = TextTone.Secondary,
                                 maxLines = 1,
                             )
-                        }
-                        if (!starting && board != null) {
-                            IconAction(
-                                SovraIcons.Refresh,
-                                "Refresh sessions",
-                                {
-                                    if (!refreshing) {
-                                        refreshing = true
-                                        store.launch {
-                                            try {
-                                                store.pullScreen()
-                                            } finally {
-                                                refreshing = false
-                                            }
-                                        }
-                                    }
-                                },
-                                enabled = live && !refreshing,
-                            )
-                            if (!stackedHeader) {
-                                SButton(
-                                    "New session",
-                                    { starting = true },
-                                    variant = ButtonVariant.Primary,
-                                    compact = true,
-                                    enabled = live,
-                                    pill = true,
-                                )
-                            }
                         }
                     }
                     if (!starting && board != null && stackedHeader) {
@@ -396,7 +399,6 @@ private fun FilterPill(label: String, active: Boolean, onClick: () -> Unit) {
             .heightIn(min = Layout.control)
             .clip(shape)
             .background(if (active) p.selection else p.surfaceContainerLow)
-            .border(0.5.dp, if (active) p.ring.copy(alpha = 0.55f) else p.hairline, shape)
             .clickable(role = Role.Tab, onClickLabel = label, onClick = onClick)
             .semantics { selected = active; contentDescription = label }
             .padding(horizontal = 14.dp, vertical = Space.small),
@@ -1258,7 +1260,6 @@ private fun Choice(title: String, options: List<Pair<String, String>>, chosen: S
                         .heightIn(min = Layout.control)
                         .clip(shape)
                         .background(if (on) p.selection else p.surfaceContainerLow)
-                        .border(0.5.dp, if (on) p.ring.copy(alpha = 0.55f) else p.hairline, shape)
                         .clickable(role = Role.RadioButton, onClickLabel = "Choose $label") { onChoose(id) }
                         .semantics { selected = on }
                         .padding(horizontal = 14.dp, vertical = 10.dp),
@@ -1274,25 +1275,3 @@ private fun Choice(title: String, options: List<Pair<String, String>>, chosen: S
 }
 
 private const val PICKED = NewAgentForm.PICKED
-
-/** The shortcut to sessions, with how many wait for the person. */
-@Composable
-fun AgentsButton(needsYou: Long, onClick: () -> Unit) {
-    val p = LocalPalette.current
-    val shape = RoundedCornerShape(Radius.control)
-    Row(
-        Modifier
-            .heightIn(min = Layout.control)
-            .clip(shape)
-            .background(p.surfaceContainerLow)
-            .border(0.5.dp, p.hairline, shape)
-            .clickable(role = Role.Button, onClickLabel = "See every session", onClick = onClick)
-            .semantics(mergeDescendants = true) { contentDescription = if (needsYou > 0) "Sessions, ${needing(needsYou)}" else "Sessions" }
-            .padding(horizontal = 12.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.snug),
-    ) {
-        SIcon(SovraIcons.Sessions, null, tint = p.link, size = 20.dp)
-        SText("Sessions", style = Type.label, maxLines = 1)
-        if (needsYou > 0) CountBadge(needsYou)
-    }
-}

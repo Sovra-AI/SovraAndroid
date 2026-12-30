@@ -64,6 +64,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -348,7 +349,8 @@ fun MorePanel(
                     Box(Modifier.width(0.5.dp).fillMaxHeight().background(p.hairline))
                 }
                 PullToUpdate(onUpdate = { store.pullScreen() }, modifier = Modifier.weight(1f).fillMaxHeight()) {
-                    detailPane()
+                    // The bird stands on the list beside this.
+                    CompositionLocalProvider(LocalBird provides null, content = detailPane)
                 }
             }
         }
@@ -431,7 +433,7 @@ internal fun MoreDirectory(
                 ),
                 verticalArrangement = Arrangement.spacedBy(Space.compact),
             ) {
-                SText("Everything in Sovra", Modifier.semantics { heading() }, style = if (showDescriptions) Type.pageTitle else Type.sectionTitle)
+                PageHeading { SText("Everything in Sovra", Modifier.semantics { heading() }, style = if (showDescriptions) Type.pageTitle else Type.sectionTitle) }
                 if (showDescriptions) {
                     SText("Open any part of Sovra. It shows up here, made for your phone.", tone = TextTone.Secondary)
                 }
@@ -671,25 +673,26 @@ internal fun PageView(
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val optionsLabel = "Options"
             val optionsWidth = with(density) { measurer.measure(AnnotatedString(optionsLabel), Type.label).size.width.toDp() + 24.dp }
-            val stackOptions = optionsAction != null && maxWidth < Layout.control + optionsWidth + 140.dp
+            val birdRoom = if (LocalBird.current != null) Layout.control + Space.compact else 0.dp
+            val stackOptions = optionsAction != null && maxWidth < Layout.control + optionsWidth + birdRoom + 140.dp
             val backAction: () -> Unit = { if (page.chooser != null) closeChoices() else onBack() }
             if (optionsAction != null && stackOptions) {
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.compact)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.compact)) {
-                        if (backLabel != null) IconAction(SovraIcons.Back, backLabel, backAction, enabled = !disabled)
-                        SText(headingText, Modifier.weight(1f).semantics { heading() }, style = Type.sectionTitle)
+                    PageHeading(back = { if (backLabel != null) IconAction(SovraIcons.Back, backLabel, backAction, enabled = !disabled) }) {
+                        SText(headingText, Modifier.semantics { heading() }, style = Type.sectionTitle)
                     }
                     SButton(optionsLabel, optionsAction, Modifier.align(Alignment.End), compact = true, variant = ButtonVariant.Ghost, enabled = !disabled)
                 }
             } else {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.compact)) {
+                PageHeading(
                     // Back first closes an open list of choices, as Escape does on the computer.
-                    if (backLabel != null) IconAction(SovraIcons.Back, backLabel, backAction, enabled = !disabled)
-                    SText(headingText, Modifier.weight(1f).semantics { heading() }, style = Type.sectionTitle)
-                    if (optionsAction != null) {
-                        SButton(optionsLabel, optionsAction, compact = true, variant = ButtonVariant.Ghost, enabled = !disabled)
-                    }
-                }
+                    back = { if (backLabel != null) IconAction(SovraIcons.Back, backLabel, backAction, enabled = !disabled) },
+                    buttons = {
+                        if (optionsAction != null) {
+                            SButton(optionsLabel, optionsAction, compact = true, variant = ButtonVariant.Ghost, enabled = !disabled)
+                        }
+                    },
+                ) { SText(headingText, Modifier.semantics { heading() }, style = Type.sectionTitle) }
             }
         }
         val chooser = page.chooser

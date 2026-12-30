@@ -72,14 +72,6 @@ fun CountBadge(count: Long) {
     ) { SText(badgeText(count), style = Type.caption.copy(color = p.primaryForeground), maxLines = 1) }
 }
 
-@Composable
-fun BellButton(unread: Long, onClick: () -> Unit) {
-    Box {
-        IconAction(SovraIcons.Bell, if (unread > 0) "Notifications, $unread unread" else "Notifications", onClick)
-        if (unread > 0) Box(Modifier.align(Alignment.TopEnd)) { CountBadge(unread) }
-    }
-}
-
 /** May this phone show notifications now, and how to ask. Re-checked whenever the app comes back. */
 class NotificationAccess(val allowed: Boolean, val ask: () -> Unit)
 
@@ -189,23 +181,20 @@ fun NotificationsScreen(
     }
 
     Column(Modifier.fillMaxSize()) {
-        Row(
-            Modifier.fillMaxWidth().padding(bottom = Space.compact),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Space.compact),
-        ) {
-            IconAction(SovraIcons.Back, "Back", onBack)
-            SText("Notifications", Modifier.weight(1f).semantics { heading() }, style = Type.sectionTitle, maxLines = 1)
-            if (onRefresh != null) {
-                IconAction(
-                    SovraIcons.Refresh,
-                    "Refresh notifications",
-                    onClick = refresh,
-                    enabled = !refreshing,
-                )
-            }
-        }
-        HorizontalDivider(thickness = 0.5.dp, color = p.hairline)
+        PageHeading(
+            Modifier.padding(bottom = Space.compact),
+            back = { IconAction(SovraIcons.Back, "Back", onBack) },
+            buttons = {
+                if (onRefresh != null) {
+                    IconAction(
+                        SovraIcons.Refresh,
+                        "Refresh notifications",
+                        onClick = refresh,
+                        enabled = !refreshing,
+                    )
+                }
+            },
+        ) { SText("Notifications", Modifier.semantics { heading() }, style = Type.sectionTitle, maxLines = 1) }
 
         val listContent: @Composable () -> Unit = {
             LazyColumn(

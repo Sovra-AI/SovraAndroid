@@ -1,18 +1,21 @@
 /*
  * The Chat tab: Sovra's conversation as bubbles, and a chat box that sends through the
- * real one on the computer. The sparkle (or typing `/`) offers Sovra's skills; choosing
+ * real one on the computer. **Use a skill** behind + (or typing `/`) offers Sovra’s skills; choosing
  * one shows it as a chip, so the message is just the words that follow.
  */
 package ai.sovra.remote.ui
 
 import ai.sovra.remote.data.CachedMedia
+import ai.sovra.remote.data.ForYou
 import ai.sovra.remote.data.RemoteStore
+import ai.sovra.remote.data.hintsFor
 import ai.sovra.remote.protocol.asksForWorkflows
 import ai.sovra.remote.protocol.ChatMediaItem
 import ai.sovra.remote.protocol.ChatMediaSource
 import ai.sovra.remote.protocol.CANCEL_MODEL_CHANGE
 import ai.sovra.remote.protocol.CHAT_MODELS
 import ai.sovra.remote.protocol.ModelChoices
+import ai.sovra.remote.protocol.NO_CHAT_MODEL
 import ai.sovra.remote.protocol.NO_MATCHING_MODELS
 import ai.sovra.remote.protocol.SHOW_MORE_MODELS
 import ai.sovra.remote.protocol.cancelModelChange
@@ -46,15 +49,17 @@ import ai.sovra.remote.protocol.skillNotice
 import ai.sovra.remote.protocol.slashQuery
 import ai.sovra.remote.protocol.transcript
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -73,6 +78,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.input.key.*
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
@@ -84,11 +90,13 @@ import ai.sovra.remote.protocol.MeetingProject
 import ai.sovra.remote.protocol.projectSuggestions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -98,10 +106,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -110,6 +116,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 private data class Pending(val text: String, /** `updatedAt` when sending finished. */ val doneAt: Long?)
@@ -134,6 +141,16 @@ fun ChatPanel(
     onWorkflows: (() -> Unit)? = null,
     stagedDraft: String? = null,
     onStagedDraftUsed: () -> Unit = {},
+    /** What the buttons over the conversation need to know of it. Null where nothing floats over it and nobody asks. */
+    top: ChatTopState? = null,
+    /** How much of the top those buttons need while the conversation rests. */
+    topRoom: Dp = 0.dp,
+    /** The empty chat stands low, near the thumb and the message box. In a wide window it stands in the middle. */
+    low: Boolean = true,
+    /** What waits for the person. The empty chat says it before any hint. */
+    forYou: ForYou? = null,
+    onAnswer: () -> Unit = {},
+    onLater: () -> Unit = {},
 ) {
     val p = LocalPalette.current
     val state by store.state.collectAsState()
@@ -147,7 +164,7 @@ fun ChatPanel(
         draft = store.drafts[draftKey].orEmpty()
         draftSynced = true
     }
-    androidx.compose.runtime.SideEffect {
+    SideEffect {
         if (draftSynced) {
             if (draft.isEmpty()) store.drafts.remove(draftKey) else store.drafts[draftKey] = draft
         }
@@ -158,7 +175,6 @@ fun ChatPanel(
     val current = skills?.firstOrNull { it.name == skillName }
     val focusManager = LocalFocusManager.current
     var pending by remember { mutableStateOf<Pending?>(null) }
-    var focused by remember { mutableStateOf(false) }
     // Sovra keeps its last `/` notice until something is typed there; only show it after our own `/` send.
     var asked by remember { mutableStateOf(false) }
     var skillsFailed by remember { mutableStateOf(false) }
@@ -228,6 +244,18 @@ fun ChatPanel(
     }
 
     var replacing by remember { mutableStateOf<String?>(null) }
+    // The last beginning that was put in the box. While it is still untouched another may take its place.
+    var begun by remember(draftKey) { mutableStateOf<String?>(null) }
+    /** Begins a message for the person and sends nothing. What they typed is never replaced without asking. */
+    fun begin(text: String) {
+        if (draft.isBlank() || draft == begun) {
+            draft = text
+            begun = text
+            skillName = null
+            helpName = null
+            runCatching { focus.requestFocus() }
+        } else if (draft != text) replacing = text
+    }
     LaunchedEffect(stagedDraft) {
         val staged = stagedDraft ?: return@LaunchedEffect
         if (draft.isEmpty()) {
@@ -248,6 +276,7 @@ fun ChatPanel(
             confirmButton = {
                 SButton("Use this draft", {
                     draft = staged
+                    begun = staged
                     skillName = null
                     helpName = null
                     replacing = null
@@ -259,9 +288,13 @@ fun ChatPanel(
 
     val models = remember(snapshot) { chatModelChoices(snapshot.elements) }
     if (models?.open == true) {
+        SideEffect { top?.empty = false }
         ChatModelPicker(store, models, !live || state.working)
         return
     }
+    // Without a model no hint could be followed: the way to one is shown in their place.
+    val noModel = models?.current == NO_CHAT_MODEL
+    val openModels: (() -> Unit)? = models?.opener?.let { opener -> { store.launch { store.perform { pressInCode(it, opener.ref()) } } } }
 
     // The sent bubble stays until the computer shows a newer view.
     LaunchedEffect(state.updatedAt, pending) {
@@ -454,6 +487,18 @@ fun ChatPanel(
         }
     }
 
+    val thisChat = snapshot.chatSession ?: "chat"
+    val opening = composer == null && projectChat == null && cards.isEmpty()
+    val readsWhole = chat.messages.isEmpty() && cards.isEmpty() && area != null && readableText(snapshot, area).isNotEmpty()
+    // While the skills list is open it is the focus; the welcome steps aside.
+    val empty = helpName == null && !opening && !readsWhole && chat.messages.isEmpty() && pending == null && query == null && cards.isEmpty()
+    val listed = helpName == null && !opening && !readsWhole && !empty
+    val startOfList by remember(list) { derivedStateOf { !list.canScrollBackward } }
+    SideEffect {
+        top?.empty = empty && !noModel
+        top?.atTop = !listed || startOfList
+    }
+
     val reloadOutputs = LocalReloadOutputs.current
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
         PullToUpdate(
@@ -462,41 +507,44 @@ fun ChatPanel(
                 reloadOutputs?.invoke()
             },
             modifier = Modifier.weight(1f).fillMaxWidth(),
+            topRoom = topRoom,
         ) {
             val showing = helpName
             when {
-                showing != null -> SkillHelpPanel(
-                    store = store,
-                    name = showing,
-                    skills = skills,
-                    failed = skillsFailed,
-                    live = live,
-                    canRunCommand = canRunCommand,
-                    hasFiles = hasFiles,
-                    canFill = draft.isBlank(),
-                    onClose = { helpName = null; if (current == null) skillName = null },
-                    onRetry = { store.launch { skillsFailed = !store.refreshSkillMenu(recordsOnly = true) } },
-                    onOpenGroups = {
-                        helpName = null
-                        onOpenGroups()
-                    },
-                    onUseSkill = { selectedSkill ->
-                        skillName = selectedSkill.name
-                        if (draft.isBlank()) draft = ""
-                        helpName = null
-                        runCatching { focus.requestFocus() }
-                    },
-                    onRunCommand = { runCommand(it) },
-                    onSelectCapability = { capabilityDraft ->
-                        val selected = skillDraft(capabilityDraft, skills.orEmpty())
-                        if (selected.text.isNotEmpty() && draft.isNotBlank()) return@SkillHelpPanel
-                        skillName = selected.skill?.name
-                        if (selected.text.isNotEmpty() || draft.isBlank()) draft = selected.text
-                        helpName = null
-                        runCatching { focus.requestFocus() }
-                    },
-                )
-                composer == null && projectChat == null && cards.isEmpty() -> Column(
+                showing != null -> Box(Modifier.padding(top = topRoom)) {
+                    SkillHelpPanel(
+                        store = store,
+                        name = showing,
+                        skills = skills,
+                        failed = skillsFailed,
+                        live = live,
+                        canRunCommand = canRunCommand,
+                        hasFiles = hasFiles,
+                        canFill = draft.isBlank(),
+                        onClose = { helpName = null; if (current == null) skillName = null },
+                        onRetry = { store.launch { skillsFailed = !store.refreshSkillMenu(recordsOnly = true) } },
+                        onOpenGroups = {
+                            helpName = null
+                            onOpenGroups()
+                        },
+                        onUseSkill = { selectedSkill ->
+                            skillName = selectedSkill.name
+                            if (draft.isBlank()) draft = ""
+                            helpName = null
+                            runCatching { focus.requestFocus() }
+                        },
+                        onRunCommand = { runCommand(it) },
+                        onSelectCapability = { capabilityDraft ->
+                            val selected = skillDraft(capabilityDraft, skills.orEmpty())
+                            if (selected.text.isNotEmpty() && draft.isNotBlank()) return@SkillHelpPanel
+                            skillName = selected.skill?.name
+                            if (selected.text.isNotEmpty() || draft.isBlank()) draft = selected.text
+                            helpName = null
+                            runCatching { focus.requestFocus() }
+                        },
+                    )
+                }
+                opening -> Column(
                     Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.Center,
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -505,11 +553,19 @@ fun ChatPanel(
                     VSpace(Space.small)
                     SText("Opening the chat…", tone = TextTone.Secondary)
                 }
-                chat.messages.isEmpty() && cards.isEmpty() && area != null && readableText(snapshot, area).isNotEmpty() ->
-                    ConversationText(snapshot, area, live && !state.working, onScroll)
-                // While the skills list is open it is the focus; the welcome steps aside.
-                chat.messages.isEmpty() && pending == null && query == null && cards.isEmpty() -> Column(
-                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Space.small),
+                readsWhole -> Box(Modifier.padding(top = topRoom)) { ConversationText(snapshot, area, live && !state.working, onScroll) }
+                empty && !noModel -> {
+                    val offered = remember(snapshot.photoInput) { hintsFor(snapshot.photoInput) }
+                    var hint by remember(thisChat, offered) { mutableStateOf(store.hints.inChat(thisChat, offered)) }
+                    EmptyChat(
+                        thisChat, hint, offered, forYou, enabled = live, topRoom = topRoom, low = low,
+                        onDraft = ::begin,
+                        onNext = { hint = store.hints.next(thisChat, offered) },
+                        onAnswer = onAnswer, onLater = onLater,
+                    )
+                }
+                empty -> Column(
+                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = topRoom).padding(horizontal = Space.small),
                     verticalArrangement = Arrangement.spacedBy(Space.medium, Alignment.CenterVertically),
                 ) {
                     SText("What can Sovra do for you?", style = Type.pageTitle)
@@ -522,134 +578,139 @@ fun ChatPanel(
                     }
                     SButton("See all skills", onBrowseSkills, variant = ButtonVariant.Ghost, compact = true)
                 }
-                else -> LazyColumn(state = list, verticalArrangement = Arrangement.spacedBy(Space.medium), modifier = Modifier.fillMaxSize().nestedScroll(follow)) {
-                    if (area != null && chat.earlier) {
+                else -> ClearOfTheButtons(topRoom) {
+                    LazyColumn(
+                        Modifier.fillMaxSize().then(if (top != null) Modifier.nestedScroll(top) else Modifier).nestedScroll(follow),
+                        state = list, contentPadding = PaddingValues(top = topRoom), verticalArrangement = Arrangement.spacedBy(Space.medium),
+                    ) {
+                        if (area != null && chat.earlier) {
+                            item {
+                                SButton(
+                                    "Show earlier messages", { onScroll(area, 8) }, Modifier.fillMaxWidth(),
+                                    variant = ButtonVariant.Ghost, compact = true, enabled = live && !state.working,
+                                )
+                            }
+                        }
+                        items(chat.messages, key = { it.id }) { entry ->
+                            val inlineAttachmentIds = remember(entry.mediaItems) {
+                                entry.mediaItems.mapNotNull { item ->
+                                    (item.source as? ChatMediaSource.Attachment)?.attachmentId ?: item.id
+                                }.toSet()
+                            }
+                            val canShareWithGroup = entry.text.isNotBlank() &&
+                                !entry.text.contains("sovra://remote-control?", ignoreCase = true)
+                            if (entry.fromYou) Column(
+                                horizontalAlignment = Alignment.End,
+                                verticalArrangement = Arrangement.spacedBy(Space.small),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                if (entry.text.isNotEmpty()) Bubble(entry.text)
+                                entry.mediaItems.forEach { media ->
+                                    ChatMediaCard(
+                                        store = store,
+                                        deviceId = state.desktop?.address?.device,
+                                        item = media,
+                                        onExpand = { cached -> expandedMedia = media to cached },
+                                    )
+                                }
+                                snapshot.chatSession?.let { session ->
+                                    entry.attachments
+                                        .filterNot { it.id in inlineAttachmentIds }
+                                        .forEach { file -> AttachmentButton(store, session, file) }
+                                }
+                                if (canShareWithGroup) {
+                                    SButton(
+                                        "Share with Group…",
+                                        { shareTarget = entry },
+                                        variant = ButtonVariant.Ghost,
+                                        compact = true,
+                                        enabled = live,
+                                        hint = "Share this message with a Sovra group",
+                                    )
+                                }
+                            } else Column(verticalArrangement = Arrangement.spacedBy(Space.small)) {
+                                entry.speaker?.let { speaker ->
+                                    val label = listOf(speaker.name, speaker.role).filter { it.isNotBlank() }.joinToString(" · ")
+                                    SText(label, style = Type.caption, tone = TextTone.Secondary)
+                                }
+                                entry.activityCards.forEach { activity -> ChatActivityCard(activity) }
+                                if (entry.places.isNotEmpty()) {
+                                    PlacesMapCard(
+                                        places = entry.places,
+                                        canSend = canRunCommand,
+                                        onAskPlace = ::askPlace,
+                                    )
+                                }
+                                if (entry.text.isNotBlank()) {
+                                    AssistantReply(entry.text, entry.speaker?.name ?: "Sovra")
+                                }
+                                entry.plans?.let { plans ->
+                                    PlanCards(store, state.chatUpdateOf, plans, live, windowClosed = false, onOpenWorkflow, quiet = state.quiet != null && state.quiet == state.chatUpdateOf, onSay = { say: String -> runCommand(say, state.chatUpdateOf) }.takeIf { canRunCommand }, onChange = {
+                                        // Begun for the person, who finishes it and sends it. What was typed before stays after it.
+                                        if (!draft.startsWith(CHANGE_THE_PLAN)) draft = CHANGE_THE_PLAN + draft
+                                        skillName = null
+                                        helpName = null
+                                        runCatching { focus.requestFocus() }
+                                    })
+                                }
+                                entry.mediaItems.forEach { media ->
+                                    ChatMediaCard(
+                                        store = store,
+                                        deviceId = state.desktop?.address?.device,
+                                        item = media,
+                                        onExpand = { cached -> expandedMedia = media to cached },
+                                    )
+                                }
+                                snapshot.chatSession?.let { session ->
+                                    entry.attachments
+                                        .filterNot { it.id in inlineAttachmentIds }
+                                        .forEach { file -> AttachmentButton(store, session, file) }
+                                }
+                                if (canShareWithGroup) {
+                                    SButton(
+                                        "Share with Group…",
+                                        { shareTarget = entry },
+                                        variant = ButtonVariant.Ghost,
+                                        compact = true,
+                                        enabled = live,
+                                        hint = "Share this reply with a Sovra group",
+                                    )
+                                }
+                            }
+                        }
+                        pending?.let { item { Bubble(it.text, sending = true) } }
+                        if (expired > 0) item {
+                            SButton(if (showExpired) "Hide expired drafts" else "Expired drafts ($expired)",
+                                { showExpired = !showExpired }, Modifier.fillMaxWidth(), variant = ButtonVariant.Ghost)
+                        }
+                        state.wordsLeft?.takeIf { it.chat == snapshot.chatSession }?.let { left ->
+                            item("words-left") {
+                                WordsLeftCard(
+                                    boxIsFree = draft.isBlank() && current == null,
+                                    onPutBack = {
+                                        val written = skillDraft(left.text, skills.orEmpty())
+                                        skillName = written.skill?.name
+                                        helpName = null
+                                        draft = written.text
+                                        store.endWordsLeft()
+                                        runCatching { focus.requestFocus() }
+                                    },
+                                    onLeave = store::endWordsLeft,
+                                )
+                            }
+                        }
+                        items(cards.filter { showExpired || !it.id.startsWith("renew:") }, key = { "approval-" + it.id }) { card ->
+                            ApprovalCard(card, live && !state.working, snapshot.chatSession, store)
+                        }
                         item {
-                            SButton(
-                                "Show earlier messages", { onScroll(area, 8) }, Modifier.fillMaxWidth(),
-                                variant = ButtonVariant.Ghost, compact = true, enabled = live && !state.working,
-                            )
-                        }
-                    }
-                    items(chat.messages, key = { it.id }) { entry ->
-                        val inlineAttachmentIds = remember(entry.mediaItems) {
-                            entry.mediaItems.mapNotNull { item ->
-                                (item.source as? ChatMediaSource.Attachment)?.attachmentId ?: item.id
-                            }.toSet()
-                        }
-                        val canShareWithGroup = entry.text.isNotBlank() &&
-                            !entry.text.contains("sovra://remote-control?", ignoreCase = true)
-                        if (entry.fromYou) Column(
-                            horizontalAlignment = Alignment.End,
-                            verticalArrangement = Arrangement.spacedBy(Space.small),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            if (entry.text.isNotEmpty()) Bubble(entry.text)
-                            entry.mediaItems.forEach { media ->
-                                ChatMediaCard(
-                                    store = store,
-                                    deviceId = state.desktop?.address?.device,
-                                    item = media,
-                                    onExpand = { cached -> expandedMedia = media to cached },
-                                )
-                            }
-                            snapshot.chatSession?.let { session ->
-                                entry.attachments
-                                    .filterNot { it.id in inlineAttachmentIds }
-                                    .forEach { file -> AttachmentButton(store, session, file) }
-                            }
-                            if (canShareWithGroup) {
-                                SButton(
-                                    "Share with Group…",
-                                    { shareTarget = entry },
-                                    variant = ButtonVariant.Ghost,
-                                    compact = true,
-                                    enabled = live,
-                                    hint = "Share this message with a Sovra group",
-                                )
-                            }
-                        } else Column(verticalArrangement = Arrangement.spacedBy(Space.small)) {
-                            entry.speaker?.let { speaker ->
-                                val label = listOf(speaker.name, speaker.role).filter { it.isNotBlank() }.joinToString(" · ")
-                                SText(label, style = Type.caption, tone = TextTone.Secondary)
-                            }
-                            entry.activityCards.forEach { activity -> ChatActivityCard(activity) }
-                            if (entry.places.isNotEmpty()) {
-                                PlacesMapCard(
-                                    places = entry.places,
-                                    canSend = canRunCommand,
-                                    onAskPlace = ::askPlace,
-                                )
-                            }
-                            if (entry.text.isNotBlank()) {
-                                AssistantReply(entry.text, entry.speaker?.name ?: "Sovra")
-                            }
-                            entry.plans?.let { plans ->
-                                PlanCards(store, state.chatUpdateOf, plans, live, windowClosed = false, onOpenWorkflow, quiet = state.quiet != null && state.quiet == state.chatUpdateOf, onSay = { say: String -> runCommand(say, state.chatUpdateOf) }.takeIf { canRunCommand }, onChange = {
-                                    // Begun for the person, who finishes it and sends it. What was typed before stays after it.
-                                    if (!draft.startsWith(CHANGE_THE_PLAN)) draft = CHANGE_THE_PLAN + draft
-                                    skillName = null
-                                    helpName = null
-                                    runCatching { focus.requestFocus() }
-                                })
-                            }
-                            entry.mediaItems.forEach { media ->
-                                ChatMediaCard(
-                                    store = store,
-                                    deviceId = state.desktop?.address?.device,
-                                    item = media,
-                                    onExpand = { cached -> expandedMedia = media to cached },
-                                )
-                            }
-                            snapshot.chatSession?.let { session ->
-                                entry.attachments
-                                    .filterNot { it.id in inlineAttachmentIds }
-                                    .forEach { file -> AttachmentButton(store, session, file) }
-                            }
-                            if (canShareWithGroup) {
-                                SButton(
-                                    "Share with Group…",
-                                    { shareTarget = entry },
-                                    variant = ButtonVariant.Ghost,
-                                    compact = true,
-                                    enabled = live,
-                                    hint = "Share this reply with a Sovra group",
-                                )
-                            }
-                        }
-                    }
-                    pending?.let { item { Bubble(it.text, sending = true) } }
-                    if (expired > 0) item {
-                        SButton(if (showExpired) "Hide expired drafts" else "Expired drafts ($expired)",
-                            { showExpired = !showExpired }, Modifier.fillMaxWidth(), variant = ButtonVariant.Ghost)
-                    }
-                    state.wordsLeft?.takeIf { it.chat == snapshot.chatSession }?.let { left ->
-                        item("words-left") {
-                            WordsLeftCard(
-                                boxIsFree = draft.isBlank() && current == null,
-                                onPutBack = {
-                                    val written = skillDraft(left.text, skills.orEmpty())
-                                    skillName = written.skill?.name
-                                    helpName = null
-                                    draft = written.text
-                                    store.endWordsLeft()
-                                    runCatching { focus.requestFocus() }
-                                },
-                                onLeave = store::endWordsLeft,
-                            )
-                        }
-                    }
-                    items(cards.filter { showExpired || !it.id.startsWith("renew:") }, key = { "approval-" + it.id }) { card ->
-                        ApprovalCard(card, live && !state.working, snapshot.chatSession, store)
-                    }
-                    item {
-                        if (chat.working != null || stop != null || (pending != null && pending?.doneAt == null)) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.small)) {
-                                CircularProgressIndicator(Modifier.size(16.dp), color = p.ring, strokeWidth = 2.dp)
-                                SText(
-                                    if (pending != null && pending?.doneAt == null) "Sending to your computer…" else chat.working ?: "Sovra is thinking…",
-                                    style = Type.caption, tone = TextTone.Secondary,
-                                )
+                            if (chat.working != null || stop != null || (pending != null && pending?.doneAt == null)) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.small)) {
+                                    CircularProgressIndicator(Modifier.size(16.dp), color = p.ring, strokeWidth = 2.dp)
+                                    SText(
+                                        if (pending != null && pending?.doneAt == null) "Sending to your computer…" else chat.working ?: "Sovra is thinking…",
+                                        style = Type.caption, tone = TextTone.Secondary,
+                                    )
+                                }
                             }
                         }
                     }
@@ -664,7 +725,6 @@ fun ChatPanel(
                 modifier = Modifier.fillMaxWidth().heightIn(max = 300.dp),
                 shape = RoundedCornerShape(Radius.card),
                 color = p.surfaceContainerLow,
-                border = BorderStroke(0.5.dp, p.hairline),
             ) {
                 when {
                     skills == null && skillsFailed -> Row(
@@ -697,7 +757,7 @@ fun ChatPanel(
                             Modifier.padding(Space.medium),
                             tone = TextTone.Secondary,
                         )
-                        suggestions.forEachIndexed { index, entry ->
+                        suggestions.forEach { entry ->
                             Column(
                                 Modifier
                                     .fillMaxWidth()
@@ -708,9 +768,6 @@ fun ChatPanel(
                             ) {
                                 SText("/${entry.name} · ${entry.title}", style = Type.label)
                                 if (entry.description.isNotEmpty()) SText(entry.description, style = Type.caption, tone = TextTone.Secondary, maxLines = 1)
-                            }
-                            if (index < suggestions.lastIndex) {
-                                HorizontalDivider(Modifier.padding(start = Space.medium), thickness = 0.5.dp, color = p.hairline)
                             }
                         }
                     }
@@ -733,7 +790,7 @@ fun ChatPanel(
             }
         }
 
-        if (models != null) ModelChoiceCard(store, models, CHAT_MODELS, busy = !live || state.working)
+        if (models != null && noModel) ModelChoiceCard(store, models, CHAT_MODELS, busy = !live || state.working)
 
         (snapshot.attachmentNotice ?: inputNotice ?: if (attaching) "Adding photo…" else null)?.let { SText(it, style = Type.caption, tone = TextTone.Warning) }
         pictureModel?.let { item ->
@@ -746,99 +803,107 @@ fun ChatPanel(
                     { press(item) }, compact = true, enabled = live && !state.working && item.disabled != true)
             }
         }
-        val shape = RoundedCornerShape(Radius.card)
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .shadow(
-                    elevation = if (p.dark) 0.dp else 2.dp,
-                    shape = shape,
-                    ambientColor = p.shadowColor,
-                    spotColor = p.shadowColor,
-                )
-                .clip(shape)
-                .background(p.composerBackground)
-                .border(if (focused) 1.dp else 0.5.dp, if (focused) p.composerFocusBorder else p.hairline, shape)
-                .padding(Space.compact),
-            verticalArrangement = Arrangement.spacedBy(Space.compact),
-        ) {
-            current?.let { chip ->
-                Row(Modifier.padding(start = Space.small, top = Space.compact), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.small)) {
-                    Row(
-                        Modifier
-                            .weight(1f, fill = false)
-                            .heightIn(min = Layout.control)
-                            .clip(RoundedCornerShape(Radius.button))
-                            .background(p.selection)
-                            .clickable(role = Role.Button, onClickLabel = "Remove ${chip.title}") { skillName = null; helpName = null }
-                            .padding(horizontal = 10.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(Space.snug),
-                    ) {
-                        SIcon(SovraIcons.Skills, null, tint = p.link, size = 14.dp)
-                        SText(chip.title, Modifier.weight(1f, fill = false), style = Type.label, tone = TextTone.Link, maxLines = 2)
-                        SIcon(SovraIcons.Close, null, tint = p.secondaryText, size = 14.dp)
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            // Room for the model's name beside the words that are being written. It is always behind the bird.
+            val namesModel = maxWidth >= 480.dp * LocalDensity.current.fontScale
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(Radius.bubble))
+                    .background(p.composerBackground)
+                    .padding(Space.snug),
+                verticalArrangement = Arrangement.spacedBy(Space.compact),
+            ) {
+                current?.let { chip ->
+                    Row(Modifier.padding(start = Space.small, top = Space.compact), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.small)) {
+                        Row(
+                            Modifier
+                                .weight(1f, fill = false)
+                                .heightIn(min = Layout.control)
+                                .clip(RoundedCornerShape(Radius.button))
+                                .background(p.selection)
+                                .clickable(role = Role.Button, onClickLabel = "Remove ${chip.title}") { skillName = null; helpName = null }
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(Space.snug),
+                        ) {
+                            SIcon(SovraIcons.Skills, null, tint = p.link, size = 14.dp)
+                            SText(chip.title, Modifier.weight(1f, fill = false), style = Type.label, tone = TextTone.Link, maxLines = 2)
+                            SIcon(SovraIcons.Close, null, tint = p.secondaryText, size = 14.dp)
+                        }
+                        if (helpName == null) SButton("Help", { showHelp(chip.name) }, compact = true, variant = ButtonVariant.Ghost)
                     }
-                    if (helpName == null) SButton("Help", { showHelp(chip.name) }, compact = true, variant = ButtonVariant.Ghost)
                 }
-            }
-            Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(Space.compact)) {
-                ChatInputs(live && !state.working && !attaching, snapshot.chatSession.takeIf { snapshot.photoInput },
-                    onPhoto = { chatId, jpeg ->
-                        inputNotice = null
-                        if (store.act(Intent.AttachPhoto(chatId, jpeg))) {
-                            photoAwaitingModel = chatId
-                            store.refresh()
-                        }
-                    },
-                    onPreparing = { attaching = it },
-                    onWords = { words -> draft += (if (draft.isBlank()) "" else " ") + words },
-                    onNotice = { inputNotice = it },
-                    onSkills = {
-                        if (draft.isNotBlank() && query == null) onBrowseSkills() else {
-                            skillName = null
-                            helpName = null
-                            draft = if (query == null) "/" else ""
-                            focus.requestFocus()
-                        }
-                    },
-                    onOptions = controls.firstOrNull { it.composerAction == "options" }?.let { item -> { press(item) } },
-                )
-                Box(Modifier.weight(1f).heightIn(min = Layout.control).padding(vertical = 10.dp), contentAlignment = Alignment.CenterStart) {
-                    val placeholder = current?.examplePlaceholder() ?: "Message Sovra"
-                    if (draft.isEmpty()) SText(placeholder, tone = TextTone.Muted, maxLines = 2)
-                    // Inserting a project or capability draft leaves the cursor after the inserted words.
-                    var typing by remember(draftKey) { mutableStateOf(TextFieldValue(draft, TextRange(draft.length))) }
-                    val field = if (typing.text == draft) typing else TextFieldValue(draft, TextRange(draft.length))
-                    BasicTextField(
-                        field, { typing = it; draft = it.text; helpName = null; if (current == null) skillName = null },
-                        Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = 140.dp)
-                            .focusRequester(focus)
-                            .onPreviewKeyEvent { event ->
-                                if (helpRequest != null && event.key == Key.Enter && !event.isShiftPressed) {
-                                    if (event.type == KeyEventType.KeyDown) send()
-                                    true
-                                } else false
+                Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(Space.hair)) {
+                    ChatInputs(live && !state.working && !attaching, snapshot.chatSession.takeIf { snapshot.photoInput },
+                        onPhoto = { chatId, jpeg ->
+                            inputNotice = null
+                            if (store.act(Intent.AttachPhoto(chatId, jpeg))) {
+                                photoAwaitingModel = chatId
+                                store.refresh()
                             }
-                            .onFocusChanged { focused = it.isFocused }
-                            .semantics { contentDescription = "Message to Sovra" },
-                        enabled = live,
-                        keyboardOptions = if (helpRequest != null) KeyboardOptions(imeAction = ImeAction.Send) else KeyboardOptions.Default,
-                        keyboardActions = KeyboardActions(onSend = { send() }),
-                        textStyle = Type.body.copy(color = p.text),
-                        cursorBrush = SolidColor(p.ring),
-                    )
-                }
-                if (stop != null) {
-                    IconAction(SovraIcons.Stop, "Stop what Sovra is doing", { store.launch { store.stop() } }, background = p.stopBackground, tint = p.primaryForeground)
-                } else {
-                    IconAction(
-                        SovraIcons.Send, "Send", { send() }, enabled = canSend,
-                        background = if (canSend) p.sendReadyBackground else p.hover,
-                        tint = if (canSend) p.sendReadyForeground else p.mutedText,
-                    )
+                        },
+                        onPreparing = { attaching = it },
+                        onWords = { words -> draft += (if (draft.isBlank()) "" else " ") + words },
+                        onNotice = { inputNotice = it },
+                        onSkills = {
+                            if (draft.isNotBlank() && query == null) onBrowseSkills() else {
+                                skillName = null
+                                helpName = null
+                                draft = if (query == null) "/" else ""
+                                focus.requestFocus()
+                            }
+                        },
+                        onOptions = controls.firstOrNull { it.composerAction == "options" }?.let { item -> { press(item) } },
+                    ) {
+                        Box(Modifier.weight(1f).heightIn(min = Layout.control).padding(vertical = 10.dp), contentAlignment = Alignment.CenterStart) {
+                            val placeholder = current?.examplePlaceholder() ?: "Message Sovra"
+                            if (draft.isEmpty()) SText(placeholder, tone = TextTone.Muted, maxLines = 2)
+                            // Inserting a project or capability draft leaves the cursor after the inserted words.
+                            var typing by remember(draftKey) { mutableStateOf(TextFieldValue(draft, TextRange(draft.length))) }
+                            val field = if (typing.text == draft) typing else TextFieldValue(draft, TextRange(draft.length))
+                            BasicTextField(
+                                field, { typing = it; draft = it.text; helpName = null; if (current == null) skillName = null },
+                                Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(max = 140.dp)
+                                    .focusRequester(focus)
+                                    .onPreviewKeyEvent { event ->
+                                        if (helpRequest != null && event.key == Key.Enter && !event.isShiftPressed) {
+                                            if (event.type == KeyEventType.KeyDown) send()
+                                            true
+                                        } else false
+                                    }
+                                    .semantics { contentDescription = "Message to Sovra" },
+                                enabled = live,
+                                keyboardOptions = if (helpRequest != null) KeyboardOptions(imeAction = ImeAction.Send) else KeyboardOptions.Default,
+                                keyboardActions = KeyboardActions(onSend = { send() }),
+                                textStyle = Type.body.copy(color = p.text),
+                                cursorBrush = SolidColor(p.ring),
+                            )
+                        }
+                        if (namesModel && !noModel && openModels != null) models.current?.let { name ->
+                            Box(
+                                Modifier
+                                    .heightIn(min = Layout.control)
+                                    .widthIn(max = 200.dp)
+                                    .clip(RoundedCornerShape(Radius.field))
+                                    .clickable(enabled = live && !state.working, role = Role.Button, onClickLabel = "Change the model", onClick = openModels)
+                                    .semantics { contentDescription = "AI model, $name" }
+                                    .padding(horizontal = 12.dp),
+                                contentAlignment = Alignment.Center,
+                            ) { SText(name, style = Type.caption, tone = TextTone.Muted, maxLines = 1) }
+                        }
+                    }
+                    if (stop != null) {
+                        IconAction(SovraIcons.Stop, "Stop what Sovra is doing", { store.launch { store.stop() } }, background = p.stopBackground, tint = p.primaryForeground)
+                    } else {
+                        IconAction(
+                            SovraIcons.Send, "Send", { send() }, enabled = canSend,
+                            background = if (canSend) p.sendReadyBackground else p.hover,
+                            tint = if (canSend) p.sendReadyForeground else p.mutedText,
+                        )
+                    }
                 }
             }
         }
@@ -856,7 +921,6 @@ fun ChatPanel(
 
 @Composable
 private fun ChatActivityCard(activity: ActivityCard) {
-    val p = LocalPalette.current
     GroupedSection(header = activity.title) {
         if (activity.status.isNotBlank()) {
             SText(
@@ -865,11 +929,8 @@ private fun ChatActivityCard(activity: ActivityCard) {
                 style = Type.caption,
                 tone = TextTone.Secondary,
             )
-            if (activity.rows.isNotEmpty()) {
-                HorizontalDivider(Modifier.padding(start = Space.medium), thickness = 0.5.dp, color = p.hairline)
-            }
         }
-        activity.rows.forEachIndexed { index, row ->
+        activity.rows.forEach { row ->
             Column(
                 Modifier.fillMaxWidth().padding(horizontal = Space.medium, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -878,11 +939,29 @@ private fun ChatActivityCard(activity: ActivityCard) {
                 val detail = listOf(row.state, row.detail).filter { it.isNotBlank() }.joinToString(" · ")
                 if (detail.isNotBlank()) SText(detail, style = Type.caption, tone = TextTone.Secondary)
             }
-            if (index < activity.rows.lastIndex) {
-                HorizontalDivider(Modifier.padding(start = Space.medium), thickness = 0.5.dp, color = p.hairline)
+        }
+    }
+}
+
+/**
+ * What a keyboard or a screen reader goes to scrolls into view under the buttons that stand
+ * over the conversation, and not behind them.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ClearOfTheButtons(room: Dp, list: @Composable () -> Unit) {
+    val above = with(LocalDensity.current) { room.toPx() }
+    val spec = remember(above) {
+        object : BringIntoViewSpec {
+            override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
+                val up = offset - above
+                val down = offset + size - containerSize
+                // In view, or too tall to be: it stays. Otherwise the shorter way.
+                return if ((up >= 0) == (down <= 0)) 0f else if (kotlin.math.abs(up) < kotlin.math.abs(down)) up else down
             }
         }
     }
+    CompositionLocalProvider(LocalBringIntoViewSpec provides spec, content = list)
 }
 
 /** A small rounded suggestion. */
@@ -895,7 +974,6 @@ private fun Chip(label: String, enabled: Boolean, onClick: () -> Unit) {
             .heightIn(min = Layout.control)
             .clip(shape)
             .background(p.surfaceContainerHigh)
-            .border(0.5.dp, p.hairline, shape)
             .alpha(if (enabled) 1f else 0.5f)
             .clickable(enabled = enabled, role = Role.Button, onClickLabel = "Use $label", onClick = onClick)
             .padding(horizontal = 16.dp),
@@ -931,8 +1009,7 @@ private fun ApprovalCard(card: ChatApproval, live: Boolean, chat: String?, store
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(Radius.card),
-        color = p.warning.copy(alpha = if (p.dark) 0.12f else 0.08f),
-        border = BorderStroke(0.5.dp, p.warning.copy(alpha = 0.35f)),
+        color = p.warning.copy(alpha = if (p.dark) 0.14f else 0.10f),
     ) {
         Column(
             Modifier.padding(16.dp),
@@ -985,10 +1062,10 @@ private fun Bubble(text: String, sending: Boolean = false) {
             Modifier
                 .widthIn(max = maxWidth * 0.82f)
                 .alpha(if (sending) 0.6f else 1f)
-                .clip(RoundedCornerShape(topStart = Radius.panel, topEnd = Radius.panel, bottomStart = Radius.panel, bottomEnd = Radius.small))
+                .clip(RoundedCornerShape(topStart = Radius.panel, topEnd = Radius.panel, bottomStart = Radius.panel, bottomEnd = Radius.tail))
                 .background(p.userBubble)
                 .semantics(mergeDescendants = true) { contentDescription = if (sending) "Sending: $text" else "You: $text" }
-                .padding(horizontal = Space.medium, vertical = 10.dp),
+                .padding(horizontal = 18.dp, vertical = 12.dp),
         ) { SText(text) }
     }
 }
@@ -1021,8 +1098,9 @@ private fun ChatModelPicker(store: RemoteStore, models: ModelChoices, busy: Bool
     BackHandler { cancel() }
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            SText(CHAT_MODELS, Modifier.weight(1f).semantics { heading() }, style = Type.label)
+            SText(CHAT_MODELS, Modifier.weight(1f).semantics { heading() }, style = Type.sectionTitle)
             SButton(CANCEL_MODEL_CHANGE, ::cancel, compact = true, variant = ButtonVariant.Ghost, enabled = !busy)
+            PageBird()
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.small)) {
             SearchBox(

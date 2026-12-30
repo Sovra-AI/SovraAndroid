@@ -89,7 +89,9 @@ class ChatModelPickerTest {
             if (!mcp) {
                 compose.waitUntil(15_000) { store.state.value.snapshot != null }
                 draft.performTextInput("Garden draft")
-                compose.onNodeWithText("Change").performClick()
+                // Two taps from the chat, on a window of any width: the bird, then the model in use.
+                compose.onNodeWithContentDescription("Opens notifications, sessions and settings", substring = true).performClick()
+                compose.onNodeWithText("AI model").performClick()
                 compose.waitUntil(15_000) { store.state.value.snapshot?.elements?.any { it.target == "search" } == true }
                 val field = compose.onNodeWithContentDescription("Search by model or provider")
                 field.performTextInput("writer 64")
