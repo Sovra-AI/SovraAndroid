@@ -5,7 +5,6 @@
 package ai.sovra.remote.ui
 
 import ai.sovra.remote.protocol.DesktopNotice
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,7 +20,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
@@ -39,21 +37,12 @@ fun needsYouTitle(waiting: List<DesktopNotice>) = waiting.singleOrNull()?.title 
 @Composable
 fun NeedsYouCard(waiting: List<DesktopNotice>, onOpen: () -> Unit, onDismiss: () -> Unit, goal: String? = null) {
     val p = LocalPalette.current
-    val shape = RoundedCornerShape(Radius.card)
     val accentBg = p.warning.copy(alpha = if (p.dark) 0.18f else 0.12f)
     val pillBg = p.warning.copy(alpha = if (p.dark) 0.16f else 0.10f)
     Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .shadow(
-                elevation = if (p.dark) 0.dp else 2.dp,
-                shape = shape,
-                ambientColor = p.shadowColor,
-                spotColor = p.shadowColor,
-            ),
-        shape = shape,
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(Radius.card),
         color = p.surfaceContainerLow,
-        border = BorderStroke(0.5.dp, p.hairline),
     ) {
         Column(
             Modifier.padding(start = Space.medium, end = Space.compact, top = Space.compact, bottom = Space.medium),

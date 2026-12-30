@@ -1,6 +1,7 @@
 /*
  * Sovra primitives for Android: text roles, buttons, tonal surfaces, grouped sections/rows,
  * notices, controls and the rich Markdown reply renderer. Every colour comes from `LocalPalette`.
+ * What has a ground of its own has no outline and no shadow: its tone tells it apart.
  */
 package ai.sovra.remote.ui
 
@@ -17,7 +18,6 @@ import ai.sovra.remote.protocol.parseRichInline
 import ai.sovra.remote.protocol.pressInCode
 import ai.sovra.remote.protocol.ref
 import ai.sovra.remote.protocol.safeLinkUrl
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -71,10 +71,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -165,7 +165,7 @@ fun SButton(
 ) {
     val p = LocalPalette.current
     val interaction = remember { MutableInteractionSource() }
-    val shape = RoundedCornerShape(if (pill) Radius.pill else Radius.control)
+    val shape = RoundedCornerShape(if (pill) Radius.pill else Radius.field)
     val foreground = when (variant) {
         ButtonVariant.Primary -> p.primaryForeground
         ButtonVariant.Danger -> p.danger
@@ -175,22 +175,14 @@ fun SButton(
     val rippleColor = if (variant == ButtonVariant.Primary) p.primaryForeground else p.ring
     val surfaceModifier = when (variant) {
         ButtonVariant.Primary -> Modifier
-            .shadow(
-                elevation = if (!enabled || p.dark) 0.dp else 2.dp,
-                shape = shape,
-                ambientColor = p.shadowColor,
-                spotColor = p.shadowColor,
-            )
             .clip(shape)
             .background(p.primaryGradient)
         ButtonVariant.Secondary -> Modifier
             .clip(shape)
             .background(p.surfaceContainerHigh)
-            .border(0.5.dp, p.hairline, shape)
         ButtonVariant.Danger -> Modifier
             .clip(shape)
             .background(p.removedBackground)
-            .border(0.5.dp, p.danger.copy(alpha = 0.35f), shape)
         ButtonVariant.Ghost -> Modifier
             .clip(shape)
             .background(Color.Transparent)
@@ -220,18 +212,10 @@ fun SButton(
 @Composable
 fun Card(modifier: Modifier = Modifier, subtle: Boolean = false, content: @Composable () -> Unit) {
     val p = LocalPalette.current
-    val shape = RoundedCornerShape(Radius.card)
-    val shadowElevation = if (subtle || p.dark) 0.dp else 2.dp
     Surface(
-        modifier = modifier.shadow(
-            elevation = shadowElevation,
-            shape = shape,
-            ambientColor = p.shadowColor,
-            spotColor = p.shadowColor,
-        ),
-        shape = shape,
+        modifier = modifier,
+        shape = RoundedCornerShape(Radius.card),
         color = if (subtle) p.surfaceContainerHigh else p.surfaceContainerLow,
-        border = BorderStroke(0.5.dp, p.hairline),
     ) {
         Column(
             Modifier.padding(18.dp),
@@ -271,7 +255,6 @@ fun GroupedSection(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val p = LocalPalette.current
-    val shape = RoundedCornerShape(Radius.card)
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.snug)) {
         if (!header.isNullOrBlank()) {
             SText(
@@ -282,17 +265,9 @@ fun GroupedSection(
             )
         }
         Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .shadow(
-                    elevation = if (p.dark) 0.dp else 1.dp,
-                    shape = shape,
-                    ambientColor = p.shadowColor,
-                    spotColor = p.shadowColor,
-                ),
-            shape = shape,
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(Radius.card),
             color = p.surfaceContainerLow,
-            border = BorderStroke(0.5.dp, p.hairline),
         ) {
             Column(Modifier.fillMaxWidth(), content = content)
         }
@@ -309,7 +284,8 @@ fun GroupedSection(
 
 /**
  * Seamless row for [GroupedSection] or (via [position]) a `LazyColumn` grouped card.
- * Enforces a 48 dp minimum touch target, ripple feedback and optional inset divider.
+ * Enforces a 48 dp minimum touch target and ripple feedback. Its own space sets it apart from
+ * the next: there is no line. [showDivider] is what pages of the older look still pass.
  */
 @Composable
 fun GroupedRow(
@@ -323,7 +299,7 @@ fun GroupedRow(
     chevron: Boolean = false,
     selected: Boolean = false,
     enabled: Boolean = true,
-    showDivider: Boolean = true,
+    @Suppress("UNUSED_PARAMETER") showDivider: Boolean = true,
     hint: String? = null,
     titleMaxLines: Int = 2,
     subtitleMaxLines: Int = 2,
@@ -338,7 +314,6 @@ fun GroupedRow(
         position != null -> p.surfaceContainerLow
         else -> Color.Transparent
     }
-    val dividerStart = if (icon != null) Space.medium + 36.dp + 12.dp else Space.medium
     val rowModifier = modifier
         .fillMaxWidth()
         .clip(rowShape)
@@ -396,13 +371,6 @@ fun GroupedRow(
             if (trailing != null) trailing()
             if (chevron) SIcon(SovraIcons.Chevron, null, tint = p.mutedText, size = 18.dp)
         }
-        if (showDivider) {
-            HorizontalDivider(
-                Modifier.padding(start = dividerStart),
-                thickness = 0.5.dp,
-                color = p.hairline,
-            )
-        }
     }
 }
 
@@ -415,12 +383,11 @@ fun NoticeBanner(tone: Tone, text: String, onDismiss: (() -> Unit)? = null) {
         Tone.Warning -> p.warning
         Tone.Danger -> p.danger
     }
-    val shape = RoundedCornerShape(Radius.control)
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = shape,
-        color = accent.copy(alpha = if (p.dark) 0.14f else 0.09f),
-        border = BorderStroke(0.5.dp, accent.copy(alpha = if (p.dark) 0.28f else 0.20f)),
+        shape = RoundedCornerShape(Radius.field),
+        // Opaque: in Chat it stands over the conversation.
+        color = accent.copy(alpha = if (p.dark) 0.14f else 0.09f).compositeOver(p.canvas),
     ) {
         Row(
             Modifier
@@ -472,14 +439,12 @@ fun SearchBox(
     enabled: Boolean = true,
 ) {
     val p = LocalPalette.current
-    val shape = RoundedCornerShape(Radius.control)
     Row(
         modifier
             .heightIn(min = Layout.control)
-            .clip(shape)
+            .clip(RoundedCornerShape(Radius.field))
             .background(p.surfaceContainerLow)
-            .border(0.5.dp, p.hairline, shape)
-            .padding(start = 14.dp),
+            .padding(start = Space.medium),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Space.small),
     ) {
@@ -528,12 +493,10 @@ fun ListRow(
     onClick: () -> Unit,
 ) {
     val p = LocalPalette.current
-    val shape = RoundedCornerShape(Radius.card)
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = shape,
+        shape = RoundedCornerShape(Radius.card),
         color = if (selected) p.selection else p.surfaceContainerLow,
-        border = BorderStroke(0.5.dp, if (selected) p.ring.copy(alpha = 0.55f) else p.hairline),
     ) {
         Row(
             Modifier
@@ -579,27 +542,21 @@ fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit, mod
     BoxWithConstraints(
         modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(Radius.control + 2.dp))
+            .clip(RoundedCornerShape(Radius.field))
             .background(p.surfaceContainerHigh)
             .padding(3.dp),
     ) {
         val cellWidth = with(density) { (maxWidth / options.size.coerceAtLeast(1) - Space.small * 2).toPx() }
         val stacked = options.any { textMeasurer.measure(AnnotatedString(it), Type.label).size.width > cellWidth }
-        val itemShape = RoundedCornerShape(Radius.control)
+        val itemShape = RoundedCornerShape(Radius.field - 3.dp)
         val choice: @Composable (Int, String, Modifier) -> Unit = { index, label, itemModifier ->
             val chosen = index == selected
             Box(
                 itemModifier
                     .heightIn(min = Layout.control)
-                    .then(
-                        if (chosen && !p.dark) {
-                            Modifier.shadow(1.dp, itemShape, ambientColor = p.shadowColor, spotColor = p.shadowColor)
-                        } else {
-                            Modifier
-                        },
-                    )
                     .clip(itemShape)
-                    .background(if (chosen) p.surface else Color.Transparent)
+                    // The chosen one stands forward: lighter than its ground in both themes.
+                    .background(if (!chosen) Color.Transparent else if (p.dark) p.surfaceContainerHighest else p.canvas)
                     .clickable(role = Role.Tab, onClickLabel = label) { onSelect(index) }
                     .semantics { this.selected = chosen }
                     .padding(horizontal = Space.small, vertical = Space.small),
@@ -673,12 +630,10 @@ private fun CodeBlock(text: String, language: String?) {
             copied = false
         }
     }
-    val shape = RoundedCornerShape(Radius.control)
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = shape,
+        shape = RoundedCornerShape(Radius.control),
         color = p.codeBackground,
-        border = BorderStroke(0.5.dp, p.hairline),
     ) {
         Column(Modifier.fillMaxWidth()) {
             Row(
@@ -720,7 +675,6 @@ private fun CodeBlock(text: String, language: String?) {
                     }
                 }
             }
-            HorizontalDivider(thickness = 0.5.dp, color = p.hairline)
             SelectionContainer {
                 Box(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
                     androidx.compose.material3.Text(
@@ -838,24 +792,21 @@ fun Markdown(text: String) {
             is RichBlock.Rule -> HorizontalDivider(
                 Modifier.padding(vertical = Space.compact),
                 thickness = 1.dp,
-                color = p.hairline,
+                color = p.border,
             )
             is RichBlock.Code -> CodeBlock(block.text, block.language)
             is RichBlock.Table -> SelectionContainer {
                 val columnCount = maxOf(block.header.size, block.rows.maxOfOrNull { it.size } ?: 0).coerceAtLeast(1)
-                val shape = RoundedCornerShape(Radius.control)
                 BoxWithConstraints(Modifier.fillMaxWidth()) {
                     val evenWidth = maxWidth / columnCount
                     val cellWidth = if (evenWidth >= 104.dp) evenWidth.coerceAtMost(320.dp) else 116.dp
                     Box(Modifier.horizontalScroll(rememberScrollState())) {
                         Surface(
-                            shape = shape,
+                            shape = RoundedCornerShape(Radius.control),
                             color = p.surfaceContainerLow,
-                            border = BorderStroke(0.5.dp, p.hairline),
                         ) {
                             Column {
                                 (listOf(block.header) + block.rows).forEachIndexed { rowIndex, row ->
-                                    if (rowIndex > 0) HorizontalDivider(thickness = 0.5.dp, color = p.hairline)
                                     Row(Modifier.background(if (rowIndex == 0) p.surfaceContainerHigh else Color.Transparent)) {
                                         for (col in 0 until columnCount) {
                                             val cell = row.getOrElse(col) { "" }
@@ -882,13 +833,13 @@ fun RowScope.Spacer(weight: Float = 1f) = Box(Modifier.weight(weight))
 @Composable
 fun VSpace(height: Dp) = Box(Modifier.height(height))
 
+/** The bird on its circle, where Sovra introduces itself. */
 @Composable
 fun Logo(size: Dp) {
-    androidx.compose.foundation.Image(
-        androidx.compose.ui.res.painterResource(ai.sovra.remote.R.mipmap.ic_launcher_foreground),
-        "Sovra",
-        Modifier.size(size).clip(CircleShape).background(Color(0xFF111216)),
-    )
+    Box(
+        Modifier.size(size).clip(CircleShape).background(LocalPalette.current.surface).semantics { contentDescription = "Sovra" },
+        contentAlignment = Alignment.Center,
+    ) { Bird(size * 0.66f) }
 }
 
 /** Keeps content at a comfortable reading width, centred, on any screen. */
@@ -909,6 +860,8 @@ fun Readable(modifier: Modifier = Modifier, maxWidth: Dp = Layout.readable, cont
 fun PullToUpdate(
     onUpdate: suspend () -> Unit,
     modifier: Modifier = Modifier,
+    /** How much of the top is under something that floats there: the sign that it is updating shows below that. */
+    topRoom: Dp = 0.dp,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -941,7 +894,7 @@ fun PullToUpdate(
             PullToRefreshDefaults.Indicator(
                 state = refreshState,
                 isRefreshing = refreshing,
-                modifier = Modifier.align(Alignment.TopCenter),
+                modifier = Modifier.align(Alignment.TopCenter).padding(top = topRoom),
                 containerColor = palette.surface,
                 color = palette.link,
             )
