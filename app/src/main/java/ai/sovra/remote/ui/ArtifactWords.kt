@@ -90,6 +90,16 @@ internal fun previewLines(kind: LibraryKind, detail: String, title: String, text
         .take(PREVIEW_LINES)
 }
 
+private val HEADING = Regex("""^ {0,3}#{1,6}\s+(.+?)(?:\s+#+)?\s*$""")
+
+/** [text] without a first heading that only repeats [title], which already stands over it. */
+internal fun withoutTitle(text: String, title: String): String {
+    val start = text.trimStart('\n', '\r')
+    val words = HEADING.find(start.lineSequence().first())?.groupValues?.get(1) ?: return text
+    if (!plain(words).trim().equals(title.trim(), true)) return text
+    return start.substringAfter('\n', "").ifBlank { text }
+}
+
 private fun plain(text: String) = parseRichInline(text).joinToString("") { it.text }
 
 private fun cells(row: List<String>) =

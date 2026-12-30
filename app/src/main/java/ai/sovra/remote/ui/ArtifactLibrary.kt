@@ -327,7 +327,8 @@ internal fun WorkReader(
             if (embedded) {
                 FloatingBar {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconAction(SovraIcons.Back, backLabel, close, enabled = !changing)
+                        // The page beside it has the arrow back.
+                        IconAction(SovraIcons.Close, "Close", close, enabled = !changing)
                         Spacer()
                         actions.forEach { IconAction(it.icon, it.says, it.run, enabled = it.enabled) }
                     }
@@ -378,7 +379,7 @@ internal fun WorkReader(
                                     val words = result.value.text
                                     when {
                                         words.isBlank() -> SText("No text to show.")
-                                        readsAsDocument(work.kind, work.detail) -> Markdown(words)
+                                        readsAsDocument(work.kind, work.detail) -> Markdown(if (offset == 0L) withoutTitle(words, work.title) else words)
                                         else -> SelectionContainer { SText(words) }
                                     }
                                     result.value.next?.let { next ->
