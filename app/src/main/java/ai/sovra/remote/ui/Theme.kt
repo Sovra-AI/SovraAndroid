@@ -31,7 +31,37 @@ private object Brand {
     val lilac = Color(0xFFB98CF0)
     /** Slightly deeper than brand indigo so white labels pass 4.5:1. */
     val indigoFill = Color(0xFF5566E6)
+    /** The dark theme's canvas, which the dark tiles are mixed over. */
+    val night = Color(0xFF131118)
 }
+
+/** The colours of a small coloured tile (a kind of file, an icon in a list): its ground and what is drawn on it. */
+@Immutable
+data class TileTone(val fill: Color, val ink: Color)
+
+/**
+ * One tone per hue, always in this order: violet, sky, green, amber, pink, teal, neutral. The
+ * same as the desktop's `tiles.categories`. The ground is opaque, so a tile looks the same on
+ * any surface, and every ink reads at 4.5:1 or better on its own ground (`ThemeTest`).
+ */
+private fun tileTones(dark: Boolean): List<TileTone> = listOf(
+    Triple(Color(0xFF7C3AED), Color(0xFF6D28D9), Color(0xFFC4B5FD)),
+    Triple(Color(0xFF0EA5E9), Color(0xFF075985), Color(0xFF7DD3FC)),
+    Triple(Color(0xFF22C55E), Color(0xFF166534), Color(0xFF86EFAC)),
+    Triple(Color(0xFFF59E0B), Color(0xFF92400E), Color(0xFFFCD34D)),
+    Triple(Color(0xFFF472B6), Color(0xFF9D174D), Color(0xFFF9A8D4)),
+    Triple(Color(0xFF14B8A6), Color(0xFF115E59), Color(0xFF5EEAD4)),
+    Triple(Color(0xFF64748B), Color(0xFF334155), Color(0xFFCBD5E1)),
+).map { (hue, lightInk, darkInk) ->
+    if (dark) TileTone(mixed(hue, 0.20f, Brand.night), darkInk) else TileTone(mixed(hue, 0.13f, Color.White), lightInk)
+}
+
+/** [share] of one colour over another, as one opaque colour. */
+private fun mixed(top: Color, share: Float, under: Color) = Color(
+    red = under.red + (top.red - under.red) * share,
+    green = under.green + (top.green - under.green) * share,
+    blue = under.blue + (top.blue - under.blue) * share,
+)
 
 @Immutable
 data class Palette(
@@ -69,6 +99,9 @@ data class Palette(
 ) {
     /** 102° violet → indigo, the desktop's `button_primary`. */
     val primaryGradient: Brush = Brush.horizontalGradient(listOf(Brand.violet, Brand.indigoFill))
+
+    /** Tones for small coloured tiles: violet, sky, green, amber, pink, teal, neutral. */
+    val tiles: List<TileTone> = tileTones(dark)
 
     /** The lines of a change, the desktop's `DiffTokens`. */
     val addedText: Color get() = if (dark) Color(0xFF86EFAC) else Color(0xFF15803D)
