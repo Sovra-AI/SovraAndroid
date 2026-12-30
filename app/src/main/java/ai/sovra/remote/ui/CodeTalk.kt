@@ -12,6 +12,7 @@ import ai.sovra.remote.protocol.CodeLine
 import ai.sovra.remote.protocol.CodeScreen
 import ai.sovra.remote.protocol.SavedOutput
 import ai.sovra.remote.protocol.UiElement
+import ai.sovra.remote.protocol.closeCodeModes
 import ai.sovra.remote.protocol.codeFinish
 import ai.sovra.remote.protocol.codeLines
 import ai.sovra.remote.protocol.planPlace
@@ -234,7 +235,7 @@ internal fun Talk(
                     canSend = live && !state.working && sent == null && draft.isNotBlank() && composer?.box != null,
                     wide = wide, pills = pills, reviewRequest = reviewInComposer,
                     onSend = ::send, onStop = { store.launch { store.perform { stopCode(it) } } }, onModel = { onPart(CodePane.More) },
-                    onFocus = { composerFocused = it }, press = press,
+                    onFocus = { composerFocused = it }, press = press, closeModes = { store.launch { store.perform { closeCodeModes(it) } } },
                     modifier = Modifier.onSizeChanged { typingHeight = with(density) { it.height.toDp() } },
                 )
             }

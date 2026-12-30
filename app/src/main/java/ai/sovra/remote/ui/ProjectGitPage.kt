@@ -1,5 +1,6 @@
 package ai.sovra.remote.ui
 
+import ai.sovra.remote.data.GitState
 import ai.sovra.remote.data.RemoteStore
 import ai.sovra.remote.data.Tone
 import ai.sovra.remote.protocol.AgentBoard
@@ -65,12 +66,19 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
 @Composable
-internal fun ProjectGitPage(store: RemoteStore, board: AgentBoard, project: String, live: Boolean, away: String?, close: () -> Unit) {
+internal fun ProjectGitPage(
+    store: RemoteStore, board: AgentBoard, project: String, live: Boolean, away: String?,
+    /** As a part of Code: its name, its way back and the room round it are the ones of every part there. */
+    place: PartPlace? = null,
+    /** There: the way to another project's Git. */
+    projects: @Composable () -> Unit = {},
+    close: () -> Unit,
+) {
     val git = store.agents.git
     val state by git.state.collectAsState()
     val operation = state.operation?.takeIf { it.project == project }
     val report = state.report?.takeIf { operation != null }
-    val preview = report?.phase == GitPhase.Ready && report.source.isNotEmpty()
+    val preview = report != null && state.mergeUnderReview(project) != null
     val enabled = live && !state.waiting
     var query by rememberSaveable(project) { mutableStateOf("") }
     var filterName by rememberSaveable(project) { mutableStateOf(ProjectGitFilter.ALL.name) }
@@ -89,12 +97,12 @@ internal fun ProjectGitPage(store: RemoteStore, board: AgentBoard, project: Stri
     LaunchedEffect(project, live, operation == null, state.waiting) {
         if (enabled && operation == null) read()
     }
-    val back = { if (preview && enabled) read() else close() }
-    BackHandler(onBack = back)
+    val back = place?.onBack ?: { if (preview && enabled) read() else close() }
+    if (place == null) BackHandler(onBack = back)
     val p = LocalPalette.current
 
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
-        PageHeading(
+        if (place == null) PageHeading(
             back = { IconAction(SovraIcons.Back, if (preview && enabled) "Back to branches" else "Back to sessions", back) },
             buttons = {
                 IconAction(
@@ -118,9 +126,19 @@ internal fun ProjectGitPage(store: RemoteStore, board: AgentBoard, project: Stri
             ) {
                 LazyColumn(
                     Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(bottom = Space.large),
+                    contentPadding = PaddingValues(top = place?.topRoom ?: 0.dp, bottom = (place?.bottomRoom ?: 0.dp) + Space.large),
                     verticalArrangement = Arrangement.spacedBy(Space.medium),
                 ) {
+                    if (place != null) item("heading") {
+                        Column(verticalArrangement = Arrangement.spacedBy(Space.small)) {
+                            PartTitle(place)
+                            if (!preview) projects()
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.small)) {
+                                SText(project, Modifier.weight(1f).padding(start = Space.small), style = Type.caption, tone = TextTone.Secondary)
+                                IconAction(SovraIcons.Refresh, "Refresh Git", { read(if (preview) report.source else "") }, enabled = enabled)
+                            }
+                        }
+                    }
                     if (operation == null) {
                         item("loading") {
                             GroupedSection {
@@ -164,7 +182,7 @@ internal fun ProjectGitPage(store: RemoteStore, board: AgentBoard, project: Stri
                                         }
                                     }
                                     SButton("Review again", { read(operation.source) }, Modifier.fillMaxWidth(), variant = ButtonVariant.Primary, enabled = enabled && helper?.canCheckGit() != false)
-                                    SButton("Back to sessions", close, Modifier.fillMaxWidth(), variant = ButtonVariant.Ghost)
+                                    SButton(if (place == null) "Back to sessions" else BACK_TO_TALK, close, Modifier.fillMaxWidth(), variant = ButtonVariant.Ghost)
                                 }
                             }
                         }
@@ -361,6 +379,10 @@ internal fun ProjectGitPage(store: RemoteStore, board: AgentBoard, project: Stri
         }
     }
 }
+
+/** The merge of [project] that is read before it is done, and that Back leaves first. */
+internal fun GitState.mergeUnderReview(project: String): GitReport? =
+    report?.takeIf { operation?.project == project && it.phase == GitPhase.Ready && it.source.isNotEmpty() }
 
 private fun emptyBranchesNote(filter: ProjectGitFilter, query: String): String {
     val parts = buildList {

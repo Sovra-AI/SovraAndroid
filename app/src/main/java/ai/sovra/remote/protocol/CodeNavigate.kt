@@ -7,6 +7,7 @@
 package ai.sovra.remote.protocol
 
 import kotlin.math.ceil
+import kotlinx.coroutines.delay
 
 /** How many times a flow looks again while the page settles or scrolls. */
 private const val MAX_STEPS = 12
@@ -97,25 +98,55 @@ suspend fun pressInCode(client: RemoteClient, element: ElementRef, review: CodeR
     return fail(ErrorCode.InvalidRequest, "Could not bring that into view on your computer.")
 }
 
+/** How often a session that was asked for is looked for, and how long between two looks. */
+private const val OPENING_LOOKS = 8
+private const val OPENING_LOOK_MS = 200L
+
 /**
  * Bring the conversation (or the Start page) back when the projects, the files or an open
  * file have taken its place, as they do in a narrow Sovra window, or when the computer shows
- * every agent or New session there. A projects list that only stands beside it is left alone.
+ * its Git page, every agent, New session or a terminal there. A projects list that only stands
+ * beside it is left alone.
+ *
+ * Where no button leads back, the computer is asked once for the session that it says is open.
+ * After a lost answer it is only looked at: the session may be there already.
  */
 suspend fun showCodeConversation(client: RemoteClient): Outcome<InspectResult> {
     var view = openCodePage(client).orStop { return it }
+    var asked = false
     repeat(4) {
         val screen = codeScreen(view) ?: return fail(ErrorCode.InvalidRequest, "Code is not showing on your computer.")
-        if (screen.conversation != null || screen.start != null) return ok(view)
-        // From New session the button shows every agent first, and from there it goes back. A
-        // narrow window has no such button: there the way is to choose a project.
-        val way = if (screen.overview != null) screen.bar.agents ?: return ok(view)
-        else screen.projects?.close ?: screen.projects?.let { screen.bar.projects } ?: screen.viewer?.back ?: screen.files?.close ?: screen.files?.let { screen.bar.files }
-            ?: return ok(view)
-        client.act(Intent.Click(way.ref())).orStop { return it }
-        view = client.inspect().orStop { return it }
+        when (val way = wayToConversation(screen, view.codeSession.takeIf { !asked })) {
+            CodeWay.Here, CodeWay.None -> return ok(view)
+            is CodeWay.Press -> {
+                client.act(Intent.Click(way.button.ref())).orStop { return it }
+                view = client.inspect().orStop { return it }
+            }
+            is CodeWay.Open -> {
+                asked = true
+                val answer = client.agent(AgentRequest.Open(way.session))
+                // An older computer does not know the request, and there its Sessions button leads back.
+                val refused = answer is Outcome.Failed && answer.code == ErrorCode.InvalidRequest
+                if (answer is Outcome.Failed && !refused && answer.code != ErrorCode.OutcomeUnknown) return answer
+                view = client.inspect().orStop { return it }
+                if (!refused) {
+                    repeat(OPENING_LOOKS) {
+                        if (codeScreen(view)?.elsewhere != true) return@repeat
+                        delay(OPENING_LOOK_MS)
+                        view = client.inspect().orStop { return it }
+                    }
+                    if (codeScreen(view)?.elsewhere == true) return ok(view)
+                }
+            }
+        }
     }
     return ok(view)
+}
+
+/** Code with the open session in front, when Git, the sessions or a terminal had the page there. */
+private suspend fun codeSessionPage(client: RemoteClient): Outcome<InspectResult> {
+    val view = openCodePage(client).orStop { return it }
+    return if (codeScreen(view)?.elsewhere == true) showCodeConversation(client) else ok(view)
 }
 
 /** Show the list of projects. */
@@ -130,13 +161,12 @@ suspend fun showCodeProjects(client: RemoteClient): Outcome<InspectResult> {
 
 /** Show the open project's files. */
 suspend fun showCodeFiles(client: RemoteClient): Outcome<InspectResult> {
-    var view = openCodePage(client).orStop { return it }
+    var view = codeSessionPage(client).orStop { return it }
     repeat(4) {
         val screen = codeScreen(view) ?: return fail(ErrorCode.InvalidRequest, "Code is not showing on your computer.")
         if (screen.files != null) return ok(view)
-        val way = if (screen.overview != null) screen.bar.agents ?: return fail(ErrorCode.InvalidRequest, "Open a project on your computer first.")
         // A projects list beside the conversation is not in the way.
-        else screen.bar.files?.takeIf { screen.conversation != null && it.checked != true }
+        val way = screen.bar.files?.takeIf { screen.conversation != null && it.checked != true }
             // In a narrow window the projects list or an open file covers the files.
             ?: screen.projects?.close ?: screen.projects?.let { screen.bar.projects } ?: screen.bar.files
             ?: return fail(ErrorCode.InvalidRequest, "Open a project on your computer first.")
@@ -419,12 +449,60 @@ suspend fun stopCode(client: RemoteClient): Outcome<Unit> {
 
 /** Show the open project's `Review changes` panel. */
 suspend fun openCodeReview(client: RemoteClient): Outcome<InspectResult> {
-    val view = openCodePage(client).orStop { return it }
+    val view = codeSessionPage(client).orStop { return it }
     val screen = codeScreen(view) ?: return fail(ErrorCode.InvalidRequest, "Code is not showing on your computer.")
     if (screen.review != null) return ok(view)
     val button = screen.bar.review ?: return fail(ErrorCode.InvalidRequest, "Review changes is not reachable from this screen on your computer.")
     client.act(Intent.Click(button.ref())).orStop { return it }
     return client.inspect()
+}
+
+/**
+ * Compare the open project with [base], a branch or a commit. Empty is the last commit, and says so
+ * to the computer: what its box still held would be compared again otherwise. Nothing is compared
+ * when the box could not be filled.
+ */
+suspend fun compareInReview(client: RemoteClient, box: ElementRef, compare: ElementRef?, base: String): Outcome<Unit> {
+    fillCodeBox(client, box, base.trim()).orStop { return it }
+    return if (compare != null) pressInCode(client, compare) else ok(Unit)
+}
+
+/** Show the open project's settings. */
+suspend fun openCodeMore(client: RemoteClient): Outcome<InspectResult> {
+    val view = codeSessionPage(client).orStop { return it }
+    val screen = codeScreen(view) ?: return fail(ErrorCode.InvalidRequest, "Code is not showing on your computer.")
+    if (screen.more != null) return ok(view)
+    val button = screen.bar.more ?: return fail(ErrorCode.InvalidRequest, "The settings are not reachable from this screen on your computer.")
+    client.act(Intent.Click(button.ref())).orStop { return it }
+    return client.inspect()
+}
+
+/**
+ * Close the project's settings on the computer, and first what was opened in them from here: a
+ * chooser, or the list of how much the helper may do. What is closed there already stays closed.
+ */
+suspend fun closeCodeMore(client: RemoteClient, chooser: Boolean, modes: Boolean): Outcome<Unit> {
+    if (chooser) closePickerInCode(client).orStop { return it }
+    if (modes) closeCodeModes(client).orStop { return it }
+    val screen = codeScreen(client.inspect().orStop { return it }) ?: return ok(Unit)
+    val button = screen.bar.more
+    if (screen.more == null || button == null) return ok(Unit)
+    client.act(Intent.Click(button.ref())).orStop { return it }
+    return ok(Unit)
+}
+
+/** Close the list of how much the helper may do, also when it comes up only now. Chooses nothing. */
+suspend fun closeCodeModes(client: RemoteClient): Outcome<Unit> {
+    repeat(3) { look ->
+        if (look > 0) delay(OPENING_LOOK_MS)
+        val composer = codeScreen(client.inspect().orStop { return it })?.composer
+        val button = composer?.modeButton
+        if (button != null && composer.modes.isNotEmpty()) {
+            client.act(Intent.Click(button.ref())).orStop { return it }
+            return ok(Unit)
+        }
+    }
+    return ok(Unit)
 }
 
 /** Show `Git branches, worktrees and history` on the computer. */

@@ -51,7 +51,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
@@ -79,6 +78,9 @@ private const val NOT_NOW = "Not available right now"
 
 private data class Picking(val setting: MoreItem.Setting, val session: String?)
 
+/** What was opened in More from here, and is open on the computer as well: a chooser, or the list of how much the helper may do. */
+internal data class InMore(val chooser: Boolean = false, val modes: Boolean = false)
+
 @Composable
 internal fun CodeMoreSheet(
     store: RemoteStore,
@@ -91,8 +93,8 @@ internal fun CodeMoreSheet(
     fallbackName: String?,
     busy: Boolean,
     press: (UiElement) -> Unit,
-    /** Gets what closes the chooser or the list of modes that is open on the computer, for whoever leaves this part. */
-    closeInside: MutableState<() -> Unit>,
+    /** Told what is open in here on the computer, for whoever closes this part there. */
+    inside: MutableState<InMore>,
     /** Its own way out. Null on a phone, where the pill on top is that. */
     onClose: (() -> Unit)?,
 ) {
@@ -115,14 +117,7 @@ internal fun CodeMoreSheet(
         asking = opening
         if (modeButton != null && opening != modesOpen) press(modeButton)
     }
-    SideEffect {
-        closeInside.value = {
-            if (picking != null) closeChooser()
-            if (asking && modesOpen && modeButton != null) press(modeButton)
-            asking = false
-        }
-    }
-    DisposableEffect(closeInside) { onDispose { closeInside.value = {} } }
+    SideEffect { inside.value = InMore(chooser = picking.let { it != null && it.setting.name != ROW_WHO }, modes = asking) }
 
     ScrollingPartPage(place) {
         Column {

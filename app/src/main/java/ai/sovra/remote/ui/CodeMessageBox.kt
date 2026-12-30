@@ -57,6 +57,8 @@ internal fun MessageBox(
     draft: String, onDraft: (String) -> Unit, composer: CodeComposer?, run: CodeAnswer?, deploy: CodeAnswer?,
     live: Boolean, busy: Boolean, canSend: Boolean, wide: Boolean, pills: Boolean, reviewRequest: Boolean,
     onSend: () -> Unit, onStop: () -> Unit, onModel: () -> Unit, onFocus: (Boolean) -> Unit, press: (UiElement) -> Unit,
+    /** Closes the choices on the computer, also when they come up there only after they were left here. */
+    closeModes: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var plus by rememberSaveable { mutableStateOf(false) }
@@ -76,8 +78,7 @@ internal fun MessageBox(
         },
         onModel = onModel,
         onClose = {
-            // The list that was opened on the computer for this is closed there too.
-            if (choosing && modesOpen) modeButton?.let(press)
+            if (choosing) closeModes()
             choosing = false
             plus = false
         },

@@ -11,15 +11,25 @@ package ai.sovra.remote.ui
 
 import ai.sovra.remote.data.RemoteStore
 import ai.sovra.remote.protocol.CodeEntry
+import ai.sovra.remote.protocol.CodeGitPage
 import ai.sovra.remote.protocol.CodeScreen
+import ai.sovra.remote.protocol.GitAction
+import ai.sovra.remote.protocol.GitOperation
 import ai.sovra.remote.protocol.InspectResult
-import ai.sovra.remote.protocol.Intent
 import ai.sovra.remote.protocol.UiElement
+import ai.sovra.remote.protocol.closeCodeMore
+import ai.sovra.remote.protocol.codeGitPage
 import ai.sovra.remote.protocol.codeModelChoices
 import ai.sovra.remote.protocol.codeMore
 import ai.sovra.remote.protocol.codeScreen
+import ai.sovra.remote.protocol.elsewhere
 import ai.sovra.remote.protocol.folderOf
+import ai.sovra.remote.protocol.hasProject
+import ai.sovra.remote.protocol.offersFiles
+import ai.sovra.remote.protocol.offersMore
+import ai.sovra.remote.protocol.offersReview
 import ai.sovra.remote.protocol.openCodeGitMap
+import ai.sovra.remote.protocol.openCodeMore
 import ai.sovra.remote.protocol.openCodePage
 import ai.sovra.remote.protocol.openCodeProject
 import ai.sovra.remote.protocol.openCodeReview
@@ -121,31 +131,48 @@ fun CodePanel(
         if (over != null) CodeTop(over, top, stay = true, buttons = true, onRoom = { rowRoom = it }, row = {}) {}
     }
 
-    // Bring the part the phone shows to the front on the computer, once per change of part.
-    LaunchedEffect(pane, live) {
+    val openSession = snapshot.codeSession
+    val git by store.agents.git.state.collectAsState()
+    var otherGit by rememberSaveable(openSession) { mutableStateOf<String?>(null) }
+    val gitPage = codeGitPage(board, tooOld = agents.agentsTooOld || (board == null && agents.problem != null), openSession, code.bar.project)
+    val gitFolder = (gitPage as? CodeGitPage.Own)?.let { own -> otherGit?.takeIf { other -> board?.projects?.any { it.folder == other } == true } ?: own.folder }
+    val gitReview = gitFolder?.let(git::mergeUnderReview)
+
+    // More was opened here and is still to be closed there, with what is open in it.
+    var moreIsOpen by rememberSaveable { mutableStateOf(false) }
+    val inMore = remember { mutableStateOf(InMore()) }
+
+    // Bring the part the phone shows to the front on the computer, once per change of part. What
+    // the computer does not offer is not asked for, and its page says so.
+    LaunchedEffect(pane, live, gitPage == CodeGitPage.Mirror) {
         if (!live) return@LaunchedEffect
+        if (pane == CodePane.More) moreIsOpen = true
+        else if (moreIsOpen) {
+            moreIsOpen = false
+            val (chooser, modes) = inMore.value
+            inMore.value = InMore()
+            store.perform { closeCodeMore(it, chooser, modes) }
+        }
         when (pane) {
             CodePane.Talk -> if (code.conversation == null && code.start == null) store.perform { showCodeConversation(it) }
             CodePane.Projects -> if (code.projects == null) store.perform { showCodeProjects(it) }
-            CodePane.Files -> if (code.files == null) store.perform { showCodeFiles(it) }
+            CodePane.Files -> if (code.files == null && offersFiles(code, openSession)) store.perform { showCodeFiles(it) }
             CodePane.File -> Unit
-            CodePane.Review -> if (code.review == null && code.bar.review != null) store.perform { openCodeReview(it) }
-            CodePane.Git -> if (code.gitMap == null && code.bar.git != null) store.perform { openCodeGitMap(it) }
-            CodePane.Terminal -> Unit
-            CodePane.Live -> Unit
-            CodePane.More -> if (code.more == null) code.bar.more?.let { more -> store.act(Intent.Click(more.ref())) }
+            CodePane.Review -> if (code.review == null && offersReview(code, openSession)) store.perform { openCodeReview(it) }
+            CodePane.Git -> if (gitPage == CodeGitPage.Mirror && code.gitMap == null && code.bar.git != null) store.perform { openCodeGitMap(it) }
+            // Another page there has neither of them. Nothing is pressed when the session is in front already.
+            CodePane.Terminal -> if (code.terminal == null && code.elsewhere) store.perform { showCodeConversation(it) }
+            CodePane.Live -> if (code.liveOutput == null && code.elsewhere) store.perform { showCodeConversation(it) }
+            CodePane.More -> if (code.more == null && offersMore(code, openSession)) store.perform { openCodeMore(it) }
         }
     }
-    // What More has open on the computer, a chooser or the list of modes, is closed there before More is.
-    val closeInMore = remember { mutableStateOf<() -> Unit>({}) }
     val back: () -> Unit = {
         when (pane) {
             CodePane.File -> pane = CodePane.Files
-            CodePane.More -> {
-                closeInMore.value()
-                pane = CodePane.Talk
-                if (code.more != null) code.bar.more?.let(press)
-            }
+            // From one merge to the branches first.
+            CodePane.Git -> if (gitReview != null && gitFolder != null && live && !git.waiting) store.launch {
+                store.agents.git.run(GitOperation(gitFolder, GitAction.List), ask = store::ask)
+            } else pane = CodePane.Talk
             CodePane.Review -> {
                 code.review?.close?.let(press)
                 pane = CodePane.Talk
@@ -168,6 +195,7 @@ fun CodePanel(
         rename?.let(press)
         pane = CodePane.More
     }
+    val inProject = hasProject(code, openSession)
     val runsOn = code.bar.runsOn
     val canMove = !busy && runsOn?.element?.disabled != true
 
@@ -187,7 +215,10 @@ fun CodePanel(
         }
     }
     val talk = remember { movableContentOf<Dp, Dp, Boolean> { room, end, wide -> talkNow(room, end, wide) } }
-    val head = partHead(pane, code, project, session ?: agent)
+    val head = if (pane == CodePane.Git && gitFolder != null) {
+        if (gitReview != null) PartHead("Review merge", gitReview.source, back = "Back to branches")
+        else PartHead(CodePart.Git.title, board?.projects?.firstOrNull { it.folder == gitFolder }?.name)
+    } else partHead(pane, code, project, session ?: agent)
     val partNow by rememberUpdatedState<@Composable (Dp, Dp, Boolean) -> Unit> { room, end, titled ->
         val place = PartPlace(room, end, titled, head, back)
         kept.SaveableStateProvider("$pane of $project") {
@@ -199,21 +230,23 @@ fun CodePanel(
                     pane = CodePane.Talk
                     store.launch { store.perform { openCodeProject(it, title) } }
                 }
-                CodePane.Files -> FilesPart(store, place, code.files, busy, press) { element ->
+                CodePane.Files -> FilesPart(store, place, code.files, offersFiles(code, openSession), busy, press) { element ->
                     pane = CodePane.File
                     press(element)
                 }
                 CodePane.File -> {
                     var read by remember { mutableStateOf(false) }
-                    LaunchedEffect(code.viewer == null) {
-                        if (code.viewer != null) read = true else if (read) pane = CodePane.Files
-                    }
+                    // Its last tab can be closed on the computer as well.
+                    val nothing = code.viewer?.empty != false
+                    LaunchedEffect(nothing) { if (!nothing) read = true else if (read) pane = CodePane.Files }
                     FilePart(place, code.viewer, busy, press)
                 }
-                CodePane.Review -> ReviewPart(store, place, code.review, code.bar.review != null, busy, press) {
+                CodePane.Review -> ReviewPart(store, place, code.review, offersReview(code, openSession), busy, press) {
                     store.launch { store.perform { openCodeReview(it) } }
                 }
-                CodePane.Git -> GitPart(store, place, code.gitMap, code.bar.git != null, busy, press) {
+                CodePane.Git -> if (gitFolder != null && board != null) OwnGitPart(store, place, board, gitFolder, live) { otherGit = it }
+                else if (gitPage == CodeGitPage.NotKnown) PartPage(place) { CodeWaiting("Getting your projects from your computer…", Modifier.padding(bottom = end)) }
+                else GitPart(store, place, code.gitMap, code.bar.git != null, busy, press) {
                     store.launch { store.perform { openCodeGitMap(it) } }
                 }
                 CodePane.Terminal -> TerminalPart(place, code.terminal, busy, press)
@@ -224,13 +257,18 @@ fun CodePanel(
                     LaunchedEffect(group == null) {
                         if (group != null) shown = true else if (shown) pane = CodePane.Talk
                     }
-                    if (group == null) CodeWaiting("Opening this project’s settings…", Modifier.padding(top = room, bottom = end))
+                    if (group == null) PartPage(place) {
+                        if (!offersMore(code, openSession)) NothingHere("No settings to show right now", "Open a project on your computer to choose how its sessions work here.")
+                        else CodeWaiting("Opening this project’s settings…", Modifier.padding(bottom = end), spinning = busy) {
+                            SButton("Open More", { store.launch { store.perform { openCodeMore(it) } } }, pill = true, enabled = !busy)
+                        }
+                    }
                     // It says the session's name itself, and that is what renames it.
                     else CodeMoreSheet(
                         store, PartPlace(room, end, titled = false, head, back), remember(snapshot) { codeMore(snapshot, group) },
                         remember(snapshot) { codeModelChoices(snapshot.elements) }, code.composer,
                         session = snapshot.codeSession, fallbackName = agentTitle ?: code.bar.project,
-                        busy = busy, press = press, closeInside = closeInMore, onClose = if (titled) back else null,
+                        busy = busy, press = press, inside = inMore, onClose = if (titled) back else null,
                     )
                 }
             }
@@ -263,14 +301,14 @@ fun CodePanel(
                             if (row) TopOfTalk(
                                 project, session, agent, rename = if (rename != null) onRename else null, canRename = !busy && rename?.disabled != true,
                                 runsOn = runsOn, canMove = canMove, onRunsOn = { runsOn?.let { press(it.element) } },
-                                onProjects = { pane = CodePane.Projects }, onPart = if (split || !hasProject(code)) null else openPart,
+                                onProjects = { pane = CodePane.Projects }, onPart = if (split || !inProject) null else openPart,
                             )
                             Box(Modifier.weight(1f).fillMaxWidth()) { talk(0.dp, 0.dp, true) }
                         }
                     },
                 ) {
                     if (split) Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.medium)) {
-                        if (row && hasProject(code)) PartSwitcher(pane, openPart, Modifier.fillMaxWidth())
+                        if (row && inProject) PartSwitcher(pane, openPart, Modifier.fillMaxWidth())
                         Box(Modifier.weight(1f).fillMaxWidth()) { UnderGlass { part(0.dp, 0.dp, true) } }
                     }
                 }
@@ -293,7 +331,7 @@ fun CodePanel(
                 row = {
                     if (pane == CodePane.Talk) ProjectPill(project, session, agent, { pane = CodePane.Projects }, Modifier.weight(1f))
                     else PartPill(head, back, Modifier.weight(1f))
-                    if (hasProject(code)) EverythingButton { everything = true }
+                    if (inProject) EverythingButton { everything = true }
                 },
             ) { CodeStatus(code, busy, press) }
         }
@@ -306,9 +344,6 @@ private fun Modifier.runsOn(by: Dp) = layout { page, bounds ->
     val it = page.measure(bounds.copy(minHeight = tall, maxHeight = tall))
     layout(it.width, bounds.maxHeight) { it.place(0, 0) }
 }
-
-/** A project is open, and so there is something to open in it. */
-private fun hasProject(code: CodeScreen) = code.bar.project != null || code.bar.more != null || code.bar.files != null
 
 /** What the open part is called, and what it is about right now. */
 private fun partHead(pane: CodePane, code: CodeScreen, project: String?, session: String?) = when (pane) {

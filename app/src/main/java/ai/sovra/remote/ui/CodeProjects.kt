@@ -197,8 +197,8 @@ private fun ProjectRow(
 private fun RemoveProject(name: String, onCancel: () -> Unit, onRemove: () -> Unit) = AlertDialog(
     onDismissRequest = onCancel,
     containerColor = LocalPalette.current.surface,
-    title = { SText("Remove $name?", style = Type.sectionTitle) },
-    text = { SText("It leaves your projects list on the computer. Files on disk stay safe.") },
+    title = { SText("Remove $name from the list?", style = Type.sectionTitle) },
+    text = { SText("It leaves the list of projects on your computer. Its files stay where they are.") },
     dismissButton = { SButton("Cancel", onCancel, variant = ButtonVariant.Ghost) },
     confirmButton = { SButton("Remove", onRemove, variant = ButtonVariant.Danger, pill = true) },
 )

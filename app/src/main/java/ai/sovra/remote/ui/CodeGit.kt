@@ -2,9 +2,11 @@
 package ai.sovra.remote.ui
 
 import ai.sovra.remote.data.RemoteStore
+import ai.sovra.remote.protocol.AgentBoard
 import ai.sovra.remote.protocol.CodeGitMap
 import ai.sovra.remote.protocol.UiElement
 import ai.sovra.remote.protocol.fillCodeBox
+import ai.sovra.remote.protocol.projectLabel
 import ai.sovra.remote.protocol.ref
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -12,6 +14,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -21,6 +24,28 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 
+/**
+ * Git of the open project, or of another one, on the app's own page. Nothing is pressed on the
+ * computer's screen for it.
+ */
+@Composable
+internal fun OwnGitPart(store: RemoteStore, place: PartPlace, board: AgentBoard, folder: String, live: Boolean, onProject: (String) -> Unit) {
+    // It reads what the computer says of its projects, and that comes more often while somebody looks.
+    DisposableEffect(store) {
+        store.agents.watching = true
+        onDispose { store.agents.watching = false }
+    }
+    ProjectGitPage(store, board, folder, live, away = null, place = place, projects = {
+        if (board.projects.size > 1) PillRow {
+            board.projects.forEach { project ->
+                val name = board.projectLabel(project)
+                ChoicePill(name, project.folder == folder, live, hint = "Show Git for $name") { onProject(project.folder) }
+            }
+        }
+    }, close = place.onBack)
+}
+
+/** What the computer's own Git page shows, for a computer that cannot be asked for it. */
 @Composable
 internal fun GitPart(
     store: RemoteStore, place: PartPlace, git: CodeGitMap?, available: Boolean, busy: Boolean,

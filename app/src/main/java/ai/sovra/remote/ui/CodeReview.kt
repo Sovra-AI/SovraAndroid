@@ -5,8 +5,7 @@ import ai.sovra.remote.data.RemoteStore
 import ai.sovra.remote.protocol.CodeReviewFile
 import ai.sovra.remote.protocol.CodeReviewPanel
 import ai.sovra.remote.protocol.UiElement
-import ai.sovra.remote.protocol.fillCodeBox
-import ai.sovra.remote.protocol.pressInCode
+import ai.sovra.remote.protocol.compareInReview
 import ai.sovra.remote.protocol.ref
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -50,30 +49,21 @@ internal fun ReviewPart(
 private fun CompareBox(store: RemoteStore, review: CodeReviewPanel, busy: Boolean) {
     val input = review.compareInput ?: return
     var base by rememberSaveable(input.target) { mutableStateOf("") }
+    // Also when it is empty: the computer's own box may still hold what was compared last.
+    val compare = {
+        val words = base
+        store.launch { store.perform { compareInReview(it, input.ref(), review.compareButton?.ref(), words) } }
+        Unit
+    }
     val box = @Composable { modifier: Modifier ->
         SearchBox(
             base, { base = it }, "Branch or commit (empty = last commit)", modifier,
             icon = SovraIcons.Link, clearLabel = "Clear compare target", enabled = !busy && input.disabled != true,
-            onSearch = {
-                val words = base
-                store.launch { store.perform { fillCodeBox(it, input.ref(), words) } }
-            },
+            onSearch = compare,
         )
     }
     val button = @Composable {
-        review.compareButton?.let { compare ->
-            SButton(
-                "Compare",
-                {
-                    val words = base
-                    store.launch {
-                        if (words.isNotBlank()) store.perform { fillCodeBox(it, input.ref(), words) }
-                        store.perform { pressInCode(it, compare.ref()) }
-                    }
-                },
-                pill = true, enabled = !busy && compare.disabled != true,
-            )
-        }
+        review.compareButton?.let { SButton("Compare", compare, pill = true, enabled = !busy && it.disabled != true) }
     }
     if (largeText()) Column(verticalArrangement = Arrangement.spacedBy(Space.small)) {
         box(Modifier.fillMaxWidth())

@@ -8,6 +8,7 @@ import ai.sovra.remote.protocol.CodeViewer
 import ai.sovra.remote.protocol.UiElement
 import ai.sovra.remote.protocol.fillCodeBox
 import ai.sovra.remote.protocol.ref
+import ai.sovra.remote.protocol.showCodeFiles
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -34,10 +35,17 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 
 @Composable
-internal fun FilesPart(store: RemoteStore, place: PartPlace, files: CodeFiles?, busy: Boolean, press: (UiElement) -> Unit, onOpen: (UiElement) -> Unit) = PartPage(place) {
+internal fun FilesPart(
+    store: RemoteStore, place: PartPlace, files: CodeFiles?,
+    /** The computer has a way to them. */
+    offered: Boolean, busy: Boolean, press: (UiElement) -> Unit, onOpen: (UiElement) -> Unit,
+) = PartPage(place) {
     var words by rememberSaveable { mutableStateOf("") }
     if (files == null) {
-        CodeWaiting("Getting the files from your computer…", Modifier.padding(bottom = place.bottomRoom))
+        if (!offered) NothingHere("No files to show right now", "Open a project on your computer to read its files here.")
+        else CodeWaiting("Getting the files from your computer…", Modifier.padding(bottom = place.bottomRoom), spinning = busy) {
+            SButton("Open the files", { store.launch { store.perform { showCodeFiles(it) } } }, pill = true, enabled = !busy)
+        }
         return@PartPage
     }
     val p = LocalPalette.current
