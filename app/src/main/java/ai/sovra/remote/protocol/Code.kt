@@ -40,6 +40,7 @@ const val GIT_MAP_GROUP = "Git branches, worktrees and history"
 const val GIT_REVIEW_GROUP = "Review Git changes"
 const val GIT_SEARCH_LABEL = "Find a branch, folder, session or commit"
 const val GIT_FILTER_PREFIX = "Git filter: "
+private const val GIT_HEADING_PREFIX = "Git · "
 const val GIT_REFRESH_LABEL = "Refresh Git branches and worktrees"
 const val GIT_SHOW_FOR_PREFIX = "Show Git for "
 const val GIT_REVIEW_PULL = "Review pull"
@@ -61,6 +62,8 @@ private val LIVE_COMPUTER_ONLY_LABELS = setOf(
     "Open in browser",
 )
 private val PROJECT_SAVED_COUNT = Regex("""\b(\d+)\s+saved\b""")
+private val PROJECT_NEEDS_YOU = Regex("""\b\d+ needs? you\b""")
+private val PROJECT_SAYS = Regex("""\d+ (saved|sessions?|archived|needs? you|couldn['’]t finish|finished|working)""")
 private val SHOW_ALL_PROJECTS_COUNT = Regex("""^Show all projects \((\d+) more\)$""")
 private val TERMINAL_SHOW_LABEL = Regex("""^Show terminal (\d+)$""")
 private val TERMINAL_SHOWING_LABEL = Regex("""^Terminal (\d+), showing$""")
@@ -412,6 +415,8 @@ data class CodeGitMap(
     val reviewPull: UiElement?,
     val reviewMerges: List<CodeAnswer>,
     val status: String?,
+    /** `Git · <project>`: whose Git a computer shows that has a page of its own for it. */
+    val project: String? = null,
 )
 
 /** A service listed under `Services this project uses`. */
@@ -721,11 +726,19 @@ fun parseProjectButtonLabel(label: String): CodeProjectLabel? {
     val suffix: String?
     when {
         label.startsWith("Show project ") -> {
-            val rest = label.removePrefix("Show project ")
-            val at = rest.indexOf(", ")
-            name = if (at >= 0) rest.substring(0, at) else rest
+            var rest = label.removePrefix("Show project ")
+            val says = mutableListOf<String>()
+            // From the end, and only what is known: a folder's own name can have a comma in it.
+            while (true) {
+                val at = rest.lastIndexOf(", ")
+                val tail = if (at < 0) break else rest.substring(at + 2)
+                if (tail != "No recent sessions" && !tail.split(" · ").all(PROJECT_SAYS::matches)) break
+                says.add(0, tail)
+                rest = rest.substring(0, at)
+            }
+            name = rest
             showing = false
-            suffix = if (at >= 0) rest.substring(at + 2).trim().takeIf(String::isNotEmpty) else null
+            suffix = says.joinToString(", ").ifEmpty { null }
         }
         label.startsWith("Project ") -> {
             val rest = label.removePrefix("Project ")
@@ -742,7 +755,7 @@ fun parseProjectButtonLabel(label: String): CodeProjectLabel? {
     }
     if (name.isBlank()) return null
     val saved = suffix?.let { PROJECT_SAVED_COUNT.find(it)?.groupValues?.get(1)?.toIntOrNull() } ?: 0
-    val needsYou = suffix?.contains("needs you", ignoreCase = true) == true
+    val needsYou = suffix?.let(PROJECT_NEEDS_YOU::containsMatchIn) == true
     return CodeProjectLabel(name, showing, suffix, saved, needsYou)
 }
 
@@ -1185,6 +1198,8 @@ private fun gitMapPanel(frame: UiElement, all: List<UiElement>, reviewMode: Bool
         reviewMerges = buttons.filter { it.label!!.startsWith(GIT_REVIEW_MERGE_PREFIX) }
             .map { CodeAnswer(it.named(), it) },
         status = members.firstOrNull { it.role == "Status" && !it.label.isNullOrBlank() }?.named(),
+        project = members.firstOrNull { it.role == "Heading" && it.label?.startsWith(GIT_HEADING_PREFIX) == true }
+            ?.label?.removePrefix(GIT_HEADING_PREFIX)?.trim()?.ifEmpty { null },
     )
 }
 

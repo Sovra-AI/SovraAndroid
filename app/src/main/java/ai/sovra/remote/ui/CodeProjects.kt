@@ -8,22 +8,22 @@ import ai.sovra.remote.data.RemoteStore
 import ai.sovra.remote.protocol.AgentBoard
 import ai.sovra.remote.protocol.AgentRequest
 import ai.sovra.remote.protocol.CodeProjectEntry
+import ai.sovra.remote.protocol.CodeProjectLine
 import ai.sovra.remote.protocol.CodeProjects
-import ai.sovra.remote.protocol.CodeStart
 import ai.sovra.remote.protocol.Outcome
 import ai.sovra.remote.protocol.UiElement
 import ai.sovra.remote.protocol.agentsIn
+import ai.sovra.remote.protocol.codeProjectLines
 import ai.sovra.remote.protocol.fillCodeBox
+import ai.sovra.remote.protocol.projectLabel
 import ai.sovra.remote.protocol.ref
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.runtime.Composable
@@ -34,28 +34,38 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 @Composable
 internal fun ProjectsPart(
-    store: RemoteStore, place: PartPlace, projects: CodeProjects?, currentFolder: String?, starting: CodeStart?, busy: Boolean,
-    press: (UiElement) -> Unit, onProjectAgents: ((String) -> Unit)?, onOpen: (String) -> Unit,
+    store: RemoteStore, place: PartPlace, projects: CodeProjects?,
+    /** The folder of the project that is open. */
+    open: String?,
+    /** A request waits on the computer for its project, so that is chosen there. */
+    requestWaits: Boolean, busy: Boolean, press: (UiElement) -> Unit,
+    /** Shows the sessions of a project here. Nothing is pressed on the computer for it. */
+    onSessions: ((String) -> Unit)?,
+    /** Another project is open on the computer now. */
+    onOpened: () -> Unit,
+    /** The computer's own way to a new project. */
+    onStart: (UiElement) -> Unit,
+    /** Chooses the project with this name on the computer. */
+    onChoose: (String, UiElement) -> Unit,
 ) {
     var words by rememberSaveable { mutableStateOf("") }
     var browsing by rememberSaveable { mutableStateOf(false) }
     var removing by remember { mutableStateOf<CodeProjectEntry?>(null) }
     val agents by store.agents.state.collectAsState()
-    val board = agents.board
-    if (browsing && onProjectAgents != null) return Box(Modifier.fillMaxSize().padding(top = place.topRoom, bottom = place.endRoom)) {
+    val board = agents.board.takeIf { onSessions != null }
+    if (browsing && onSessions != null) return Box(Modifier.fillMaxSize().padding(top = place.topRoom, bottom = place.endRoom)) {
         FolderPicker(store, live = !busy, madeLater = false, onClose = { browsing = false }) { chosen ->
             when (val result = store.ask(AgentRequest.OpenProject(chosen.folder.path, chosen.newFolder))) {
                 is Outcome.Failed -> result.message
                 is Outcome.Ok -> {
                     browsing = false
-                    onProjectAgents(chosen.path)
+                    onOpened()
+                    onSessions(chosen.path)
                     null
                 }
             }
@@ -68,130 +78,118 @@ internal fun ProjectsPart(
         }
     }
     PartPage(place) {
-        val search: (UiElement) -> Unit = { box ->
+        if (projects == null) return@PartPage CodeWaiting("Getting your projects from your computer…", Modifier.padding(bottom = place.endRoom))
+        val archived = projects.archived?.chosen == true
+        val all = codeProjectLines(projects, board, words)
+        // Where the computer keeps projects and sessions apart, a session is only offered to go on with a request that waits.
+        val apart = projects.separateProjects && board != null && !archived
+        val (sessions, folders) = if (apart) all.partition { it.session != null } else emptyList<CodeProjectLine>() to all
+
+        val box = projects.search
+        if (box != null) SearchBox(words, { words = it }, "Find a project", onSearch = {
             val text = words
             store.launch { store.perform { fillCodeBox(it, box.ref(), text) } }
+        }) else if (all.size > 5 || words.isNotEmpty()) SearchBox(words, { words = it }, "Find a project")
+        projects.recent?.takeIf { projects.archived != null }?.let { recent ->
+            Segmented(listOf("Recent", "Archived"), if (archived) 1 else 0, { index -> press(if (index == 0) recent.element else projects.archived!!.element) })
         }
-        when {
-            projects == null -> CodeWaiting("Getting your projects from your computer…", Modifier.padding(bottom = place.endRoom))
-            projects.projectEntries.isNotEmpty() -> {
-                projects.search?.let { box -> SearchBox(words, { words = it }, "Find a project", onSearch = { search(box) }) }
-                ProjectList(if (projects.startNew == null) place.endRoom else 0.dp) {
-                    entryRows(projects, words, busy, press, onRemove = { removing = it }) { press(it.element); place.onBack() }
-                }
-                projects.startNew?.let { NewProject(place, !busy, main = true) { place.onBack(); press(it) } }
+        // A new project comes from this app's own list of folders where the computer opens one for it.
+        val start: (() -> Unit)? = when {
+            requestWaits -> place.onBack
+            board != null -> ({ browsing = true })
+            else -> projects.startNew?.let { { onStart(it) } }
+        }
+        val row = @Composable { line: CodeProjectLine ->
+            // While a request waits, choosing a project is what sends it.
+            val folder = line.listed?.folder?.takeUnless { board == null || requestWaits && line.element != null }
+            ProjectLine(line, board, open, folder != null, busy, onRemove = { removing = it }) {
+                if (folder != null) onSessions?.invoke(folder) else line.element?.let { onChoose(line.name, it) }
             }
-            projects.separateProjects && board != null && onProjectAgents != null -> {
-                if (board.projects.size > 5 || words.isNotEmpty()) SearchBox(words, { words = it }, "Find a project")
-                ProjectList(0.dp) { boardRows(board, projects, words, currentFolder, starting, busy, onProjectAgents, onOpen) }
-                NewProject(place, !busy) { if (starting?.request != null) place.onBack() else browsing = true }
-            }
-            else -> {
-                projects.search?.let { box -> SearchBox(words, { words = it }, "Find a project", onSearch = { search(box) }) }
-                val recent = projects.recent
-                val archived = projects.archived
-                if (recent != null && archived != null) Segmented(
-                    listOf("Recent", "Archived"), if (archived.chosen) 1 else 0, { index -> press(if (index == 0) recent.element else archived.element) },
+        }
+        LazyColumn(
+            Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(bottom = maxOf(if (start == null) place.endRoom else 0.dp, Space.medium)),
+            verticalArrangement = Arrangement.spacedBy(Space.compact),
+        ) {
+            if (folders.isEmpty()) item {
+                NoProject(
+                    when {
+                        archived -> "No archived projects."
+                        words.isNotEmpty() -> "No matching projects."
+                        start != null -> "No projects yet. Tap New project to choose a folder."
+                        else -> "No projects yet."
+                    },
                 )
-                ProjectList(if (projects.startNew == null) place.endRoom else 0.dp) { olderRows(projects, busy, onOpen) }
-                projects.startNew?.let { NewProject(place, !busy, hint = "Open another folder") { place.onBack(); press(it) } }
+            }
+            items(folders, key = { it.key }) { row(it) }
+            projects.showAllProjects?.let { all ->
+                item(key = "show-all") {
+                    SButton(projects.moreProjectsCount?.let { "Show all projects ($it more)" } ?: "Show all projects", { press(all) }, variant = ButtonVariant.Ghost, enabled = !busy)
+                }
+            }
+            projects.showFewerProjects?.let { fewer ->
+                item(key = "show-fewer") { SButton("Show fewer projects", { press(fewer) }, variant = ButtonVariant.Ghost, enabled = !busy) }
+            }
+            if (requestWaits && sessions.isNotEmpty()) {
+                item(key = "sessions") { GroupTitle("Continue a session") }
+                items(sessions, key = { it.key }) { row(it.copy(listed = null)) }
             }
         }
-    }
-}
-
-/** @param end how much of its end the tabs stand over: nothing while [NewProject] stands under it. */
-@Composable
-private fun ColumnScope.ProjectList(end: Dp, rows: LazyListScope.() -> Unit) = LazyColumn(
-    Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(bottom = maxOf(end, Space.medium)), verticalArrangement = Arrangement.spacedBy(Space.compact), content = rows,
-)
-
-@Composable
-private fun NewProject(place: PartPlace, enabled: Boolean, main: Boolean = false, hint: String? = null, onClick: () -> Unit) = SButton(
-    "New project", onClick, Modifier.fillMaxWidth().padding(bottom = maxOf(place.endRoom, Space.small)),
-    variant = if (main) ButtonVariant.Primary else ButtonVariant.Secondary, enabled = enabled, hint = hint, pill = true,
-)
-
-/** The computer's own list of projects, with what is saved in each and which one needs the person. */
-private fun LazyListScope.entryRows(
-    projects: CodeProjects, words: String, busy: Boolean, press: (UiElement) -> Unit, onRemove: (CodeProjectEntry) -> Unit, onOpen: (CodeProjectEntry) -> Unit,
-) {
-    val found = projects.projectEntries.filter { words.isBlank() || it.name.contains(words, true) || it.summary?.contains(words, true) == true }
-    if (found.isEmpty()) item { NoProject("No matching projects") }
-    items(found, key = { it.element.target }) { entry ->
-        val saved = if (entry.savedCount > 0) "${entry.savedCount} saved" else null
-        ProjectRow(
-            entry.name, listOfNotNull(entry.summary, saved).distinct().joinToString(" · ").ifEmpty { null }, SovraIcons.Folder,
-            chosen = entry.showing, enabled = !busy, hint = "Open ${entry.name}", needsYou = entry.needsYou,
-            onRemove = entry.remove?.let { { onRemove(entry) } },
-        ) { onOpen(entry) }
-    }
-    projects.showAllProjects?.let { all ->
-        item(key = "show-all") {
-            SButton(projects.moreProjectsCount?.let { "Show all projects ($it more)" } ?: "Show all projects", { press(all) }, variant = ButtonVariant.Ghost, enabled = !busy)
+        start?.let {
+            SButton(
+                "New project", it, Modifier.fillMaxWidth().padding(bottom = maxOf(place.endRoom, Space.small)), enabled = !busy,
+                hint = if (requestWaits) "Choose a folder for your request" else "Choose or make a folder on your computer", pill = true,
+            )
         }
     }
-    projects.showFewerProjects?.let { fewer ->
-        item(key = "show-fewer") { SButton("Show fewer projects", { press(fewer) }, variant = ButtonVariant.Ghost, enabled = !busy) }
-    }
 }
 
-/** The projects of the sessions board: each opens its sessions. A request that waits can also go on in an earlier session. */
-private fun LazyListScope.boardRows(
-    board: AgentBoard, projects: CodeProjects, words: String, currentFolder: String?, starting: CodeStart?, busy: Boolean,
-    onProject: (String) -> Unit, onOpen: (String) -> Unit,
+/** What there is to say about a project: where it is, what is saved in it, and first of all what waits there. */
+@Composable
+private fun ProjectLine(
+    line: CodeProjectLine, board: AgentBoard?, open: String?,
+    /** Its sessions open here. */
+    sessions: Boolean, busy: Boolean, onRemove: (CodeProjectEntry) -> Unit, onClick: () -> Unit,
 ) {
-    val folders = board.projects.filter { it.name.contains(words, true) || it.folder.contains(words, true) }
-    if (folders.isEmpty()) item { NoProject(if (words.isNotEmpty()) "No matching projects" else "No projects yet") }
-    items(folders, key = { it.folder }) { project ->
-        ProjectRow(
-            project.name, "${project.folder} · ${sessionCount(board.agentsIn(project.folder).size)}", SovraIcons.Folder,
-            chosen = project.folder == currentFolder, enabled = true, hint = "Open ${project.name}",
-        ) { onProject(project.folder) }
-    }
-    val sessions = if (starting?.request != null) projects.rows.filter { it.title.contains(words, true) } else emptyList()
-    if (sessions.isEmpty()) return
-    item(key = "sessions") { GroupTitle("Continue a session") }
-    items(sessions, key = { it.element.target }) { row ->
-        ProjectRow(row.title, null, SovraIcons.Sessions, chosen = false, enabled = !busy, hint = "Continue ${row.title}") { onOpen(row.title) }
-    }
-}
-
-/** An older computer: one list, recent or archived. */
-private fun LazyListScope.olderRows(projects: CodeProjects, busy: Boolean, onOpen: (String) -> Unit) {
-    if (projects.rows.isEmpty()) item {
-        NoProject(if (projects.archived?.chosen == true) "No archived projects." else "No projects yet. Start one in a folder from the Start page.")
-    }
-    items(projects.rows, key = { it.element.target }) { row ->
-        ProjectRow(
-            row.title,
+    val entry = line.entry
+    val session = line.session
+    val listed = line.listed
+    val name = if (entry != null || session != null || listed == null) line.name else board?.projectLabel(listed) ?: listed.name
+    val chosen = entry?.showing ?: session?.open ?: (listed != null && listed.folder == open)
+    val says = entry?.summary.orEmpty().split(", ", " · ").filter(String::isNotBlank)
+    val waits = says.firstOrNull { it.endsWith(" needs you") || it.endsWith(" need you") }
+    val about = when {
+        entry != null -> listOfNotNull("Open now".takeIf { entry.showing }) + (says - listOfNotNull(waits).toSet())
+        session != null -> listOfNotNull(
             when {
-                row.archived -> "Archived. Tap to bring it back"
-                row.working -> "The helper is working here"
-                row.open -> "Open now"
+                session.archived -> "Archived. Tap to bring it back"
+                session.working -> "The helper is working here"
+                session.open -> "Open now"
                 else -> null
             },
-            SovraIcons.Folder, chosen = row.open, enabled = !busy, hint = if (row.archived) "Restore ${row.title}" else "Open ${row.title}",
-        ) { onOpen(row.title) }
+        )
+        else -> listOfNotNull(listed?.folder?.takeUnless { it == name }, listed?.let { sessionCount(board?.agentsIn(it.folder)?.size ?: 0) })
+    }.joinToString(" · ").ifEmpty { null }
+    val hint = when {
+        sessions -> "See the sessions in $name"
+        session?.archived == true -> "Restore $name"
+        else -> "Open $name"
+    }
+    PageRow(
+        onClick, hint, chosen = chosen, enabled = sessions || !busy,
+        lead = { SIcon(SovraIcons.Folder, null, tint = LocalPalette.current.link, size = 20.dp) },
+        end = {
+            if (entry?.remove != null) IconAction(SovraIcons.Close, "Remove $name from the projects list", { onRemove(entry) }, enabled = !busy, tint = LocalPalette.current.secondaryText)
+            else if (sessions) SIcon(SovraIcons.Chevron, null, Modifier.padding(end = 12.dp), tint = LocalPalette.current.mutedText, size = Space.medium)
+        },
+    ) {
+        SText(name, style = Type.body.copy(fontWeight = FontWeight.Medium), maxLines = 2)
+        if (waits != null) SText(if (waits.startsWith("1 ")) "Needs you" else waits, style = Type.caption.copy(fontWeight = FontWeight.SemiBold), tone = TextTone.Warning)
+        about?.let { SText(it, style = Type.caption, tone = TextTone.Secondary, maxLines = 2) }
     }
 }
 
 @Composable
 private fun NoProject(text: String) = SText(text, Modifier.padding(Space.small), tone = TextTone.Secondary)
-
-@Composable
-private fun ProjectRow(
-    name: String, about: String?, icon: ImageVector, chosen: Boolean, enabled: Boolean, hint: String,
-    needsYou: Boolean = false, onRemove: (() -> Unit)? = null, onClick: () -> Unit,
-) = PageRow(
-    onClick, hint, chosen = chosen, enabled = enabled,
-    lead = { SIcon(icon, null, tint = LocalPalette.current.link, size = 20.dp) },
-    end = { onRemove?.let { IconAction(SovraIcons.Close, "Remove $name from the projects list", it, enabled = enabled, tint = LocalPalette.current.secondaryText) } },
-) {
-    SText(name, style = Type.body.copy(fontWeight = FontWeight.Medium), maxLines = 2)
-    if (needsYou) SText("Needs you", style = Type.caption.copy(fontWeight = FontWeight.SemiBold), tone = TextTone.Warning)
-    about?.let { SText(it, style = Type.caption, tone = TextTone.Secondary, maxLines = 2) }
-}
 
 @Composable
 private fun RemoveProject(name: String, onCancel: () -> Unit, onRemove: () -> Unit) = AlertDialog(

@@ -10,16 +10,18 @@ import ai.sovra.remote.protocol.CodeConversation
 import ai.sovra.remote.protocol.CodeEntry
 import ai.sovra.remote.protocol.CodeLine
 import ai.sovra.remote.protocol.CodeScreen
+import ai.sovra.remote.protocol.CodeWay
 import ai.sovra.remote.protocol.SavedOutput
 import ai.sovra.remote.protocol.UiElement
 import ai.sovra.remote.protocol.closeCodeModes
+import ai.sovra.remote.protocol.codeElsewhere
 import ai.sovra.remote.protocol.codeFinish
 import ai.sovra.remote.protocol.codeLines
+import ai.sovra.remote.protocol.ownPage
 import ai.sovra.remote.protocol.planPlace
 import ai.sovra.remote.protocol.pressInCode
 import ai.sovra.remote.protocol.ref
 import ai.sovra.remote.protocol.replyInCode
-import ai.sovra.remote.protocol.showCodeConversation
 import ai.sovra.remote.protocol.stopCode
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -107,7 +109,7 @@ private val WORDS_ROOM = 160.dp
 @Composable
 internal fun Talk(
     store: RemoteStore, code: CodeScreen, live: Boolean, busy: Boolean, session: String?, previews: List<SavedOutput>,
-    topRoom: Dp, bottomRoom: Dp, top: ChatTopState, wide: Boolean, press: (UiElement) -> Unit, onPart: (CodePane) -> Unit,
+    topRoom: Dp, bottomRoom: Dp, top: ChatTopState, wide: Boolean, press: (UiElement) -> Unit, back: CodeReturn, onPart: (CodePane) -> Unit,
 ) {
     // In a wide window the row on top has a place of its own.
     val under = top.takeIf { !wide }
@@ -132,7 +134,7 @@ internal fun Talk(
         val start = code.start
         UnderGlass(under, bottomRoom) {
             if (start != null) Start(store, start, busy, press, topRoom, bottomRoom, onProjects = { onPart(CodePane.Projects) })
-            else Elsewhere(code, busy, topRoom, bottomRoom, onProjects = { onPart(CodePane.Projects) }) { store.launch { store.perform { showCodeConversation(it) } } }
+            else Elsewhere(code, back, busy, topRoom, bottomRoom) { onPart(CodePane.Projects) }
         }
         return
     }
@@ -346,23 +348,29 @@ private fun EmptyTalk(project: String?, wide: Boolean, topRoom: Dp, bottomRoom: 
     }
 }
 
+/**
+ * The way back to the conversation while the computer shows something else.
+ *
+ * @property left what the session is called that was open when another project was chosen. It is one
+ * of the old project, so only a button with its name on it goes back there.
+ */
+internal class CodeReturn(val way: CodeWay, val left: String?, val go: () -> Unit)
+
 /** The conversation is not what the computer shows right now: say what is, and offer the way back. */
 @Composable
-private fun Elsewhere(code: CodeScreen, busy: Boolean, topRoom: Dp, bottomRoom: Dp, onProjects: () -> Unit, onReturn: () -> Unit) {
-    val choose = code.overview != null && code.bar.agents == null
-    CodeWaiting(
-        when {
-            code.overview != null -> "Your computer is showing your sessions."
-            code.projects != null -> "Your computer is showing your projects."
-            code.viewer != null -> "Your computer is showing a file."
-            code.files != null -> "Your computer is showing this project’s files."
-            code.review != null -> "Your computer is showing Review changes."
-            code.gitMap != null -> "Your computer is showing Git history."
-            else -> "Your computer is showing another part of Code."
-        },
-        Modifier.padding(top = topRoom, bottom = clearOf(bottomRoom)), spinning = busy,
-    ) {
-        SButton(if (choose) "Choose a project" else "Show the conversation", if (choose) onProjects else onReturn, variant = ButtonVariant.Primary, pill = true, enabled = !busy)
+private fun Elsewhere(code: CodeScreen, back: CodeReturn, busy: Boolean, topRoom: Dp, bottomRoom: Dp, onProjects: () -> Unit) = CodeWaiting(
+    codeElsewhere(code, back.way), Modifier.padding(top = topRoom, bottom = clearOf(bottomRoom)), spinning = busy,
+) {
+    when {
+        back.left != null -> {
+            SButton("Choose a project", onProjects, variant = ButtonVariant.Primary, pill = true, enabled = !busy)
+            SButton("Back to ${back.left}", back.go, variant = ButtonVariant.Ghost, pill = true, enabled = !busy)
+        }
+        back.way == CodeWay.None -> SButton("Choose a project", onProjects, variant = ButtonVariant.Primary, pill = true, enabled = !busy)
+        else -> SButton(
+            if (code.ownPage && back.way is CodeWay.Press) "Show your sessions" else "Show the conversation",
+            back.go, variant = ButtonVariant.Primary, pill = true, enabled = !busy,
+        )
     }
 }
 

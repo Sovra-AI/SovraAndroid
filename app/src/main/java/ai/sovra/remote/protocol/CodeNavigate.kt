@@ -102,6 +102,9 @@ suspend fun pressInCode(client: RemoteClient, element: ElementRef, review: CodeR
 private const val OPENING_LOOKS = 8
 private const val OPENING_LOOK_MS = 200L
 
+private const val NOT_BACK = "The conversation did not come back on your computer. Choose it from Sessions."
+private const val ONLY_SESSIONS = "Your computer is showing your sessions. Choose one first."
+
 /**
  * Bring the conversation (or the Start page) back when the projects, the files or an open
  * file have taken its place, as they do in a narrow Sovra window, or when the computer shows
@@ -109,33 +112,40 @@ private const val OPENING_LOOK_MS = 200L
  * beside it is left alone.
  *
  * Where no button leads back, the computer is asked once for the session that it says is open.
- * After a lost answer it is only looked at: the session may be there already.
+ * After a lost answer it is only looked at: the session may be there already. When it does not
+ * come, that is said.
  */
-suspend fun showCodeConversation(client: RemoteClient): Outcome<InspectResult> {
+suspend fun showCodeConversation(
+    client: RemoteClient,
+    /** What covers the conversation closes, but the list of sessions and the pages of Git and a terminal stay, and nothing is asked for. */
+    stays: Boolean = false,
+): Outcome<InspectResult> {
     var view = openCodePage(client).orStop { return it }
-    var asked = false
-    repeat(4) {
+    var session = view.codeSession
+    var fromSessions = 0
+    repeat(5) {
         val screen = codeScreen(view) ?: return fail(ErrorCode.InvalidRequest, "Code is not showing on your computer.")
-        when (val way = wayToConversation(screen, view.codeSession.takeIf { !asked })) {
+        if (stays && screen.elsewhere) return ok(view)
+        when (val way = wayToConversation(screen, session)) {
             CodeWay.Here, CodeWay.None -> return ok(view)
             is CodeWay.Press -> {
+                // From New session the button shows every session, and from there an older computer
+                // goes back. A current one stays there, however often it is pressed.
+                if (screen.overview != null && ++fromSessions > 2) return ok(view)
                 client.act(Intent.Click(way.button.ref())).orStop { return it }
                 view = client.inspect().orStop { return it }
+                // From Git or a terminal it leads to the sessions at most, and one is chosen there.
+                if (screen.ownPage) return ok(view)
             }
             is CodeWay.Open -> {
-                asked = true
+                session = null
                 val answer = client.agent(AgentRequest.Open(way.session))
-                // An older computer does not know the request, and there its Sessions button leads back.
-                val refused = answer is Outcome.Failed && answer.code == ErrorCode.InvalidRequest
-                if (answer is Outcome.Failed && !refused && answer.code != ErrorCode.OutcomeUnknown) return answer
-                view = client.inspect().orStop { return it }
-                if (!refused) {
-                    repeat(OPENING_LOOKS) {
-                        if (codeScreen(view)?.elsewhere != true) return@repeat
-                        delay(OPENING_LOOK_MS)
-                        view = client.inspect().orStop { return it }
-                    }
-                    if (codeScreen(view)?.elsewhere == true) return ok(view)
+                if (answer is Outcome.Failed && answer.code != ErrorCode.OutcomeUnknown) {
+                    // Only a computer that does not know such requests goes on the way that presses.
+                    if (answer.code != ErrorCode.InvalidRequest || knowsAgents(client)) return answer
+                } else {
+                    view = whenOpened(client, way.session).orStop { return it }
+                    if (codeScreen(view)?.elsewhere == true || view.codeSession != way.session) return fail(ErrorCode.InvalidRequest, NOT_BACK)
                 }
             }
         }
@@ -143,10 +153,26 @@ suspend fun showCodeConversation(client: RemoteClient): Outcome<InspectResult> {
     return ok(view)
 }
 
+/** Whether this computer can tell of its sessions at all. It changes nothing there. */
+private suspend fun knowsAgents(client: RemoteClient) = (client.agents() as? Outcome.Failed)?.code != ErrorCode.InvalidRequest
+
+/** Looks until [session] has the page, a few times. */
+private suspend fun whenOpened(client: RemoteClient, session: String): Outcome<InspectResult> {
+    var view = client.inspect().orStop { return it }
+    repeat(OPENING_LOOKS - 1) {
+        if (view.codeSession == session && codeScreen(view)?.elsewhere == false) return ok(view)
+        delay(OPENING_LOOK_MS)
+        view = client.inspect().orStop { return it }
+    }
+    return ok(view)
+}
+
 /** Code with the open session in front, when Git, the sessions or a terminal had the page there. */
 private suspend fun codeSessionPage(client: RemoteClient): Outcome<InspectResult> {
     val view = openCodePage(client).orStop { return it }
-    return if (codeScreen(view)?.elsewhere == true) showCodeConversation(client) else ok(view)
+    if (codeScreen(view)?.elsewhere != true) return ok(view)
+    val shown = showCodeConversation(client).orStop { return it }
+    return if (codeScreen(shown)?.overview != null) fail(ErrorCode.InvalidRequest, ONLY_SESSIONS) else ok(shown)
 }
 
 /** Show the list of projects. */
@@ -224,22 +250,31 @@ suspend fun fillCodeBox(client: RemoteClient, box: ElementRef, text: String): Ou
     return fill(client, target, text)
 }
 
-/** Open a project by its name; one the list has not drawn is found with the list's search. */
-suspend fun openCodeProject(client: RemoteClient, title: String): Outcome<Unit> {
+/**
+ * Choose a project on the computer by its name; one the list has not drawn is found with the list's search.
+ * A current computer shows the project's sessions then, and still calls the session open that was
+ * open before. That one belongs to another project, so it is not brought back.
+ *
+ * @param target the button that was seen, where two can have one name.
+ */
+suspend fun openCodeProject(client: RemoteClient, title: String, target: String? = null): Outcome<Unit> {
     var searched = false
     repeat(MAX_STEPS) {
         val view = showCodeProjects(client).orStop { return it }
         val projects = codeScreen(view)?.projects ?: return fail(ErrorCode.InvalidRequest, "Your projects are not showing on your computer.")
-        val row = projects.rows.firstOrNull { it.title == title }
-        if (row != null) {
-            pressInCode(client, row.element.ref()).orStop { return it }
+        val named = projects.projectEntries.filter { it.name == title }.map { it.element } + projects.rows.filter { it.title == title }.map { it.element }
+        val rows = named.filter { target == null || it.target == target }
+        if (rows.size > 1) return fail(ErrorCode.InvalidRequest, "Several sessions have that name. Choose one from Sessions.")
+        if (rows.size == 1) {
+            pressInCode(client, rows.single().ref()).orStop { return it }
             if (searched) {
                 // Show every project again next time; the one chosen stays open.
                 (client.inspect() as? Outcome.Ok)?.value?.let(::codeScreen)?.projects?.search?.let { fill(client, it, "") }
             }
-            showCodeConversation(client).orStop { return it }
+            showCodeConversation(client, stays = true).orStop { return it }
             return ok(Unit)
         }
+        if (target != null) return gone()
         if (searched) return fail(ErrorCode.InvalidRequest, "Could not find that project on your computer. It may have been removed.")
         val box = projects.search ?: return fail(ErrorCode.InvalidRequest, "Could not find that project on your computer.")
         fill(client, box, title).orStop { return it }
@@ -455,6 +490,12 @@ suspend fun openCodeReview(client: RemoteClient): Outcome<InspectResult> {
     val button = screen.bar.review ?: return fail(ErrorCode.InvalidRequest, "Review changes is not reachable from this screen on your computer.")
     client.act(Intent.Click(button.ref())).orStop { return it }
     return client.inspect()
+}
+
+/** Close Review changes on the computer, so that it does not cover what comes next. What is closed there already stays closed. */
+suspend fun closeCodeReview(client: RemoteClient): Outcome<Unit> {
+    val button = codeScreen(client.inspect().orStop { return it })?.review?.close ?: return ok(Unit)
+    return pressInCode(client, button.ref())
 }
 
 /**

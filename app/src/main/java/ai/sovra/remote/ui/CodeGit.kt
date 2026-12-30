@@ -3,6 +3,7 @@ package ai.sovra.remote.ui
 
 import ai.sovra.remote.data.RemoteStore
 import ai.sovra.remote.protocol.AgentBoard
+import ai.sovra.remote.protocol.AgentProject
 import ai.sovra.remote.protocol.CodeGitMap
 import ai.sovra.remote.protocol.UiElement
 import ai.sovra.remote.protocol.fillCodeBox
@@ -43,6 +44,19 @@ internal fun OwnGitPart(store: RemoteStore, place: PartPlace, board: AgentBoard,
             }
         }
     }, close = place.onBack)
+}
+
+/** The computer does not say which project is open: whose Git shows is chosen here. */
+@Composable
+internal fun ChooseGitPart(place: PartPlace, board: AgentBoard, projects: List<AgentProject>, onProject: (String) -> Unit) = ScrollingPartPage(place) {
+    if (projects.isEmpty()) return@ScrollingPartPage NothingHere("No projects yet", "Start a session in a folder first. Its branches and worktrees show here then.")
+    GroupTitle("Choose a project to see its Git branches and worktrees")
+    Column(verticalArrangement = Arrangement.spacedBy(Space.compact)) {
+        projects.forEach { project ->
+            val name = board.projectLabel(project)
+            GitAction(name, SovraIcons.Folder, true, project.folder.takeUnless { it == name }, hint = "Show Git for $name") { onProject(project.folder) }
+        }
+    }
 }
 
 /** What the computer's own Git page shows, for a computer that cannot be asked for it. */
@@ -90,8 +104,11 @@ internal fun GitPart(
 }
 
 @Composable
-private fun GitAction(label: String, icon: ImageVector, enabled: Boolean, onClick: () -> Unit) = PageRow(
-    onClick, label, enabled = enabled,
+private fun GitAction(label: String, icon: ImageVector, enabled: Boolean, about: String? = null, hint: String = label, onClick: () -> Unit) = PageRow(
+    onClick, hint, enabled = enabled,
     lead = { SIcon(icon, null, tint = LocalPalette.current.link, size = 20.dp) },
     end = { SIcon(SovraIcons.Chevron, null, Modifier.padding(end = 12.dp), tint = LocalPalette.current.mutedText, size = Space.medium) },
-) { SText(label) }
+) {
+    SText(label)
+    about?.let { SText(it, style = Type.caption, tone = TextTone.Secondary, maxLines = 2) }
+}
