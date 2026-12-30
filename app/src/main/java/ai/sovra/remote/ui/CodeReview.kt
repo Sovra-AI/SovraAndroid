@@ -8,12 +8,11 @@ import ai.sovra.remote.protocol.UiElement
 import ai.sovra.remote.protocol.compareInReview
 import ai.sovra.remote.protocol.ref
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -22,6 +21,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 
 @Composable
@@ -37,7 +37,7 @@ internal fun ReviewPart(
         return@PartPage
     }
     CompareBox(store, review, busy)
-    LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(bottom = maxOf(place.endRoom, Space.medium)), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+    PartList(place, 20.dp) {
         review.status?.let { item(key = "state") { SText(it, Modifier.padding(horizontal = Space.small), style = Type.caption, tone = TextTone.Secondary) } }
         if (review.files.isEmpty()) item { SText("No changed files to review.", Modifier.padding(Space.small), tone = TextTone.Secondary) }
         items(review.files, key = { it.mark.target }) { ReviewedFile(it, busy, press) }
@@ -56,8 +56,9 @@ private fun CompareBox(store: RemoteStore, review: CodeReviewPanel, busy: Boolea
         Unit
     }
     val box = @Composable { modifier: Modifier ->
+        // While it is empty, the line under it says that this is the last commit.
         SearchBox(
-            base, { base = it }, "Branch or commit (empty = last commit)", modifier,
+            base, { base = it }, "Branch or commit", modifier,
             icon = SovraIcons.Link, clearLabel = "Clear compare target", enabled = !busy && input.disabled != true,
             onSearch = compare,
         )
@@ -65,14 +66,19 @@ private fun CompareBox(store: RemoteStore, review: CodeReviewPanel, busy: Boolea
     val button = @Composable {
         review.compareButton?.let { SButton("Compare", compare, pill = true, enabled = !busy && it.disabled != true) }
     }
-    if (largeText()) Column(verticalArrangement = Arrangement.spacedBy(Space.small)) {
-        box(Modifier.fillMaxWidth())
-        button()
-    } else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.small)) {
-        box(Modifier.weight(1f))
-        button()
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        if (maxWidth < BOX_AND_COMPARE * LocalDensity.current.fontScale) Column(verticalArrangement = Arrangement.spacedBy(Space.small)) {
+            box(Modifier.fillMaxWidth())
+            button()
+        } else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.small)) {
+            box(Modifier.weight(1f))
+            button()
+        }
     }
 }
+
+/** From this width the hint in the box is whole beside its button. */
+private val BOX_AND_COMPARE = 290.dp
 
 @Composable
 private fun ReviewedFile(file: CodeReviewFile, busy: Boolean, press: (UiElement) -> Unit) {

@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
@@ -16,6 +17,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -89,16 +94,29 @@ internal fun PartPage(place: PartPlace, content: @Composable ColumnScope.() -> U
         content()
     }
 
+/** The list of such a part. It takes the height that is left. */
+@Composable
+internal fun ColumnScope.PartList(place: PartPlace, gap: Dp, content: LazyListScope.() -> Unit) {
+    val list = rememberLazyListState()
+    LazyColumn(
+        Modifier.weight(1f).fillMaxWidth().softEnds(list, LocalPalette.current.canvas), list,
+        PaddingValues(bottom = maxOf(place.endRoom, Space.medium)), verticalArrangement = Arrangement.spacedBy(gap), content = content,
+    )
+}
+
 /** A part that scrolls as a whole. */
 @Composable
-internal fun ScrollingPartPage(place: PartPlace, content: @Composable ColumnScope.() -> Unit) =
+internal fun ScrollingPartPage(place: PartPlace, content: @Composable ColumnScope.() -> Unit) {
+    val scroll = rememberScrollState()
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = place.topRoom, bottom = maxOf(place.endRoom, Space.medium)),
+        // The row on top has its own soft end.
+        Modifier.fillMaxSize().softEnds(scroll, LocalPalette.current.canvas, top = false).verticalScroll(scroll).padding(top = place.topRoom, bottom = maxOf(place.endRoom, Space.medium)),
         verticalArrangement = Arrangement.spacedBy(Space.medium),
     ) {
         PartTitle(place)
         content()
     }
+}
 
 /** On a phone the pill in the row on top says all of this. */
 @Composable
@@ -122,7 +140,26 @@ private val SOFT_END = 28.dp
  * What scrolls in here fades into its own [ground] at an end where there is more, so that a cut
  * line is never taken for the last one. To stand before the scrolling itself.
  */
-internal fun Modifier.softEnds(scroll: ScrollState, ground: Color, sideways: Boolean = false) = drawWithContent {
+internal fun Modifier.softEnds(scroll: ScrollState, ground: Color, sideways: Boolean = false, top: Boolean = true) =
+    softEnds({ if (top) scroll.value else 0 }, { scroll.maxValue - scroll.value }, ground, sideways)
+
+/** The same for a list, which knows how much there is only near its ends. */
+internal fun Modifier.softEnds(list: LazyListState, ground: Color) = softEnds(
+    { if (list.firstVisibleItemIndex > 0) Int.MAX_VALUE else list.firstVisibleItemScrollOffset },
+    {
+        val shown = list.layoutInfo
+        val last = shown.visibleItemsInfo.lastOrNull()
+        when {
+            last == null -> 0
+            last.index < shown.totalItemsCount - 1 -> Int.MAX_VALUE
+            else -> last.offset + last.size + shown.afterContentPadding - shown.viewportEndOffset
+        }
+    },
+    ground,
+)
+
+/** @param before how much is hidden before the beginning; [after] how much after the end. */
+private fun Modifier.softEnds(before: () -> Int, after: () -> Int, ground: Color, sideways: Boolean = false) = drawWithContent {
     drawContent()
     val whole = if (sideways) size.width else size.height
     val soft = SOFT_END.toPx().coerceAtMost(whole / 3)
@@ -135,11 +172,9 @@ internal fun Modifier.softEnds(scroll: ScrollState, ground: Color, sideways: Boo
         if (sideways) drawRect(Brush.horizontalGradient(colours, edge, inside), Offset(minOf(edge, inside), 0f), Size(deep, size.height))
         else drawRect(Brush.verticalGradient(colours, edge, inside), Offset(0f, minOf(edge, inside)), Size(size.width, deep))
     }
-    val before = scroll.value
-    val after = scroll.maxValue - scroll.value
     val mirrored = sideways && layoutDirection == LayoutDirection.Rtl
-    fade(if (mirrored) after else before, 0f, 1f)
-    fade(if (mirrored) before else after, whole, -1f)
+    fade(if (mirrored) after() else before(), 0f, 1f)
+    fade(if (mirrored) before() else after(), whole, -1f)
 }
 
 /** Something is on its way from the computer. */

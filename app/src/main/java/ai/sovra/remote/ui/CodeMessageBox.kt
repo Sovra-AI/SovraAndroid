@@ -42,10 +42,13 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 
 /** The mode a project starts with. Any other is worth seeing without looking for it. */
 private const val USUAL_MODE = "Ask first"
+
+private const val WHILE_IT_WORKS = "Add something while it works"
 
 /**
  * @param pills the quiet things above the box: not where a low window has no room for them.
@@ -165,22 +168,30 @@ private fun TypingRow(
         horizontalArrangement = Arrangement.spacedBy(Space.hair),
     ) {
         plus?.let { IconAction(SovraIcons.Add, PLUS_SAYS, it, tint = p.glassQuiet) }
-        Box(
+        BoxWithConstraints(
             Modifier.weight(1f).heightIn(min = Layout.control).padding(start = if (plus != null) Space.compact else 12.dp, top = 10.dp, bottom = 10.dp),
             contentAlignment = Alignment.CenterStart,
         ) {
-            if (draft.isEmpty()) SText(if (working) "Add something while it works" else "Ask for a change", style = Type.body.copy(color = p.glassQuiet), maxLines = 2)
-            BasicTextField(
-                draft,
-                onDraft,
-                Modifier.fillMaxWidth().heightIn(max = 140.dp).onFocusChanged {
-                    focused = it.isFocused
-                    onFocus(it.isFocused)
-                }.semantics { contentDescription = "Request for the coding helper" },
-                enabled = enabled,
-                textStyle = Type.body.copy(color = p.text),
-                cursorBrush = SolidColor(p.glassLink),
-            )
+            val room = constraints.maxWidth
+            // From one edge, so that the cursor stands on the first line of a hint that needs two.
+            Box {
+                if (draft.isEmpty()) {
+                    val measurer = rememberTextMeasurer()
+                    val fits = measurer.measure(WHILE_IT_WORKS, Type.body, softWrap = false).size.width <= room
+                    SText(if (!working) "Ask for a change" else if (fits) WHILE_IT_WORKS else "Add something", style = Type.body.copy(color = p.glassQuiet), maxLines = 2)
+                }
+                BasicTextField(
+                    draft,
+                    onDraft,
+                    Modifier.fillMaxWidth().heightIn(max = 140.dp).onFocusChanged {
+                        focused = it.isFocused
+                        onFocus(it.isFocused)
+                    }.semantics { contentDescription = "Request for the coding helper" },
+                    enabled = enabled,
+                    textStyle = Type.body.copy(color = p.text),
+                    cursorBrush = SolidColor(p.glassLink),
+                )
+            }
         }
         if (onReview != null) SButton("Review request", onReview, compact = true, hint = "See what needs your OK")
         else if (typing) IconAction(SovraIcons.Keyboard, "Hide keyboard", hideKeyboard, tint = p.glassQuiet)
