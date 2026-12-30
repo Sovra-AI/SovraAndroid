@@ -158,6 +158,7 @@ internal fun Talk(
         }
     }
 
+    val stop: () -> Unit = { store.launch { store.perform { stopCode(it) } } }
     val waiting = talk.waiting
     val card = rememberAskingCard(waiting, drafts)
     // Something that could not be sent can come back while another page was open, and an answer can outlive its step.
@@ -173,8 +174,9 @@ internal fun Talk(
     var overHeight by remember { mutableStateOf(BOX_ROOM) }
     var composerFocused by remember { mutableStateOf(false) }
     val typing = composerFocused && WindowInsets.isImeVisible
-    // Without the room for a card beside the message box, it takes the place of the box when it is asked for.
-    var reviewing by rememberSaveable(waiting?.let(drafts::keyOf)) { mutableStateOf(false) }
+    // Without the room for a card beside the message box, it takes the place of the box when it is asked for,
+    // and for all that this step asks. Whoever types in the card itself has asked for it.
+    var reviewing by rememberSaveable(waiting?.element?.ref()?.toString()) { mutableStateOf(false) }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val height = maxHeight - bottomRoom - (topRoom - UNDER_ROW).coerceAtLeast(0.dp)
@@ -183,7 +185,6 @@ internal fun Talk(
         // The rows come after everything else that must fit. Told from the box alone: they would come and go for ever otherwise.
         val spare = height - typingHeight - Space.small * 2
         val tight = spare < Layout.control
-        BackHandler(enabled = waiting != null && reviewing) { reviewing = false }
         // In a low window the request stands beside the conversation, as there is no height for both.
         // Fixed geometry threshold: never multiply by fontScale so large text on tablets still splits.
         // Not while something is typed under the conversation: with the keyboard there is no height for a card at all.
@@ -204,6 +205,7 @@ internal fun Talk(
         // Less than its title, two lines of the step and one answer is no card. The way to it is at the box then.
         val noRoom = waiting != null && !split && spare < least
         val instead = noRoom && reviewing && !typing
+        BackHandler(enabled = instead) { reviewing = false }
         val reviewInComposer = noRoom && !instead
         // Its answers side by side where the conversation keeps enough beside it.
         val share = (CARD_WIDTH * density.fontScale / maxWidth).coerceIn(0.4f, 0.56f)
@@ -222,6 +224,7 @@ internal fun Talk(
                 press = { button -> store.launch { store.perform { pressInCode(it, button.ref(), waiting) } } },
                 reply = { open, words -> store.launch { if (!store.perform { replyInCode(it, open.ref(), words, waiting, session) }) card.again(words) } },
                 collapsed = reviewInComposer, onClose = if (instead) ({ reviewing = false }) else null,
+                onStop = if (composer?.working == true) stop else null, onTyping = { reviewing = true },
             )
         }
 
@@ -267,7 +270,7 @@ internal fun Talk(
                     draft, write, composer, code.bar.run, code.bar.deploy, live, busy,
                     canSend = live && !state.working && sent == null && draft.isNotBlank() && composer?.box != null,
                     wide = wide, pills = pills, onReview = if (reviewInComposer) ({ reviewing = true }) else null,
-                    onSend = ::send, onStop = { store.launch { store.perform { stopCode(it) } } }, onModel = { onPart(CodePane.More) },
+                    onSend = ::send, onStop = stop, onModel = { onPart(CodePane.More) },
                     onFocus = { composerFocused = it }, press = press, closeModes = { store.launch { store.perform { closeCodeModes(it) } } },
                     measured = Modifier.onSizeChanged { typingHeight = with(density) { it.height.toDp() } },
                 )

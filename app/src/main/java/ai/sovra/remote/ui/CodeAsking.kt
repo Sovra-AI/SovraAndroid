@@ -53,6 +53,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
@@ -93,9 +94,12 @@ internal class AskingCard(private val step: CodeEntry.Step?, private val drafts:
     }
 
     /**
-     * In pixels, and 0 until it was laid out once: the title with exactly what it asks for, the
-     * title alone, the main answers, the first of them, and the choices that come after them.
+     * In pixels, and 0 until it was laid out once: the line over the title, the title with exactly
+     * what it asks for, the title alone, the main answers, the first of them, and the choices that
+     * come after them. The row is what stands over the card while that has the message box's place.
      */
+    var eyebrow by mutableIntStateOf(0)
+    var row by mutableIntStateOf(0)
     var head by mutableIntStateOf(0)
     var title by mutableIntStateOf(0)
     var answers by mutableIntStateOf(0)
@@ -113,17 +117,18 @@ internal class AskingCard(private val step: CodeEntry.Step?, private val drafts:
     fun again(unsent: String) = keep(underDraft(step?.let(drafts::answer).orEmpty(), unsent))
 
     /** What it takes to have the title, exactly what it asks for and all answers in sight at once. Null until that is known. */
-    fun need(density: Density, short: Boolean): Dp? =
-        main(density, short)?.let { if (hasOthers && others > 0) it + with(density) { others.toDp() } + Space.small else it }
+    fun need(density: Density, short: Boolean, alone: Boolean = false): Dp? =
+        main(density, short, alone)?.let { if (hasOthers && others > 0) it + with(density) { others.toDp() } + Space.small else it }
 
     /** The same with the main answers only: the other choices scroll with the step. */
-    fun main(density: Density, short: Boolean): Dp? =
-        if (head == 0) null else with(density) { (head + answers).toDp() } + Space.small + inset(short) * 2
+    fun main(density: Density, short: Boolean, alone: Boolean = false): Dp? =
+        if (head == 0) null else with(density) { (head + answers + if (alone) row else eyebrow).toDp() } + Space.small + inset(short) * if (alone) 1 else 2
 
     /** Less than this is no card: its title, two lines of the step and one row of answers. */
     fun least(density: Density, short: Boolean): Dp = with(density) {
         // A question can be a whole paragraph. Its first lines say that it is one.
-        val title = minOf(title.toDp(), Type.label.lineHeight.toDp() + Space.compact + 26.sp.toDp() * 4)
+        // The line over it can have been in the row so far.
+        val title = maxOf(eyebrow.toDp(), Type.label.lineHeight.toDp() + Space.compact) + minOf(title.toDp(), 26.sp.toDp() * 4)
         val step = minOf((head - this@AskingCard.title).coerceAtLeast(0).toDp(), Space.small + STEP_AIR * 2 + Type.label.lineHeight.toDp() * 2)
         title + step + Space.small + maxOf(firstAnswer.toDp(), Layout.control) + inset(short) * 2
     }
@@ -161,6 +166,10 @@ internal fun Asking(
     press: (UiElement) -> Unit, reply: (UiElement, String) -> Unit, collapsed: Boolean = false,
     /** It took the place of the message box, and this gives that back. */
     onClose: (() -> Unit)? = null,
+    /** The helper works, and the button that stops it is not on the page otherwise. */
+    onStop: (() -> Unit)? = null,
+    /** The cursor is in the card's own box. */
+    onTyping: () -> Unit = {},
 ) {
     val question = step.question
     val ground = LocalPalette.current.warningGround
@@ -168,8 +177,9 @@ internal fun Asking(
     val writing = card.writing && target != null
     val others = !writing && question == null && hasOthers(step)
     SideEffect { card.hasOthers = others }
-    val need = card.need(LocalDensity.current, short)
-    val main = card.main(LocalDensity.current, short)
+    val alone = onClose != null
+    val need = card.need(LocalDensity.current, short, alone)
+    val main = card.main(LocalDensity.current, short, alone)
     val limit = if (collapsed) 0.dp else if (need == null || need <= comfortable) comfortable else room
     // The answers stand still while the step scrolls, the other choices with it. But nobody shall
     // allow what they cannot read: once the step is out of sight it is said again over the answers,
@@ -204,42 +214,48 @@ internal fun Asking(
         val rest = @Composable {
             if (others) Box(Modifier.fillMaxWidth().wrapContentHeight(Alignment.Top, unbounded = true).onSizeChanged { card.others = it.height }) { OtherAnswers(step, busy, press, opened) { card.write() } }
         }
-        Box {
-            Column(
-                Modifier.then(if (whole) scrolls else Modifier).padding(inset(short)),
-                verticalArrangement = Arrangement.spacedBy(Space.small),
-            ) {
-                Box(if (whole) Modifier else Modifier.weight(1f, fill = false)) {
-                    Column(
-                        if (whole) Modifier else scrolls,
-                        verticalArrangement = Arrangement.spacedBy(Space.small),
-                    ) {
-                        Column(Modifier.onSizeChanged { card.head = it.height }, verticalArrangement = Arrangement.spacedBy(Space.small)) {
-                            val title = Modifier.onSizeChanged { card.title = it.height }
-                            if (question != null) Loud(question.heading ?: "The helper has a question", question.text, title, onClose)
-                            else {
-                                Loud("Needs your OK", waitingTitle(step), title, onClose)
-                                Exactly(step.what)
+        val eyebrow = if (question != null) question.heading ?: "The helper has a question" else "Needs your OK"
+        Column {
+            if (onClose != null) CardRow(
+                eyebrow, onStop, onClose,
+                Modifier.onSizeChanged { card.row = it.height }.padding(start = inset(short), end = Space.small, top = Space.compact),
+            )
+            Box(Modifier.weight(1f, fill = false)) {
+                Column(
+                    Modifier.then(if (whole) scrolls else Modifier).padding(start = inset(short), end = inset(short), top = if (alone) 0.dp else inset(short), bottom = inset(short)),
+                    verticalArrangement = Arrangement.spacedBy(Space.small),
+                ) {
+                    Box(if (whole) Modifier else Modifier.weight(1f, fill = false)) {
+                        Column(
+                            if (whole) Modifier else scrolls,
+                            verticalArrangement = Arrangement.spacedBy(Space.small),
+                        ) {
+                            Column {
+                                if (!alone) SText(eyebrow, Modifier.onSizeChanged { card.eyebrow = it.height }.padding(bottom = Space.compact), style = Type.label, tone = TextTone.Warning)
+                                Column(Modifier.onSizeChanged { card.head = it.height }, verticalArrangement = Arrangement.spacedBy(Space.small)) {
+                                    Loud(question?.text ?: waitingTitle(step), Modifier.onSizeChanged { card.title = it.height })
+                                    if (question == null) Exactly(step.what)
+                                }
                             }
+                            if (question == null) AboutTheStep(step, busy, press)
+                            if (apart) rest()
                         }
-                        if (question == null) AboutTheStep(step, busy, press)
-                        if (apart) rest()
+                        if (!whole && card.scroll.canScrollForward) MoreBelow(ground)
                     }
-                    if (!whole && card.scroll.canScrollForward) MoreBelow(ground)
+                    if (!whole && question == null && passed && !writing) SText(
+                        step.what, Modifier.clearAndSetSemantics {}, style = Type.caption.copy(fontFamily = Mono.fontFamily), maxLines = if (short) 1 else 2,
+                    )
+                    // As tall as they are, also while there is less room: that is how the card learns that it needs more.
+                    Box(Modifier.wrapContentHeight(Alignment.Top, unbounded = true).onSizeChanged { card.answers = it.height }) {
+                        val first = Modifier.onSizeChanged { card.firstAnswer = it.height }
+                        if (writing) OwnAnswer(card, question != null, busy, opened, first.onFocusChanged { if (it.hasFocus) onTyping() }) { reply(target, it) }
+                        else if (question != null) QuestionAnswers(question, busy, press, first) { card.write() }
+                        else AllowOrNot(step.answers.filter { it.label in MAIN }, busy, press, first)
+                    }
+                    if (!apart) rest()
                 }
-                if (!whole && question == null && passed && !writing) SText(
-                    step.what, Modifier.clearAndSetSemantics {}, style = Type.caption.copy(fontFamily = Mono.fontFamily), maxLines = if (short) 1 else 2,
-                )
-                // As tall as they are, also while there is less room: that is how the card learns that it needs more.
-                Box(Modifier.wrapContentHeight(Alignment.Top, unbounded = true).onSizeChanged { card.answers = it.height }) {
-                    val first = Modifier.onSizeChanged { card.firstAnswer = it.height }
-                    if (writing) OwnAnswer(card, question != null, busy, opened, first) { reply(target, it) }
-                    else if (question != null) QuestionAnswers(question, busy, press, first) { card.write() }
-                    else AllowOrNot(step.answers.filter { it.label in MAIN }, busy, press, first)
-                }
-                if (!apart) rest()
+                if (whole && card.scroll.canScrollForward) MoreBelow(ground)
             }
-            if (whole && card.scroll.canScrollForward) MoreBelow(ground)
         }
     }
 }
@@ -251,15 +267,20 @@ private fun BoxScope.MoreBelow(ground: Color) = Box(
     contentAlignment = Alignment.BottomCenter,
 ) { SIcon(SovraIcons.Chevron, null, Modifier.padding(bottom = Space.hair).rotate(90f), tint = LocalPalette.current.secondaryText, size = 14.dp) }
 
+/** The card has the message box's place: what is always at hand there stays in view over all that scrolls. */
 @Composable
-private fun Loud(eyebrow: String, title: String, modifier: Modifier, onClose: (() -> Unit)?) = Row(modifier, horizontalArrangement = Arrangement.spacedBy(Space.compact)) {
-    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.compact)) {
-        SText(eyebrow, style = Type.label, tone = TextTone.Warning)
-        // A question can be a whole paragraph: then it is read as one.
-        SText(title, Modifier.semantics { heading() }, style = if (title.length > 120) Type.body else Type.title.copy(fontSize = 21.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold))
+private fun CardRow(eyebrow: String, onStop: (() -> Unit)?, onClose: () -> Unit, modifier: Modifier) =
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(Space.compact), verticalAlignment = Alignment.CenterVertically) {
+        val p = LocalPalette.current
+        SText(eyebrow, Modifier.weight(1f), style = Type.label, tone = TextTone.Warning)
+        if (onStop != null) IconAction(SovraIcons.Stop, "Stop the helper", onStop, background = p.stopBackground, tint = p.primaryForeground)
+        IconAction(SovraIcons.Close, "Answer later", onClose, tint = p.secondaryText)
     }
-    if (onClose != null) IconAction(SovraIcons.Close, "Answer later", onClose, tint = LocalPalette.current.secondaryText)
-}
+
+/** A question can be a whole paragraph: then it is read as one. */
+@Composable
+private fun Loud(title: String, modifier: Modifier) =
+    SText(title, modifier.semantics { heading() }, style = if (title.length > 120) Type.body else Type.title.copy(fontSize = 21.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold))
 
 /** Why it asks, and all that the computer has to show about it. */
 @Composable
