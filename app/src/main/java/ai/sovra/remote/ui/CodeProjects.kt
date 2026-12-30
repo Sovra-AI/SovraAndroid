@@ -153,7 +153,8 @@ internal fun ProjectsPart(
                 ) {
                     if (low && (searches || filters.size == 2)) item(key = "find") { Column(verticalArrangement = Arrangement.spacedBy(Space.small)) { find() } }
                     // Choosing a project there does not send the request. Older lists hold sessions, and there it does.
-                    if (waits == CodeWaits.Request) item(key = "waits") { note(if (projects.projectEntries.isEmpty()) "Your request goes to the project that you choose." else if (low) REQUEST_STAYS else REQUEST_WAITS_ON) }
+                    // What was found comes first where there is no room for both.
+                    if (waits == CodeWaits.Request && !(low && words.isNotEmpty())) item(key = "waits") { note(if (projects.projectEntries.isEmpty()) "Your request goes to the project that you choose." else if (low) REQUEST_STAYS else REQUEST_WAITS_ON) }
                     if (folders.isEmpty()) item {
                         NoProject(
                             when {

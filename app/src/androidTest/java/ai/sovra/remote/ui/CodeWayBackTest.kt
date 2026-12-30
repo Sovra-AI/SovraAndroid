@@ -506,6 +506,48 @@ class CodeWayBackTest {
         assertTrue(window.pressed.isEmpty())
     }
 
+    /** The computer shows late that More was closed. The person has opened it again by then, and it stays open for them. */
+    @Test
+    fun aPartThatIsOpenedAgainAtOnceStaysOpen() {
+        val window = open(CodeWindow(Page.Session))
+        part("More")
+        look()
+        assertEquals("more-btn", window.strip)
+        window.slow = 4
+        back()
+        part("More")
+        repeat(12) { look() }
+        assertEquals("${window.pressed}", "more-btn", window.strip)
+        assertTrue("More is in front here", !shows(hasText("The opening hours are on the page now.")))
+
+        // Somebody at the computer closes it: then it closes here too, and is not opened again.
+        window.slow = 0
+        window.fake.delivered.clear()
+        window.press("more-btn")
+        look()
+        wait("the conversation", hasText("The opening hours are on the page now."))
+        assertEquals(null, window.strip)
+    }
+
+    /** What lies over the running page closes, and the page that was asked for stays. */
+    @Test
+    fun seeItRunningStopsAtTheRunningPage() {
+        val window = open(CodeWindow(Page.Session, small = true).apply {
+            live = Live.Beside
+            runs = "localhost:5173"
+            pane = CodeWindow.Pane.File
+            files = true
+            draw()
+        })
+        tap(hasContentDescription("Everything in this project"))
+        tap(SemanticsMatcher("Open See it running") { it.config.getOrNull(SemanticsActions.OnClick)?.label == "Open See it running" })
+        wait("the page", hasText("Load the page again"))
+        repeat(3) { look() }
+        assertTrue(shows(hasText("Load the page again")))
+        assertEquals(Live.Beside, window.live)
+        assertTrue("${window.pressed}", "live-back" !in window.pressed)
+    }
+
     @Test
     fun aPrivatePageIsLeftAtTheComputer() {
         val window = open(CodeWindow(Page.Session))

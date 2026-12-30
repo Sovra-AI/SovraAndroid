@@ -10,6 +10,7 @@ import ai.sovra.remote.protocol.CodeFolderReview
 import ai.sovra.remote.protocol.CodeStart
 import ai.sovra.remote.protocol.CodeWaits
 import ai.sovra.remote.protocol.UiElement
+import ai.sovra.remote.protocol.pressInCode
 import ai.sovra.remote.protocol.pressOnStart
 import ai.sovra.remote.protocol.ref
 import androidx.compose.foundation.layout.Arrangement
@@ -90,8 +91,10 @@ internal fun Start(store: RemoteStore, start: CodeStart, busy: Boolean, topRoom:
             if (start.waits != null) WhatWaits(start)
             when {
                 start.review != null -> NewFolderReview(start.review, busy) { button ->
-                    if (button == start.review.cancel) onKept()
-                    store.launch { store.perform { pressOnStart(it, button.ref(), start.review) } }
+                    val cancels = button == start.review.cancel
+                    if (cancels) onKept()
+                    // Only the other one goes to a session.
+                    store.launch { store.perform { if (cancels) pressInCode(it, button.ref(), start.review) else pressOnStart(it, button.ref(), start.review) } }
                 }
                 saving -> Saving(start, folder, choose, busy, keep, onBrowse = { browsing = true }, onStart = open, onProjects)
                 else -> Choosing(start, folder, choose, busy, keep, onBrowse = { browsing = true }, onOpen = open, onProjects)

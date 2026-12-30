@@ -131,6 +131,8 @@ suspend fun showCodeConversation(
     /** What covers the page closes, and no page is turned: whichever is under it stays. */
     stays: Boolean = false,
     back: CodeWayBack = CodeWayBack(),
+    /** What is as good as the conversation, and stays. */
+    there: (CodeScreen) -> Boolean = { false },
 ): Outcome<InspectResult> {
     var view = openCodePage(client).orStop { return it }
     var presses = 0
@@ -141,7 +143,7 @@ suspend fun showCodeConversation(
         val screen = codeScreen(view)
         val page = codePage(view)
         if (screen == null || page == null) return fail(ErrorCode.InvalidRequest, "Code is not showing on your computer.")
-        if (stays && screen.elsewhere) return ok(view)
+        if (there(screen) || (stays && screen.elsewhere)) return ok(view)
         // Only its list of projects still stands beside the conversation then.
         val end = { if (screen.conversation != null) ok(view) else fail(ErrorCode.InvalidRequest, NOT_BACK) }
         val press = when (val way = back.next(screen, view.codeSession)) {

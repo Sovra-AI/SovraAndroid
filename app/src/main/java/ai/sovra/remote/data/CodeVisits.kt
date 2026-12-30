@@ -6,6 +6,7 @@
  */
 package ai.sovra.remote.data
 
+import ai.sovra.remote.protocol.CODE_ASK_MS
 import ai.sovra.remote.protocol.CodeAsk
 import ai.sovra.remote.protocol.CodeLeft
 import ai.sovra.remote.protocol.CodeScreen
@@ -42,6 +43,12 @@ class CodeVisits(now: CodeVisit = CodeVisit(), arrivals: Int = 0) {
     /** More and Review changes were opened there from here, and are still to be closed there. */
     var moreIsOpen = false
     var reviewIsOpen = false
+
+    /** When one of the two was closed there from here. A slow computer shows that late. */
+    var closedAt = 0L
+
+    /** What closes there just now is what was closed from here. That holds for one closing. */
+    fun closesLate() = (System.currentTimeMillis() - closedAt <= CODE_ASK_MS).also { closedAt = 0L }
 
     fun goes(ask: CodeAsk) {
         walking = ask

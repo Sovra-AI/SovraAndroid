@@ -234,7 +234,8 @@ fun CodePanel(
      */
     fun wayFor(ask: CodeAsk): (suspend (RemoteClient, CodeWayBack) -> Outcome<InspectResult>)? {
         val opens = ask is CodeAsk.Opened
-        val talk: suspend (RemoteClient, CodeWayBack) -> Outcome<InspectResult> = { client, back -> showCodeConversation(client, stays = left != null && !opens, back) }
+        val stays = left != null && !opens
+        val talk: suspend (RemoteClient, CodeWayBack) -> Outcome<InspectResult> = { client, back -> showCodeConversation(client, stays, back) }
         return when (pane) {
             CodePane.Talk -> talk.takeIf { opens || (code.conversation == null && (code.start == null || comes)) }
             CodePane.Projects -> if (code.projects == null) ({ client, _ -> showCodeProjects(client) }) else null
@@ -243,7 +244,9 @@ fun CodePanel(
             CodePane.Review -> if (code.review == null && offersReview(code, comes)) ::openCodeReview else null
             CodePane.Git -> if (gitPage == CodeGitPage.Mirror && code.gitMap == null && code.bar.git != null) ({ client, _ -> openCodeGitMap(client) }) else null
             // Nothing is pressed for them when the session is in front already.
-            CodePane.Terminal, CodePane.Live -> talk.takeIf { away }
+            CodePane.Terminal -> talk.takeIf { away }
+            // The page can be under what covers the conversation.
+            CodePane.Live -> if (away) ({ client, back -> showCodeConversation(client, stays, back) { !opens && it.liveOutput != null } }) else null
             CodePane.More -> if (code.more == null && offersMore(code, comes)) ::openCodeMore else null
         }
     }
@@ -295,12 +298,14 @@ fun CodePanel(
         if (pane == CodePane.More) visits.moreIsOpen = true
         else if (visits.moreIsOpen) {
             val (chooser, modes) = inMore.value
+            visits.closedAt = System.currentTimeMillis()
             store.perform { closeCodeMore(it, chooser, modes) }
             inMore.value = InMore()
             visits.moreIsOpen = false
         }
         if (pane == CodePane.Review) visits.reviewIsOpen = true
         else if (visits.reviewIsOpen) {
+            visits.closedAt = System.currentTimeMillis()
             store.perform { closeCodeReview(it) }
             visits.reviewIsOpen = false
         }
@@ -319,8 +324,15 @@ fun CodePanel(
     var wasThere by remember(pane) { mutableStateOf(false) }
     LaunchedEffect(pane, there) {
         if (there) wasThere = true
-        else if (wasThere) pane = if (pane == CodePane.File) CodePane.Files else CodePane.Talk
+        else if (wasThere) when {
+            pane == CodePane.File -> pane = CodePane.Files
+            // It was closed from here a moment ago, which shows only now, and the person has opened it again since.
+            visits.closesLate() -> visits.came()
+            else -> pane = CodePane.Talk
+        }
     }
+    val bothClosed = code.more == null && code.review == null
+    LaunchedEffect(bothClosed) { if (bothClosed) visits.closedAt = 0L }
     // What is chosen there leads to another project, and the session that was open is not brought back over it.
     val leaveFor: (CodeOpenProject, (suspend (RemoteClient) -> Outcome<*>)?) -> Unit = { project, way ->
         val before = visits.now.left
