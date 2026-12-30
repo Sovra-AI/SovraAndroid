@@ -175,7 +175,7 @@ internal fun LibraryBrowser(
                 line {
                     Column(verticalArrangement = Arrangement.spacedBy(Space.small)) {
                         Retry(message, disabled, refreshAll)
-                        SButton("Use computer controls", computer, enabled = !disabled)
+                        SButton("Open on your computer", computer, enabled = !disabled)
                     }
                 }
             }
@@ -224,6 +224,7 @@ internal fun WorkReader(
     embedded: Boolean = false,
     savedOffsets: List<Long>? = null,
     onOffsetsChange: ((List<Long>) -> Unit)? = null,
+    backLabel: String = "Back to artifacts",
 ) {
     val work = selected.item
     val clipboard = LocalClipboardManager.current
@@ -306,7 +307,7 @@ internal fun WorkReader(
         val stacked = barStacks(maxHeight.value)
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconAction(SovraIcons.Back, "Back to artifacts", close, enabled = !changing)
+                IconAction(SovraIcons.Back, backLabel, close, enabled = !changing)
                 if (embedded) {
                     Spacer()
                     actions.forEach { IconAction(it.icon, it.says, it.run, enabled = it.enabled) }
