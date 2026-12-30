@@ -245,6 +245,8 @@ internal fun CodePanes(
     detailAbove: Boolean = false,
     detailLeading: Boolean = false,
     splitGap: Dp? = null,
+    /** How much of the width the detail takes, when it is not the usual share. */
+    detailShare: Float? = null,
     detail: @Composable () -> Unit,
 ) {
     androidx.compose.ui.layout.Layout(
@@ -261,7 +263,7 @@ internal fun CodePanes(
             else -> Space.small.roundToPx()
         }
         val available = (bounds.maxWidth - gap).coerceAtLeast(0)
-        val fraction = if (expanded) 0.44f else 0.40f
+        val fraction = detailShare ?: if (expanded) 0.44f else 0.40f
         val panelWidth = if (split) (available * fraction).toInt().coerceAtLeast(1) else bounds.maxWidth
         val panel = children[1].measure(bounds.copy(minWidth = 0, maxWidth = panelWidth, minHeight = 0))
         val talkWidth = if (split) (available - panelWidth).coerceAtLeast(1) else bounds.maxWidth

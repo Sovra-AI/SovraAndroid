@@ -40,8 +40,10 @@ import androidx.compose.ui.unit.dp
 @Composable
 internal fun GoalAndWaiting(goal: CodeGoal?, choice: CodeGoalChoice?, queued: List<CodeQueuedMessage>, limit: Dp, enabled: Boolean, press: (UiElement) -> Unit) {
     if (goal == null && choice == null && queued.isEmpty()) return
-    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(Radius.card), color = LocalPalette.current.surface) {
-        Column(Modifier.heightIn(max = limit).verticalScroll(rememberScrollState()).padding(vertical = Space.snug)) {
+    val scroll = rememberScrollState()
+    val ground = LocalPalette.current.surface
+    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(Radius.card), color = ground) {
+        Column(Modifier.heightIn(max = limit).softEnds(scroll, ground).verticalScroll(scroll).padding(vertical = Space.snug)) {
             if (choice != null) GoalChoiceRow(choice, enabled, press) else if (goal != null) GoalRow(goal, enabled, press)
             queued.forEach { QueuedRow(it, enabled, press) }
         }

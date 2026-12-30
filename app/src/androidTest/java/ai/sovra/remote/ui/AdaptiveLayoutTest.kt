@@ -43,9 +43,11 @@ import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assertIsDisplayed
@@ -55,7 +57,8 @@ import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
@@ -169,7 +172,9 @@ class AdaptiveLayoutTest {
         }
         val desktop = FakeDesktop().apply {
             paired = true
-            show(CodeFixtures.observed(CodeFixtures.DONE))
+            // With its change closed again, so that two finished steps in a row make a line that unfolds.
+            val done = CodeFixtures.observed(CodeFixtures.DONE)
+            show(done.copy(elements = done.elements.filter { it.role != "Figure" }.map { if (it.expanded == true && it.role == "ListItem") it.copy(expanded = false) else it }))
         }
         val storage = Storage(context)
         assertTrue(storage.saveDesktop(SavedDesktop(desktopAddress, "Layout test", 1)))
@@ -191,6 +196,8 @@ class AdaptiveLayoutTest {
             compose.onNodeWithContentDescription("Request for the coding helper").performSemanticsAction(SemanticsActions.SetText) { it(AnnotatedString("Keep this request")) }
             val shut = does("Show these steps")
             val open = does("Hide these steps")
+            // By hand first: the conversation follows its end until somebody reads further up.
+            compose.onNode(hasScrollToNodeAction()).performTouchInput { swipeDown() }
             compose.onNode(hasScrollToNodeAction()).performScrollToNode(shut)
             compose.onAllNodes(shut).onFirst().performClick()
             compose.waitUntil(5_000) { there(open) }
@@ -207,7 +214,7 @@ class AdaptiveLayoutTest {
 
             compose.runOnUiThread { paneWidth = 360 }
             compose.waitUntil(5_000) { there(terminal) && !there(open) }
-            compose.onNodeWithContentDescription("Terminal. Back to the conversation").performClick()
+            compose.onNodeWithContentDescription("Terminal. Read-only output. Back to the conversation").performClick()
             compose.waitUntil(5_000) { there(open) }
             compose.onNodeWithContentDescription("Request for the coding helper").assertTextEquals("Keep this request")
             assertTrue("Only the phone's own page changed", desktop.delivered.isEmpty())
@@ -255,7 +262,9 @@ class AdaptiveLayoutTest {
                         }
                     }
                 }
-                compose.onNodeWithContentDescription("Close More").assertIsDisplayed().assertHeightIsAtLeast(Layout.control)
+                // The pill on top is the way back: More has no second one on a phone.
+                compose.onNodeWithContentDescription("More. Garden site. Back to the conversation").assertIsDisplayed().assertHeightIsAtLeast(Layout.control)
+                assertTrue(compose.onAllNodesWithContentDescription("Close More").fetchSemanticsNodes().isEmpty())
                 compose.onNodeWithText("Project folder\n/Users/sam/Projects/garden-site").assertIsDisplayed()
                 compose.onNodeWithText("How it works").assertIsDisplayed()
                 for (row in listOf("Who does the coding", "Model", "How much it thinks", "How much it asks")) {

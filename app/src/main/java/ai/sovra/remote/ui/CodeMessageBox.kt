@@ -148,42 +148,48 @@ private fun TypingRow(
     // What is typed while the helper works goes to it as well, so Send stands beside Stop.
     val sends = !working || draft.isNotBlank()
     BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val narrow = maxWidth < 420.dp
         // On a narrow phone the words keep their room: the + waits until the keyboard is gone.
-        val crowded = typing && maxWidth < 420.dp && (reviewRequest || (working && sends))
-        Row(
-            Modifier.fillMaxWidth().glass(RoundedCornerShape(30.dp)).padding(Space.snug),
-            verticalAlignment = Alignment.Bottom,
-            horizontalArrangement = Arrangement.spacedBy(Space.hair),
-        ) {
-            val plus = onPlus.takeIf { !crowded }
-            plus?.let { IconAction(SovraIcons.Add, PLUS_SAYS, it, tint = p.glassQuiet) }
-            Box(
-                Modifier.weight(1f).heightIn(min = Layout.control).padding(start = if (plus != null) Space.compact else 12.dp, top = 10.dp, bottom = 10.dp),
-                contentAlignment = Alignment.CenterStart,
+        val crowded = typing && narrow && (reviewRequest || (working && sends))
+        // The way back to what waits has a line of its own there, or the words would stand in a column of letters.
+        val over = typing && reviewRequest && narrow
+        Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(30.dp)).padding(Space.snug)) {
+            if (over) SButton("Review request", hideKeyboard, Modifier.fillMaxWidth(), pill = true)
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.spacedBy(Space.hair),
             ) {
-                if (draft.isEmpty()) SText(if (working) "Add something while it works" else "Ask for a change", style = Type.body.copy(color = p.glassQuiet), maxLines = 1)
-                BasicTextField(
-                    draft,
-                    onDraft,
-                    Modifier.fillMaxWidth().heightIn(max = 140.dp).onFocusChanged {
-                        focused = it.isFocused
-                        onFocus(it.isFocused)
-                    }.semantics { contentDescription = "Request for the coding helper" },
-                    enabled = enabled,
-                    textStyle = Type.body.copy(color = p.text),
-                    cursorBrush = SolidColor(p.glassLink),
+                val plus = onPlus.takeIf { !crowded }
+                plus?.let { IconAction(SovraIcons.Add, PLUS_SAYS, it, tint = p.glassQuiet) }
+                Box(
+                    Modifier.weight(1f).heightIn(min = Layout.control).padding(start = if (plus != null) Space.compact else 12.dp, top = 10.dp, bottom = 10.dp),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    if (draft.isEmpty()) SText(if (working) "Add something while it works" else "Ask for a change", style = Type.body.copy(color = p.glassQuiet), maxLines = 2)
+                    BasicTextField(
+                        draft,
+                        onDraft,
+                        Modifier.fillMaxWidth().heightIn(max = 140.dp).onFocusChanged {
+                            focused = it.isFocused
+                            onFocus(it.isFocused)
+                        }.semantics { contentDescription = "Request for the coding helper" },
+                        enabled = enabled,
+                        textStyle = Type.body.copy(color = p.text),
+                        cursorBrush = SolidColor(p.glassLink),
+                    )
+                }
+                if (typing) {
+                    if (reviewRequest && !over) SButton("Review request", hideKeyboard, compact = true)
+                    else IconAction(SovraIcons.Keyboard, "Hide keyboard", hideKeyboard, tint = p.glassQuiet)
+                }
+                if (working) IconAction(SovraIcons.Stop, "Stop the helper", onStop, enabled = live, background = p.stopBackground, tint = p.primaryForeground)
+                if (sends) IconAction(
+                    SovraIcons.Send, "Send", onSend, enabled = canSend,
+                    background = if (canSend) p.sendReadyBackground else p.hover,
+                    tint = if (canSend) p.sendReadyForeground else p.mutedText,
                 )
             }
-            if (typing) {
-                if (reviewRequest) SButton("Review request", hideKeyboard, compact = true)
-                else IconAction(SovraIcons.Keyboard, "Hide keyboard", hideKeyboard, tint = p.glassQuiet)
-            }
-            if (working) IconAction(SovraIcons.Stop, "Stop the helper", onStop, enabled = live, background = p.stopBackground, tint = p.primaryForeground)
-            if (sends) IconAction(
-                SovraIcons.Send, "Send", onSend, enabled = canSend,
-                background = if (canSend) p.sendReadyBackground else p.hover,
-                tint = if (canSend) p.sendReadyForeground else p.mutedText,
-            )
         }
     }
 }

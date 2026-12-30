@@ -14,6 +14,7 @@ import ai.sovra.remote.protocol.SavedOutput
 import ai.sovra.remote.protocol.UiElement
 import ai.sovra.remote.protocol.codeFinish
 import ai.sovra.remote.protocol.codeLines
+import ai.sovra.remote.protocol.planPlace
 import ai.sovra.remote.protocol.pressInCode
 import ai.sovra.remote.protocol.ref
 import ai.sovra.remote.protocol.replyInCode
@@ -24,10 +25,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -81,12 +85,24 @@ private val BOX_ROOM = 60.dp
 /** What the row on top leaves free under itself. A card that waits may use it. */
 private val UNDER_ROW = 8.dp
 
+/** From this width a low window has the card beside the conversation. */
+private val CARD_BESIDE = 480.dp
+
+/** What the card needs there for its two answers side by side. */
+private val CARD_WIDTH = 290.dp
+
+private val CARD_GAP = 16.dp
+
+/** What the goal and the messages that wait leave to the conversation, with the line that says what it does now. */
+private val WORDS_ROOM = 160.dp
+
 /**
  * @param topRoom how much of the top is under the row that floats there.
  * @param bottomRoom how much of the end is under the tabs.
  * @param top told whether the first line is in sight, and moved by reading, so that the row can give way.
  * @param wide the sheets stand in the middle of the window.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun Talk(
     store: RemoteStore, code: CodeScreen, live: Boolean, busy: Boolean, session: String?, previews: List<SavedOutput>,
@@ -134,13 +150,14 @@ internal fun Talk(
     }
 
     val waiting = talk.waiting
-    val own = rememberOwnWords(waiting?.id)
+    val card = rememberAskingCard(waiting?.id)
     val density = LocalDensity.current
     // The box; with the rows on it; and with what the helper does or waits for as well.
     var typingHeight by remember { mutableStateOf(BOX_ROOM) }
     var boxHeight by remember { mutableStateOf(BOX_ROOM) }
     var overHeight by remember { mutableStateOf(BOX_ROOM) }
     var composerFocused by remember { mutableStateOf(false) }
+    val typing = composerFocused && WindowInsets.isImeVisible
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val height = maxHeight - bottomRoom - (topRoom - UNDER_ROW).coerceAtLeast(0.dp)
@@ -149,18 +166,30 @@ internal fun Talk(
         // The rows come after everything else that must fit. Told from the box alone: they would come and go for ever otherwise.
         val spare = height - typingHeight - Space.small * 2
         val tight = spare < Layout.control
-        val rowsLimit = minOf(height * 0.4f, spare - Layout.control - Space.small)
-        val room = (height - boxHeight - Space.small * 2).coerceAtLeast(0.dp)
-        // In a low, wide window the request stands beside the conversation, as there is no height for both.
+        val need = if (waiting == null) null else card.need(density, short)
+        val rowsLimit = maxOf(
+            minOf(height * 0.4f, spare - Layout.control - Space.small),
+            minOf(height * 0.55f, spare - WORDS_ROOM * density.fontScale.coerceIn(1f, 1.5f)),
+        ).let { most ->
+            // What the helper waits for comes first. They are never gone for it, as they can be scrolled.
+            if (need == null) most else minOf(most, maxOf(spare - need - Space.small, Layout.control * 2))
+        }
+        // In a low window the request stands beside the conversation, as there is no height for both.
         // Fixed geometry threshold: never multiply by fontScale so large text on tablets still splits.
-        val split = waiting != null && short && maxWidth >= CODE_SPLIT_WIDTH
-        val limit = if (split) room else minOf(if (short) room else height * 0.6f, room, 440.dp)
-        val reviewInComposer = composerFocused && waiting != null && limit < Layout.control
+        // Not while something is typed under the conversation: with the keyboard there is no height for a card at all.
+        val split = waiting != null && short && maxWidth >= CARD_BESIDE && !typing
+        // Its answers side by side where the conversation keeps enough beside it.
+        val share = (CARD_WIDTH * density.fontScale / maxWidth).coerceIn(0.4f, 0.56f)
+        // Beside the conversation it stands beside the box as well, and has the whole height.
+        val room = (if (split) maxHeight - topRoom - bottomRoom else height - boxHeight - Space.small * 2).coerceAtLeast(0.dp)
+        val comfortable = if (short) room else minOf(height * 0.6f, room, 440.dp)
+        // Less than its title and one answer is no card. The box has the way back to it then.
+        val reviewInComposer = typing && waiting != null && room < card.least(density, short)
         val asking: @Composable () -> Unit = {
             if (waiting != null) Asking(
-                waiting, own, busy, if (reviewInComposer) 0.dp else limit,
+                waiting, card, busy, comfortable, room, short,
                 press = { button -> store.launch { store.perform { pressInCode(it, button.ref(), waiting) } } },
-                reply = { open, words -> store.launch { if (!store.perform { replyInCode(it, open.ref(), words, waiting) }) own.again(words) } },
+                reply = { open, words -> store.launch { if (!store.perform { replyInCode(it, open.ref(), words, waiting) }) card.again(words) } },
                 collapsed = reviewInComposer,
             )
         }
@@ -168,11 +197,11 @@ internal fun Talk(
         // Without any room the words are neither seen nor read aloud behind the card, nor through the glass.
         val seen = if (tight) Modifier.alpha(0f).clearAndSetSemantics {} else Modifier
         CodePanes(
-            Modifier.fillMaxSize().then(if (split) Modifier.padding(top = topRoom, bottom = bottomRoom + boxHeight + Space.small) else Modifier),
-            hasDetail = split, split = split,
+            Modifier.fillMaxSize().then(if (split) Modifier.padding(top = topRoom, bottom = bottomRoom) else Modifier),
+            hasDetail = split, split = split, splitGap = CARD_GAP, detailShare = share.takeIf { split },
             conversation = {
                 UnderGlass(under.takeIf { !split }, if (split) 0.dp else overHeight) {
-                    Box(Modifier.fillMaxSize().then(seen)) {
+                    Box(Modifier.fillMaxSize().padding(bottom = if (split) boxHeight + Space.small else 0.dp).then(seen)) {
                         Conversation(
                             store, code, talk, session, previews, sent, busy, press, top, wide,
                             topRoom = if (split) 0.dp else topRoom, bottomRoom = if (split) 0.dp else overHeight, onPart = onPart,
@@ -180,7 +209,7 @@ internal fun Talk(
                     }
                 }
             },
-        ) { if (split) Box(seen) { asking() } }
+        ) { if (split) asking() }
 
         val enabled = live && !busy
         val rows = rowsLimit >= Layout.control && (code.goalChoice != null || code.goalCard != null || composer?.queued?.isNotEmpty() == true)
@@ -188,7 +217,8 @@ internal fun Talk(
         val working = talk.working.takeIf { waiting == null && !tight }
         // Only the box is glass. All else here has a solid ground of its own.
         Column(
-            Modifier.align(Alignment.BottomCenter).widthIn(max = Layout.readable).fillMaxWidth()
+            Modifier.align(if (split) Alignment.BottomStart else Alignment.BottomCenter)
+                .padding(end = if (split) (maxWidth - CARD_GAP) * share + CARD_GAP else 0.dp).widthIn(max = Layout.readable).fillMaxWidth()
                 .onSizeChanged { overHeight = with(density) { it.height.toDp() } }.padding(bottom = bottomRoom),
             verticalArrangement = Arrangement.spacedBy(Space.small),
         ) {
@@ -243,6 +273,30 @@ private fun Conversation(
     val pictures = remember(previews) { previews.associateBy { it.title } }
     // The conversation shows a picture of this turn already.
     val pictured = talk.entries.takeLastWhile { it !is CodeEntry.Request }.any { it is CodeEntry.Note && it.text in pictures }
+    val line: @Composable (CodeLine) -> Unit = { line ->
+        when (line) {
+            is CodeLine.Folded -> FoldedSteps(line, busy || talk.working != null, press)
+            is CodeLine.One -> when (val entry = line.entry) {
+                is CodeEntry.Request -> RequestBubble(
+                    entry.text,
+                    rewind = entry.rewind?.takeIf { !busy && talk.working == null }?.let { button -> { press(button) } },
+                    fork = entry.fork?.takeIf { !busy && talk.working == null }?.let { button -> { press(button) } },
+                )
+                is CodeEntry.Reply -> Box(Modifier.semantics(mergeDescendants = true) { contentDescription = "The helper: ${entry.text}" }) { Markdown(entry.text) }
+                is CodeEntry.Step -> StepLine(entry, busy || talk.working != null, press)
+                is CodeEntry.Note -> {
+                    val item = pictures[entry.text]
+                    if (session != null && item != null) CodePreview(store, session, item, previewCaption(talk, entry.id))
+                    else if (finish != null && entry == finish.note) FinishCard(
+                        finish, result, pictured = !pictured, busy = busy,
+                        onChanges = if (code.bar.review != null) ({ onPart(CodePane.Review) }) else null,
+                        onUndo = code.composer?.undo?.takeIf { it.disabled != true }?.let { button -> { press(button) } },
+                    )
+                    else NoteLine(entry)
+                }
+            }
+        }
+    }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // On a large screen the lines stay as long as they are pleasant to read, and the whole width still scrolls.
         val side = ((maxWidth - Layout.readable) / 2).coerceAtLeast(0.dp)
@@ -255,37 +309,23 @@ private fun Conversation(
                 if (code.partial) item(key = "partial") {
                     SText("This conversation is very long. Its oldest parts are on your computer.", style = Type.caption, tone = TextTone.Muted)
                 }
-                items(lines, key = { line -> if (line is CodeLine.Folded) "fold-${line.steps.first().id}" else (line as CodeLine.One).entry.id }) { line ->
-                    when (line) {
-                        is CodeLine.Folded -> FoldedSteps(line, busy || talk.working != null, press)
-                        is CodeLine.One -> when (val entry = line.entry) {
-                            is CodeEntry.Request -> RequestBubble(
-                                entry.text,
-                                rewind = entry.rewind?.takeIf { !busy && talk.working == null }?.let { button -> { press(button) } },
-                                fork = entry.fork?.takeIf { !busy && talk.working == null }?.let { button -> { press(button) } },
-                            )
-                            is CodeEntry.Reply -> Box(Modifier.semantics(mergeDescendants = true) { contentDescription = "The helper: ${entry.text}" }) { Markdown(entry.text) }
-                            is CodeEntry.Step -> StepLine(entry, busy || talk.working != null, press)
-                            is CodeEntry.Note -> {
-                                val item = pictures[entry.text]
-                                if (session != null && item != null) CodePreview(store, session, item, previewCaption(talk, entry.id))
-                                else if (finish != null && entry == finish.note) FinishCard(
-                                    finish, result, pictured = !pictured, busy = busy,
-                                    onChanges = if (code.bar.review != null) ({ onPart(CodePane.Review) }) else null,
-                                    onUndo = code.composer?.undo?.takeIf { it.disabled != true }?.let { button -> { press(button) } },
-                                )
-                                else NoteLine(entry)
-                            }
-                        }
-                    }
-                }
-                sent?.let { item(key = "sent") { RequestBubble(it.text, sending = it.doneAt == null) } }
+                val plan = planPlace(lines, finish)
+                val mine = { if (sent != null) item(key = "sent") { RequestBubble(sent.text, sending = sent.doneAt == null) } }
+                items(lines.take(plan), key = ::lineKey) { line(it) }
+                if (plan == lines.size) mine()
                 if (talk.plan.isNotEmpty()) item(key = "plan") { PlanLine(talk.plan) }
+                items(lines.drop(plan), key = ::lineKey) { line(it) }
+                if (plan < lines.size) mine()
                 // A pane beside the conversation has the same buttons.
                 if (result != null && finish == null && !result.beside) item(key = "result") { ResultRow(result) }
             }
         }
     }
+}
+
+private fun lineKey(line: CodeLine) = when (line) {
+    is CodeLine.Folded -> "fold-${line.steps.first().id}"
+    is CodeLine.One -> line.entry.id
 }
 
 @Composable
