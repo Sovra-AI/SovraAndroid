@@ -58,7 +58,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.runtime.Composable
@@ -330,7 +329,7 @@ private fun ProjectSwitcher(
             val p = LocalPalette.current
             val shape = RoundedCornerShape(Radius.control)
             Row(
-                Modifier.heightIn(min = Layout.control).clip(shape).background(p.surfaceContainerLow).border(0.5.dp, p.hairline, shape)
+                Modifier.heightIn(min = Layout.control).clip(shape).background(p.surfaceContainerLow)
                     .clickable(role = Role.Button) { choosing = true }
                     .semantics { contentDescription = "Switch project, $label" }
                     .padding(horizontal = 14.dp, vertical = Space.compact),
@@ -876,7 +875,6 @@ private fun Agent(store: RemoteStore, agent: AgentCard, kept: String?, sent: Str
             }
         }
         for (waiting in agent.asks) {
-            HorizontalDivider(thickness = 0.5.dp, color = p.hairline)
             when (waiting) {
                 is AgentAsk.Step -> Column(verticalArrangement = Arrangement.spacedBy(Space.small)) {
                     SText(waiting.summary)
@@ -891,7 +889,6 @@ private fun Agent(store: RemoteStore, agent: AgentCard, kept: String?, sent: Str
             }
         }
         if (writing) {
-            HorizontalDivider(thickness = 0.5.dp, color = p.hairline)
             WordsBox(draft, { draft = it; store.agents.message(agent.id, it) }, "Message to ${agent.title}")
             Row(horizontalArrangement = Arrangement.spacedBy(Space.small)) {
                 SButton(
@@ -931,7 +928,6 @@ private fun Agent(store: RemoteStore, agent: AgentCard, kept: String?, sent: Str
                 SText(note, Modifier.weight(1f), style = Type.caption, tone = TextTone.Secondary)
             }
         }
-        HorizontalDivider(thickness = 0.5.dp, color = p.hairline)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.small), verticalArrangement = Arrangement.spacedBy(Space.small)) {
             // Open shows the agent in Sovra's window. While that is closed the button stays in its
             // place and says why it waits; everything else here does not need the window.
@@ -1052,7 +1048,7 @@ private fun Questions(ask: AgentAsk.Question, enabled: Boolean, who: String, onA
                         .clip(groupShape)
                         .background(p.surfaceContainerHigh),
                 ) {
-                    question.options.forEachIndexed { optionIndex, option ->
+                    question.options.forEach { option ->
                         val on = option.label in chosen[index]
                         Column(
                             Modifier
@@ -1080,13 +1076,6 @@ private fun Questions(ask: AgentAsk.Question, enabled: Boolean, who: String, onA
                                 }
                                 if (on) SIcon(SovraIcons.Check, null, tint = p.link, size = 16.dp)
                             }
-                        }
-                        if (optionIndex < question.options.lastIndex) {
-                            HorizontalDivider(
-                                Modifier.padding(start = 12.dp),
-                                thickness = 0.5.dp,
-                                color = p.hairline,
-                            )
                         }
                     }
                 }

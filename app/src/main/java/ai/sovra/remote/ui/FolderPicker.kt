@@ -176,7 +176,6 @@ private fun Folders(listing: FolderListing, enabled: Boolean, problem: String?, 
                     enabled = enabled,
                     hint = "Go to the folder around this one",
                     position = groupPosition(0, totalRows),
-                    showDivider = listing.folders.isNotEmpty(),
                 ) { go(parent) }
             }
         }
@@ -190,7 +189,6 @@ private fun Folders(listing: FolderListing, enabled: Boolean, problem: String?, 
                 enabled = enabled,
                 hint = "Look inside",
                 position = groupPosition(rowIndex, totalRows),
-                showDivider = index < listing.folders.lastIndex,
             ) { go(folder.path) }
         }
         if (listing.folders.isEmpty()) item("empty") {

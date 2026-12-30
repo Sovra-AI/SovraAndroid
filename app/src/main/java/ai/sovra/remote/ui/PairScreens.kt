@@ -44,7 +44,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -170,14 +169,13 @@ fun PairScreen(store: RemoteStore, names: PairingNames, onScan: () -> Unit, onPa
         Column(verticalArrangement = Arrangement.spacedBy(Space.large)) {
             if (savedComputers.isNotEmpty()) {
                 GroupedSection(header = "Saved computers") {
-                    savedComputers.forEachIndexed { index, saved ->
+                    savedComputers.forEach { saved ->
                         val label = if (saved.address.device == state.desktop?.address?.device) "Back to" else "Open"
                         GroupedRow(
                             title = "$label ${saved.name}",
                             icon = SovraIcons.Computer,
                             chevron = true,
                             enabled = !busy,
-                            showDivider = index < savedComputers.lastIndex,
                             onClick = { if (store.selectComputer(saved.address.device)) onPaired() },
                         )
                     }
@@ -199,9 +197,6 @@ fun PairScreen(store: RemoteStore, names: PairingNames, onScan: () -> Unit, onPa
                             SText("${index + 1}", style = Type.label, tone = TextTone.Link)
                         }
                         SText(step, Modifier.weight(1f), style = Type.body)
-                    }
-                    if (index < STEPS.lastIndex) {
-                        HorizontalDivider(Modifier.padding(start = Space.medium + 38.dp), thickness = 0.5.dp, color = p.hairline)
                     }
                 }
             }

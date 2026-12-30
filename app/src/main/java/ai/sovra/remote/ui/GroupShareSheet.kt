@@ -1,7 +1,6 @@
 package ai.sovra.remote.ui
 
 import ai.sovra.remote.data.GroupBook
-import ai.sovra.remote.data.GroupsState
 import ai.sovra.remote.protocol.GroupSummary
 import ai.sovra.remote.protocol.validateShareNote
 import androidx.compose.foundation.background

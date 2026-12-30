@@ -136,7 +136,6 @@ fun ChatsView(
                             icon = SovraIcons.Chat,
                             chevron = true,
                             selected = records.saysWhichIsOpen && records.open == chat.id,
-                            showDivider = index < shown.lastIndex,
                             position = groupPosition(index, shown.size),
                         ) { onOpen(chat.title) }
                     }
@@ -172,7 +171,6 @@ fun ChatsView(
                         hint = "Open this chat",
                         icon = SovraIcons.Chat,
                         chevron = true,
-                        showDivider = index < shown.lastIndex,
                         position = groupPosition(index, shown.size),
                     ) { onOpen(title) }
                 }
@@ -250,7 +248,6 @@ fun SkillsView(
                             hint = if (skill.workspace != null) "Open workspace" else "Show help and examples",
                             icon = SovraIcons.Skills,
                             chevron = true,
-                            showDivider = false,
                         ) { onUse(skill) }
                         if (skill.workspace != null) {
                             SButton(

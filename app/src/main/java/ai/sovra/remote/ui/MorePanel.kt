@@ -39,7 +39,6 @@ import ai.sovra.remote.protocol.typeChoice
 import ai.sovra.remote.protocol.typeInto
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -50,7 +49,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -62,7 +60,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.runtime.Composable
@@ -351,9 +348,7 @@ fun MorePanel(
                         groupsUnread = groupsState.totalUnread,
                     )
                 }
-                Box(Modifier.width(gutter).fillMaxHeight(), contentAlignment = Alignment.Center) {
-                    Box(Modifier.width(0.5.dp).fillMaxHeight().background(p.hairline))
-                }
+                Box(Modifier.width(gutter))
                 PullToUpdate(onUpdate = { store.pullScreen() }, modifier = Modifier.weight(1f).fillMaxHeight()) {
                     // The bird stands on the list beside this.
                     CompositionLocalProvider(LocalBird provides null, content = detailPane)
@@ -463,7 +458,6 @@ internal fun MoreDirectory(
                     icon = if (compact) null else pageIcon(entry.id.ifBlank { entry.label }),
                     chevron = !compact,
                     selected = selected,
-                    showDivider = index < entries.lastIndex,
                     badge = if (compact) null else entry.badge,
                     titleMaxLines = Int.MAX_VALUE,
                     subtitleMaxLines = Int.MAX_VALUE,
@@ -494,14 +488,13 @@ private fun isGroupedControl(item: PageItem): Boolean = item is PageItem.Action 
 private data class PositionedPageItem(
     val item: PageItem,
     val position: GroupPosition,
-    val showDivider: Boolean,
     val startsGroup: Boolean,
     val endsGroup: Boolean,
 )
 
 private fun positionPageItems(items: List<PageItem>): List<PositionedPageItem> = items.mapIndexed { index, item ->
     if (!isGroupedControl(item)) {
-        PositionedPageItem(item, GroupPosition.Single, showDivider = false, startsGroup = false, endsGroup = false)
+        PositionedPageItem(item, GroupPosition.Single, startsGroup = false, endsGroup = false)
     } else {
         val prevIsControl = index > 0 && isGroupedControl(items[index - 1])
         val nextIsControl = index < items.lastIndex && isGroupedControl(items[index + 1])
@@ -514,7 +507,6 @@ private fun positionPageItems(items: List<PageItem>): List<PositionedPageItem> =
         PositionedPageItem(
             item = item,
             position = position,
-            showDivider = nextIsControl,
             startsGroup = !prevIsControl,
             endsGroup = !nextIsControl,
         )
@@ -740,7 +732,6 @@ internal fun PageView(
                                 enabled = !disabled,
                                 icon = SovraIcons.Calendar,
                                 chevron = true,
-                                showDivider = false,
                                 titleMaxLines = Int.MAX_VALUE,
                                 subtitleMaxLines = Int.MAX_VALUE,
                                 position = GroupPosition.Single,
@@ -778,7 +769,6 @@ internal fun PageView(
                             element = item.element,
                             disabled = disabled,
                             position = entry.position,
-                            showDivider = entry.showDivider,
                             modifier = groupPad,
                             onDecrease = { onStepSlider(item.element, "left") },
                             onIncrease = { onStepSlider(item.element, "right") },
@@ -791,7 +781,6 @@ internal fun PageView(
                                 disabled,
                                 subtitle = if (recording != null) "Plays on this phone" else null,
                                 position = entry.position,
-                                showDivider = entry.showDivider,
                                 modifier = groupPad,
                                 onClick = {
                                     if (recording != null) {
@@ -827,7 +816,7 @@ internal fun PageView(
                         }
                         is PageItem.Toggle -> ControlRow(
                             item.element.describe(), item.element, disabled,
-                            position = entry.position, showDivider = entry.showDivider, modifier = groupPad,
+                            position = entry.position, modifier = groupPad,
                             onClick = { press(item.element) },
                         ) {
                             Switch(
@@ -839,7 +828,7 @@ internal fun PageView(
                         // The row says it is the chosen one; a described tick would replace its name.
                         is PageItem.Choice -> ControlRow(
                             item.element.describe(), item.element, disabled, selected = item.chosen,
-                            position = entry.position, showDivider = entry.showDivider,
+                            position = entry.position,
                             modifier = groupPad.semantics { selected = item.chosen },
                             onClick = { press(item.element) },
                         ) {
@@ -847,7 +836,7 @@ internal fun PageView(
                         }
                         is PageItem.Field -> ControlRow(
                             item.element.describe(), item.element, disabled, subtitle = "Tap to type",
-                            position = entry.position, showDivider = entry.showDivider, modifier = groupPad,
+                            position = entry.position, modifier = groupPad,
                             onClick = {
                                 press(item.element)
                                 setSelectedFieldTarget(item.element.target)
@@ -859,15 +848,10 @@ internal fun PageView(
                             disabled,
                             subtitle = if (item.element.disabled == true) item.value else (item.value ?: "Tap to choose"),
                             position = entry.position,
-                            showDivider = entry.showDivider,
                             modifier = groupPad.semantics { stateDescription = item.value.orEmpty() },
                             onClick = { press(item.element) },
                         ) { SIcon(SovraIcons.Chevron, null, Modifier.rotate(90f), tint = p.link, size = 18.dp) }
-                        is PageItem.Break -> HorizontalDivider(
-                            Modifier.padding(vertical = Space.small),
-                            thickness = 0.5.dp,
-                            color = p.hairline,
-                        )
+                        is PageItem.Break -> VSpace(Space.medium)
                     }
                 }
                 page.scroll?.let { region ->
@@ -936,7 +920,6 @@ internal fun PageView(
                     .fillMaxWidth()
                     .clip(shape)
                     .background(p.surfaceContainerLow)
-                    .border(0.5.dp, p.hairline, shape)
                     .padding(if (tightKeyboard) Space.compact else Space.small),
                 verticalArrangement = Arrangement.spacedBy(if (tightKeyboard) Space.compact else Space.small),
             ) {
@@ -1006,7 +989,6 @@ private fun SliderRow(
     element: UiElement,
     disabled: Boolean,
     position: GroupPosition = GroupPosition.Single,
-    showDivider: Boolean = false,
     modifier: Modifier = Modifier,
     onDecrease: () -> Unit,
     onIncrease: () -> Unit,
@@ -1037,9 +1019,6 @@ private fun SliderRow(
             IconAction(SovraIcons.Minus, "Decrease $title", onDecrease, enabled = !disabled && !off, background = p.surfaceContainerHigh, tint = p.text, size = Layout.control)
             IconAction(SovraIcons.Add, "Increase $title", onIncrease, enabled = !disabled && !off, background = p.surfaceContainerHigh, tint = p.text, size = Layout.control)
         }
-        if (showDivider) {
-            HorizontalDivider(Modifier.padding(start = Space.medium), thickness = 0.5.dp, color = p.hairline)
-        }
     }
 }
 
@@ -1052,7 +1031,6 @@ private fun ControlRow(
     subtitle: String? = null,
     selected: Boolean = false,
     position: GroupPosition = GroupPosition.Single,
-    showDivider: Boolean = false,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
     trailing: @Composable () -> Unit,
@@ -1087,9 +1065,6 @@ private fun ControlRow(
                 note?.let { SText(it, style = Type.caption, tone = TextTone.Muted) }
             }
             trailing()
-        }
-        if (showDivider) {
-            HorizontalDivider(Modifier.padding(start = Space.medium), thickness = 0.5.dp, color = p.hairline)
         }
     }
 }
@@ -1140,7 +1115,6 @@ private fun ChooserView(
                 ControlRow(
                     option.label, option.element, disabled, selected = option.chosen,
                     position = groupPosition(index, chooser.options.size),
-                    showDivider = index < chooser.options.lastIndex,
                     modifier = Modifier.semantics { selected = option.chosen },
                     onClick = { press(option.element) },
                 ) { if (option.chosen) SIcon(SovraIcons.Check, null, tint = p.link, size = 20.dp) }

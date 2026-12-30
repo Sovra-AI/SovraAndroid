@@ -1147,7 +1147,6 @@ private fun ChatModelPicker(store: RemoteStore, models: ModelChoices, busy: Bool
                     enabled = !busy && choice.element.disabled != true,
                     selected = choice.chosen,
                     position = groupPosition(index, choices.size),
-                    showDivider = index < choices.lastIndex,
                     hint = "Choose ${choice.label}",
                 ) { store.launch { store.perform { chooseModel(it, CHAT_MODELS, choice.label) } } }
             }

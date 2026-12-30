@@ -62,7 +62,6 @@ import ai.sovra.remote.protocol.showCodeConversation
 import ai.sovra.remote.protocol.showCodeFiles
 import ai.sovra.remote.protocol.showCodeProjects
 import ai.sovra.remote.protocol.stopCode
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -97,7 +96,6 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -392,7 +390,6 @@ fun CodePanel(
                                 modifier = Modifier.fillMaxSize(),
                                 shape = RoundedCornerShape(Radius.card),
                                 color = p.canvas,
-                                border = BorderStroke(0.5.dp, p.hairline),
                             ) {
                                 Box(Modifier.fillMaxSize().padding(12.dp)) {
                                     sideContent()
@@ -766,10 +763,9 @@ private fun QueuedMessagesStrip(queued: List<CodeQueuedMessage>, enabled: Boolea
         shape = RoundedCornerShape(Radius.card),
         // Not raised: the small coloured words on their tints would be too faint there.
         color = p.surfaceContainerLow,
-        border = BorderStroke(0.5.dp, p.hairline),
     ) {
         Column(Modifier.fillMaxWidth()) {
-            queued.forEachIndexed { index, message ->
+            queued.forEach { message ->
                 val (badgeLabel, badgeTint) = when (message.delivery) {
                     QueuedDelivery.NextStep -> "Next step" to p.link
                     QueuedDelivery.WhenDone -> "When done" to p.secondaryText
@@ -821,9 +817,6 @@ private fun QueuedMessagesStrip(queued: List<CodeQueuedMessage>, enabled: Boolea
                         }
                     }
                 }
-                if (index < queued.lastIndex) {
-                    HorizontalDivider(Modifier.padding(start = 12.dp), thickness = 0.5.dp, color = p.hairline)
-                }
             }
         }
     }
@@ -843,7 +836,6 @@ private fun GoalCard(goal: CodeGoal, enabled: Boolean, press: (UiElement) -> Uni
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(Radius.control),
         color = p.surfaceContainerLow,
-        border = BorderStroke(0.5.dp, p.hairline),
     ) {
         Column(
             Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
@@ -1021,7 +1013,6 @@ private fun ChangeView(change: CodeChange, tall: Boolean = false) {
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(Radius.control),
         color = p.codeBackground,
-        border = BorderStroke(0.5.dp, p.hairline),
     ) {
         Column(Modifier.fillMaxWidth()) {
             Row(
@@ -1035,7 +1026,6 @@ private fun ChangeView(change: CodeChange, tall: Boolean = false) {
                 SText("+${change.added}", style = Mono.copy(color = p.addedText))
                 SText("−${change.removed}", style = Mono.copy(color = p.removedText))
             }
-            HorizontalDivider(thickness = 0.5.dp, color = p.hairline)
             val lines = @Composable {
                 SelectionContainer {
                     Column(Modifier.horizontalScroll(rememberScrollState()).width(IntrinsicSize.Max).padding(vertical = Space.compact)) {
@@ -1071,7 +1061,6 @@ private fun Output(text: String) {
         modifier = Modifier.fillMaxWidth().heightIn(max = 200.dp),
         shape = RoundedCornerShape(Radius.control),
         color = p.codeBackground,
-        border = BorderStroke(0.5.dp, p.hairline),
     ) {
         SelectionContainer {
             Box(Modifier.verticalScroll(rememberEndScroll()).horizontalScroll(rememberScrollState())) {
@@ -1407,7 +1396,6 @@ private fun Pill(icon: ImageVector, label: String, hint: String, enabled: Boolea
             .padding(vertical = 4.dp)
             .clip(shape)
             .background(p.surfaceContainerHigh)
-            .border(0.5.dp, p.hairline, shape)
             .alpha(if (enabled) 1f else 0.45f)
             .clickable(enabled = enabled, role = Role.Button, onClickLabel = hint, onClick = onClick)
             .semantics(mergeDescendants = true) { contentDescription = hint }
@@ -1499,7 +1487,6 @@ private fun ReviewPane(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(Radius.card),
                     color = p.surfaceContainerLow,
-                    border = BorderStroke(0.5.dp, p.hairline),
                 ) {
                     Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(Space.small)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.small)) {
@@ -1592,12 +1579,11 @@ private fun LiveOutputPane(
                     footer = "These actions open windows or browsers on your computer and cannot be started directly from the phone.",
                 ) {
                     val names = (liveOutput.computerOnlyButtons.map { it.label } + listOfNotNull(seeRunning?.label)).distinct()
-                    names.forEachIndexed { index, label ->
+                    names.forEach { label ->
                         GroupedRow(
                             title = label,
                             icon = SovraIcons.Computer,
                             enabled = false,
-                            showDivider = index < names.lastIndex,
                         )
                     }
                 }
@@ -1694,7 +1680,6 @@ private fun TerminalPane(
             modifier = Modifier.weight(1f).fillMaxWidth(),
             shape = RoundedCornerShape(Radius.card),
             color = p.codeBackground,
-            border = BorderStroke(0.5.dp, p.hairline),
         ) {
             SelectionContainer {
                 val scroll = rememberEndScroll()
@@ -1829,16 +1814,14 @@ private fun GitPane(
                             icon = SovraIcons.Refresh,
                             chevron = true,
                             enabled = !busy && pull.disabled != true,
-                            showDivider = gitMap.reviewMerges.isNotEmpty(),
                         ) { press(pull) }
                     }
-                    gitMap.reviewMerges.forEachIndexed { index, merge ->
+                    gitMap.reviewMerges.forEach { merge ->
                         GroupedRow(
                             title = merge.label,
                             icon = SovraIcons.Link,
                             chevron = true,
                             enabled = !busy && merge.element.disabled != true,
-                            showDivider = index < gitMap.reviewMerges.lastIndex,
                         ) { press(merge.element) }
                     }
                 }
@@ -2037,7 +2020,6 @@ private fun Projects(
                         selected = entry.showing,
                         enabled = !busy,
                         position = groupPosition(index, visibleEntries.size),
-                        showDivider = index < visibleEntries.lastIndex,
                         trailing = entry.remove?.let {
                             {
                                 IconAction(
@@ -2094,7 +2076,6 @@ private fun Projects(
                             enabled = !busy,
                             chevron = true,
                             position = groupPosition(index, filtered.size),
-                            showDivider = index < filtered.lastIndex,
                         ) { onOpen(row.title) }
                     }
                 }
@@ -2132,7 +2113,6 @@ private fun Projects(
                     selected = row.open,
                     chevron = true,
                     position = groupPosition(index, projects.rows.size),
-                    showDivider = index < projects.rows.lastIndex,
                     hint = if (row.archived) "Restore ${row.title}" else "Open ${row.title}",
                 ) { onOpen(row.title) }
             }
@@ -2181,13 +2161,12 @@ private fun Files(
                         enabled = !busy,
                         icon = SovraIcons.Compose,
                         position = GroupPosition.Single,
-                        showDivider = false,
                     ) { press(changed.element) }
                 }
                 items(files.changes, key = { "change-${it.element.target}" }) { change ->
                     FileRow(change.label, SovraIcons.Compose, 1, p.warning, !busy, "See the change to ${change.label}") { onOpen(change.element) }
                 }
-                item(key = "changed-end") { HorizontalDivider(Modifier.padding(vertical = Space.small), thickness = 0.5.dp, color = p.hairline) }
+                item(key = "changed-end") { VSpace(Space.medium) }
             }
             if (files.rows.isEmpty()) item { SText("Nothing here yet.", Modifier.padding(Space.small), tone = TextTone.Secondary) }
             items(files.rows, key = { it.element.target }) { row ->
@@ -2262,7 +2241,6 @@ private fun Document(document: CodeDocument) {
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(Radius.control),
                 color = p.codeBackground,
-                border = BorderStroke(0.5.dp, p.hairline),
             ) {
                 Box(Modifier.horizontalScroll(rememberScrollState())) {
                     androidx.compose.material3.Text(document.text, Modifier.padding(12.dp), color = p.text, style = Mono, softWrap = false)

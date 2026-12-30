@@ -93,8 +93,6 @@ data class Palette(
     val primaryForeground: Color,
     val selection: Color,
     val composerBackground: Color,
-    val composerBorder: Color,
-    val composerFocusBorder: Color,
     val sendReadyBackground: Color,
     val sendReadyForeground: Color,
     val stopBackground: Color,
@@ -111,11 +109,10 @@ data class Palette(
     val surfaceContainerHighest: Color = hover,
     /**
      * The line the older look drew round and between things. The look now tells them apart by
-     * tone and space, so it is clear. The name stays: every page that still asks for a line
-     * gets none, and a page that needs an edge to be seen uses [border] or [controlBorder].
+     * tone and space, so it is clear. Only the project pages still ask for it; it can go with
+     * their redesign. What needs an edge to be seen uses [border] or [controlBorder].
      */
     val hairline: Color = Color.Transparent,
-    val shadowColor: Color = Color.Black.copy(alpha = 0.08f),
 ) {
     /**
      * A button that is not the main one, or a choice that is not taken. A veil of the text's
@@ -152,7 +149,7 @@ val DarkPalette = Palette(
     danger = Color(0xFFF26666), success = Color(0xFF22C55E), warning = Color(0xFFF59E0B),
     ring = Brand.violetLight, primary = Brand.violet, primaryForeground = Color.White,
     selection = Brand.violet.copy(alpha = 0.24f),
-    composerBackground = Color(0xFF1E1B28), composerBorder = Color.Transparent, composerFocusBorder = Brand.violet.copy(alpha = 0.6f),
+    composerBackground = Color(0xFF1E1B28),
     sendReadyBackground = Color(0xFFF1EFF7), sendReadyForeground = Brand.night, stopBackground = Color(0xFFDC2626),
     userBubble = Color(0xFF2A2638), codeBackground = Color(0xFF0E0C13),
     speech = Color(0xFF34215E), speechText = Color(0xFFF5EFFF),
@@ -161,7 +158,6 @@ val DarkPalette = Palette(
     surfaceContainerLow = Color(0xFF1E1B28),
     surfaceContainerHigh = Color(0xFF2A2638),
     surfaceContainerHighest = Color(0xFF383349),
-    shadowColor = Color.Black.copy(alpha = 0.32f),
 )
 
 val LightPalette = Palette(
@@ -172,7 +168,7 @@ val LightPalette = Palette(
     danger = Color(0xFFB91C1C), success = Color(0xFF146C33), warning = Color(0xFF9A4308),
     ring = Brand.violetDeep, primary = Brand.violet, primaryForeground = Color.White,
     selection = Brand.violet.copy(alpha = 0.10f),
-    composerBackground = Color(0xFFF0EDF9), composerBorder = Color.Transparent, composerFocusBorder = Brand.violet.copy(alpha = 0.6f),
+    composerBackground = Color(0xFFF0EDF9),
     sendReadyBackground = Color(0xFF211D2E), sendReadyForeground = Color(0xFFFBFAFE), stopBackground = Color(0xFFDC2626),
     userBubble = Color(0xFFE6E1F4), codeBackground = Color(0xFFF3F0FB),
     speech = Color(0xFFE4D7FD), speechText = Color(0xFF26134D),
@@ -181,7 +177,6 @@ val LightPalette = Palette(
     surfaceContainerLow = Color(0xFFF0EDF9),
     surfaceContainerHigh = Color(0xFFE6E1F4),
     surfaceContainerHighest = Color(0xFFD9D2EC),
-    shadowColor = Color(0xFF2E1065).copy(alpha = 0.08f),
 )
 
 /** 2/4/6/8/16/24/32 — the desktop `SpaceTokens`. */

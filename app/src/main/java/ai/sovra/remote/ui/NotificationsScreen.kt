@@ -39,7 +39,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -51,6 +50,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -232,7 +232,6 @@ fun NotificationsScreen(
                         now = now,
                         focused = item.key == focus,
                         position = groupPosition(index, notices.size),
-                        showDivider = index < notices.lastIndex,
                         onAgent = onAgent,
                         onQuestion = onQuestion,
                     )
@@ -268,7 +267,6 @@ private fun Item(
     now: Long,
     focused: Boolean,
     position: GroupPosition,
-    showDivider: Boolean,
     onAgent: (String) -> Unit,
     onQuestion: (String) -> Unit,
 ) {
@@ -299,7 +297,7 @@ private fun Item(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            StatusDot(if (item.read) p.hairline else if (item.priority == NoticePriority.High) p.warning else p.link)
+            StatusDot(if (item.read) Color.Transparent else if (item.priority == NoticePriority.High) p.warning else p.link)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 SText(item.title, style = Type.label, tone = if (item.read) TextTone.Secondary else TextTone.Primary, maxLines = 3)
                 if (item.body.isNotBlank()) SText(item.body, style = Type.caption, tone = TextTone.Secondary, maxLines = 4)
@@ -307,9 +305,6 @@ private fun Item(
                 SText(ago(item.atMs, now) + if (item.count > 1) " · ${item.count} times" else "", style = Type.caption, tone = TextTone.Muted, maxLines = 1)
             }
             if (agent != null || question != null) SIcon(SovraIcons.Chevron, null, tint = p.mutedText, size = 18.dp)
-        }
-        if (showDivider) {
-            HorizontalDivider(Modifier.padding(start = Space.medium + 20.dp), thickness = 0.5.dp, color = p.hairline)
         }
     }
 }

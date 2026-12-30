@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.runtime.Composable
@@ -67,7 +66,6 @@ private fun NotificationsSection(notifications: NotificationSwitch, blocked: Boo
                 },
                 icon = SovraIcons.Bell,
                 subtitleMaxLines = 3,
-                showDivider = false,
                 trailing = {
                     Switch(
                         notifications.alerts == Alerts.Always, notifications.turn,
@@ -127,7 +125,6 @@ fun SettingsScreen(store: RemoteStore, storage: Storage, onDone: () -> Unit, onF
                     SText("Settings", Modifier.weight(1f).semantics { heading() }, style = Type.pageTitle)
                 }
             }
-            HorizontalDivider(thickness = 0.5.dp, color = p.hairline)
             Column(
                 Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(Space.medium),
                 verticalArrangement = Arrangement.spacedBy(Space.large),
@@ -150,7 +147,6 @@ fun SettingsScreen(store: RemoteStore, storage: Storage, onDone: () -> Unit, onF
                             subtitle = "Selected · Paired ${DateFormat.getDateInstance().format(Date(desktop.pairedAt))}",
                             icon = SovraIcons.Computer,
                             badge = "Active",
-                            showDivider = true,
                         )
                     }
                     others.forEach { other ->
@@ -159,7 +155,6 @@ fun SettingsScreen(store: RemoteStore, storage: Storage, onDone: () -> Unit, onF
                             icon = SovraIcons.Computer,
                             chevron = true,
                             enabled = !state.disconnecting,
-                            showDivider = true,
                             onClick = {
                                 if (store.selectComputer(other.address.device)) onDone()
                             },
@@ -170,7 +165,6 @@ fun SettingsScreen(store: RemoteStore, storage: Storage, onDone: () -> Unit, onF
                         icon = SovraIcons.Add,
                         chevron = true,
                         enabled = !state.disconnecting,
-                        showDivider = desktop != null,
                         onClick = onAdd,
                     )
                     if (desktop != null) {
@@ -181,7 +175,6 @@ fun SettingsScreen(store: RemoteStore, storage: Storage, onDone: () -> Unit, onF
                             iconTint = p.danger,
                             iconBackground = p.removedBackground,
                             enabled = !state.disconnecting,
-                            showDivider = false,
                             hint = "Choose whether to disconnect from ${desktop.name}",
                             onClick = { disconnecting = true },
                         )
@@ -204,7 +197,6 @@ fun SettingsScreen(store: RemoteStore, storage: Storage, onDone: () -> Unit, onF
                     GroupedRow(
                         title = "App version",
                         icon = SovraIcons.Phone,
-                        showDivider = true,
                         trailing = {
                             SText(
                                 "${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})",
@@ -218,7 +210,6 @@ fun SettingsScreen(store: RemoteStore, storage: Storage, onDone: () -> Unit, onF
                         subtitle = "A quick look at what the app does and how to use it.",
                         icon = SovraIcons.Book,
                         chevron = true,
-                        showDivider = false,
                         onClick = onTour,
                     )
                 }
@@ -235,7 +226,6 @@ fun SettingsScreen(store: RemoteStore, storage: Storage, onDone: () -> Unit, onF
                             title = "Same Wi-Fi only",
                             subtitle = "For testing: no relays, so mobile data will not work.",
                             subtitleMaxLines = 3,
-                            showDivider = true,
                             trailing = {
                                 Switch(
                                     preferences.localOnly,
@@ -248,7 +238,6 @@ fun SettingsScreen(store: RemoteStore, storage: Storage, onDone: () -> Unit, onF
                             title = "Developer mode",
                             subtitle = "Shows the transport's own log on the remote screen, with a button to copy it.",
                             subtitleMaxLines = 3,
-                            showDivider = true,
                             trailing = {
                                 Switch(
                                     preferences.developer,
@@ -261,7 +250,6 @@ fun SettingsScreen(store: RemoteStore, storage: Storage, onDone: () -> Unit, onF
                             title = "Encrypted relay only",
                             subtitle = "For testing: skips direct connections, the way a phone on a strict network reaches your computer.",
                             subtitleMaxLines = 3,
-                            showDivider = false,
                             trailing = {
                                 Switch(
                                     preferences.relayOnly,
@@ -279,14 +267,12 @@ fun SettingsScreen(store: RemoteStore, storage: Storage, onDone: () -> Unit, onF
                             title = "Phone key",
                             subtitle = phone?.let(::short) ?: "Created on first connection",
                             icon = SovraIcons.Lock,
-                            showDivider = state.desktop != null,
                         )
                         state.desktop?.let {
                             GroupedRow(
                                 title = "Computer key",
                                 subtitle = short(it.address.device),
                                 icon = SovraIcons.Computer,
-                                showDivider = false,
                             )
                         }
                     }
