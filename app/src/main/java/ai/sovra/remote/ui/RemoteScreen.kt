@@ -87,8 +87,6 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
@@ -134,12 +132,13 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LifecycleStartEffect
@@ -644,7 +643,7 @@ fun RemoteScreen(
             onClose = { birdOpen = false },
         )
         val edge = if (tightKeyboard) Space.compact else Space.small
-        var chatRoom by remember { mutableStateOf(inset + Space.small + Layout.control + 12.dp) }
+        var chatRoom by remember { mutableStateOf(inset + Space.small + Layout.control + Layout.glassGap) }
         // A keyboard in a very low window leaves no room for the two buttons. What somebody must
         // know, such as a lost connection or a message that did not go out, is said there too.
         val noRoomForButtons = tightKeyboard && !assisted
@@ -1108,7 +1107,7 @@ private fun Waiting(name: String) {
 }
 
 @Composable
-private fun TabButton(tab: Tab, chosen: Boolean, onSelect: (Tab) -> Unit, modifier: Modifier = Modifier, low: Boolean = false, onGlass: Boolean = false) {
+private fun TabButton(tab: Tab, chosen: Boolean, onSelect: (Tab) -> Unit, modifier: Modifier = Modifier, low: Boolean = false, onGlass: Boolean = false, words: TextUnit = Type.navigation.fontSize) {
     val p = LocalPalette.current
     val quiet = if (onGlass) p.glassQuiet else p.secondaryText
     Column(
@@ -1125,11 +1124,7 @@ private fun TabButton(tab: Tab, chosen: Boolean, onSelect: (Tab) -> Unit, modifi
             Modifier.width(56.dp).height(if (low) 26.dp else 30.dp).clip(RoundedCornerShape(Radius.pill)).background(if (chosen) p.selection else Color.Transparent),
             contentAlignment = Alignment.Center,
         ) { SIcon(tab.icon, null, tint = if (!chosen) quiet else if (onGlass) p.glassLink else p.link, size = 22.dp) }
-        // At the largest text on the narrowest phone a label gives way a little rather than lose its end.
-        BasicText(
-            tab.label, style = Type.navigation.copy(color = if (chosen) p.text else quiet, fontWeight = if (chosen) FontWeight.SemiBold else null), maxLines = 1,
-            autoSize = TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = Type.navigation.fontSize, stepSize = 0.5.sp),
-        )
+        SText(tab.label, style = Type.navigation.copy(fontSize = words, color = if (chosen) p.text else quiet, fontWeight = if (chosen) FontWeight.SemiBold else null), maxLines = 1)
     }
 }
 
@@ -1155,7 +1150,7 @@ private fun WithTabs(over: Boolean, room: MutableIntState, modifier: Modifier, t
 /** Phones: the tabs along the bottom, within thumb reach, on one rounded bar. In Chat and Code the page runs on under it. */
 @Composable
 private fun BottomBar(tab: Tab?, side: Dp, onSelect: (Tab) -> Unit) {
-    Row(
+    BoxWithConstraints(
         Modifier
             .fillMaxWidth()
             .semantics { isTraversalGroup = true; traversalIndex = 2f }
@@ -1163,7 +1158,19 @@ private fun BottomBar(tab: Tab?, side: Dp, onSelect: (Tab) -> Unit) {
             .glass(RoundedCornerShape(Radius.bubble))
             .padding(Space.compact),
     ) {
-        Tab.entries.forEach { TabButton(it, it == tab, onSelect, Modifier.weight(1f), onGlass = true) }
+        val words = tabWords(maxWidth / Tab.entries.size - Space.snug)
+        Row { Tab.entries.forEach { TabButton(it, it == tab, onSelect, Modifier.weight(1f), onGlass = true, words = words) } }
+    }
+}
+
+/** How large the names of the tabs are in this [width] each. At the largest text on a narrow phone all of them give way a little, together, so that none is cut and none touches the next. */
+@Composable
+private fun tabWords(width: Dp): TextUnit {
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    return remember(width, density, measurer) {
+        val widest = Tab.entries.maxOf { measurer.measure(it.label, Type.navigation.copy(fontWeight = FontWeight.SemiBold), maxLines = 1).size.width }
+        Type.navigation.fontSize * (with(density) { width.toPx() } / widest).coerceAtMost(1f)
     }
 }
 

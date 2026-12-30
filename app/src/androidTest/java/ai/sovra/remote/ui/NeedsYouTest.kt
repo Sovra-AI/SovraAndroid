@@ -238,7 +238,7 @@ class NeedsYouTest {
         field.assertTextEquals("invite")
         assertTrue(desktop.delivered.isEmpty())
         compose.onNodeWithContentDescription("Send").performClick()
-        compose.waitUntil(15_000) { desktop.delivered.any { it.key == "enter" } }
+        compose.waitUntil(15_000) { desktop.delivered.any { it.action == "send_chat" } }
         assertEquals(listOf("/groups invite"), desktop.delivered.mapNotNull { it.text })
     }
 
@@ -296,7 +296,7 @@ class NeedsYouTest {
         field.performTextInput("What day is it?")
         field.assertTextEquals("What day is it?")
         send.performSemanticsAction(SemanticsActions.OnClick)
-        compose.waitUntil(15_000) { desktop.delivered.any { it.key == "enter" } }
+        compose.waitUntil(15_000) { desktop.delivered.any { it.action == "send_chat" } }
         assertEquals(listOf("What day is it?"), desktop.delivered.mapNotNull { it.text })
     }
 

@@ -852,7 +852,7 @@ private fun Agent(store: RemoteStore, agent: AgentCard, kept: String?, sent: Str
         agent.next?.let { next ->
             val box = RoundedCornerShape(Radius.control)
             val about = if (next.held) "$HELD_FOR_YOU to $who" else "$NEXT_MESSAGE to $who"
-            val bg = if (next.held) p.warning.copy(alpha = if (p.dark) 0.14f else 0.09f) else p.surfaceContainerHigh
+            val bg = if (next.held) p.warningGround else p.surfaceContainerHigh
             Column(
                 Modifier.fillMaxWidth().clip(box).background(bg).padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(Space.small),

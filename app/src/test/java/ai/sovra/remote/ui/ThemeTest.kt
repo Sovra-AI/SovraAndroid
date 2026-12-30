@@ -109,6 +109,20 @@ class ThemeTest {
         }
     }
 
+    /** A veil of the warning colour is a dusty pink in the light theme. What waits for an OK stands on amber in both. */
+    @Test
+    fun whatWaitsForAnOkStandsOnAmber() {
+        for (theme in themes) {
+            val ground = theme.warningGround
+            assertEquals(1f, ground.alpha, 0f)
+            val hue = 60f * (ground.green - ground.blue) / (ground.red - ground.blue)
+            assertTrue("hue $hue, dark ${theme.dark}", ground.red > ground.green && hue in 33f..45f)
+            for (ink in listOf(theme.text, theme.secondaryText, theme.mutedText, theme.link, theme.success, theme.warning, theme.danger)) {
+                reads("words on what waits", theme, ink, ground)
+            }
+        }
+    }
+
     @Test
     fun codeAndItsChangesRead() {
         for (theme in themes) {
@@ -138,7 +152,7 @@ class ThemeTest {
     /** What a box to type in and a button can stand on: the page, a card, a card in a card, a wide window's side, a notice. */
     private fun grounds(theme: Palette) = mapOf(
         "page" to theme.canvas, "card" to theme.surface, "raised card" to theme.hover, "side" to theme.side, "code" to theme.codeBackground,
-        "notice" to theme.warning.copy(alpha = if (theme.dark) 0.14f else 0.10f).compositeOver(theme.canvas),
+        "notice" to theme.warning.copy(alpha = if (theme.dark) 0.14f else 0.10f).compositeOver(theme.canvas), "what waits" to theme.warningGround,
     )
 
     /** In a card of its own tone a box to type in would be plain words without its edge. */

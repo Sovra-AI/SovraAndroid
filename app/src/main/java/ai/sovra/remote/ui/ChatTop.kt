@@ -106,10 +106,7 @@ class ChatTopState(step: Float) : NestedScrollConnection {
      * How far down the words of the page fade: behind the status bar, and behind the buttons while
      * they are there. What rests under the buttons is not touched. To be read while drawing.
      */
-    fun fade(): Dp {
-        val bar = if (inset > 0.dp) inset + 12.dp else 0.dp
-        return lerp(bar, maxOf(bar, tall), there.value)
-    }
+    fun fade(): Dp = lerp(inset, maxOf(inset, tall - Layout.glassGap), there.value)
 
     override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
         scroll.moved(consumed.y)
@@ -175,7 +172,7 @@ fun ChatTop(
                     onRoom(top.tall)
                 }
                 .semantics { isTraversalGroup = true; traversalIndex = -1f }
-                .roomAround(top = inset + Space.small, bottom = 12.dp),
+                .roomAround(top = inset + Space.small, bottom = Layout.glassGap),
             verticalArrangement = Arrangement.spacedBy(Space.small),
         ) {
             if (buttons) ButtonsAndPill(bird, { newChat(shown) }, pill)
@@ -227,17 +224,15 @@ private fun ButtonsAndPill(bird: @Composable () -> Unit, newChat: @Composable ()
 @Composable
 fun TopPill(words: String, action: String?, onAction: () -> Unit, busy: Boolean = false, aloud: Boolean = true, onHide: (() -> Unit)? = null) {
     val p = LocalPalette.current
-    Row(
-        Modifier
-            .heightIn(min = Layout.control)
-            .glass(RoundedCornerShape(Radius.field))
-            // Said without the person being led to it.
-            .semantics { if (aloud) liveRegion = LiveRegionMode.Polite }
-            .padding(start = Space.medium, end = if (onHide == null && action == null) Space.medium else 0.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (busy) CircularProgressIndicator(Modifier.padding(end = Space.small).size(16.dp), color = p.glassLink, strokeWidth = 2.dp)
-        SText(words, Modifier.weight(1f, fill = false).padding(vertical = Space.small), maxLines = 3)
+    // Large words need the whole width to be read to their end, so what to do about them stands under them.
+    val under = action != null && !busy && LocalDensity.current.fontScale >= 1.5f
+    val pill = Modifier
+        .heightIn(min = Layout.control)
+        .glass(RoundedCornerShape(Radius.field))
+        // Said without the person being led to it.
+        .semantics { if (aloud) liveRegion = LiveRegionMode.Polite }
+        .padding(start = Space.medium, end = if (onHide == null && action == null) Space.medium else 0.dp)
+    val buttons = @Composable {
         if (action != null) Box(
             Modifier
                 .heightIn(min = Layout.control)
@@ -249,5 +244,13 @@ fun TopPill(words: String, action: String?, onAction: () -> Unit, busy: Boolean 
             contentAlignment = Alignment.Center,
         ) { SText(action, style = Type.body.copy(fontWeight = FontWeight.SemiBold, color = p.glassLink)) }
         if (onHide != null) IconAction(SovraIcons.Close, "Hide this", onHide, tint = p.glassQuiet, size = Layout.control)
+    }
+    if (under) Column(pill, horizontalAlignment = Alignment.End) {
+        SText(words, Modifier.padding(top = Space.small, end = Space.medium), maxLines = 3)
+        Row(verticalAlignment = Alignment.CenterVertically) { buttons() }
+    } else Row(pill, verticalAlignment = Alignment.CenterVertically) {
+        if (busy) CircularProgressIndicator(Modifier.padding(end = Space.small).size(16.dp), color = p.glassLink, strokeWidth = 2.dp)
+        SText(words, Modifier.weight(1f, fill = false).padding(vertical = Space.small), maxLines = 3)
+        buttons()
     }
 }

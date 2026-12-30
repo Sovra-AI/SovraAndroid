@@ -530,8 +530,11 @@ fun ChatPanel(
     val covered = remember { mutableIntStateOf(0) }
     val density = LocalDensity.current
     val coveredRoom = remember(density) { { with(density) { covered.intValue.toDp() } } }
-    val endRoom = remember(coveredRoom) { { coveredRoom() + Space.small } }
+    val endRoom = remember(coveredRoom) { { coveredRoom() + Layout.glassGap } }
     val room = remember(topRoom, endRoom) { EndRoom(topRoom, endRoom) }
+    // Where nothing floats above it, the list ends softly at its own edge, and rests just clear of that.
+    val listTop = if (topRoom > 0.dp) topRoom else Space.hair + Layout.glassGap
+    val listRoom = remember(listTop, endRoom) { EndRoom(listTop, endRoom) }
     OverTheEnd(covered, barRoom, runsOn, page = {
         PullToUpdate(
             onUpdate = {
@@ -539,7 +542,7 @@ fun ChatPanel(
                 reloadOutputs?.invoke()
             },
             modifier = Modifier.fillMaxSize().underGlass(
-                fadeTop = { if (topRoom > 0.dp) top?.fade() ?: 0.dp else 0.dp },
+                fadeTop = { if (topRoom > 0.dp) top?.fade() ?: 0.dp else if (listed) Space.hair else 0.dp },
                 fadeBottom = coveredRoom,
             ),
             topRoom = topRoom,
@@ -616,10 +619,10 @@ fun ChatPanel(
                     }
                     SButton("See all skills", onBrowseSkills, variant = ButtonVariant.Ghost, compact = true)
                 }
-                else -> ClearOfWhatFloats(topRoom, endRoom) {
+                else -> ClearOfWhatFloats(listTop, endRoom) {
                     LazyColumn(
                         Modifier.fillMaxSize().then(if (top != null) Modifier.nestedScroll(top) else Modifier).nestedScroll(follow),
-                        state = list, contentPadding = room, verticalArrangement = Arrangement.spacedBy(Space.medium),
+                        state = list, contentPadding = listRoom, verticalArrangement = Arrangement.spacedBy(Space.medium),
                     ) {
                         if (area != null && chat.earlier) {
                             item {
@@ -900,11 +903,13 @@ fun ChatPanel(
                             // Inserting a project or capability draft leaves the cursor after the inserted words.
                             var typing by remember(draftKey) { mutableStateOf(TextFieldValue(draft, TextRange(draft.length))) }
                             val field = if (typing.text == draft) typing else TextFieldValue(draft, TextRange(draft.length))
+                            // As many whole lines as fit in this height. The line above them is not cut in half at the end of a
+                            // long draft. Large text grows less than its size says, and the line height grows with the text.
+                            val line = with(LocalDensity.current) { Type.body.fontSize.toDp() } * (Type.body.lineHeight.value / Type.body.fontSize.value)
                             BasicTextField(
                                 field, { typing = it; draft = it.text; helpName = null; if (current == null) skillName = null },
                                 Modifier
                                     .fillMaxWidth()
-                                    .heightIn(max = 140.dp)
                                     .focusRequester(focus)
                                     .onPreviewKeyEvent { event ->
                                         if (helpRequest != null && event.key == Key.Enter && !event.isShiftPressed) {
@@ -918,6 +923,7 @@ fun ChatPanel(
                                 keyboardActions = KeyboardActions(onSend = { send() }),
                                 textStyle = Type.body.copy(color = p.text),
                                 cursorBrush = SolidColor(p.glassLink),
+                                maxLines = (140.dp / line).toInt().coerceAtLeast(1),
                             )
                         }
                         if (namesModel && !noModel && openModels != null) models.current?.let { name ->
@@ -1091,7 +1097,7 @@ private fun ApprovalCard(card: ChatApproval, live: Boolean, chat: String?, store
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(Radius.card),
-        color = p.warning.copy(alpha = if (p.dark) 0.14f else 0.10f),
+        color = p.warningGround,
     ) {
         Column(
             Modifier.padding(16.dp),
