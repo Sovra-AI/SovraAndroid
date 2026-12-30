@@ -903,11 +903,13 @@ fun ChatPanel(
                             // Inserting a project or capability draft leaves the cursor after the inserted words.
                             var typing by remember(draftKey) { mutableStateOf(TextFieldValue(draft, TextRange(draft.length))) }
                             val field = if (typing.text == draft) typing else TextFieldValue(draft, TextRange(draft.length))
+                            // As many whole lines as fit in this height. The line above them is not cut in half at the end of a
+                            // long draft. Large text grows less than its size says, and the line height grows with the text.
+                            val line = with(LocalDensity.current) { Type.body.fontSize.toDp() } * (Type.body.lineHeight.value / Type.body.fontSize.value)
                             BasicTextField(
                                 field, { typing = it; draft = it.text; helpName = null; if (current == null) skillName = null },
                                 Modifier
                                     .fillMaxWidth()
-                                    .heightIn(max = 140.dp)
                                     .focusRequester(focus)
                                     .onPreviewKeyEvent { event ->
                                         if (helpRequest != null && event.key == Key.Enter && !event.isShiftPressed) {
@@ -921,6 +923,7 @@ fun ChatPanel(
                                 keyboardActions = KeyboardActions(onSend = { send() }),
                                 textStyle = Type.body.copy(color = p.text),
                                 cursorBrush = SolidColor(p.glassLink),
+                                maxLines = (140.dp / line).toInt().coerceAtLeast(1),
                             )
                         }
                         if (namesModel && !noModel && openModels != null) models.current?.let { name ->

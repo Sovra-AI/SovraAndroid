@@ -234,6 +234,8 @@ object Layout {
     /** Android's own minimum, kept as an alias for screens that name it explicitly. */
     val touch = 48.dp
     val compactControl = 36.dp
+    /** Between glass and what rests beside it on the page. The words that go under the glass are soft over this distance. */
+    val glassGap = 16.dp
     /** Widest a column of text and controls grows on tablets, foldables and landscape. */
     val readable = 640.dp
     val navigationRail = 88.dp
@@ -241,8 +243,6 @@ object Layout {
     val shortNavigationRail = 96.dp
     val history = 280.dp
     val conversationMinimum = 480.dp
-    /** Between glass and what rests beside it on the page. The words that go under the glass are soft over this distance. */
-    val glassGap = 16.dp
     /** From this width (dp) the tabs move to a side rail. */
     const val WIDE = 600
 }

@@ -224,17 +224,15 @@ private fun ButtonsAndPill(bird: @Composable () -> Unit, newChat: @Composable ()
 @Composable
 fun TopPill(words: String, action: String?, onAction: () -> Unit, busy: Boolean = false, aloud: Boolean = true, onHide: (() -> Unit)? = null) {
     val p = LocalPalette.current
-    Row(
-        Modifier
-            .heightIn(min = Layout.control)
-            .glass(RoundedCornerShape(Radius.field))
-            // Said without the person being led to it.
-            .semantics { if (aloud) liveRegion = LiveRegionMode.Polite }
-            .padding(start = Space.medium, end = if (onHide == null && action == null) Space.medium else 0.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (busy) CircularProgressIndicator(Modifier.padding(end = Space.small).size(16.dp), color = p.glassLink, strokeWidth = 2.dp)
-        SText(words, Modifier.weight(1f, fill = false).padding(vertical = Space.small), maxLines = 3)
+    // Large words need the whole width to be read to their end, so what to do about them stands under them.
+    val under = action != null && !busy && LocalDensity.current.fontScale >= 1.5f
+    val pill = Modifier
+        .heightIn(min = Layout.control)
+        .glass(RoundedCornerShape(Radius.field))
+        // Said without the person being led to it.
+        .semantics { if (aloud) liveRegion = LiveRegionMode.Polite }
+        .padding(start = Space.medium, end = if (onHide == null && action == null) Space.medium else 0.dp)
+    val buttons = @Composable {
         if (action != null) Box(
             Modifier
                 .heightIn(min = Layout.control)
@@ -246,5 +244,13 @@ fun TopPill(words: String, action: String?, onAction: () -> Unit, busy: Boolean 
             contentAlignment = Alignment.Center,
         ) { SText(action, style = Type.body.copy(fontWeight = FontWeight.SemiBold, color = p.glassLink)) }
         if (onHide != null) IconAction(SovraIcons.Close, "Hide this", onHide, tint = p.glassQuiet, size = Layout.control)
+    }
+    if (under) Column(pill, horizontalAlignment = Alignment.End) {
+        SText(words, Modifier.padding(top = Space.small, end = Space.medium), maxLines = 3)
+        Row(verticalAlignment = Alignment.CenterVertically) { buttons() }
+    } else Row(pill, verticalAlignment = Alignment.CenterVertically) {
+        if (busy) CircularProgressIndicator(Modifier.padding(end = Space.small).size(16.dp), color = p.glassLink, strokeWidth = 2.dp)
+        SText(words, Modifier.weight(1f, fill = false).padding(vertical = Space.small), maxLines = 3)
+        buttons()
     }
 }
