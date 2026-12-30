@@ -1094,7 +1094,7 @@ private fun ApprovalCard(card: ChatApproval, live: Boolean, chat: String?, store
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(Radius.card),
-        color = p.warning.copy(alpha = if (p.dark) 0.14f else 0.10f),
+        color = p.warningGround,
     ) {
         Column(
             Modifier.padding(16.dp),
