@@ -85,6 +85,8 @@ private const val START_HERE = "Start here"
 private val START_TITLES = setOf("What do you want to build?", "Where should this be saved?")
 private const val WAITING_DRAFT = "Open a project to continue: “"
 private const val ASKING = "Waiting for you"
+private const val HIDE_STEP = "Hide the exact step"
+
 /** The name of the button for more answers while they are open. */
 const val FEWER_CHOICES = "Fewer choices"
 private const val REWIND = "Go back to before this request"
@@ -247,13 +249,18 @@ sealed interface CodeEntry {
         /** Disclosure controls never approve a step. Older computers show all options at once. */
         val details: CodeAnswer? = null,
         val moreChoices: UiElement? = null,
+        /** All of what it asks to do, in the computer's words, while the details are open and there is no change to see. */
+        val exactStep: String? = null,
+        /** What the computer says about the changes that show, such as that some of them do not. */
+        val changeWarning: String? = null,
     ) : CodeEntry, CodeReview {
         // Several steps can reuse "Allow all edits". Recheck the card, including its
         // file changes, on the fresh inspection used for every click and stale retry.
         override fun matches(snapshot: InspectResult, button: UiElement, label: String?): Boolean {
             val current = codeScreen(snapshot)?.conversation?.waiting ?: return false
             if (button.label != label || current.id != id || current.element.label != element.label ||
-                current.note != note || current.changes != changes || current.output != output
+                current.note != note || current.changes != changes || current.output != output ||
+                current.exactStep != exactStep || current.changeWarning != changeWarning
             ) return false
             val question = current.question
             return current.answers.any { it.element == button } || current.details?.element == button ||
@@ -814,8 +821,14 @@ private fun conversation(area: UiElement, all: List<UiElement>): CodeConversatio
             }
             "Legend" -> if (ofStep) asked = name
             "Note" -> if (ofStep && !name.startsWith("Visual preview · step ")) {
-                // An expanded step can have a reason, the exact request and extra warnings.
-                update { it.copy(note = listOfNotNull(it.note, name).joinToString("\n")) }
+                // The reason comes first. All of the request follows its button, and what is said after the changes is about them.
+                update {
+                    when {
+                        it.details?.element?.label != HIDE_STEP -> it.copy(note = listOfNotNull(it.note, name).joinToString("\n"))
+                        it.changes.isEmpty() -> it.copy(exactStep = listOfNotNull(it.exactStep, element.label?.trim()).joinToString("\n"))
+                        else -> it.copy(changeWarning = listOfNotNull(it.changeWarning, name).joinToString("\n"))
+                    }
+                }
             } else { close(); entries += CodeEntry.Note(element.target, name, false) }
             "Alert" -> { close(); entries += CodeEntry.Note(element.target, name, true) }
             "TextInput", "MultilineTextInput" -> if (ofStep) update { it.copy(reply = CodeReply(element, null, null)) }
@@ -831,9 +844,11 @@ private fun conversation(area: UiElement, all: List<UiElement>): CodeConversatio
                     asked != null -> options += CodeAnswer(name, element)
                     name == "More choices" || name == FEWER_CHOICES -> update { it.copy(moreChoices = element) }
                     name == "Show the exact step it asks to take" -> update { it.copy(details = CodeAnswer("Show details", element)) }
-                    name == "Hide the exact step" -> update { it.copy(details = CodeAnswer("Hide details", element)) }
+                    name == HIDE_STEP -> update { it.copy(details = CodeAnswer("Hide details", element)) }
                     name.startsWith("Allow: ") -> update { it.copy(answers = it.answers + CodeAnswer("Allow", element)) }
                     name == "Allow all edits" || name == "Decline" -> update { it.copy(answers = it.answers + CodeAnswer(name, element)) }
+                    // Whatever a newer computer offers beside or under those is an answer too, under its own name.
+                    step?.let { it.state == ASKING && isBesideAnswers(element, it) } == true -> update { it.copy(answers = it.answers + CodeAnswer(name, element)) }
                 }
             }
             null -> if (ofStep && step?.let { contains(it.element, element) } == true) update { it.copy(hint = name) }
@@ -853,6 +868,12 @@ private fun conversation(area: UiElement, all: List<UiElement>): CodeConversatio
         )
     }
     return CodeConversation(area, entries, plan, working)
+}
+
+/** In reading order after the first answer of the waiting step, and not left of it. */
+private fun isBesideAnswers(button: UiElement, step: CodeEntry.Step): Boolean {
+    val first = step.answers.firstOrNull()?.element?.bounds ?: return false
+    return button.bounds.x >= first.x - 0.5 && button.bounds.y >= first.y - 0.5
 }
 
 private fun queuedMessages(inside: List<UiElement>): List<CodeQueuedMessage> {

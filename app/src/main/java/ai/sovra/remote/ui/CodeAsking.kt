@@ -169,9 +169,7 @@ internal fun Asking(
                         if (question != null) Loud(question.heading ?: "The helper has a question", question.text, title)
                         else {
                             Loud("Needs your OK", waitingTitle(step), title)
-                            OnTheCanvas {
-                                SelectionContainer { SText(step.what, Modifier.padding(horizontal = 14.dp, vertical = 12.dp), style = Type.label.copy(fontFamily = Mono.fontFamily, fontWeight = FontWeight.Normal)) }
-                            }
+                            Exactly(step.what)
                         }
                     }
                     if (question == null) AboutTheStep(step, busy, press)
@@ -211,8 +209,16 @@ private fun AboutTheStep(step: CodeEntry.Step, busy: Boolean, press: (UiElement)
     step.details?.let { toggle ->
         SButton(toggle.label, { press(toggle.element) }, variant = ButtonVariant.Ghost, compact = true, enabled = !busy, says = toggle.element.label)
     }
+    step.exactStep?.let { Exactly(it) }
     if (step.changes.isNotEmpty()) OnTheCanvas { step.changes.forEach { ChangeView(it, tall = true) } }
+    step.changeWarning?.let { SText(it, style = Type.caption, tone = TextTone.Warning) }
     step.output?.takeIf { it.isNotBlank() && step.change == null }?.let { OnTheCanvas { Output(it) } }
+}
+
+/** The computer's own words for the step, all of them. */
+@Composable
+private fun Exactly(words: String) = OnTheCanvas {
+    SelectionContainer { SText(words, Modifier.padding(horizontal = 14.dp, vertical = 12.dp), style = Type.label.copy(fontFamily = Mono.fontFamily, fontWeight = FontWeight.Normal)) }
 }
 
 @Composable
@@ -255,8 +261,13 @@ private fun QuestionAnswers(question: CodeQuestion, busy: Boolean, press: (UiEle
 @Composable
 private fun StepAnswers(step: CodeEntry.Step, busy: Boolean, press: (UiElement) -> Unit, first: Modifier, more: Modifier, onInstead: () -> Unit) =
     Column(verticalArrangement = Arrangement.spacedBy(Space.small)) {
-        AllowOrNot(step.answers.filter { it.label == "Allow" || it.label == "Decline" }, busy, press, first)
+        val main = step.answers.filter { it.label == "Allow" || it.label == "Decline" }
         val broader = step.answers.filter { it.label == "Always allow" || it.label == "Allow all edits" }
+        AllowOrNot(main, busy, press, first)
+        // An answer that only a newer computer has, under its own name.
+        (step.answers - main - broader).forEach { answer ->
+            SButton(answer.label, { press(answer.element) }, Modifier.fillMaxWidth(), enabled = !busy, pill = true, hint = "${answer.label}: ${step.what}")
+        }
         if (step.moreChoices != null || step.instead != null || broader.isNotEmpty()) Column(more, verticalArrangement = Arrangement.spacedBy(Space.small)) {
             step.moreChoices?.let { toggle ->
                 SButton(toggle.label.orEmpty(), { press(toggle) }, Modifier.align(Alignment.CenterHorizontally), variant = ButtonVariant.Ghost, compact = true, enabled = !busy)

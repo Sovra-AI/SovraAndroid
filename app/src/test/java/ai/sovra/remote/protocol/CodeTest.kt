@@ -171,6 +171,34 @@ class CodeTest {
     }
 
     @Test
+    fun keepsTheReasonTheExactStepAndTheWarningApart() {
+        val desktop = FakeDesktop()
+        desktop.elements += listOf(
+            box("root", CODE_WORKSPACE, "Group", 256.0, 34.0, 1024.0, 760.0),
+            box("log", CODE_CONVERSATION, "Log", 256.0, 87.0, 1024.0, 600.0),
+            box("step", "Edit two files · Waiting for you", "ListItem", 300.0, 120.0, 900.0, 40.0),
+            box("why", "You chose Ask first.", "Note", 320.0, 162.0, 650.0, 22.0),
+            box("details", "Hide the exact step", "Button", 320.0, 188.0, 160.0, 44.0),
+            box("exact", "Edit app.js and site.css", "Note", 320.0, 232.0, 500.0, 30.0),
+            box("file1", "Changes to app.js\n+ added", "Figure", 320.0, 270.0, 500.0, 60.0),
+            box("file2", "Changes to site.css\n− old", "Figure", 320.0, 335.0, 500.0, 60.0),
+            box("warning", "Some changes are hidden.", "Note", 320.0, 403.0, 500.0, 30.0),
+            box("allow", "Allow: Edit two files", "Button", 320.0, 460.0, 86.0, 44.0),
+            box("no", "Decline", "Button", 410.0, 460.0, 86.0, 44.0),
+            // A newer computer has an answer that this phone has no name for.
+            box("later", "Ask me again in an hour", "Button", 320.0, 510.0, 200.0, 44.0),
+            box("always", "Always allow: Edit two files", "Button", 320.0, 560.0, 120.0, 44.0),
+        )
+        val step = checkNotNull(codeScreen(desktop.snapshot())?.conversation?.waiting)
+        assertEquals("You chose Ask first.", step.note)
+        assertEquals("Edit app.js and site.css", step.exactStep)
+        assertEquals("Some changes are hidden.", step.changeWarning)
+        assertEquals(listOf("app.js", "site.css"), step.changes.map { it.path })
+        assertEquals(listOf("Allow", "Decline", "Ask me again in an hour", "Always allow"), step.answers.map { it.label })
+        assertEquals("Hide details", step.details?.label)
+    }
+
+    @Test
     fun readsApprovalChoicesAndDetailsWithoutTreatingThemAsAnswers() = runTest {
         val desktop = FakeDesktop()
         desktop.elements += listOf(
