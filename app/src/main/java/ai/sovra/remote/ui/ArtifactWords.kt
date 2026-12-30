@@ -1,6 +1,6 @@
 /*
  * What the Artifacts pages decide, kept apart from how they draw it: how many tiles fit, which
- * tint and words an item gets, and what a tile may show of an item's text.
+ * words an item gets, and what a tile may show of an item's text.
  */
 package ai.sovra.remote.ui
 
@@ -14,23 +14,6 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.Locale
-
-/** The shared tile tones, in the order of [Palette.tiles]. */
-internal enum class ArtifactTone { Violet, Sky, Green, Amber, Pink, Teal, Neutral }
-
-internal fun artifactTone(kind: LibraryKind, detail: String): ArtifactTone = when (kind) {
-    LibraryKind.Meeting -> ArtifactTone.Sky
-    LibraryKind.Recording -> ArtifactTone.Pink
-    LibraryKind.Note, LibraryKind.File, LibraryKind.Folder -> ArtifactTone.Teal
-    LibraryKind.Saved -> when (detail) {
-        "Document", "Workflow" -> ArtifactTone.Violet
-        "Table" -> ArtifactTone.Green
-        "Checklist" -> ArtifactTone.Amber
-        "Web page", "Picture" -> ArtifactTone.Pink
-        "Note" -> ArtifactTone.Teal
-        else -> ArtifactTone.Neutral
-    }
-}
 
 /** Space between two tiles, in dp. */
 internal const val TILE_GAP = 14f

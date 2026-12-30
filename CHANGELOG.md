@@ -8,7 +8,7 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ## [Unreleased]
 
-- **Artifacts is a gallery.** Each item is a tinted tile with its first lines or its icon, and its kind, when it changed and its projects under it. Notes, files and folders show no time, because the computer only knows when their project changed. Two tiles sit side by side on a phone, four or six where there is room, one at very large text. With a reader beside the list, the tiles become rows.
+- **Artifacts is a gallery.** Each item is a tile with its first lines or its icon, and its kind, when it changed and its projects under it. Notes, files and folders show no time, because the computer only knows when their project changed. Two tiles sit side by side on a phone, four or six where there is room, one at very large text. All tiles have the same quiet colours. With a reader beside the list, the tiles become rows.
 - The kinds in **Artifacts** are tabs you swipe through, and the folder button beside the search box filters by project. The chosen project shows as “In Kitchen” under the search box, with a cross to clear it.
 - An open item shows headings and lists laid out, at a comfortable reading width. **Copy** and **Projects** sit in a bar at the bottom on a phone and at the top right beside the list.
 - **Artifacts** keeps its place when you fold or turn the phone, and when you come back from an item.

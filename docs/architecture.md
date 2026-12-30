@@ -523,8 +523,8 @@ including each element's label, role, state and bounds.
   - **Artifacts gallery (`LibraryBrowser`):** measures its own pane. `ArtifactWords.kt` holds
     the pure decisions: `galleryColumns` from width and text size, an even number so a fold falls
     between two, `showsRows` when a reader is beside the list or the pane is under 270 dp,
-    `artifactTone`, captions and preview lines. `Palette.artifactTint` in `ArtifactTiles.kt` is
-    the only place that picks a tile's colours.
+    captions and preview lines. Every tile and row has the same colours, `Palette.artifactGround`
+    and `artifactSign` in `ArtifactTiles.kt`; the preview or icon and the caption tell the kind.
   - **Tile previews (`PreviewLoader`):** read the first part of visible saved text, notes and
     meetings with the ordinary `library_item` request, at most two at a time, after the list has
     loaded. Only up to five short lines are kept, in memory, per item and `updated_at_ms`. A tile
