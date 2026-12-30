@@ -550,6 +550,7 @@ private fun WriteButton(store: RemoteStore, report: GitReport, enabled: Boolean,
     )
     if (confirming) AlertDialog(
         onDismissRequest = { confirming = false },
+        containerColor = LocalPalette.current.surface,
         title = { SText(if (pull) "Pull updates?" else "Merge changes?", style = Type.sectionTitle) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.small)) {

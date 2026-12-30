@@ -51,14 +51,6 @@ class ThemeTest {
             for ((ground, under) in grounds) for ((word, ink) in words) {
                 reads("$word on $ground", theme, ink, under)
             }
-            // A chosen row is tinted: what is on it still reads.
-            for (under in listOf(theme.canvas, theme.surface)) {
-                val chosen = theme.selection.compositeOver(under)
-                reads("text on a chosen row", theme, theme.text, chosen)
-                reads("link on a chosen row", theme, theme.link, chosen)
-                reads("secondary on a chosen row", theme, theme.secondaryText, chosen)
-            }
-            reads("code", theme, theme.text, theme.codeBackground)
         }
     }
 
@@ -71,10 +63,63 @@ class ThemeTest {
             reads("Send", theme, theme.sendReadyForeground, theme.sendReadyBackground)
             reads("Stop", theme, Color.White, theme.stopBackground)
             reads("a count", theme, theme.primaryForeground, theme.primary)
+            // The other end of the main button's gradient.
+            reads("the main button", theme, theme.primaryForeground, Color(0xFF5566E6))
+            reads("a send button that waits", theme, theme.mutedText, theme.hover)
+            // Dialogs and sheets are cards. On the raised tone the red would be too faint, so no red button stands there.
+            for (under in listOf(theme.canvas, theme.surface)) reads("a dangerous button", theme, theme.danger, theme.removedBackground.compositeOver(under))
+        }
+    }
+
+    /**
+     * Small coloured words on a tint of a colour, and everything on a chosen row. Each pair here is
+     * one that the app draws: on a stronger tone, or on a tint over a raised card, some colours are
+     * under 4.5:1. A new place for them belongs in this list first.
+     */
+    @Test
+    fun wordsReadOnEveryTintTheyArePutOn() {
+        for (theme in themes) {
+            fun tint(ink: Color, dark: Float, light: Float, under: Color) = ink.copy(alpha = if (theme.dark) dark else light).compositeOver(under)
+            val tones = mapOf("text" to theme.text, "secondary" to theme.secondaryText, "muted" to theme.mutedText, "link" to theme.link,
+                "danger" to theme.danger, "success" to theme.success, "warning" to theme.warning)
+            fun all(what: String, ground: Color, vararg inks: String) = inks.forEach { reads("$it on $what", theme, tones.getValue(it), ground) }
+
             for (under in listOf(theme.canvas, theme.surface)) {
-                reads("a dangerous button", theme, theme.danger, theme.removedBackground.compositeOver(under))
-                reads("an added line", theme, theme.addedText, theme.addedBackground.compositeOver(under))
-                reads("a removed line", theme, theme.removedText, theme.removedBackground.compositeOver(under))
+                val chosen = theme.selection.compositeOver(under)
+                all("a chosen row", chosen, *tones.keys.toTypedArray())
+                all("a badge in a chosen row", theme.selection.compositeOver(chosen), "link")
+            }
+            // The answers of a question and the lists in More in Code are raised.
+            all("a chosen answer", theme.selection.compositeOver(theme.hover), "text", "secondary", "link")
+
+            for (ink in listOf(theme.link, theme.success, theme.warning, theme.danger)) {
+                all("a notice", tint(ink, 0.14f, 0.09f, theme.canvas), "text", "secondary")
+            }
+            all("a step that asks", tint(theme.warning, 0.14f, 0.10f, theme.canvas), "text", "secondary", "link", "warning", "danger")
+            all("a message that is held", tint(theme.warning, 0.14f, 0.09f, theme.surface), "text", "secondary", "link", "warning")
+            all("the sign that you are needed", tint(theme.warning, 0.16f, 0.10f, theme.surface), "warning")
+            all("the state of a skill that is ready", tint(theme.success, 0.14f, 0.14f, theme.surface), "success")
+            all("the state of a skill to set up", tint(theme.warning, 0.14f, 0.14f, theme.surface), "warning")
+            all("the state of a skill that failed", theme.removedBackground.compositeOver(theme.surface), "danger")
+            for (ink in listOf("link", "secondary", "warning")) {
+                all("the state of a message in line", tint(tones.getValue(ink), 0.22f, 0.14f, theme.surface), ink)
+            }
+            all("a place", theme.hover.copy(alpha = 0.55f).compositeOver(theme.surface), "text", "secondary", "link")
+            all("a quote", theme.surface.copy(alpha = 0.65f).compositeOver(theme.canvas), "secondary")
+        }
+    }
+
+    @Test
+    fun codeAndItsChangesRead() {
+        for (theme in themes) {
+            val code = theme.codeBackground
+            reads("code", theme, theme.text, code)
+            reads("what a command printed", theme, theme.secondaryText, code)
+            reads("an added line", theme, theme.addedText, theme.addedBackground.compositeOver(code))
+            reads("a removed line", theme, theme.removedText, theme.removedBackground.compositeOver(code))
+            for (share in listOf(0.5f, 0.55f, 0.7f)) {
+                val head = theme.hover.copy(alpha = share).compositeOver(code)
+                for (ink in listOf(theme.secondaryText, theme.mutedText, theme.success, theme.addedText, theme.removedText)) reads("the line above code", theme, ink, head)
             }
         }
     }

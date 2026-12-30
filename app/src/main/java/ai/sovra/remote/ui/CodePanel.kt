@@ -760,7 +760,8 @@ private fun QueuedMessagesStrip(queued: List<CodeQueuedMessage>, enabled: Boolea
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(Radius.card),
-        color = p.surfaceContainerHigh,
+        // Not raised: the small coloured words on their tints would be too faint there.
+        color = p.surfaceContainerLow,
         border = BorderStroke(0.5.dp, p.hairline),
     ) {
         Column(Modifier.fillMaxWidth()) {

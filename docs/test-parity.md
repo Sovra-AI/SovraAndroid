@@ -205,8 +205,10 @@ repeats before all were said, that a new chat goes on to the next one, also afte
 that a hint this computer cannot follow, or whose skill is switched off there, is left out. `BirdWordsTest` checks what the bird button
 says, how it counts what needs the person, and what is said when one or several sessions wait.
 `ReadingScrollTest` checks when the buttons over the conversation go and come back. `ThemeTest`
-checks that every pair of text and background reaches 4.5:1 in both themes and that surfaces
-differ in tone. On a device, `EmptyChatTest` checks that hints and starters only fill the message
+checks in both themes that words reach 4.5:1 on every tone they are put on, that the edge of a
+box to type in reaches 3:1, and that surfaces and quiet buttons differ in tone from what is
+behind them. Words on a tint are checked place by place, from a list in the test: a new place
+has to be added there. Words over a map, a picture or the camera are not checked. On a device, `EmptyChatTest` checks that hints and starters only fill the message
 box, that typed words are not replaced without asking, that Settings and Add a computer are two
 taps away at every width, and that nothing is cut at 200% text on a 320 dp window. `NeedsYouTest`
 opens Sessions and Notifications through the bird.

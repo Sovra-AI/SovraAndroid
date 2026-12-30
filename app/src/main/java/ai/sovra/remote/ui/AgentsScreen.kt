@@ -352,6 +352,7 @@ private fun ProjectSwitcher(
     }
     if (choosing) AlertDialog(
         onDismissRequest = { choosing = false },
+        containerColor = LocalPalette.current.surface,
         title = { SText("Switch project", style = Type.sectionTitle) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.small)) {
@@ -753,6 +754,7 @@ private fun Agent(store: RemoteStore, agent: AgentCard, kept: String?, sent: Str
     // A slip beside Open and Message must not end a running agent: Stop asks first, as on iPhone.
     if (stopping) AlertDialog(
         onDismissRequest = { stopping = false },
+        containerColor = p.surface,
         title = { SText(stopQuestion(agent), style = Type.sectionTitle) },
         // A long name at a large text size is taller than the dialog: it scrolls.
         text = { Column(Modifier.verticalScroll(rememberScrollState())) { SText("“${agent.title}” stops where it is. What it has done so far stays, and you can message it to carry on.") } },
@@ -761,6 +763,7 @@ private fun Agent(store: RemoteStore, agent: AgentCard, kept: String?, sent: Str
     )
     if (bringing && copy.bringIn) AlertDialog(
         onDismissRequest = { bringing = false },
+        containerColor = p.surface,
         title = { SText("Bring these changes into the project?", style = Type.sectionTitle) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.small)) {
@@ -780,6 +783,7 @@ private fun Agent(store: RemoteStore, agent: AgentCard, kept: String?, sent: Str
     val question = blocked?.question
     if (saving && copy.save && question != null) AlertDialog(
         onDismissRequest = { saving = false },
+        containerColor = p.surface,
         title = { SText(SAVE_QUESTION_TITLE, style = Type.sectionTitle) },
         text = { Column(Modifier.verticalScroll(rememberScrollState())) { SText(question) } },
         confirmButton = {
