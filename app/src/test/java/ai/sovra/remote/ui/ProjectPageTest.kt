@@ -129,7 +129,7 @@ class ProjectPageTest {
         // The only one there is: the section is not called empty.
         val single = lines(meetings = all.take(1), ownDraft = "Fitter", editing = "fitter")
         assertEquals(listOf("own-draft"), single.under(ProjectSection.Meetings).map { it.key })
-        assertEquals("See all 1", single.filterIsInstance<PageLine.Title>().first { it.section == ProjectSection.Meetings }.all)
+        assertEquals("See all", single.filterIsInstance<PageLine.Title>().first { it.section == ProjectSection.Meetings }.all)
     }
 
     @Test fun aMeetingWithoutCardsSaysNothingOfThem() {

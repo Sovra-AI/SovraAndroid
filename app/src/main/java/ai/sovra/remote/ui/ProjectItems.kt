@@ -231,9 +231,9 @@ internal sealed interface PageLine {
     }
 }
 
-/** A count is said only when it is all of them: the computer never lists more than [MAX_DATA_PAGE]. */
+/** A count is said only when it is all of them: the computer never lists more than [MAX_DATA_PAGE]. One is not counted. */
 private fun title(section: ProjectSection, total: Int, what: String): PageLine.Title {
-    val count = total.takeIf { it < MAX_DATA_PAGE }
+    val count = total.takeIf { it in 2..<MAX_DATA_PAGE }
     return PageLine.Title(section, listOfNotNull("See all", count).joinToString(" "), listOfNotNull("See all", count, what).joinToString(" "))
 }
 
