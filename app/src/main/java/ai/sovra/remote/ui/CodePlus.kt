@@ -36,8 +36,11 @@ import androidx.compose.ui.unit.dp
 internal const val PLUS_SAYS = "Attach, undo, and how much it may do"
 internal const val HOW_MUCH = "How much may it do without asking?"
 
-/** What the button that starts the project is called behind the +. */
-internal fun runName(run: CodeAnswer) = "${run.label} the project"
+/**
+ * What the button that starts the project is called behind the +. The command after its name,
+ * `Run (npm run dev)`, is what a press at the computer runs. From a phone the helper is asked to start it.
+ */
+internal fun runName(run: CodeAnswer) = "${run.label.substringBefore(" (")} the project"
 
 /** Whether anything is behind the +. */
 internal fun offersPlus(composer: CodeComposer?, run: CodeAnswer?, deploy: CodeAnswer?) =
