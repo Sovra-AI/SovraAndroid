@@ -42,11 +42,15 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -124,11 +128,16 @@ internal fun ProjectSheet(
     }
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val columns = if (largeText() || maxWidth < 280.dp) 1 else 2
+        val measurer = rememberTextMeasurer()
+        val density = LocalDensity.current
+        val across = with(density) { ((maxWidth - Space.small) / 2 - TILE_INSET * 2).roundToPx().coerceAtLeast(1) }
         Column(verticalArrangement = Arrangement.spacedBy(Space.small)) {
             CodePart.entries.chunked(columns).forEach { row ->
                 // Tiles beside each other are as tall as the taller one.
                 Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(Space.small)) {
-                    row.forEach { part -> PartTile(part, tall = columns > 1, Modifier.weight(1f).fillMaxHeight()) { choose { onPart(part) } } }
+                    // One name on two lines has the others in its row leave room for two, so that the lines under them start at one height.
+                    val name = if (columns == 1) 0.dp else with(density) { row.maxOf { measurer.measure(it.title, TileName, constraints = Constraints(maxWidth = across)).size.height }.toDp() }
+                    row.forEach { part -> PartTile(part, tall = columns > 1, name, Modifier.weight(1f).fillMaxHeight()) { choose { onPart(part) } } }
                 }
             }
         }
@@ -138,8 +147,11 @@ internal fun ProjectSheet(
     }
 }
 
+private val TileName = Type.body.copy(lineHeight = 20.sp, fontWeight = FontWeight.SemiBold)
+private val TILE_INSET = 14.dp
+
 @Composable
-private fun PartTile(part: CodePart, tall: Boolean, modifier: Modifier, onClick: () -> Unit) {
+private fun PartTile(part: CodePart, tall: Boolean, name: Dp, modifier: Modifier, onClick: () -> Unit) {
     val p = LocalPalette.current
     val picture = @Composable {
         val tone = p.tiles[part.tone]
@@ -149,7 +161,7 @@ private fun PartTile(part: CodePart, tall: Boolean, modifier: Modifier, onClick:
     }
     val words = @Composable {
         Column {
-            SText(part.title, style = Type.body.copy(lineHeight = 20.sp, fontWeight = FontWeight.SemiBold))
+            SText(part.title, Modifier.heightIn(min = name), style = TileName)
             SText(part.about, style = Type.caption, tone = TextTone.Secondary)
         }
     }
@@ -158,10 +170,11 @@ private fun PartTile(part: CodePart, tall: Boolean, modifier: Modifier, onClick:
         .background(p.hover)
         .clickable(role = Role.Button, onClickLabel = "Open ${part.title}", onClick = onClick)
         .semantics(mergeDescendants = true) { contentDescription = "${part.title}. ${part.about}" }
-        .padding(14.dp)
-    if (tall) Column(ground.heightIn(min = 84.dp), verticalArrangement = Arrangement.SpaceBetween) {
+        .padding(TILE_INSET)
+    // From the top, so that pictures, names and lines of tiles beside each other stand at one height.
+    if (tall) Column(ground.heightIn(min = 84.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         picture()
-        Box(Modifier.padding(top = 10.dp)) { words() }
+        words()
     } else Row(ground, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         picture()
         words()

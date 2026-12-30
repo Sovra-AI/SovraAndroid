@@ -13,13 +13,16 @@ import ai.sovra.remote.protocol.PlanItem
 import ai.sovra.remote.protocol.UiElement
 import ai.sovra.remote.protocol.planStepNow
 import ai.sovra.remote.protocol.planWords
+import ai.sovra.remote.protocol.stepState
 import ai.sovra.remote.protocol.stepWords
+import ai.sovra.remote.protocol.workingWords
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
@@ -29,6 +32,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -93,25 +97,32 @@ private fun Turned(open: Boolean) =
 internal fun StepLine(step: CodeEntry.Step, busy: Boolean, press: (UiElement) -> Unit) {
     val p = LocalPalette.current
     val opens = step.open != null && !step.waiting
+    val state = stepState(step.state, step.waiting)
     Column {
         QuietLine(
             onClick = if (opens) ({ press(step.element) }) else null,
             hint = if (step.open == true) "Hide the details" else "Show what changed",
             enabled = !busy,
             modifier = Modifier.semantics(mergeDescendants = true) {
-                contentDescription = "${step.what}. ${step.state}${step.hint?.let { ", $it" }.orEmpty()}"
+                contentDescription = "${step.what}. $state${step.hint?.let { ", $it" }.orEmpty()}"
             },
         ) {
             when {
                 step.waiting -> SIcon(SovraIcons.Alert, null, tint = p.warning, size = 18.dp)
                 step.failed -> SIcon(SovraIcons.Close, null, tint = p.danger, size = 18.dp)
-                step.running -> Box(Modifier.size(18.dp), contentAlignment = Alignment.Center) { Spinner() }
+                // Only the line above the message box turns: two that say the same would be one too many.
+                step.running -> StillDot()
                 else -> SIcon(SovraIcons.Check, null, tint = p.success, size = 18.dp)
             }
-            SText(stepWords(step.what, step.state), Modifier.weight(1f), tone = if (step.state == "Done") TextTone.Secondary else TextTone.Primary, maxLines = 3)
-            (step.hint ?: step.state.takeIf { it != "Done" })?.let {
-                SText(it, style = Type.caption, tone = if (step.failed) TextTone.Danger else TextTone.Secondary, maxLines = 1)
+            val about = step.hint ?: state.takeIf { it != "Done" }
+            val aside = @Composable { if (about != null) SText(about, style = Type.caption, tone = if (step.failed) TextTone.Danger else TextTone.Secondary, maxLines = 1) }
+            // Large words need the whole line.
+            val under = largeText()
+            Column(Modifier.weight(1f)) {
+                SText(stepWords(step.what, step.state), tone = if (step.state == "Done") TextTone.Secondary else TextTone.Primary, maxLines = 3)
+                if (under) aside()
             }
+            if (!under) aside()
             if (opens) Turned(step.open == true)
         }
         val output = step.output?.takeIf { it.isNotBlank() && step.change == null }
@@ -136,29 +147,33 @@ internal fun ChangeView(change: CodeChange, tall: Boolean = false, named: Boolea
             SText("+${change.added}", style = Mono.copy(color = p.addedText))
             SText("−${change.removed}", style = Mono.copy(color = p.removedText))
         }
-        val lines = @Composable {
-            SelectionContainer {
-                Column(Modifier.horizontalScroll(rememberScrollState()).width(IntrinsicSize.Max).padding(bottom = Space.small)) {
-                    change.lines.forEach { line ->
-                        val (background, color) = when (line.mark) {
-                            '+' -> p.addedBackground to p.addedText
-                            '−' -> p.removedBackground to p.removedText
-                            '⋯' -> Color.Transparent to p.mutedText
-                            else -> Color.Transparent to p.text
-                        }
-                        androidx.compose.material3.Text(
-                            "${line.mark} ${line.text}",
-                            Modifier.fillMaxWidth().background(background).padding(horizontal = 14.dp),
-                            color = color,
-                            style = Mono,
-                            softWrap = false,
-                        )
-                    }
+        if (tall) ChangedLines(change) else Box(Modifier.heightIn(max = 260.dp).verticalScroll(rememberScrollState())) { ChangedLines(change) }
+        if (change.more) SText("More lines changed than are shown. The rest is on your computer.", Modifier.padding(horizontal = 14.dp, vertical = 10.dp), style = Type.caption, tone = TextTone.Muted)
+    }
+}
+
+/** Every line is as wide as the longest one, and at least as wide as the card: a band of colour that ends halfway looks cut off. */
+@Composable
+private fun ChangedLines(change: CodeChange) = SelectionContainer {
+    val p = LocalPalette.current
+    BoxWithConstraints {
+        Column(Modifier.horizontalScroll(rememberScrollState()).widthIn(min = maxWidth).width(IntrinsicSize.Max).padding(bottom = Space.small)) {
+            change.lines.forEach { line ->
+                val (background, color) = when (line.mark) {
+                    '+' -> p.addedBackground to p.addedText
+                    '−' -> p.removedBackground to p.removedText
+                    '⋯' -> Color.Transparent to p.mutedText
+                    else -> Color.Transparent to p.text
                 }
+                androidx.compose.material3.Text(
+                    "${line.mark} ${line.text}",
+                    Modifier.fillMaxWidth().background(background).padding(horizontal = 14.dp),
+                    color = color,
+                    style = Mono,
+                    softWrap = false,
+                )
             }
         }
-        if (tall) lines() else Box(Modifier.heightIn(max = 260.dp).verticalScroll(rememberScrollState())) { lines() }
-        if (change.more) SText("More lines changed than are shown. The rest is on your computer.", Modifier.padding(horizontal = 14.dp, vertical = 10.dp), style = Type.caption, tone = TextTone.Muted)
     }
 }
 
@@ -193,7 +208,7 @@ internal fun PlanLine(items: List<PlanItem>) {
                     Box(Modifier.padding(top = 3.dp).size(Space.medium), contentAlignment = Alignment.Center) {
                         when {
                             item.done -> SIcon(SovraIcons.Check, null, tint = p.success, size = Space.medium)
-                            item.doing -> Spinner(14.dp)
+                            item.doing -> StillDot(Space.medium)
                             item.dropped -> SIcon(SovraIcons.Close, null, tint = p.mutedText, size = Space.medium)
                             else -> Box(Modifier.size(12.dp).border(1.5.dp, p.controlBorder, CircleShape))
                         }
@@ -227,7 +242,7 @@ internal fun WorkingLine(working: CodeWorking, plan: List<PlanItem>, compact: Bo
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Spinner(if (compact) Space.medium else 20.dp)
             Column(Modifier.weight(1f)) {
-                SText(working.headline, style = Type.body.copy(fontWeight = FontWeight.Medium), maxLines = if (compact) 1 else 2)
+                SText(workingWords(working.headline), style = Type.body.copy(fontWeight = FontWeight.Medium), maxLines = if (compact) 1 else 2)
                 if (!compact && under != null) SText(under, style = Type.caption, tone = TextTone.Secondary, maxLines = 2)
             }
             working.elapsed?.let { SText(it, style = Type.caption, tone = TextTone.Secondary) }
