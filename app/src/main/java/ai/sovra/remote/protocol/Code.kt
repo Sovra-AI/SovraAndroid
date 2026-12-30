@@ -85,8 +85,12 @@ private const val CHANGE_CUT = "More lines changed than are shown here."
 private const val WAITING_SENDS = "The helper starts on this as soon as you choose: “"
 private const val SAVE_PLACE_PREFIX = "The new project will be saved in "
 private const val START_HERE = "Start here"
-private val START_TITLES = setOf("What do you want to build?", "Where should this be saved?")
+private const val ASKS_WHERE = "Where should this be saved?"
+private val START_TITLES = setOf("What do you want to build?", ASKS_WHERE)
 private const val WAITING_DRAFT = "Open a project to continue: “"
+private const val WAITING_TO_BEGIN = "Once it is saved, tell the helper what you want to make."
+/** `For your Raspberry Pi 5 at pi@kitchen.local. You can change this under More.` */
+private val WAITING_BOARD = Regex("^(For your .+)\\. You can change this under More\\.$")
 private const val ASKING = "Waiting for you"
 private const val HIDE_STEP = "Hide the exact step"
 
@@ -259,6 +263,9 @@ sealed interface CodeEntry {
     ) : CodeEntry, CodeReview {
         // Several steps can reuse "Allow all edits". Recheck the card, including its
         // file changes, on the fresh inspection used for every click and stale retry.
+        override fun changed(snapshot: InspectResult) =
+            if (codeScreen(snapshot)?.conversation == null) PAGE_TURNED else "The step that waits changed. Read it again before you answer."
+
         override fun matches(snapshot: InspectResult, button: UiElement, label: String?): Boolean {
             val current = codeScreen(snapshot)?.conversation?.waiting ?: return false
             if (button.label != label || !current.asksTheSame(this) || current.note != note || current.changes != changes || current.output != output ||
@@ -519,11 +526,15 @@ data class CodeStart(
     val hint: String?,
     /** The request typed in chat that is waiting for a project. */
     val request: String?,
+    /** What waits there for a project, also when chat only asked for a new one and there are no words yet. */
+    val waits: CodeWaits?,
     /**
-     * Whether choosing a project sends it at once (otherwise it becomes a draft). Sovra
+     * Whether a folder chosen there sends it at once (otherwise it becomes a draft). Sovra
      * then asks where the new project should be saved, with a folder already suggested.
      */
     val sends: Boolean,
+    /** What the new project is for: `For your Raspberry Pi 5 at pi@kitchen.local`. */
+    val board: String?,
     /** `Keep working on <project>`: one press sends the request there. */
     val keepWorking: CodeAnswer?,
     /** The box a folder's path is typed into; Enter opens it. */
@@ -537,7 +548,12 @@ data class CodeStart(
 
 sealed interface CodeReview {
     fun matches(snapshot: InspectResult, button: UiElement, label: String?): Boolean
+
+    /** What is said when it does not match any more, and so nothing was pressed. */
+    fun changed(snapshot: InspectResult): String
 }
+
+internal const val PAGE_TURNED = "Your computer shows another page now. Look again before you go on."
 
 data class CodeFolderReview(val folder: String, val request: String?, val create: UiElement, val cancel: UiElement) : CodeReview {
     /** An identical button can belong to an entirely different folder after a refresh. */
@@ -546,6 +562,9 @@ data class CodeFolderReview(val folder: String, val request: String?, val create
         return current.folder == folder && current.request == request && button.label == label &&
             (button == current.create || button == current.cancel)
     }
+
+    override fun changed(snapshot: InspectResult) =
+        if (codeScreen(snapshot)?.start == null) PAGE_TURNED else "The folder or request changed. Check it again before continuing."
 }
 
 data class CodeProject(val title: String, val element: UiElement, val working: Boolean, val archived: Boolean, val open: Boolean, val remove: UiElement?)
@@ -993,6 +1012,8 @@ private fun start(inside: List<UiElement>): CodeStart? {
     val title = members.firstOrNull { it.role == "Heading" && it.label in START_TITLES } ?: return null
     val waiting = members.firstOrNull { it.role == "Note" && (it.label?.startsWith(WAITING_SENDS) == true || it.label?.startsWith(WAITING_DRAFT) == true) }
     val request = waiting?.label?.let { it.substring(it.indexOf('“') + 1).removeSuffix("”").trim() }?.takeIf { it.isNotEmpty() }
+    val board = members.firstNotNullOfOrNull { note -> note.label?.takeIf { note.role == "Note" }?.let(WAITING_BOARD::matchEntire)?.groupValues?.get(1) }
+    val begins = board != null || members.any { it.role == "Note" && it.label == WAITING_TO_BEGIN }
     val keep = members.firstOrNull { it.role == "Button" && it.label?.startsWith("Keep working on ") == true && it.disabled != true }
     // The line under the title: the first plain text below it.
     val hint = members.filter { it.role == null && !it.label.isNullOrBlank() && it.bounds.y > title.bounds.y }.minByOrNull { it.bounds.y }
@@ -1012,7 +1033,9 @@ private fun start(inside: List<UiElement>): CodeStart? {
         frame = frame,
         hint = hint?.named(),
         request = request,
-        sends = waiting?.label?.startsWith(WAITING_SENDS) == true,
+        waits = if (request != null) CodeWaits.Request else if (begins) CodeWaits.Project else null,
+        sends = if (request != null) waiting.label.startsWith(WAITING_SENDS) else begins && title.label == ASKS_WHERE,
+        board = board,
         keepWorking = keep?.let { CodeAnswer(it.named(), it) },
         folder = members.firstOrNull { (it.label == CODE_FOLDER_LABEL || it.label == CODE_SAVE_FOLDER_LABEL) && it.disabled != true },
         suggested = place?.label?.removePrefix(SAVE_PLACE_PREFIX)?.trim()?.takeIf { it.isNotEmpty() },

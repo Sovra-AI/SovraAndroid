@@ -284,14 +284,8 @@ fun RemoteScreen(
     val chatState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     var picturePickerShown by rememberSaveable { mutableStateOf(false) }
     var pageTitle by rememberSaveable { mutableStateOf<String?>(null) }
-    // What brought the person to Code the last time, and when. The app can open on its tab.
-    var codeWayIn by rememberSaveable { mutableStateOf(CodeWayIn.Tab) }
-    var codeCameAt by rememberSaveable { mutableLongStateOf(System.currentTimeMillis()) }
-    val goToCode: (CodeWayIn) -> Unit = {
-        codeWayIn = it
-        codeCameAt = System.currentTimeMillis()
-        tab = Tab.Code
-    }
+    // What the person asked of Code. That the app opens on its tab again is nothing they asked for.
+    val codeVisits = rememberSaveable(state.desktop?.address?.device, saver = CodeVisits.Saver) { CodeVisits() }
     // Lifted above the `if (!pages)` branch so reconnects and resizes never wipe More navigation.
     val studioState = remember(store) { StudioState() }
     var stagedDraft by remember { mutableStateOf<String?>(null) }
@@ -399,7 +393,11 @@ fun RemoteScreen(
     var wasOnCode by remember { mutableStateOf(onCode) }
     val follow = onCode && !wasOnCode && tab == Tab.Chat
     LaunchedEffect(onCode) {
-        if (follow && over == null) goToCode(CodeWayIn.Follow)
+        // It came up there, and nothing was asked of it here.
+        if (follow && over == null) {
+            codeVisits.arrive()
+            tab = Tab.Code
+        }
         wasOnCode = onCode
     }
 
@@ -475,8 +473,10 @@ fun RemoteScreen(
                 moreBrowsingDirectory = true
                 moreActiveField = null
             }
-            destination == Tab.Code -> goToCode(CodeWayIn.Tab)
-            else -> tab = destination
+            else -> {
+                if (destination == Tab.Code) codeVisits.came()
+                tab = destination
+            }
         }
     }
     val close: () -> Unit = { over = null; focus = null; forgetAgents() }
@@ -781,7 +781,7 @@ fun RemoteScreen(
                                                     // Back returns to the page the person came from.
                                                     onBack = close,
                                                     // With the window closed there is nothing to show an opened agent in: Open waits.
-                                                    onOpened = { if (!windowClosed) { close(); goToCode(CodeWayIn.Session) } },
+                                                    onOpened = { session -> if (!windowClosed) { close(); codeVisits.opened(session); tab = Tab.Code } },
                                                     alerts = { notifications?.let { NotificationOffer(it) } },
                                                     windowClosed = windowClosed,
                                                     // The computer does not answer just now: said in words, not only with grey buttons.
@@ -931,7 +931,7 @@ fun RemoteScreen(
                                                         notice()
                                                         developer()
                                                     } else null,
-                                                    wayIn = codeWayIn, cameAt = codeCameAt,
+                                                    visits = codeVisits,
                                                 ) }
                                                 Tab.Chats -> ChatsView(
                                                     snapshot = snapshot,
@@ -992,7 +992,7 @@ fun RemoteScreen(
                                                     onScroll = scroll,
                                                     title = pageTitle,
                                                     onOpened = { pageTitle = it },
-                                                    onCode = { goToCode(CodeWayIn.Page) },
+                                                    onCode = { codeVisits.came(); codeVisits.arrive(); tab = Tab.Code },
                                                     onOpenWorkspace = { pluginId ->
                                                         workspaceSkill = state.skills?.firstOrNull { it.workspace == pluginId } ?: Skill(
                                                             name = pluginId.substringAfterLast('.'),

@@ -37,7 +37,7 @@ class CodeWaysTest {
     @Test
     fun decidesEachStepBackFromWhatTheComputerShows() {
         fun next(way: CodeWayBack, desktop: CodeWindow, session: String? = WINDOW_SESSION) = when (val next = way.next(desktop.screen(), session)) {
-            is CodeWay.Press -> next.button.target
+            is CodeWay.Press -> next.button.also { way.pressing(it, desktop.screen(), session) }.target
             else -> next
         }
         for (page in listOf(Page.Git, Page.Sessions, Page.NewSession)) for (small in listOf(true, false)) {
@@ -55,9 +55,9 @@ class CodeWaysTest {
         val opened = CodeWayBack().also { next(it, CodeWindow(listOpen = true)) }
         assertEquals(CodeWay.Here, next(opened, CodeWindow(Page.Start, listOpen = true), session = null))
         assertEquals(CodeWay.Here, next(opened, CodeWindow(Page.Start, listOpen = true, request = "A shop")))
-        // It came to the sessions again, as the open one is of another project: no second round.
-        next(opened, CodeWindow(Page.Start, listOpen = true))
-        assertEquals(CodeWay.None, next(opened, CodeWindow(Page.Sessions, listOpen = true)))
+        // What an earlier way opened and did not come to the end of is left too, for its session only.
+        assertEquals("new", next(CodeWayBack(startedFor = WINDOW_SESSION), CodeWindow(Page.Start, listOpen = true)))
+        assertEquals(CodeWay.Here, next(CodeWayBack(startedFor = "session-9"), CodeWindow(Page.Start, listOpen = true)))
     }
 
     @Test
@@ -66,10 +66,12 @@ class CodeWaysTest {
         assertNull(git.bar.project)
         val there = CodeWindow(Page.Session).screen()
         assertTrue(hasProject(git) && hasProject(there))
+        assertTrue(comesBack(git, WINDOW_SESSION))
+        assertFalse("Without a session there is nothing to come back to", comesBack(git, null))
         for (offers in listOf(::offersFiles, ::offersReview, ::offersMore)) {
-            assertTrue(offers(git, WINDOW_SESSION))
-            assertFalse("Without a session there is nothing to come back to", offers(git, null))
-            assertTrue(offers(there, null))
+            assertTrue(offers(git, true))
+            assertFalse(offers(git, false))
+            assertTrue(offers(there, false))
         }
         // The list of sessions can be the one of another project.
         assertFalse(hasProject(CodeWindow(Page.Sessions).screen()))
@@ -113,7 +115,9 @@ class CodeWaysTest {
         for (page in listOf(Page.Git, Page.Sessions, Page.NewSession)) {
             val wide = CodeWindow(page)
             assertNotNull(showCodeConversation(wide.client()).screen.conversation)
-            assertEquals(listOf("projects", "new", "new"), wide.pressed)
+            // The list that was opened for it does not stay beside the conversation.
+            assertEquals(listOf("projects", "new", "new", "projects"), wide.pressed)
+            assertFalse(wide.listShown)
 
             val small = CodeWindow(page, small = true)
             assertNotNull(showCodeConversation(small.client()).screen.conversation)
@@ -123,9 +127,10 @@ class CodeWaysTest {
             val beside = CodeWindow(page, listOpen = true)
             assertNotNull(showCodeConversation(beside.client()).screen.conversation)
             assertEquals(listOf("new", "new"), beside.pressed)
+            assertTrue("It stood there before", beside.listShown)
             val behind = CodeWindow(page, small = true, listOpen = true)
             assertNotNull(showCodeConversation(behind.client()).screen.conversation)
-            assertEquals(listOf("projects", "projects", "new", "projects", "new"), behind.pressed)
+            assertEquals(listOf("close", "projects", "new", "projects", "new"), behind.pressed)
             // To open the session would not turn the page, so it is not asked for.
             assertTrue(listOf(wide, small, beside, behind).all { it.asked == 0 })
         }
@@ -146,7 +151,7 @@ class CodeWaysTest {
                 }
             }
             assertNotNull(showCodeConversation(desktop.client()).screen.conversation)
-            assertEquals(if (small) listOf("projects", "new", "projects", "new") else listOf("projects", "new", "new"), desktop.pressed)
+            assertEquals(if (small) listOf("projects", "new", "projects", "new") else listOf("projects", "new", "new", "projects"), desktop.pressed)
         }
     }
 
@@ -177,32 +182,6 @@ class CodeWaysTest {
     }
 
     @Test
-    fun aSessionThatWasOpenedHereIsNotLeftBehindTheStartPage() = runTest {
-        for (small in listOf(true, false)) {
-            val start = CodeWindow(Page.Start, small = small)
-            assertNotNull(showCodeConversation(start.client(), ask = CodeAsk.Opened(null)).screen.conversation)
-            assertEquals(listOf("projects", "new"), start.pressed)
-
-            // A request waits there. Its project was chosen, and then a session of it was opened: the words wait in its message box.
-            val chosen = CodeWindow(Page.Start, small = small, request = "A shop", session = "session-8")
-            assertNotNull(showCodeConversation(chosen.client(), ask = CodeAsk.Opened(CodeLeft(WINDOW_SESSION, "Garden", null))).screen.conversation)
-            // It needs that page while no project was chosen for it.
-            val waits = CodeWindow(Page.Start, small = small, request = "A shop")
-            assertEquals("A shop", showCodeConversation(waits.client(), ask = CodeAsk.Opened(null)).screen.start?.request)
-            assertTrue(waits.pressed.isEmpty())
-        }
-        // The computer names the session a moment later.
-        val late = CodeWindow(Page.Start, session = null)
-        var looks = 0
-        late.fake.onInspect = { if (++looks == 4) late.fake.codeSession = "session-8" }
-        assertNotNull(showCodeConversation(late.client(), ask = CodeAsk.Opened(null)).screen.conversation)
-        // Or never: the page that is there stays.
-        val never = CodeWindow(Page.Start, session = null)
-        assertNotNull(showCodeConversation(never.client(), ask = CodeAsk.Opened(null)).screen.start)
-        assertTrue(never.pressed.isEmpty())
-    }
-
-    @Test
     fun aPressCountsOnlyForThePageThatWasSeen() = runTest {
         // Somebody goes back to the session at the computer, just before the button is pressed there.
         val window = CodeWindow(Page.Start, listOpen = true)
@@ -227,13 +206,6 @@ class CodeWaysTest {
         val stuck = CodeWindow().apply { dead = setOf("projects") }
         assertEquals(NOT_BACK, showCodeConversation(stuck.client()).said)
         assertEquals(listOf("projects"), stuck.pressed)
-
-        // The open session is of another project than the page: the button comes to the sessions again.
-        for (small in listOf(true, false)) {
-            val other = CodeWindow(Page.Sessions, small = small).apply { ofProject = false }
-            assertEquals(NOT_BACK, showCodeConversation(other.client()).said)
-            assertTrue("${other.pressed}", other.pressed.size <= 6)
-        }
 
         // Its answers are lost every time, and it does nothing.
         val deaf = CodeWindow().apply { dead = setOf("projects") }
@@ -262,9 +234,10 @@ class CodeWaysTest {
             val client = desktop.client()
             assertTrue(openCodeProject(client, "Garden", "garden") is Outcome.Ok)
             assertEquals(WINDOW_SESSION, desktop.fake.codeSession)
-            assertNotNull(desktop.screen().overview)
+            // Its sessions show, or its Git where that was the page.
+            assertEquals(if (page == Page.Git) Page.Git else Page.Sessions, desktop.page)
             // Nor by a later look.
-            assertNotNull(showCodeConversation(client, stays = true).screen.overview)
+            assertTrue(showCodeConversation(client, stays = true).screen.elsewhere)
             assertEquals(listOf("garden"), desktop.pressed)
             assertEquals("The old session is of another project", 0, desktop.asked)
         }
@@ -294,7 +267,7 @@ class CodeWaysTest {
     fun whatCoversTheConversationClosesAndItsOwnPagesStay() = runTest {
         val covered = CodeWindow(Page.Session, small = true, listOpen = true)
         assertNotNull(showCodeConversation(covered.client(), stays = true).screen.conversation)
-        assertEquals(listOf("projects"), covered.pressed)
+        assertEquals(listOf("close"), covered.pressed)
         val beside = CodeWindow(Page.Session, listOpen = true)
         assertNotNull(showCodeConversation(beside.client()).screen.conversation)
         assertTrue(beside.pressed.isEmpty())
@@ -308,15 +281,16 @@ class CodeWaysTest {
     fun aRequestStillWaitsWhileTheListCoversItsPage() = runTest {
         val open = CodeWindow(Page.Start, request = "A shop", small = true)
         val covered = CodeWindow(Page.Start, request = "A shop", small = true, listOpen = true)
-        assertTrue(CodeVisit().look(open.screen(), null).requestWaits)
-        assertTrue(CodeVisit(requestWaits = true).look(covered.screen(), null).requestWaits)
-        assertFalse("Nothing is made up for a list that covers something else", CodeVisit().look(covered.screen(), null).requestWaits)
-        assertFalse(CodeVisit(requestWaits = true).look(CodeWindow(Page.Session).screen(), null).requestWaits)
-        assertFalse(CodeVisit(requestWaits = true).look(CodeWindow(Page.Start).screen(), null).requestWaits)
+        val waits = CodeVisit(waits = CodeWaits.Request)
+        assertEquals(CodeWaits.Request, CodeVisit().look(open.screen(), null).waits)
+        assertEquals(CodeWaits.Request, waits.look(covered.screen(), null).waits)
+        assertNull("Nothing is made up for a list that covers something else", CodeVisit().look(covered.screen(), null).waits)
+        assertNull(waits.look(CodeWindow(Page.Session).screen(), null).waits)
+        assertNull(waits.look(CodeWindow(Page.Start).screen(), null).waits)
 
         // A folder goes to that page, and what waits there stays: the list closes, and its own button is not pressed.
         assertTrue(openCodeFolder(covered.client(), "/new/shop") is Outcome.Ok)
-        assertEquals("The request started a session there", "session-8", covered.fake.codeSession)
+        assertEquals("The request started a session there", mapOf(CodeWindow.NEW_SESSION to "A shop"), covered.sent)
         assertFalse("${covered.pressed}", "new" in covered.pressed)
         assertTrue(covered.fake.delivered.contains(Input("type", text = "/new/shop")))
     }
@@ -363,19 +337,19 @@ class CodeWaysTest {
 
     @Test
     fun everyPartComesBackToTheSessionFirst() = runTest {
-        val ways = listOf<Pair<String, suspend (RemoteClient) -> Outcome<InspectResult>>>(
+        val ways = listOf<Pair<String, suspend (RemoteClient, CodeWayBack) -> Outcome<InspectResult>>>(
             "files-btn" to ::showCodeFiles, "review-btn" to ::openCodeReview, "more-btn" to ::openCodeMore,
         )
         for ((button, open) in ways) {
             for (small in listOf(true, false)) {
                 val desktop = CodeWindow(small = small)
-                val shown = open(desktop.client()).screen
+                val shown = open(desktop.client(), CodeWayBack()).screen
                 assertTrue(button, shown.files != null || shown.review != null || shown.more != null)
-                assertEquals((if (small) listOf("projects", "new", "projects", "new") else listOf("projects", "new", "new")) + button, desktop.pressed)
+                assertEquals(listOf("projects", "new") + (if (small) listOf("projects", "new") else listOf("new", "projects")) + button, desktop.pressed)
             }
             // It says why, when the session does not come.
             val stuck = CodeWindow().apply { dead = setOf("projects") }
-            assertEquals(NOT_BACK, open(stuck.client()).said)
+            assertEquals(NOT_BACK, open(stuck.client(), CodeWayBack()).said)
             assertEquals(listOf("projects"), stuck.pressed)
         }
     }

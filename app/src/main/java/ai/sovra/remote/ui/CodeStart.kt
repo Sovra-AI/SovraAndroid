@@ -34,7 +34,12 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 
 @Composable
-internal fun Start(store: RemoteStore, start: CodeStart, busy: Boolean, press: (UiElement) -> Unit, topRoom: Dp, bottomRoom: Dp, onFolder: (String) -> Unit, onProjects: () -> Unit) {
+internal fun Start(store: RemoteStore, start: CodeStart, busy: Boolean, press: (UiElement) -> Unit, topRoom: Dp, bottomRoom: Dp,
+    onFolder: (String) -> Unit,
+    /** The folder is not made after all, and so what is open stays. */
+    onKept: () -> Unit,
+    onProjects: () -> Unit,
+) {
     // What was typed or chosen here stays with the request it is for, also after another page.
     val draft = remember(store, start.request) { CodeFolderDraft(store.drafts, start.request) }
     var folder by rememberSaveable(start.request) { mutableStateOf(draft.folder.orEmpty()) }
@@ -47,7 +52,8 @@ internal fun Start(store: RemoteStore, start: CodeStart, busy: Boolean, press: (
     }
     val saving = start.sends && start.folder != null
     LaunchedEffect(start.review?.folder) {
-        start.review?.let { folder = it.folder; browsing = false }
+        // It is still in the box when the person cancels.
+        start.review?.let { choose(it.folder); browsing = false }
     }
     LaunchedEffect(start.suggested, saving) {
         val offered = start.suggested.takeIf { saving }
@@ -73,15 +79,16 @@ internal fun Start(store: RemoteStore, start: CodeStart, busy: Boolean, press: (
             SText(
                 when {
                     saving -> "Where should this be saved?"
-                    start.request != null -> "Where should the helper build this?"
+                    start.waits != null -> "Where should the helper build this?"
                     else -> "What do you want to build?"
                 },
                 Modifier.semantics { heading() },
                 style = Type.pageTitle,
             )
-            start.request?.let { WaitingRequest(it, start.sends) }
+            if (start.waits != null) WhatWaits(start)
             when {
                 start.review != null -> NewFolderReview(start.review, busy) { button ->
+                    if (button == start.review.cancel) onKept()
                     store.launch { store.perform { pressInCode(it, button.ref(), start.review) } }
                 }
                 saving -> Saving(start, folder, choose, busy, press, onBrowse = { browsing = true }, onStart = open, onProjects)
@@ -91,13 +98,18 @@ internal fun Start(store: RemoteStore, start: CodeStart, busy: Boolean, press: (
     }
 }
 
+/** What chat brought: the person's words, or only that they want a new project. */
 @Composable
-private fun WaitingRequest(request: String, sends: Boolean) = OneGround {
+private fun WhatWaits(start: CodeStart) = OneGround {
     Column(Modifier.padding(Space.medium), verticalArrangement = Arrangement.spacedBy(Space.compact)) {
-        SText("Your request", style = Type.caption, tone = TextTone.Secondary)
-        SText(request)
+        SText(if (start.request != null) "Your request" else "Your new project", style = Type.caption, tone = TextTone.Secondary)
+        listOfNotNull(start.request, start.board).forEach { SText(it) }
         SText(
-            if (sends) "The helper starts on it as soon as you choose a folder." else "Open a project and it will be waiting in the message box.",
+            when {
+                start.request == null -> "Once it is saved, tell the helper what you want to make."
+                start.sends -> "The helper starts on it as soon as you choose a folder."
+                else -> "Open a project and it will be waiting in the message box on your computer."
+            },
             style = Type.caption,
             tone = TextTone.Secondary,
         )
@@ -124,23 +136,32 @@ private fun Saving(
     if (folder.isNotBlank()) SText("It will be saved in ${folder.trim()}", Modifier.padding(horizontal = Space.small), style = Type.caption, tone = TextTone.Secondary)
     WideButton("Start here", onStart, main = true, enabled = !busy && folder.isNotBlank())
     WideButton("Choose another folder…", onBrowse, enabled = !busy)
-    start.keepWorking?.let { keep -> WideButton(keep.label, { press(keep.element) }, enabled = !busy) }
+    KeepWorking(start, busy, press)
     WideButton("Choose one of your projects", onProjects, enabled = !busy)
-    if (start.request != null) NotSent()
+    if (start.request != null) Under(REQUEST_WAITS_ON)
 }
 
+/** What a button does with the request, right under it. */
 @Composable
-private fun NotSent() = SText(REQUEST_WAITS_ON, Modifier.padding(horizontal = Space.small), style = Type.caption, tone = TextTone.Secondary)
+private fun Under(words: String) = SText(words, Modifier.padding(horizontal = Space.small), style = Type.caption, tone = TextTone.Secondary)
+
+/** The project that is open already. Unlike a project that is chosen, this one gets the request at once. */
+@Composable
+private fun KeepWorking(start: CodeStart, busy: Boolean, press: (UiElement) -> Unit, main: Boolean = false) {
+    val keep = start.keepWorking ?: return
+    WideButton(keep.label, { press(keep.element) }, main = main, enabled = !busy)
+    if (start.request != null && start.sends) Under("Your request starts there right away.")
+}
 
 @Composable
 private fun Choosing(
     start: CodeStart, folder: String, onFolder: (String) -> Unit, busy: Boolean, press: (UiElement) -> Unit,
     onBrowse: () -> Unit, onOpen: () -> Unit, onProjects: () -> Unit,
 ) {
-    if (start.request == null) SText("Open a project. Then tell the helper what you want, and it writes the code on your computer.", tone = TextTone.Secondary)
-    start.keepWorking?.let { keep -> WideButton(keep.label, { press(keep.element) }, main = true, enabled = !busy) }
-    WideButton(if (start.request != null) "Choose another project" else "Choose one of your projects", onProjects, main = start.keepWorking == null, enabled = !busy)
-    if (start.request != null && start.sends) NotSent()
+    if (start.waits == null) SText("Open a project. Then tell the helper what you want, and it writes the code on your computer.", tone = TextTone.Secondary)
+    KeepWorking(start, busy, press, main = true)
+    WideButton(if (start.keepWorking != null) "Choose another project" else "Choose one of your projects", onProjects, main = start.keepWorking == null, enabled = !busy)
+    if (start.request != null && start.sends) Under(REQUEST_WAITS_ON)
     if (start.folder == null) return
     GroupTitle("Or start in a folder")
     WideButton("Choose a folder…", onBrowse, enabled = !busy)

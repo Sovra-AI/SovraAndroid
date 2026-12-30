@@ -1166,7 +1166,7 @@ class RemoteClient(
                 element == null -> fail(ErrorCode.StaleObservation, "That control is no longer on screen. Pick it again.")
                 !element.visible || element.disabled == true -> fail(ErrorCode.InvalidRequest, "That control is hidden or unavailable right now.")
                 intent is Intent.Click && intent.review?.matches(snapshot, element, ref.label) == false ->
-                    fail(ErrorCode.StaleObservation, "The folder or request changed. Check it again before continuing.")
+                    fail(ErrorCode.StaleObservation, intent.review.changed(snapshot))
                 intent is Intent.Click -> ok(UiRequest.Click(element.target))
                 else -> ok(UiRequest.Scroll(element.target, (intent as Intent.Scroll).lines))
             }

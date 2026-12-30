@@ -1,14 +1,21 @@
 package ai.sovra.remote.ui
 
 import ai.sovra.remote.data.Appearance
+import ai.sovra.remote.data.Phase
 import ai.sovra.remote.data.RemoteStore
 import ai.sovra.remote.data.SavedDesktop
 import ai.sovra.remote.data.Storage
+import ai.sovra.remote.protocol.CodeVisit
 import ai.sovra.remote.protocol.CodeWindow
 import ai.sovra.remote.protocol.CodeWindow.Page
+import ai.sovra.remote.protocol.CodeWire
+import ai.sovra.remote.protocol.NOT_BACK
+import ai.sovra.remote.protocol.PhoneTransport
 import ai.sovra.remote.protocol.desktopAddress
 import android.content.Context
 import android.content.ContextWrapper
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -52,7 +59,10 @@ class CodeWayBackTest {
         base.getSharedPreferences(prefs, Context.MODE_PRIVATE).edit().clear().commit()
     }
 
-    private fun open(window: CodeWindow, tab: Tab = Tab.Code): CodeWindow {
+    private fun open(
+        window: CodeWindow, tab: Tab = Tab.Code, wire: PhoneTransport = window.fake.transport(),
+        page: @Composable (RemoteStore) -> Unit = { RemoteScreen(it, onSettings = {}, onUnpaired = {}, startTab = tab) },
+    ): CodeWindow {
         window.fake.paired = true
         window.fake.onRead = { query ->
             if (query["kind"]?.jsonPrimitive?.content != "agents") null
@@ -65,8 +75,8 @@ class CodeWayBackTest {
             override fun getSharedPreferences(ignored: String, mode: Int) = super.getSharedPreferences(prefs, mode)
         })
         assertTrue(storage.saveDesktop(SavedDesktop(desktopAddress, "Home desktop", 1)))
-        val store = runBlocking(Dispatchers.Main) { RemoteStore(storage) { window.fake.transport() } }.also { this.store = it }
-        compose.setContent { SovraTheme(Appearance.Light) { RemoteScreen(store, onSettings = {}, onUnpaired = {}, startTab = tab) } }
+        val store = runBlocking(Dispatchers.Main) { RemoteStore(storage) { wire } }.also { this.store = it }
+        compose.setContent { SovraTheme(Appearance.Light) { page(store) } }
         return window
     }
 
@@ -141,6 +151,127 @@ class CodeWayBackTest {
         assertEquals(listOf("projects", "garden"), window.pressed)
         assertTrue(shows(hasText("See its sessions")))
         assertEquals(0, window.asked)
+    }
+
+    @Test
+    fun testG1TheSessionsOfAnotherProjectAreSaidAndNotLeftForTheOldSession() {
+        val window = open(CodeWindow(Page.Git, small = true, front = "Garden"), Tab.Chat)
+        tab("Code")
+        wait("whose sessions show", hasText("Your computer is showing the sessions of Garden."))
+        assertTrue(shows(hasText("See its sessions")))
+        assertTrue("No failure is said", !shows(hasText(NOT_BACK)) && !shows(hasText("Try again")))
+        window.fake.delivered.clear()
+        tab("Chat")
+        tab("Code")
+        look()
+        wait("the same after a visit to Chat", hasText("Your computer is showing the sessions of Garden."))
+        assertTrue("${window.pressed}", window.pressed.isEmpty())
+    }
+
+    @Test
+    fun testH3OpenGoesOnWithARequestThatWaits() {
+        val window = open(CodeWindow(Page.Start, small = true, request = "A shop for bulbs"))
+        tap(hasText("Choose one of your projects"))
+        tap(SemanticsMatcher("Shop") { it.config.getOrNull(SemanticsActions.OnClick)?.label?.contains("Shop") == true })
+        tap(hasText("See its sessions"))
+        tap(hasText("Open") and SemanticsMatcher.keyIsDefined(SemanticsActions.OnClick))
+        wait("the conversation", hasText("The opening hours are on the page now."))
+        wait("where the request is", hasText("Your request waits in the message box on your computer."))
+        assertEquals(mapOf("session-7" to "A shop for bulbs"), window.boxes.toMap())
+        assertTrue(window.sent.isEmpty())
+    }
+
+    @Test
+    fun testH4ANewProjectWithoutWordsStaysOnTheStartPage() {
+        val window = open(CodeWindow(Page.Start, small = true, carried = CodeWindow.Carried("", board = true)))
+        wait("the board", hasText("For your Raspberry Pi 5 at pi@kitchen.local"))
+        wait("what comes after", hasText("Once it is saved, tell the helper what you want to make."))
+        tap(hasText("Choose one of your projects"))
+        tap(hasText("New project"))
+        wait("the page again", hasText("For your Raspberry Pi 5 at pi@kitchen.local"))
+        assertTrue("${window.pressed}", "new" !in window.pressed)
+        tab("Chat")
+        tab("Code")
+        look()
+        assertEquals(Page.Start, window.page)
+        assertTrue(window.boards.isEmpty())
+    }
+
+    @Test
+    fun testI1AWayThatWasCutIsGoneOnWithWhenTheConnectionIsBack() {
+        val window = CodeWindow(Page.Git, small = true)
+        val wire = CodeWire(window)
+        val press = window.fake.onDeliver
+        window.fake.onDeliver = { input ->
+            press?.invoke(input)
+            // The Start page is open there now, and nobody asked for it.
+            if (window.pressed == listOf("projects", "new")) wire.dies = wire.count
+        }
+        open(window, Tab.Chat, wire)
+        look()
+        tab("Code")
+        compose.waitUntil("the connection to go", 20_000) { wire.dies != null && checkNotNull(store).state.value.phase != Phase.Connected }
+        assertEquals(Page.Start, window.page)
+        assertTrue(!shows(hasText("What do you want to build?")))
+        wire.dies = null
+        wait("the conversation", hasText("The opening hours are on the page now."))
+        assertEquals(listOf("projects", "new", "projects", "new"), window.pressed)
+    }
+
+    @Test
+    fun testI2LaterItIsSaidWithTryAgain() {
+        val visits = CodeVisits(CodeVisit(startedFor = "session-7"))
+        val window = open(CodeWindow(Page.Start, small = true)) { store ->
+            store.state.collectAsState().value.snapshot?.let { CodePanel(store, it, live = true, onScroll = { _, _ -> }, visits = visits) }
+        }
+        compose.runOnUiThread { checkNotNull(store).startLive() }
+        wait("that it did not come", hasText(NOT_BACK))
+        assertTrue(!shows(hasText("What do you want to build?")))
+        assertTrue(window.pressed.isEmpty())
+        tap(hasText("Try again"))
+        wait("the conversation", hasText("The opening hours are on the page now."))
+        assertEquals(listOf("projects", "new"), window.pressed)
+    }
+
+    @Test
+    fun testJWhatStartsAtOnceAndWhatWaits() {
+        val window = open(CodeWindow(Page.Start, request = "A shop for bulbs").apply { asksToCreate = true })
+        wait("what Keep working does", hasText("Your request starts there right away."))
+        wait("what choosing a project does", hasText(REQUEST_WAITS_ON))
+        // After Cancel the typed folder is still there.
+        val folder = SemanticsMatcher("the box for the folder") { it.config.contains(SemanticsActions.SetText) }
+        wait("the box for the folder", folder)
+        compose.onAllNodes(folder).onFirst().performTextReplacement("/home/sam/bulbs")
+        tap(hasText("Start here"))
+        wait("the question", hasText("Create the folder"))
+        tap(hasText("Cancel"))
+        wait("the typed folder", hasText("/home/sam/bulbs"))
+        assertEquals("A shop for bulbs", window.request)
+    }
+
+    @Test
+    fun testLCodeIsShownThereAgainOnlyWhileItIsInViewHere() {
+        // The app opens on the tab it had. That is not an ask.
+        val window = open(CodeWindow(Page.Session).apply {
+            away = true
+            draw()
+        })
+        wait("what shows there", hasText("Your computer is showing another page of Sovra."))
+        look()
+        assertTrue("${window.pressed}", window.pressed.isEmpty())
+        tap(hasText("Show Code there"))
+        wait("the conversation", hasText("The opening hours are on the page now."))
+        // Somebody there goes to another tab.
+        window.away = true
+        window.draw()
+        look()
+        wait("the conversation again", hasText("The opening hours are on the page now."))
+        assertEquals(listOf("code-tab", "code-tab"), window.pressed)
+        tab("Chat")
+        window.away = true
+        window.draw()
+        look()
+        assertEquals("Not from another tab here", 2, window.pressed.count { it == "code-tab" })
     }
 
     @Test

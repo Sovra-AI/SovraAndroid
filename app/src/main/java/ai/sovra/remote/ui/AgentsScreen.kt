@@ -121,7 +121,7 @@ private val TWO_COLUMN_WIDTH = 620.dp
 
 /**
  * @param focus the agent a tapped notification is about: brought into view and outlined.
- * @param onOpened the agent was opened on the computer; show Code.
+ * @param onOpened the agent with this id was opened on the computer; show Code.
  * @param windowClosed Sovra's window is closed on the computer: everything here works but Open, which needs it and says so.
  * @param away why the buttons wait while the computer does not answer, over the list from before; null while it answers.
  * @param awayEmpty the same, for when there is no list from before to show.
@@ -132,7 +132,7 @@ fun AgentsScreen(
     live: Boolean,
     focus: String?,
     onBack: () -> Unit,
-    onOpened: () -> Unit,
+    onOpened: (String) -> Unit,
     alerts: @Composable () -> Unit = {},
     windowClosed: Boolean = false,
     away: String? = null,
@@ -436,7 +436,7 @@ private fun AgentList(
     live: Boolean,
     focus: String?,
     windowClosed: Boolean,
-    onOpened: () -> Unit,
+    onOpened: (String) -> Unit,
     visible: List<AgentCard>,
     opened: String?,
     select: (String?) -> Unit,
@@ -729,7 +729,7 @@ private fun AgentLocation(agent: AgentCard) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Agent(store: RemoteStore, agent: AgentCard, kept: String?, sent: String?, live: Boolean, now: Long, focused: Boolean, windowClosed: Boolean, onOpened: () -> Unit) {
+private fun Agent(store: RemoteStore, agent: AgentCard, kept: String?, sent: String?, live: Boolean, now: Long, focused: Boolean, windowClosed: Boolean, onOpened: (String) -> Unit) {
     val p = LocalPalette.current
     val shape = RoundedCornerShape(Radius.card)
     var sending by remember { mutableStateOf(false) }
@@ -932,7 +932,7 @@ private fun Agent(store: RemoteStore, agent: AgentCard, kept: String?, sent: Str
             // Open shows the agent in Sovra's window. While that is closed the button stays in its
             // place and says why it waits; everything else here does not need the window.
             SButton(
-                "Open", { ask(AgentRequest.Open(agent.id)) { onOpened() } }, enabled = enabled && !windowClosed,
+                "Open", { ask(AgentRequest.Open(agent.id)) { onOpened(agent.id) } }, enabled = enabled && !windowClosed,
                 hint = "Open ${agent.title} on your computer and here", whyNot = if (windowClosed) OPEN_NEEDS_WINDOW else null,
             )
             if (!writing) SButton("Message", { writing = true; store.agents.message(agent.id, draft) }, enabled = enabled, hint = "Write to ${agent.title}")

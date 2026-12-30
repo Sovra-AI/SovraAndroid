@@ -1,0 +1,326 @@
+package ai.sovra.remote.protocol
+
+import ai.sovra.remote.protocol.CodeWindow.Carried
+import ai.sovra.remote.protocol.CodeWindow.Page
+import kotlin.random.Random
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+private val ELSEWHERE = listOf(Page.Git, Page.Sessions, Page.NewSession)
+
+/** How wide the computer's window is: whether the list stands beside the page, and whether it does beside the sessions. */
+private val WINDOWS = listOf(false to true, false to false, true to false)
+
+private fun says(result: Outcome<InspectResult>) = when (result) {
+    is Outcome.Failed -> "FAILED ${result.message}"
+    is Outcome.Ok -> codeScreen(result.value).let { if (it?.conversation != null) "talk" else if (it?.start != null) "start(${it.start.request})" else "elsewhere" }
+}
+
+/** What the phone keeps from one way to the next, as the page of Code does. */
+private class Phone(val desk: CodeWindow, val line: CodeWire = CodeWire(desk)) {
+    val client = line.client()
+    var visit = CodeVisit()
+    var back = CodeWayBack()
+
+    suspend fun goes(ask: CodeAsk = CodeAsk.Came, way: suspend (RemoteClient, CodeWayBack) -> Outcome<InspectResult> = { client, back -> showCodeConversation(client, stays = visit.left != null && !back.opens, back) }): Outcome<InspectResult> {
+        visit = visit.look(desk.screen(), desk.fake.codeSession)
+        back = CodeWayBack(ask, visit.startedFor) { visit = visit.copy(startedFor = it) }
+        val result = way(client, back)
+        if (back.astray) visit = visit.strayed(desk.fake.codeSession, back.front)
+        desk.draw()
+        visit = visit.look(desk.screen(), desk.fake.codeSession)
+        return result
+    }
+}
+
+/** The way back against a window that turns its pages exactly as the computer's does. Each rule is named in `way-back.md`. */
+class CodeDeskTest {
+    @Test
+    fun theWindowItselfDoesWhatTheComputerDoes() {
+        for (small in listOf(true, false)) {
+            val desk = CodeWindow(Page.Git, small = small, large = false, listOpen = true)
+            assertNotNull(desk.screen().projects?.startNew)
+            assertEquals(small, desk.screen().projects?.close != null)
+            desk.press("new")
+            assertNotNull(desk.screen().start)
+            desk.carry("A shop")
+            val start = checkNotNull(desk.screen().start)
+            assertEquals("A shop", start.request)
+            assertEquals(CodeWaits.Request, start.waits)
+            assertTrue(start.sends)
+            assertNotNull(start.keepWorking)
+            desk.press("projects")
+            desk.press("new")
+            assertNotNull(desk.screen().conversation)
+            assertEquals(mapOf(WINDOW_SESSION to "A shop"), desk.boxes)
+            assertTrue(desk.sent.isEmpty())
+        }
+    }
+
+    @Test
+    fun testA2BackFromEverywhere() = runTest {
+        for (page in ELSEWHERE) for ((small, large) in WINDOWS) for (many in listOf(true, false)) for (list in listOf(null, true, false))
+            for (session in listOf(WINDOW_SESSION, null)) for (words in listOf(null, "A shop")) {
+                val desk = CodeWindow(page, small, session, words, list, large, many)
+                val result = Phone(desk).goes()
+                val name = "$page small=$small large=$large many=$many list=$list session=$session words=$words ${desk.pressed} ${says(result)}"
+                assertTrue(name, desk.pressed.size <= 6)
+                assertEquals(name, if (session != null && words == null) Page.Session else Page.Start, desk.page)
+                assertTrue(name, result is Outcome.Ok)
+                assertTrue(name, desk.boxes.isEmpty() && desk.sent.isEmpty())
+            }
+    }
+
+    /** Somebody at the computer chose another project there and left its sessions, or its Git, showing. */
+    @Test
+    fun testG1TheOpenSessionIsNotOfTheProjectInFront() = runTest {
+        for ((small, large) in WINDOWS) for (page in ELSEWHERE) {
+            val desk = CodeWindow(page, small, large = large, front = "Garden", listOpen = null)
+            val phone = Phone(desk)
+            val result = phone.goes()
+            val name = "$page small=$small large=$large ${desk.pressed} ${says(result)}"
+            assertTrue(name, result is Outcome.Ok)
+            assertEquals(name, Page.Sessions, desk.page)
+            assertTrue(name, phone.back.astray)
+            assertEquals(name, CodeLeft(WINDOW_SESSION, "Garden", null, seen = true), phone.visit.left)
+            assertEquals("Your computer is showing the sessions of Garden.", codeInstead(desk.screen(), phone.visit, null, false, null)?.words)
+
+            // G2: it is not gone again for nothing.
+            desk.fake.delivered.clear()
+            phone.goes()
+            assertTrue(name, desk.pressed.isEmpty())
+            // H: a session of that project ends it.
+            desk.opened("session-8")
+            assertEquals("talk", says(phone.goes(CodeAsk.Opened("session-8"))))
+            assertNull(phone.visit.left)
+        }
+    }
+
+    @Test
+    fun testG3TheListThatTheWayOpenedIsClosedAgain() = runTest {
+        val closed = CodeWindow(Page.Git, listOpen = false)
+        Phone(closed).goes()
+        assertEquals(false, closed.listOpen)
+        assertEquals(listOf("projects", "new", "new", "projects"), closed.pressed)
+        // It stood there before.
+        for (list in listOf(true, null)) {
+            val open = CodeWindow(Page.Git, listOpen = list)
+            Phone(open).goes()
+            assertTrue("$list ${open.pressed}", open.listShown)
+        }
+        // That it does not close is no reason to say that the conversation did not come.
+        val stuck = CodeWindow(Page.Git, listOpen = false)
+        val press = stuck.fake.onDeliver
+        stuck.fake.onDeliver = { input ->
+            press?.invoke(input)
+            if (stuck.page == Page.Session) stuck.dead = setOf("projects")
+        }
+        assertEquals("talk", says(Phone(stuck).goes()))
+    }
+
+    @Test
+    fun testH2NothingIsPressedBeforeTheComputerNamesTheSession() = runTest {
+        for (small in listOf(true, false)) for (words in listOf(null, "A shop")) for (late in listOf(0, 1, 3, 5, 7, 9, 12, 30)) {
+            val desk = CodeWindow(Page.Sessions, small, request = words, front = "Garden", large = false)
+            val phone = Phone(desk)
+            phone.visit = phone.visit.chose(CodeOpenProject("Garden"), WINDOW_SESSION)
+            phone.line.before = { if (it == late) { assertTrue("${desk.pressed}", desk.pressed.isEmpty()); desk.opened("session-8") } }
+            val result = phone.goes(CodeAsk.Opened("session-8"))
+            val name = "small=$small words=$words late=$late ${says(result)} ${desk.pressed}"
+            assertEquals(name, Page.Session, desk.page)
+            assertTrue(name, desk.pressed.size <= 6)
+            assertEquals(name, if (words == null) emptyMap<String, String>() else mapOf("session-8" to words), desk.boxes.toMap())
+            assertEquals(name, words != null, phone.back.carried)
+            assertTrue(name, desk.sent.isEmpty())
+        }
+        // It never does: that is said, and nothing was pressed.
+        val never = CodeWindow(Page.Session)
+        val result = Phone(never).goes(CodeAsk.Opened("session-8"))
+        assertEquals("FAILED $NOT_BACK", says(result))
+        assertTrue(never.pressed.isEmpty())
+        // An older computer does not say which session it is.
+        val older = CodeWindow(Page.Session).apply { fake.elements.toList().let { shown -> fake.codeSession = null; fake.elements.clear(); fake.elements += shown } }
+        assertEquals("talk", says(showCodeConversation(older.client(), back = CodeWayBack(CodeAsk.Opened("session-8")))))
+    }
+
+    /** Also for the session that was open all along, with and without a project chosen for the request before. */
+    @Test
+    fun testH3OpenGoesOnWithARequestThatWaits() = runTest {
+        for (small in listOf(true, false)) for (session in listOf(WINDOW_SESSION, "session-8")) for (choose in listOf(true, false)) {
+            val desk = CodeWindow(Page.Start, small, request = "A shop", large = false)
+            val phone = Phone(desk)
+            if (choose) {
+                phone.visit = phone.visit.chose(CodeOpenProject("Garden"), WINDOW_SESSION)
+                assertTrue(openCodeProject(phone.client, "Garden") is Outcome.Ok)
+                assertEquals(Page.Sessions, desk.page)
+            }
+            desk.opened(session)
+            phone.visit = phone.visit.opened(session, 0)
+            val result = phone.goes(checkNotNull(phone.visit.due(0)))
+            val name = "small=$small session=$session chosen=$choose ${says(result)} ${desk.pressed}"
+            assertEquals(name, "talk", says(result))
+            assertEquals(name, mapOf(session to "A shop"), desk.boxes.toMap())
+            assertTrue(name, desk.sent.isEmpty() && phone.back.carried)
+        }
+    }
+
+    @Test
+    fun testH4ARequestWithoutWordsStaysOnTheStartPage() = runTest {
+        for (small in listOf(true, false)) for (board in listOf(true, false)) {
+            val desk = CodeWindow(Page.Start, small, carried = Carried("", board = board))
+            val start = checkNotNull(desk.screen().start)
+            assertNull(start.request)
+            assertEquals(CodeWaits.Project, start.waits)
+            assertTrue(start.sends)
+            assertEquals("For your Raspberry Pi 5 at pi@kitchen.local".takeIf { board }, start.board)
+            desk.press("git-btn")
+
+            // Coming back to Code ends on that page.
+            val phone = Phone(desk)
+            assertEquals("start(null)", says(phone.goes()))
+            assertNull("It is the page that is needed", codeInstead(desk.screen(), phone.visit, null, false, WINDOW_SESSION))
+            // So does Open on a session: its board would change otherwise.
+            desk.opened("session-9")
+            assertEquals("FAILED $PLACE_FIRST", says(phone.goes(CodeAsk.Opened("session-9"))))
+            assertEquals(Page.Start, desk.page)
+            assertTrue("${desk.boards}", desk.boards.isEmpty())
+            assertNotNull(desk.carried)
+        }
+    }
+
+    /** The connection goes at any point of the way: the next one goes on, and nobody finds a Start page that they did not ask for. */
+    @Test
+    fun testI1AWayThatWasCutIsGoneOnWith() = runTest {
+        for (small in listOf(true, false)) for (dies in 1 until 16) {
+            val desk = CodeWindow(Page.Git, small, large = false)
+            val phone = Phone(desk)
+            phone.line.dies = dies
+            if (phone.goes() is Outcome.Ok) continue
+            val screen = desk.screen()
+            if (desk.page == Page.Start && screen.start != null) assertEquals(NOT_BACK, codeInstead(screen, phone.visit, null, false, WINDOW_SESSION)?.words)
+            phone.line.dies = null
+            assertEquals("small=$small gone at $dies", "talk", says(phone.goes()))
+            assertNull(phone.visit.startedFor)
+        }
+    }
+
+    @Test
+    fun testA3AnyOneAnswerIsLost() = runTest {
+        for (small in listOf(true, false)) for (loses in 0 until 16) {
+            val desk = CodeWindow(Page.Git, small, large = false)
+            val phone = Phone(desk)
+            phone.line.loses = loses
+            val result = phone.goes()
+            assertEquals("small=$small lost $loses ${says(result)} ${desk.pressed}", Page.Session, desk.page)
+            assertTrue("${desk.pressed}", desk.pressed.size <= 4)
+        }
+    }
+
+    @Test
+    fun testA3APageThatTurnsLate() = runTest {
+        for (small in listOf(true, false)) for (slow in listOf(1, 2, 5, 9, 11, 12, 20)) {
+            val desk = CodeWindow(Page.Git, small, large = false).apply { this.slow = slow }
+            val phone = Phone(desk)
+            val result = phone.goes()
+            val name = "small=$small slow=$slow ${says(result)} ${desk.pressed}"
+            assertTrue(name, desk.pressed.size <= 4)
+            if (slow <= 9) assertEquals(name, Page.Session, desk.page)
+            else {
+                assertEquals(name, "FAILED $NOT_BACK", says(result))
+                if (desk.page == Page.Start) assertTrue(name, phone.visit.leftBehind(desk.screen(), WINDOW_SESSION))
+            }
+        }
+    }
+
+    /**
+     * Somebody at the computer does one or two things at any moments of the way. Nothing that waits
+     * may go into a session, and a Start page that the way opened is not left behind without a word.
+     */
+    @Test
+    fun testA3SomebodyWorksThereAtTheSameTime() = runTest {
+        val acts = listOf("projects", "new", "agents", "git-btn", "fresh-btn", "garden", "shop", "carry", "carry-board", "session-9", "close")
+        val random = Random(7)
+        repeat(4_000) { run ->
+            val small = random.nextBoolean()
+            val large = random.nextBoolean()
+            val waits = random.nextInt(3) == 0
+            val desk = CodeWindow(ELSEWHERE.random(random), small, large = large, listOpen = listOf(null, true, false).random(random), request = "A shop".takeIf { waits })
+            val phone = Phone(desk)
+            val works = List(random.nextInt(1, 3)) { random.nextInt(14) to acts.random(random) }.sortedBy { it.first }
+            // Between two looks of the phone somebody went to the Start page and opened the list over it: nothing in the window tells it.
+            if (small && works.size == 2 && works[1].first - works[0].first <= 1 && works[0].second in listOf("new", "carry", "carry-board") && works[1].second == "projects") return@repeat
+            phone.line.before = { number ->
+                for ((at, act) in works) if (at == number) when (act) {
+                    "carry" -> desk.carry("A shop")
+                    "carry-board" -> desk.carry("", board = true)
+                    "session-9" -> desk.openedHere(act)
+                    "close" -> if (desk.listShown && small) desk.press(act)
+                    "new", "garden", "shop" -> if (desk.listShown) desk.press(act)
+                    else -> desk.press(act)
+                }
+            }
+            var dropped = false
+            val press = desk.fake.onDeliver
+            desk.fake.onDeliver = { input ->
+                if (input.target == "new" && desk.page == Page.Start && desk.carried != null) dropped = true
+                press?.invoke(input)
+            }
+            val result = phone.goes()
+            val name = "run $run small=$small large=$large waits=$waits $works ${says(result)} ${desk.pressed} ${desk.turns}"
+            assertFalse("$name boxes=${desk.boxes} boards=${desk.boards}", dropped)
+            assertTrue(name, desk.pressed.size <= 6)
+            if (desk.page == Page.Start && desk.startBy == "phone" && desk.carried == null && desk.fake.codeSession != null)
+                assertTrue(name, result is Outcome.Failed && (!desk.listShown || !small) == phone.visit.leftBehind(desk.screen(), desk.fake.codeSession))
+        }
+    }
+
+    /** The phone's New project, from every page and window, with something that waits, seen or not. */
+    @Test
+    fun testC1NewProjectNeverDropsWhatWaits() = runTest {
+        for (small in listOf(true, false)) for (page in ELSEWHERE + Page.Start) for (list in listOf(null, true, false)) for (words in listOf("A shop", "")) {
+            val desk = CodeWindow(page, small, large = false, listOpen = list, carried = Carried(words, sends = page == Page.Start, board = words.isEmpty()))
+            val result = showCodeStart(desk.client())
+            val name = "$page small=$small list=$list ${says(result)} ${desk.pressed}"
+            assertEquals(name, Page.Start, desk.page)
+            assertNotNull(name, desk.screen().start)
+            assertNotNull(name, desk.carried)
+            assertTrue(name, desk.boards.isEmpty() && desk.boxes.isEmpty())
+            if (page == Page.Start && desk.pressed.isNotEmpty()) assertEquals("Only what covers it closes", listOf("close"), desk.pressed)
+        }
+    }
+
+    @Test
+    fun testA9ThePartsFromEverywhere() = runTest {
+        for ((small, large) in WINDOWS) for (page in ELSEWHERE) for (list in listOf(null, true)) {
+            val desk = CodeWindow(page, small, large = large, listOpen = list)
+            val result = Phone(desk).goes(way = ::openCodeMore)
+            assertNotNull("$page small=$small list=$list ${says(result)} ${desk.pressed}", desk.screen().more)
+            assertEquals("more-btn", desk.pressed.last())
+        }
+        // The open session is of another project: its parts are not opened, and it is held back.
+        for (way in listOf<suspend (RemoteClient, CodeWayBack) -> Outcome<InspectResult>>(::openCodeMore, ::openCodeReview, ::showCodeFiles)) {
+            val phone = Phone(CodeWindow(Page.Git, front = "Garden"))
+            assertTrue(phone.goes(way = way) is Outcome.Ok)
+            assertEquals("Garden", phone.visit.left?.project)
+            assertEquals(Page.Sessions, phone.desk.page)
+        }
+    }
+
+    /** A request says that it changed only when it did. */
+    @Test
+    fun testJ3SaysWhetherTheRequestOrThePageChanged() = runTest {
+        val desk = CodeWindow(Page.Start, request = "A shop").apply { asksToCreate = true }
+        assertTrue(openCodeFolder(desk.client(), "/home/sam/bulbs") is Outcome.Ok)
+        val asks = checkNotNull(desk.screen().start?.review)
+        desk.press("git-btn")
+val said = (desk.client().act(Intent.Click(asks.create.ref(), asks)) as Outcome.Failed).message
+        assertFalse(said, "request changed" in said)
+        assertEquals(PAGE_TURNED, asks.changed(desk.fake.snapshot()))
+        assertEquals("The folder or request changed. Check it again before continuing.", asks.changed(CodeWindow(Page.Start, request = "Another shop").fake.snapshot()))
+    }
+}

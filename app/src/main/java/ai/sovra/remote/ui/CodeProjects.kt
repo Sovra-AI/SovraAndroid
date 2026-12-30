@@ -11,6 +11,7 @@ import ai.sovra.remote.protocol.CodeOpenProject
 import ai.sovra.remote.protocol.CodeProjectEntry
 import ai.sovra.remote.protocol.CodeProjectLine
 import ai.sovra.remote.protocol.CodeProjects
+import ai.sovra.remote.protocol.CodeWaits
 import ai.sovra.remote.protocol.Outcome
 import ai.sovra.remote.protocol.UiElement
 import ai.sovra.remote.protocol.agentsIn
@@ -19,7 +20,6 @@ import ai.sovra.remote.protocol.fillCodeBox
 import ai.sovra.remote.protocol.projectLabel
 import ai.sovra.remote.protocol.projectAt
 import ai.sovra.remote.protocol.ref
-import ai.sovra.remote.protocol.startIsBehind
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -45,16 +45,16 @@ internal fun ProjectsPart(
     store: RemoteStore, place: PartPlace, projects: CodeProjects?,
     /** The folder of the project that is open. */
     open: String?,
-    /** A request waits on the computer for its project, so that is chosen there. */
-    requestWaits: Boolean, busy: Boolean, press: (UiElement) -> Unit,
+    /** Something waits on the computer for its project, so that is chosen there. */
+    waits: CodeWaits?, busy: Boolean, press: (UiElement) -> Unit,
     /** Brings the list to the front on the computer. */
     onShow: () -> Unit,
     /** Shows the sessions of a project here. Nothing is pressed on the computer for it. */
     onSessions: ((String?) -> Unit)?,
     /** This project is open on the computer now. */
     onOpened: (CodeOpenProject) -> Unit,
-    /** The computer's own way to a new project. */
-    onStart: (UiElement) -> Unit,
+    /** The computer's own page for a new project. */
+    onStart: () -> Unit,
     /** Chooses the project with this name on the computer. */
     onChoose: (String, UiElement) -> Unit,
 ) {
@@ -100,21 +100,20 @@ internal fun ProjectsPart(
         val filters = listOfNotNull(projects.recent, projects.archived)
         if (filters.size == 2) Segmented(filters.map { it.label }, if (archived) 1 else 0, { index -> press(filters[index].element) })
         // Choosing a project there does not send the request. Older lists hold sessions, and there it does.
-        if (requestWaits) SText(
+        if (waits == CodeWaits.Request) SText(
             if (projects.projectEntries.isEmpty()) "Your request goes to the project that you choose." else REQUEST_WAITS_ON,
             Modifier.padding(horizontal = Space.small), style = Type.caption, tone = TextTone.Secondary,
         )
         // A new project comes from this app's own list of folders where the computer opens one for it.
-        // A request that waits is on the Start page: its way there is back, as the button on the
-        // computer would leave that page and drop the request into the session before.
+        // What waits for a project needs the computer's own page.
         val start: (() -> Unit)? = when {
-            requestWaits || (board == null && startIsBehind(projects)) -> place.onBack
+            waits != null -> onStart
             board != null -> ({ browsing = true })
-            else -> projects.startNew?.let { { onStart(it) } }
+            else -> onStart.takeIf { projects.startNew != null }
         }
         val row = @Composable { line: CodeProjectLine ->
             // While a request waits, the project is chosen on the computer: its words go to the message box there.
-            val folder = line.listed?.folder?.takeUnless { board == null || requestWaits && line.element != null }
+            val folder = line.listed?.folder?.takeUnless { board == null || waits != null && line.element != null }
             ProjectLine(line, board, open, folder != null, busy, onRemove = { removing = it }) {
                 if (folder != null) onSessions?.invoke(folder) else line.element?.let { onChoose(line.name, it) }
             }
@@ -142,7 +141,7 @@ internal fun ProjectsPart(
             projects.showFewerProjects?.let { fewer ->
                 item(key = "show-fewer") { SButton("Show fewer projects", { press(fewer) }, variant = ButtonVariant.Ghost, enabled = !busy) }
             }
-            if (requestWaits && sessions.isNotEmpty()) {
+            if (waits != null && sessions.isNotEmpty()) {
                 item(key = "sessions") { GroupTitle("Continue a session") }
                 items(sessions, key = { it.key }) { row(it) }
             }
@@ -150,7 +149,7 @@ internal fun ProjectsPart(
         start?.let {
             SButton(
                 "New project", it, Modifier.fillMaxWidth().padding(bottom = maxOf(place.endRoom, Space.small)), enabled = !busy,
-                hint = if (requestWaits) "Choose a folder for your request" else "Choose or make a folder on your computer", pill = true,
+                hint = if (waits != null) "Choose a folder for your request" else "Choose or make a folder on your computer", pill = true,
             )
         }
     }

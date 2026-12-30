@@ -7,6 +7,7 @@
 package ai.sovra.remote.protocol
 
 import kotlin.math.ceil
+import kotlin.time.TimeSource
 import kotlinx.coroutines.delay
 
 /** How many times a flow looks again while the page settles or scrolls. */
@@ -99,13 +100,18 @@ suspend fun pressInCode(client: RemoteClient, element: ElementRef, review: CodeR
 }
 
 /** How often it is looked at what a press did there, and how long between two looks. */
-private const val LOOKS = 8
-private const val LOOK_MS = 150L
+private const val LOOKS = 10
+private const val LOOK_MS = 120L
 
-/** From a page of its own it takes four presses at most, and one more when the list was in the way first. */
+/** The same for a session that was opened, until the computer names it. */
+private const val OPEN_LOOKS = 40
+private const val OPEN_LOOK_MS = 500L
+
+/** From a page of its own it takes four presses at most, one more for a list that was in the way first or that stays open. */
 private const val MAX_PRESSES = 6
 
 const val NOT_BACK = "The conversation did not come back on your computer. Open a session there."
+const val PLACE_FIRST = "Choose where your new project goes first."
 
 /**
  * Bring the conversation (or the Start page) back when the projects, the files or an open
@@ -114,54 +120,59 @@ const val NOT_BACK = "The conversation did not come back on your computer. Open 
  * beside it is left alone.
  *
  * Every press is decided by a look at the computer and counts only for the page that was seen, also
- * after a lost answer. It ends on the Start page when no session is open there or a request waits on
- * it. When it does not come, that is said.
+ * after a lost answer. It ends on the Start page when no session is open there or something waits on
+ * it, and on the sessions when the open one is of another project. When it does not come, that is said.
  */
 suspend fun showCodeConversation(
     client: RemoteClient,
-    /** What covers the conversation closes, but the list of sessions and the pages of Git and a terminal stay. */
+    /** What covers the page closes, and no page is turned: whichever is under it stays. */
     stays: Boolean = false,
-    ask: CodeAsk = CodeAsk.Came,
+    back: CodeWayBack = CodeWayBack(),
 ): Outcome<InspectResult> {
     var view = openCodePage(client).orStop { return it }
-    val back = CodeWayBack(ask)
     var presses = 0
-    repeat(MAX_STEPS) {
+    var waits = 0
+    val began = TimeSource.Monotonic.markNow()
+    while (true) {
         val screen = codeScreen(view)
         val page = codePage(view)
         if (screen == null || page == null) return fail(ErrorCode.InvalidRequest, "Code is not showing on your computer.")
         if (stays && screen.elsewhere) return ok(view)
+        // Only its list of projects still stands beside the conversation then.
+        val end = { if (screen.conversation != null) ok(view) else fail(ErrorCode.InvalidRequest, NOT_BACK) }
         val button = when (val way = back.next(screen, view.codeSession)) {
-            CodeWay.Here -> {
-                if (!back.waits(screen, view.codeSession)) return ok(view)
-                val next = whenTurned(client, page).orStop { return it }
-                if (codePage(next) == page) return ok(next)
-                view = next
-                return@repeat
+            CodeWay.Here -> return if (back.placeFirst) fail(ErrorCode.InvalidRequest, PLACE_FIRST) else ok(view)
+            CodeWay.None -> return if (back.elsewhere) end() else ok(view)
+            CodeWay.Wait -> {
+                if (++waits > OPEN_LOOKS || began.elapsedNow().inWholeMilliseconds > CODE_ASK_MS) return fail(ErrorCode.InvalidRequest, NOT_BACK)
+                delay(OPEN_LOOK_MS)
+                view = client.inspect().orStop { return it }
+                continue
             }
-            CodeWay.None -> return if (back.elsewhere) fail(ErrorCode.InvalidRequest, NOT_BACK) else ok(view)
             is CodeWay.Press -> way.button
         }
-        if (++presses > MAX_PRESSES) return fail(ErrorCode.InvalidRequest, NOT_BACK)
+        if (++presses > MAX_PRESSES) return end()
+        back.pressing(button, screen, view.codeSession)
         val answer = client.act(Intent.Click(button.ref(), page))
-        if (answer is Outcome.Failed && answer.code == ErrorCode.StaleObservation) {
+        val failed = (answer as? Outcome.Failed)?.code
+        if (failed == ErrorCode.StaleObservation) {
             // Not pressed: somebody turned the page meanwhile.
+            back.notPressed()
             view = client.inspect().orStop { return it }
-            return@repeat
+            continue
         }
         // Without an answer it may have been pressed.
-        if (answer is Outcome.Failed && answer.code != ErrorCode.OutcomeUnknown) return answer
+        if (answer is Outcome.Failed && failed != ErrorCode.OutcomeUnknown) return answer
         view = whenTurned(client, page).orStop { return it }
-        // It shows the same: another press would do no more.
-        if (codePage(view) == page) return fail(ErrorCode.InvalidRequest, NOT_BACK)
+        // It answered and shows the same: another press would do no more.
+        if (codePage(view) == page && failed == null) return end()
     }
-    return fail(ErrorCode.InvalidRequest, NOT_BACK)
 }
 
 /** The computer's window as soon as it is on another page than [before], or as it is after a while. */
 private suspend fun whenTurned(client: RemoteClient, before: CodePage): Outcome<InspectResult> {
     var view = client.inspect().orStop { return it }
-    repeat(LOOKS) {
+    repeat(LOOKS - 1) {
         if (codePage(view) != before) return ok(view)
         delay(LOOK_MS)
         view = client.inspect().orStop { return it }
@@ -169,14 +180,39 @@ private suspend fun whenTurned(client: RemoteClient, before: CodePage): Outcome<
     return ok(view)
 }
 
-/** Code with the open session in front, when Git, the sessions or a terminal had the page there. */
-private suspend fun codeSessionPage(client: RemoteClient): Outcome<InspectResult> {
+/** Code with the open session in front, when Git, the sessions, a terminal or a Start page that nobody asked for had the page there. */
+private suspend fun codeSessionPage(client: RemoteClient, back: CodeWayBack): Outcome<InspectResult> {
     val view = openCodePage(client).orStop { return it }
-    val screen = codeScreen(view)
+    val screen = codeScreen(view) ?: return ok(view)
     // In a small window the list of projects covers such a page, and then the bar names no project either.
-    val covered = screen?.projects != null && screen.conversation == null && screen.bar.project == null
-    return if (screen?.elsewhere == true || covered) showCodeConversation(client) else ok(view)
+    val away = screen.elsewhere || screen.start != null || (screen.listCovers && screen.bar.project == null)
+    return if (away || back.opens) showCodeConversation(client, back = back) else ok(view)
 }
+
+/**
+ * Show the Start page. `Start something new` leaves it again when it is pressed there, and would
+ * drop what waits on it into the session that was open before. So a list that covers the page in a
+ * small window closes first, to see what is under it.
+ */
+suspend fun showCodeStart(client: RemoteClient): Outcome<InspectResult> {
+    var view = showCodeConversation(client, stays = true).orStop { return it }
+    repeat(4) {
+        val screen = codeScreen(view)
+        val page = codePage(view)
+        if (screen == null || page == null) return fail(ErrorCode.InvalidRequest, "Code is not showing on your computer.")
+        if (screen.start != null) return ok(view)
+        // A project is open: its Start page is behind New.
+        val way = screen.bar.newProject ?: screen.projects?.startNew ?: screen.bar.projects
+            ?: return fail(ErrorCode.InvalidRequest, "The Start page is not reachable on your computer.")
+        val answer = client.act(Intent.Click(way.ref(), page))
+        if (answer is Outcome.Failed && answer.code != ErrorCode.OutcomeUnknown) return answer
+        view = whenTurned(client, page).orStop { return it }
+        if (codePage(view) == page) return fail(ErrorCode.InvalidRequest, NO_START)
+    }
+    return if (codeScreen(view)?.start != null) ok(view) else fail(ErrorCode.InvalidRequest, NO_START)
+}
+
+private const val NO_START = "The Start page did not open on your computer."
 
 /** Show the list of projects. */
 suspend fun showCodeProjects(client: RemoteClient): Outcome<InspectResult> {
@@ -189,8 +225,9 @@ suspend fun showCodeProjects(client: RemoteClient): Outcome<InspectResult> {
 }
 
 /** Show the open project's files. */
-suspend fun showCodeFiles(client: RemoteClient): Outcome<InspectResult> {
-    var view = codeSessionPage(client).orStop { return it }
+suspend fun showCodeFiles(client: RemoteClient, back: CodeWayBack = CodeWayBack()): Outcome<InspectResult> {
+    var view = codeSessionPage(client, back).orStop { return it }
+    if (back.astray) return ok(view)
     repeat(4) {
         val screen = codeScreen(view) ?: return fail(ErrorCode.InvalidRequest, "Code is not showing on your computer.")
         if (screen.files != null) return ok(view)
@@ -305,34 +342,17 @@ suspend fun openCodeProject(client: RemoteClient, title: String, target: String?
 suspend fun openCodeFolder(client: RemoteClient, path: String): Outcome<Unit> {
     val folder = path.replace("\u0000", "").trim()
     if (folder.isEmpty()) return fail(ErrorCode.InvalidRequest, "Write where the folder is first.")
-    var view = openCodePage(client).orStop { return it }
-    var uncovered = false
-    repeat(5) {
-        val screen = codeScreen(view) ?: return fail(ErrorCode.InvalidRequest, "Code is not showing on your computer.")
-        val start = screen.start
-        val here = start?.startHere
-        if (here != null && start.suggested == folder) return pressInCode(client, here.element.ref())
-        val box = start?.folder
-        if (box != null) {
-            // In a small Sovra window the box can be under the page's edge: bring it in
-            // (this presses it, which is where the typing goes anyway).
-            pressInCode(client, box.ref()).orStop { return it }
-            val shown = (client.inspect().orStop { return it }).let(::codeScreen)?.start?.folder ?: return gone()
-            fill(client, shown, folder).orStop { return it }
-            client.act(Intent.Key("enter")).orStop { return it }
-            return ok(Unit)
-        }
-        // In a small window the list of projects can cover the Start page. Pressed there, its
-        // Start something new leaves that page, and with it the request that waits on it.
-        val covers = screen.projects?.takeIf { !uncovered && screen.conversation == null && !screen.elsewhere }?.let { it.close ?: screen.bar.projects }
-        uncovered = true
-        // A project is open: its Start page is behind New.
-        val way = covers ?: screen.bar.newProject ?: screen.projects?.startNew ?: screen.bar.projects
-            ?: return fail(ErrorCode.InvalidRequest, "The Start page is not reachable on your computer.")
-        client.act(Intent.Click(way.ref())).orStop { return it }
-        view = client.inspect().orStop { return it }
-    }
-    return fail(ErrorCode.InvalidRequest, "The Start page did not open on your computer.")
+    val start = codeScreen(showCodeStart(client).orStop { return it })?.start
+    val here = start?.startHere
+    if (here != null && start.suggested == folder) return pressInCode(client, here.element.ref())
+    val box = start?.folder ?: return fail(ErrorCode.InvalidRequest, NO_START)
+    // In a small Sovra window the box can be under the page's edge: bring it in
+    // (this presses it, which is where the typing goes anyway).
+    pressInCode(client, box.ref()).orStop { return it }
+    val shown = (client.inspect().orStop { return it }).let(::codeScreen)?.start?.folder ?: return gone()
+    fill(client, shown, folder).orStop { return it }
+    client.act(Intent.Key("enter")).orStop { return it }
+    return ok(Unit)
 }
 
 /**
@@ -504,8 +524,9 @@ suspend fun stopCode(client: RemoteClient): Outcome<Unit> {
 }
 
 /** Show the open project's `Review changes` panel. */
-suspend fun openCodeReview(client: RemoteClient): Outcome<InspectResult> {
-    val view = codeSessionPage(client).orStop { return it }
+suspend fun openCodeReview(client: RemoteClient, back: CodeWayBack = CodeWayBack()): Outcome<InspectResult> {
+    val view = codeSessionPage(client, back).orStop { return it }
+    if (back.astray) return ok(view)
     val screen = codeScreen(view) ?: return fail(ErrorCode.InvalidRequest, "Code is not showing on your computer.")
     if (screen.review != null) return ok(view)
     val button = screen.bar.review ?: return fail(ErrorCode.InvalidRequest, "Review changes is not reachable from this screen on your computer.")
@@ -530,8 +551,9 @@ suspend fun compareInReview(client: RemoteClient, box: ElementRef, compare: Elem
 }
 
 /** Show the open project's settings. */
-suspend fun openCodeMore(client: RemoteClient): Outcome<InspectResult> {
-    val view = codeSessionPage(client).orStop { return it }
+suspend fun openCodeMore(client: RemoteClient, back: CodeWayBack = CodeWayBack()): Outcome<InspectResult> {
+    val view = codeSessionPage(client, back).orStop { return it }
+    if (back.astray) return ok(view)
     val screen = codeScreen(view) ?: return fail(ErrorCode.InvalidRequest, "Code is not showing on your computer.")
     if (screen.more != null) return ok(view)
     val button = screen.bar.more ?: return fail(ErrorCode.InvalidRequest, "The settings are not reachable from this screen on your computer.")

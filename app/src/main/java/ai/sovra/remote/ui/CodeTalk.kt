@@ -9,18 +9,15 @@ import ai.sovra.remote.data.RemoteStore
 import ai.sovra.remote.protocol.CodeConversation
 import ai.sovra.remote.protocol.CodeDrafts
 import ai.sovra.remote.protocol.CodeEntry
+import ai.sovra.remote.protocol.CodeInstead
+import ai.sovra.remote.protocol.CodeInsteadButton
 import ai.sovra.remote.protocol.CodeLine
 import ai.sovra.remote.protocol.CodeScreen
-import ai.sovra.remote.protocol.CodeWay
-import ai.sovra.remote.protocol.CodeWayBack
-import ai.sovra.remote.protocol.NOT_BACK
 import ai.sovra.remote.protocol.SavedOutput
 import ai.sovra.remote.protocol.UiElement
 import ai.sovra.remote.protocol.closeCodeModes
-import ai.sovra.remote.protocol.codeElsewhere
 import ai.sovra.remote.protocol.codeFinish
 import ai.sovra.remote.protocol.codeLines
-import ai.sovra.remote.protocol.elsewhere
 import ai.sovra.remote.protocol.planPlace
 import ai.sovra.remote.protocol.pressInCode
 import ai.sovra.remote.protocol.ref
@@ -136,12 +133,13 @@ internal fun Talk(
         val done = sent?.doneAt ?: return@LaunchedEffect
         if (state.updatedAt > done) sent = null
     }
-    if (talk == null) {
+    if (talk == null || back.instead != null) {
         SideEffect { top.empty = true }
         val start = code.start
+        val onProjects = { onPart(CodePane.Projects) }
         UnderGlass(under, bottomRoom) {
-            if (start != null) Start(store, start, busy, press, topRoom, bottomRoom, onFolder = { back.open(it, start.request) }, onProjects = { onPart(CodePane.Projects) })
-            else Elsewhere(code, back, busy, topRoom, bottomRoom) { onPart(CodePane.Projects) }
+            if (back.instead != null) Instead(back.instead, back, busy, topRoom, bottomRoom, onProjects)
+            else if (start != null) Start(store, start, busy, press, topRoom, bottomRoom, onFolder = { back.open(it, start.request) }, onKept = back.kept, onProjects)
         }
         return
     }
@@ -381,13 +379,14 @@ private fun EmptyTalk(project: String?, wide: Boolean, topRoom: Dp, bottomRoom: 
 /**
  * The way back to the conversation while the computer shows something else.
  *
- * @property session the session that is open there.
- * @property failed it was tried, and the conversation did not come.
- * @property chosen the project that was chosen there. The open session is one of the project before, so nothing leads back to it.
- * @property sessions shows the sessions of that project here.
+ * @property instead what is said in its place. Null while it shows, or the Start page.
+ * @property sessions shows the sessions of the project here that the computer shows.
  * @property open opens a folder there, for the request that waits, if there is one.
+ * @property kept nothing was opened there after all.
  */
-internal class CodeReturn(val session: String?, val failed: Boolean, val chosen: String?, val sessions: (() -> Unit)?, val open: (String, String?) -> Unit, val go: () -> Unit)
+internal class CodeReturn(
+    val instead: CodeInstead?, val sessions: (() -> Unit)?, val open: (String, String?) -> Unit, val kept: () -> Unit, val go: () -> Unit,
+)
 
 /** The computer shows something that it keeps to itself. Only somebody there can leave it. */
 @Composable
@@ -396,27 +395,21 @@ internal fun ComputerIsClosed(modifier: Modifier, onLook: () -> Unit) = CodeWait
     modifier, spinning = false,
 ) { SButton("Look again", onLook, pill = true) }
 
-/** The conversation is not what the computer shows right now: say what is, and offer the way back. */
+/** The conversation is not what the computer shows right now: say what is, with one button. */
 @Composable
-private fun Elsewhere(code: CodeScreen, back: CodeReturn, busy: Boolean, topRoom: Dp, bottomRoom: Dp, onProjects: () -> Unit) = CodeWaiting(
-    when {
-        back.failed -> NOT_BACK
-        back.chosen != null && code.overview != null -> "Your computer is showing the sessions of ${back.chosen}."
-        back.chosen != null && code.gitMap != null -> "Your computer is showing the Git history of ${back.chosen}."
-        else -> codeElsewhere(code)
-    },
-    Modifier.padding(top = topRoom, bottom = clearOf(bottomRoom)), spinning = busy,
-) {
-    when {
-        back.sessions != null -> SButton("See its sessions", back.sessions, variant = ButtonVariant.Primary, pill = true)
-        remember(code) { CodeWayBack().next(code, back.session) } == CodeWay.None ->
-            SButton("Choose a project", onProjects, variant = ButtonVariant.Primary, pill = true, enabled = !busy)
-        else -> SButton(
-            if (back.failed) "Try again" else if (code.elsewhere && back.session.isNullOrBlank()) "Start something new" else "Show the conversation",
-            back.go, variant = ButtonVariant.Primary, pill = true, enabled = !busy,
+private fun Instead(instead: CodeInstead, back: CodeReturn, busy: Boolean, topRoom: Dp, bottomRoom: Dp, onProjects: () -> Unit) =
+    CodeWaiting(instead.words, Modifier.padding(top = topRoom, bottom = clearOf(bottomRoom)), spinning = busy || instead.button == null) {
+        val button = instead.button?.let { if (it == CodeInsteadButton.Sessions && back.sessions == null) CodeInsteadButton.Choose else it }
+        if (button != null) SButton(
+            button.label,
+            when (button) {
+                CodeInsteadButton.Sessions -> back.sessions ?: onProjects
+                CodeInsteadButton.Choose -> onProjects
+                else -> back.go
+            },
+            variant = ButtonVariant.Primary, pill = true, enabled = !busy || button == CodeInsteadButton.Sessions,
         )
     }
-}
 
 /** How an earlier turn ended, or what went wrong: with a sign, as red alone is not one. */
 @Composable
