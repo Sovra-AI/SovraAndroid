@@ -122,16 +122,20 @@ and the references are missing, pull down to refresh or check the conversation o
 - A request you sent from Chat waits until it has a project. **Start here** and **Open this
   folder** start it in that folder, and **Keep working on …** starts it there right away. If you
   choose another project you already have, your words wait in the message box on your computer,
-  in the session you open next.
+  in the session you open next. A new project for a board, such as a Raspberry Pi, needs its
+  folder first.
 - When your computer shows something else, such as Git or its sessions, open Code or tap
   **Show the conversation** and your phone brings the conversation back there. A session you
   open from **Sessions** shows on your computer too. If the computer has moved on to another
   project, Code says so, and **See its sessions** takes you to them.
 - The round button with four squares opens everything in the project: **Files**, **Review
   changes**, **See it running**, **Git**, **Terminal** and **More**. Tap the name at the top to go
-  back to the conversation (from **Review merge** it goes to the branches first). **See it
-  running** can start or open your project on the computer. On a wide screen the six stand in a row, and the one you open stays
-  beside the conversation.
+  back to the conversation (from **Review merge** it goes to the branches first). On a wide
+  screen the six stand in a row, and the one you open stays beside the conversation.
+- **See it running** says whether your project runs and where. When its page is open on the
+  computer you can load it again, stop the project or give the page more room. To start the
+  project, tap **+** in the message box, then **Run the project**. Opening it in a browser works
+  only at the computer.
 - When a request is finished and files changed, a card says how many. **Open it** shows the
   result, **See changes** shows every file that is different, and **Undo** puts the files back.
 - **+** in the message box holds the rest: attach pictures or files from your computer, undo,

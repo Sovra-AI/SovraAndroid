@@ -636,8 +636,9 @@ the harness into `app/src/sharedTest/resources/fixtures/code/`.
 - Presses go through `pressInCode` (`protocol/CodeNavigate.kt`). Sovra presses the middle
   of what shows of a control, so one that has scrolled partly out of its frame is scrolled
   wholly into it first; otherwise the press could land on what is drawn over the rest.
-- A narrow Sovra window shows one of the projects, the files, the open file and the
-  conversation at a time. The phone brings forward the part it is showing
+- A narrow Sovra window shows one of the projects, the files, the open file, the running page,
+  a board's pins and the conversation at a time. In a wide one the running page covers the
+  conversation when it was given all the room. The phone brings forward the part it is showing
   (`showCodeConversation`, `showCodeFiles`, `showCodeProjects`), and leaves a projects list that only
   stands beside the conversation open.
 - **The way back.** On a current computer Git, the sessions and New session are pages of their own, with
@@ -645,14 +646,16 @@ the harness into `app/src/sharedTest/resources/fixtures/code/`.
   `CodeWayBack` (`protocol/CodeWays.kt`) goes over the computer's own buttons: **Projects**, then
   **Start something new**, which shows the Start page, and the same button once more, which goes back to
   the open session. It chooses nothing and sends nothing. Each step is decided from a fresh look, and
-  there are at most six presses. An older computer goes back with its **Sessions** button. If the way
-  ends on the sessions of another project it stops there, and Code says whose sessions they are.
+  there are at most six presses that turn a page, and four that close what covers the conversation.
+  An older computer goes back with its **Sessions** button. If the way ends on the sessions of
+  another project it stops there, and Code says whose sessions they are.
 - The phone goes that way only as an answer to the person, once each time (`protocol/CodeVisit.kt`,
-  held by `ui/CodeVisits.kt`): they opened the Code tab, came back to the conversation, opened a part or
-  pressed **Open** on a session. After **Open** it presses nothing until the computer names that session.
-  It does not go because the connection came back, a sheet closed or somebody turned a page of Code
-  there. The one exception is older than this: when the computer leaves Code for another tab while
-  Code is open here, the phone presses **Code** there.
+  held by `data/CodeVisits.kt` in `RemoteStore`, so a visit to Settings forgets nothing of it): they
+  opened the Code tab, came back to the conversation, opened a part or pressed **Open** on a
+  session. After **Open** it presses nothing until the computer names that session. It does not go
+  because the connection came back, a sheet closed or somebody turned a page of Code there. The one
+  exception is older than this: when the computer leaves Code for another tab while Code is open
+  here, the phone presses **Code** there.
 - A request that waits on the computer's Start page is not left there by accident. After a project was
   chosen, the session of the one before is held back for as long as `code_session` still names it.
 - What was typed and not sent is kept for its session and step in `store.drafts`
@@ -674,9 +677,10 @@ How the page is laid out:
 
 - **The conversation first.** `CodePanel` decides which part is open and where it stands; each part
   has a file of its own (`ui/Code*.kt`). On a phone one part takes the page. From `CODE_SPLIT_WIDTH`
-  on, the open part stands beside the conversation (`CodePanes`). Both are movable content, so
-  drafts, folds and the reading place survive rotation and unfolding, and nothing is pressed twice
-  on the computer. A part is brought forward on the computer once, when the person opens it.
+  on, the open part stands beside the conversation (`CodeWide`). The row of parts and the project's
+  name keep their places there, with and without an open part. Both are movable content, so drafts,
+  folds and the reading place survive rotation and unfolding, and nothing is pressed twice on the
+  computer. A part is brought forward on the computer once, when the person opens it.
 - **Everything in the project** (`ProjectSheet`, and `PartSwitcher` on wide windows) always lists the
   same six parts. One with nothing in it says so. Opening it then presses nothing.
 - **Folding and finishing are plain Kotlin** (`protocol/CodeSteps.kt`). Two or more finished steps in
