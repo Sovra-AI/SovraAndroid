@@ -11,7 +11,7 @@ package ai.sovra.remote.protocol
 /** The computer shows a page of its own where the open session was: Git, the list of sessions or a terminal. */
 val CodeScreen.elsewhere: Boolean
     get() = conversation == null && start == null &&
-        (gitMap != null || overview != null || (terminal != null && projects == null && files == null && viewer == null && review == null))
+        (gitMap != null || overview != null || (terminal != null && projects == null && files == null && viewer == null && review == null && liveOutput == null && pins == null))
 
 /**
  * The same, but of the project that was open: its Git or a terminal. The list of sessions can be
@@ -20,13 +20,32 @@ val CodeScreen.elsewhere: Boolean
 val CodeScreen.ownPage: Boolean get() = elsewhere && overview == null
 
 /** In a small window there the list of projects has the whole page, and what is under it does not show. */
-val CodeScreen.listCovers: Boolean get() = projects != null && conversation == null && start == null && !elsewhere
+val CodeScreen.listCovers: Boolean
+    get() = projects != null && conversation == null && start == null && !elsewhere && files == null && viewer == null && liveOutput == null && pins == null
+
+/** Something else has the conversation's place: a page of its own, the list, or a part of its project. */
+val CodeScreen.covered: Boolean get() = conversation == null && start == null
+
+/** @property what has the conversation's place on the page of its session, and [close] the button there that gives it back. */
+private class CodeCover(val what: String, val close: UiElement?)
+
+/** What stands beside the list of projects in a wide window comes first: that list is not in the way there. */
+private val CodeScreen.cover: CodeCover?
+    get() = when {
+        liveOutput?.back != null -> CodeCover("your project running", liveOutput.back)
+        pins != null -> CodeCover("the pins of your board", pins.back ?: pins.close)
+        viewer != null -> CodeCover("a file", viewer.back ?: projects?.let { it.close ?: bar.projects })
+        projects != null -> CodeCover("your projects", projects.close ?: bar.projects)
+        files != null -> CodeCover("this project’s files", files.close ?: bar.files)
+        else -> null
+    }
 
 /** The next step of the way that brings the conversation back to the front on the computer. */
 sealed interface CodeWay {
     /** It is there, or the page that the person needs instead of it. */
     data object Here : CodeWay
-    data class Press(val button: UiElement) : CodeWay
+    /** @property uncovers it only closes what covers the page, and turns none. */
+    data class Press(val button: UiElement, val uncovers: Boolean = false) : CodeWay
     /** The computer does not name the session yet that was opened. Nothing is pressed until then. */
     data object Wait : CodeWay
     /** Nothing leads there. */
@@ -36,7 +55,8 @@ sealed interface CodeWay {
 /**
  * The way back to the conversation, one step at a time, each from what the computer shows by then.
  *
- * Whatever covers the conversation is closed. From Git, the sessions and New session no button
+ * Whatever covers the conversation is closed: the list, the files, a file, the pins of a board and
+ * the running page, which can lie over each other. From Git, the sessions and New session no button
  * leads back: there `Start something new` in the list of projects shows the Start page, and the
  * same button on that page goes back to the open session. In a small window the list closes with
  * every press and has to be opened again. An older computer goes back with its Sessions button.
@@ -132,18 +152,18 @@ class CodeWayBack(private val ask: CodeAsk = CodeAsk.Came, private val startedFo
                 }
             }
             // The list covers a page that was seen. Of any other it is not known what the button does there.
-            new != null && (under == Under.Elsewhere || (under == Under.Start && leavesStart(session))) -> CodeWay.Press(new)
+            new != null && screen.listCovers && (under == Under.Elsewhere || (under == Under.Start && leavesStart(session))) -> CodeWay.Press(new)
             else -> {
-                older = older || (elsewhere && list != null)
-                press(codeUncovers(screen))
+                older = older || (elsewhere && screen.listCovers)
+                screen.cover?.close?.let { CodeWay.Press(it, uncovers = true) } ?: CodeWay.None
             }
         }
     }
 
     /**
      * What waits on the Start page needs that page. Only when the person opened a session does the
-     * way go on with their words, which are in its message box then. A new project without words
-     * would change the board of that session, and stays.
+     * way go on with their words, which are in its message box then. A new project, one without words
+     * or one for a board, stays: that session would get its board.
      */
     private fun leavesStart(session: String?): Boolean = !session.isNullOrBlank() && when (waiting) {
         null -> ask is CodeAsk.Opened || done.started || startedFor == session
@@ -163,6 +183,8 @@ class CodeWayBack(private val ask: CodeAsk = CodeAsk.Came, private val startedFo
             listed = done.listed || (screen.projects == null && button.target == screen.bar.projects?.target),
             startedFor = if (new && !leaves) session?.ifBlank { null } else done.startedFor,
         )
+        // It turns the page, and a list there covers another one from now on.
+        if (new) under = null
     }
 
     /** Somebody turned the page meanwhile, and nothing was pressed. A list there can cover another page now. */
@@ -173,10 +195,6 @@ class CodeWayBack(private val ask: CodeAsk = CodeAsk.Came, private val startedFo
 
     private fun press(button: UiElement?): CodeWay = button?.let(CodeWay::Press) ?: CodeWay.None
 }
-
-/** The button that closes what covers the page in a small window. */
-private fun codeUncovers(screen: CodeScreen): UiElement? = screen.projects?.close ?: screen.projects?.let { screen.bar.projects }
-    ?: screen.viewer?.back ?: screen.files?.close ?: screen.files?.let { screen.bar.files }
 
 /**
  * What has the page of Code on the computer. A press that turns it is meant for this page only: on
@@ -190,7 +208,7 @@ data class CodePage(val session: String?, val overview: String?, val request: St
 fun codePage(snapshot: InspectResult): CodePage? = codeScreen(snapshot)?.run {
     CodePage(
         snapshot.codeSession, overview?.label, start?.request, start?.waits,
-        listOf(conversation, start, projects, files, viewer, review, more, terminal, gitMap).map { it != null },
+        listOf(conversation, start, projects, files, viewer, review, more, terminal, gitMap, liveOutput, liveOutput?.back, pins).map { it != null },
     )
 }
 
@@ -207,11 +225,7 @@ fun codeElsewhere(screen: CodeScreen, left: CodeLeft? = null): String {
     val what = when {
         screen.overview != null -> if (screen.overview.label?.startsWith("New ") == true) "the page for a new session" else "your sessions"
         screen.gitMap != null -> "Git history"
-        screen.projects != null -> "your projects"
-        screen.viewer != null -> "a file"
-        screen.files != null -> "this project’s files"
-        screen.review != null -> REVIEW_CHANGES
-        else -> "another part of Code"
+        else -> screen.cover?.what ?: if (screen.review != null) REVIEW_CHANGES else "another part of Code"
     }
     return "Your computer is showing $what."
 }
@@ -226,6 +240,9 @@ enum class CodeInsteadButton(val label: String) {
     Again("Try again"),
     Start("Start something new"),
     Back("Show the conversation"),
+    /** What waits on the Start page there comes back with it. */
+    Request("Show your request"),
+    Place("Show your new project"),
     Choose("Choose a project"),
 }
 
@@ -250,6 +267,8 @@ fun codeInstead(screen: CodeScreen, visit: CodeVisit, walking: CodeAsk?, failed:
             codeElsewhere(screen),
             when {
                 CodeWayBack().next(screen, session) == CodeWay.None -> CodeInsteadButton.Choose
+                visit.waits == CodeWaits.Request -> CodeInsteadButton.Request
+                visit.waits == CodeWaits.Project -> CodeInsteadButton.Place
                 screen.elsewhere && session.isNullOrBlank() -> CodeInsteadButton.Start
                 else -> CodeInsteadButton.Back
             },

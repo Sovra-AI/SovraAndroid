@@ -1,7 +1,9 @@
 package ai.sovra.remote.protocol
 
 import ai.sovra.remote.protocol.CodeWindow.Carried
+import ai.sovra.remote.protocol.CodeWindow.Live
 import ai.sovra.remote.protocol.CodeWindow.Page
+import ai.sovra.remote.protocol.CodeWindow.Pane
 import kotlin.random.Random
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -15,6 +17,33 @@ private val ELSEWHERE = listOf(Page.Git, Page.Sessions, Page.NewSession)
 
 /** How wide the computer's window is: whether the list stands beside the page, and whether it does beside the sessions. */
 private val WINDOWS = listOf(false to true, false to false, true to false)
+
+private const val RUNS = "localhost:5173"
+
+/** What can have the conversation's place on the page of its session, and what the phone says of it. */
+private class Cover(val words: String, val small: Boolean, val large: Boolean = true, val open: CodeWindow.() -> Unit)
+
+private val COVERS = listOf(
+    Cover("your project running", small = true) { live = Live.Beside; runs = RUNS },
+    Cover("your project running", small = true) { live = Live.Full; runs = RUNS },
+    Cover("your project running", small = true) { live = Live.Beside },
+    Cover("your project running", small = false) { live = Live.Full; runs = RUNS },
+    Cover("your project running", small = false, large = false) { live = Live.Full; runs = RUNS },
+    Cover("the pins of your board", small = true) { pane = Pane.Pins; pins = true },
+    Cover("the pins of your board", small = false) { pane = Pane.Pins; pins = true; live = Live.Beside; runs = RUNS },
+    Cover("a file", small = true) { pane = Pane.File },
+    Cover("a file", small = true) { pane = Pane.File; live = Live.Beside; runs = RUNS },
+    Cover("a file", small = false) { pane = Pane.File; live = Live.Beside; runs = RUNS },
+    Cover("this project’s files", small = true) { files = true },
+    Cover("this project’s files", small = true) { files = true; pane = Pane.File; live = Live.Beside; runs = RUNS },
+)
+
+private fun Cover.window(page: Page = Page.Session, list: Boolean? = false, carried: Carried? = null) = CodeWindow(page, small, listOpen = list, large = large, carried = carried).also {
+    it.open()
+    it.draw()
+}
+
+private val PARTS = listOf<Pair<String, suspend (RemoteClient, CodeWayBack) -> Outcome<InspectResult>>>("files" to ::showCodeFiles, "review" to ::openCodeReview, "more" to ::openCodeMore)
 
 private fun says(result: Outcome<InspectResult>) = when (result) {
     is Outcome.Failed -> "FAILED ${result.message}"
@@ -59,6 +88,154 @@ class CodeDeskTest {
             assertNotNull(desk.screen().conversation)
             assertEquals(mapOf(WINDOW_SESSION to "A shop"), desk.boxes)
             assertTrue(desk.sent.isEmpty())
+        }
+    }
+
+    @Test
+    fun test15TheWindowItselfCoversTheConversationAsTheComputerDoes() = runTest {
+        for (cover in COVERS) assertNull(cover.words, cover.window().screen().conversation)
+        // With room they stand beside it.
+        for (open in listOf<CodeWindow.() -> Unit>({ files = true }, { pane = Pane.File }, { pane = Pane.Pins }, { live = Live.Beside }, { files = true; live = Live.Beside }))
+            assertNotNull(CodeWindow(Page.Session).apply { open(); draw() }.screen().conversation)
+
+        // The running page makes room for what is opened after it, and goes where there is none.
+        val wide = CodeWindow(Page.Session).apply { live = Live.Full; draw() }
+        wide.press("more-btn")
+        assertEquals(Live.Beside, wide.live)
+        assertNotNull(wide.screen().more)
+        val low = CodeWindow(Page.Session, small = true).apply { live = Live.Beside; draw() }
+        low.press("more-btn")
+        assertEquals(Live.Closed, low.live)
+        // More does not show over what covers the conversation.
+        val covered = CodeWindow(Page.Session, small = true).apply { pane = Pane.File; draw() }
+        covered.press("more-btn")
+        assertNull(covered.screen().more)
+        covered.press("pane-back")
+        assertNotNull(covered.screen().more)
+
+        // What a phone may not press is refused with the reason, and does nothing.
+        for ((target, words) in listOf("see" to "See your project running on the computer.", "live-browser" to "Open the page on the computer.", "live-start" to "Start your project on the computer.")) {
+            val desk = CodeWindow(Page.Session).apply { live = if (target == "see") Live.Closed else Live.Beside; runs = RUNS.takeIf { target != "live-start" }; draw() }
+            val button = desk.fake.elements.first { it.target == target }
+            val answer = desk.client().act(Intent.Click(button.ref())) as Outcome.Failed
+            assertEquals(ErrorCode.InvalidRequest, answer.code)
+            assertEquals(words, answer.message)
+            assertEquals(listOf(target), desk.declined)
+        }
+    }
+
+    /** What covers it goes away again, alone and over each other, with the list over them or beside. */
+    @Test
+    fun test8WhatCoversTheConversationGoesAwayAgain() = runTest {
+        for ((at, cover) in COVERS.withIndex()) for (list in listOf(false, true)) {
+            val desk = cover.window(list = list)
+            val phone = Phone(desk)
+            val name = "$at ${cover.words} small=${cover.small} list=$list"
+            val shows = if (list && cover.small) "your projects" else cover.words
+            val instead = codeInstead(desk.screen(), phone.visit, null, false, WINDOW_SESSION)
+            assertEquals(name, CodeInstead("Your computer is showing $shows.", CodeInsteadButton.Back), instead)
+            assertEquals("$name ${desk.pressed}", "talk", says(phone.goes()))
+            assertTrue("$name ${desk.pressed}", desk.pressed.size <= 4 && desk.declined.isEmpty())
+            // The list that stood beside it stays.
+            assertEquals(name, list && !cover.small, desk.listShown)
+            // The project goes on running.
+            assertEquals(name, if (cover.window().runs != null) RUNS else null, desk.runs)
+        }
+    }
+
+    /** They are still there when the page of the session comes back from another one. */
+    @Test
+    fun test8AlsoAfterAPageOfItsOwn() = runTest {
+        for ((at, cover) in COVERS.withIndex()) for (page in ELSEWHERE) for (list in listOf(false, true)) {
+            val desk = cover.window(page, list)
+            val result = Phone(desk).goes()
+            assertEquals("$at $page ${cover.words} small=${cover.small} list=$list ${says(result)} ${desk.pressed}", "talk", says(result))
+        }
+    }
+
+    @Test
+    fun test8OpenOnASessionFindsTheWay() = runTest {
+        for ((at, cover) in COVERS.withIndex()) for (session in listOf(WINDOW_SESSION, "session-9", "session-8")) {
+            val desk = cover.window()
+            desk.opened(session)
+            assertEquals("$at ${cover.words} $session ${desk.pressed}", "talk", says(Phone(desk).goes(CodeAsk.Opened(session))))
+        }
+    }
+
+    @Test
+    fun test8EveryPartFindsTheWay() = runTest {
+        for ((at, cover) in COVERS.withIndex()) for ((part, way) in PARTS) for (list in listOf(false, true)) {
+            val desk = cover.window(list = list)
+            val phone = Phone(desk)
+            val result = phone.goes(way = way)
+            val screen = desk.screen()
+            val name = "$at $part over ${cover.words} small=${cover.small} list=$list ${says(result)} ${desk.pressed}"
+            assertNotNull(name, when (part) { "files" -> screen.files; "review" -> screen.review; else -> screen.more })
+            assertTrue(name, desk.declined.isEmpty())
+            // And back from it.
+            if (part == "more") closeCodeMore(phone.client, chooser = false, modes = false)
+            if (part == "review") closeCodeReview(phone.client)
+            assertEquals(name, "talk", says(phone.goes()))
+        }
+    }
+
+    /** The files, a file or the running page can have the place of the message box that takes the request. */
+    @Test
+    fun test8AProjectForTheRequestAlsoShowsTheConversation() = runTest {
+        for ((at, cover) in COVERS.withIndex()) for (keep in listOf(true, false)) {
+            val desk = cover.window(Page.Start, carried = Carried("A shop"))
+            val client = desk.client()
+            val result = if (keep) pressOnStart(client, checkNotNull(desk.screen().start?.keepWorking).element.ref()) else openCodeFolder(client, "/home/sam/bulbs")
+            val name = "$at ${cover.words} keep=$keep $result ${desk.pressed}"
+            assertTrue(name, result is Outcome.Ok)
+            assertEquals(name, mapOf((if (keep) WINDOW_SESSION else CodeWindow.NEW_SESSION) to "A shop"), desk.sent)
+            assertNotNull(name, desk.screen().conversation)
+        }
+    }
+
+    /** A folder starts a session of its own, and that one shows. */
+    @Test
+    fun test15AFolderThatIsOpenedShowsItsSession() = runTest {
+        val desk = CodeWindow(Page.Start)
+        val phone = Phone(desk)
+        phone.visit = phone.visit.chose(projectAt("/home/sam/pottery"), WINDOW_SESSION)
+        assertTrue(openCodeFolder(phone.client, "/home/sam/pottery") is Outcome.Ok)
+        assertEquals(Page.Session, desk.page)
+        assertEquals(CodeWindow.NEW_SESSION, desk.fake.codeSession)
+        phone.visit = phone.visit.look(desk.screen(), desk.fake.codeSession)
+        assertNull("It is not held back", phone.visit.left)
+        assertEquals("pottery", codeOpenProject(desk.screen(), null, desk.fake.codeSession)?.name)
+    }
+
+    /** A board is what the session gets with the request, also when there are words. */
+    @Test
+    fun testH5AnOpenDoesNotGoPastARequestForABoard() = runTest {
+        for (small in listOf(true, false)) for (words in listOf("", "A garden light")) for (session in listOf(WINDOW_SESSION, "session-8")) for (choose in listOf(true, false)) {
+            val desk = CodeWindow(Page.Start, small, large = false, carried = Carried(words, board = true))
+            val phone = Phone(desk)
+            if (choose) {
+                phone.visit = phone.visit.chose(CodeOpenProject("Garden"), WINDOW_SESSION)
+                assertTrue(openCodeProject(phone.client, "Garden") is Outcome.Ok)
+            }
+            desk.opened(session)
+            val result = phone.goes(CodeAsk.Opened(session))
+            val name = "small=$small words=$words session=$session chosen=$choose ${says(result)} ${desk.pressed}"
+            assertEquals(name, "FAILED $PLACE_FIRST", says(result))
+            assertEquals(name, Page.Start, desk.page)
+            assertTrue(name, desk.boards.isEmpty() && desk.boxes.isEmpty() && desk.sent.isEmpty() && desk.carried != null)
+        }
+    }
+
+    /** More that was asked for comes when the person has left it here already. */
+    @Test
+    fun test12MoreThatComesLateIsClosed() = runTest {
+        for (small in listOf(true, false)) for (slow in listOf(0, 1, 2, 4, 8)) for ((part, way) in PARTS.drop(1)) {
+            val desk = CodeWindow(Page.Session, small).apply { this.slow = slow }
+            val client = desk.client()
+            way(client, CodeWayBack())
+            if (part == "more") closeCodeMore(client, chooser = false, modes = false) else closeCodeReview(client)
+            repeat(12) { client.inspect() }
+            assertNull("small=$small slow=$slow $part ${desk.pressed}", desk.strip)
         }
     }
 
@@ -243,7 +420,7 @@ class CodeDeskTest {
      */
     @Test
     fun testA3SomebodyWorksThereAtTheSameTime() = runTest {
-        val acts = listOf("projects", "new", "agents", "git-btn", "fresh-btn", "garden", "shop", "carry", "carry-board", "session-9", "close")
+        val acts = listOf("projects", "new", "agents", "git-btn", "fresh-btn", "garden", "shop", "carry", "carry-board", "session-9", "close", "files-btn", "file", "see", "live-full", "more-btn")
         val random = Random(7)
         repeat(4_000) { run ->
             val small = random.nextBoolean()
@@ -261,6 +438,8 @@ class CodeDeskTest {
                     "session-9" -> desk.openedHere(act)
                     "close" -> if (desk.listShown && small) desk.press(act)
                     "new", "garden", "shop" -> if (desk.listShown) desk.press(act)
+                    // Only on the page of a session, where its button is.
+                    "files-btn", "file", "see", "live-full", "more-btn" -> if (desk.page == Page.Session) desk.press(act)
                     else -> desk.press(act)
                 }
             }
@@ -273,7 +452,7 @@ class CodeDeskTest {
             val result = phone.goes()
             val name = "run $run small=$small large=$large waits=$waits $works ${says(result)} ${desk.pressed} ${desk.turns}"
             assertFalse("$name boxes=${desk.boxes} boards=${desk.boards}", dropped)
-            assertTrue(name, desk.pressed.size <= 6)
+            assertTrue(name, desk.pressed.size <= 8 && desk.declined.isEmpty())
             if (desk.page == Page.Start && desk.startBy == "phone" && desk.carried == null && desk.fake.codeSession != null)
                 assertTrue(name, result is Outcome.Failed && (!desk.listShown || !small) == phone.visit.leftBehind(desk.screen(), desk.fake.codeSession))
         }
@@ -342,7 +521,7 @@ class CodeDeskTest {
         assertTrue(openCodeFolder(desk.client(), "/home/sam/bulbs") is Outcome.Ok)
         val asks = checkNotNull(desk.screen().start?.review)
         desk.press("git-btn")
-val said = (desk.client().act(Intent.Click(asks.create.ref(), asks)) as Outcome.Failed).message
+        val said = (desk.client().act(Intent.Click(asks.create.ref(), asks)) as Outcome.Failed).message
         assertFalse(said, "request changed" in said)
         assertEquals(PAGE_TURNED, asks.changed(desk.fake.snapshot()))
         assertEquals("The folder or request changed. Check it again before continuing.", asks.changed(CodeWindow(Page.Start, request = "Another shop").fake.snapshot()))

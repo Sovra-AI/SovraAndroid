@@ -25,7 +25,10 @@ sealed interface CodeAsk {
  */
 data class CodeLeft(val session: String?, val project: String?, val folder: String?, val seen: Boolean = false)
 
-/** What waits on the Start page there until a project is chosen: the person's words, or only the wish for a new project. */
+/**
+ * What waits on the Start page there until a project is chosen: words that any session can take, or
+ * a new project, which needs its own place first. That one is for a board, or has no words yet.
+ */
 enum class CodeWaits { Request, Project }
 
 /**

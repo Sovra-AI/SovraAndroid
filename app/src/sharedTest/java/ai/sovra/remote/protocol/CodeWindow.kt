@@ -14,11 +14,19 @@ internal val codeRoot = placed("root", CODE_WORKSPACE, "Group", 0.0, 0.0, 1200.0
 
 /**
  * The Code page of a current computer, as Sovra's own window turns it (`code_view.rs`, `agents.rs`,
- * `git_map.rs`, `new_agent.rs` of SovraHarness 0.76): Git, the sessions and New session are pages of
- * their own. To open a session there does not turn the page. `Start something new` shows the Start
+ * `files.rs`, `git_map.rs`, `live_output.rs`, `new_agent.rs` of SovraHarness 0.76): Git, the sessions
+ * and New session are pages of their own. To open a session there does not turn the page. `Start something new` shows the Start
  * page, and pressed on that page it goes back to the open session, or to the sessions when that one
  * is not of the project in front. What waited on the Start page goes into the next conversation that
  * shows. In a small window the list of projects covers the page and closes with every press.
+ *
+ * On the page of a session the files, an open file, the pins of a board and the running page cover
+ * the conversation in a small window. In a wide one the running page does when it was given all the
+ * room, and a file or the pins do while the running page stands beside them. What covers it is still
+ * there after a visit to another page, and in the next session. More, Review changes and what waited
+ * for a project show only where the conversation does.
+ *
+ * What a phone may not press there is refused with the computer's own words.
  *
  * @param listOpen null leaves it to the window, as long as nobody pressed Projects there.
  * @param request words from the chat that wait for a project.
@@ -31,6 +39,12 @@ class CodeWindow(
     carried: Carried? = request?.let { Carried(it, sends = page == Page.Start) },
 ) {
     enum class Page { Session, Start, Git, Sessions, NewSession }
+
+    /** What has the place in the middle of a session's page: the conversation, or something that was opened over it. */
+    enum class Pane { Chat, File, Pins }
+
+    /** The running page: away, beside the conversation, or with all the room of a wide window. */
+    enum class Live { Closed, Beside, Full }
 
     /** What chat brought for a new project. Without words it only wants one, for a board or not. */
     data class Carried(val words: String, val sends: Boolean = true, val board: Boolean = false)
@@ -67,7 +81,25 @@ class CodeWindow(
     var asksToCreate = false
     private var missing: String? = null
     private var typed = ""
-    private val open = mutableSetOf<String>()
+
+    /** The files are open, the settings or the review (by their button), and what has the middle. */
+    var files = false
+    var strip: String? = null
+    var pane = Pane.Chat
+    var live = Live.Closed
+    /** Where the project runs, while it does. Null while it does not. */
+    var runs: String? = null
+    /** Only a person may open that address, so the button there has it in its name. */
+    var named = false
+    /** The bar has a button that starts the project. A phone's press asks the helper to do it. */
+    var starts: String? = null
+    /** The open project is for a board, and its files have the drawing of the pins. */
+    var pins = false
+    /** What the phone pressed and may not. */
+    val declined = mutableListOf<String>()
+    /** How often the helper was asked to start the project. */
+    var ran = 0
+        private set
 
     private var session: String?
         get() = fake.codeSession
@@ -101,6 +133,7 @@ class CodeWindow(
     private fun showSessions() {
         carried = carried?.copy(sends = false)
         page = Page.Sessions
+        strip = null
         closeList()
     }
 
@@ -108,6 +141,26 @@ class CodeWindow(
         page = Page.Start
         startBy = by
         closeList()
+    }
+
+    /** What only a person at the computer may press. */
+    private fun decline(target: String, by: String, words: String) {
+        if (by != "phone") return
+        declined += target
+        throw FakeDesktop.Refusal("invalid_request", words)
+    }
+
+    /** The running page is seen there now, not behind something that was opened since. */
+    private val liveInFront get() = live != Live.Closed && (!small || !(listShown || files || pane != Pane.Chat))
+
+    /** Whatever was opened since comes first, and the running page makes room for it. */
+    private fun settleLive() {
+        if (page != Page.Session || live == Live.Closed) return
+        when {
+            small -> if (strip != null) live = Live.Closed
+            files && !large -> live = Live.Closed
+            strip != null || files || pane != Pane.Chat -> live = Live.Beside
+        }
     }
 
     /** Somebody presses a button there. */
@@ -139,7 +192,39 @@ class CodeWindow(
             "here" -> openFolder(SUGGESTED)
             "create" -> missing?.let { startIn(it) }
             "cancel" -> missing = null
-            "files-btn", "review-btn", "more-btn" -> if (!open.remove(target)) open += target
+            "files-btn" -> files = !files
+            "files-close" -> files = false
+            "review-btn", "more-btn" -> strip = target.takeIf { it != strip }
+            "review-close" -> strip = null
+            "file", "pins" -> {
+                pane = if (target == "file") Pane.File else Pane.Pins
+                if (small) files = false
+            }
+            "pane-back", "pins-close" -> pane = Pane.Chat
+            "see", "note-see" -> if (target == "see" && liveInFront) live = Live.Closed else {
+                decline(target, by, "See your project running on the computer.")
+                live = Live.Beside
+                pane = Pane.Chat
+                if (small || !large) files = false
+                if (small) strip = null
+                closeList()
+            }
+            "run" -> ran += 1
+            "live-back", "live-close" -> live = Live.Closed
+            "live-full" -> if (live == Live.Full) live = Live.Beside else {
+                live = Live.Full
+                pane = Pane.Chat
+                files = false
+                strip = null
+                listOpen = null
+            }
+            "live-reload" -> Unit
+            "live-browser" -> decline(target, by, "Open the page on the computer.")
+            "live-stop" -> runs = null
+            "live-start" -> {
+                decline(target, by, "Start your project on the computer.")
+                runs = "localhost:5173"
+            }
             else -> return
         }
         settle()
@@ -150,20 +235,28 @@ class CodeWindow(
         settle()
     }
 
-    /** A request that waited starts a session in the folder. Without one its sessions show. */
+    /** A folder that is opened starts a session, which shows. A request that waited is sent in it. */
     private fun startIn(folder: String) {
         missing = null
         front = folder.substringAfterLast('/')
-        val waits = carried
-        if (waits == null) return showSessions()
-        session = NEW_SESSION
+        changeTo(NEW_SESSION)
         homes[NEW_SESSION] = front.orEmpty()
         page = Page.Session
     }
 
+    /** The running page is one of its session. What else is open stays so for the next one, and an empty place for a file covers it too. */
+    private fun changeTo(id: String) {
+        if (id == session) return
+        session = id
+        live = Live.Closed
+        runs = null
+        pins = false
+        if (pane == Pane.Pins) pane = Pane.Chat
+    }
+
     /** The phone's Open: nobody at the computer chose it, and so no page turns. */
     fun opened(id: String) {
-        session = id
+        changeTo(id)
         front = homes[id]
         closeList()
         settle()
@@ -191,6 +284,7 @@ class CodeWindow(
 
     private fun settle() {
         if (page == Page.Session && !ofProject) page = Page.Sessions
+        settleLive()
         turns += page
         if (slow > 0) due = slow else draw()
     }
@@ -198,6 +292,7 @@ class CodeWindow(
     fun draw() {
         if (page == Page.Session && !ofProject) page = Page.Sessions
         fake.revision += 1
+        settleLive()
         val list = listShown
         val left = if (list && !small) 260.0 else 0.0
         fun group(target: String, label: String, role: String = "Group") = placed(target, label, role, left, 50.0, 1200.0 - left, 700.0)
@@ -215,8 +310,10 @@ class CodeWindow(
             placed("review-btn", REVIEW_BAR_LABEL, "Button", 420.0, 10.0, 120.0, 30.0),
             placed("more-btn", "More: AI model, saving, name", "Button", 550.0, 10.0, 60.0, 30.0),
         )
+        if (inSession && runs != null) fake.elements += placed("see", if (named) "$SEE_IT_RUNNING: http://$runs/menu" else SEE_IT_RUNNING, "Button", 620.0, 10.0, 60.0, 30.0).copy(checked = liveInFront)
+        else if (inSession) starts?.let { fake.elements += placed("run", "$it this project", "Button", 620.0, 10.0, 60.0, 30.0) }
         if (!(list && small)) fake.elements += when {
-            inSession -> conversation(session, left)
+            inSession -> ofSession(left)
             page == Page.Session || page == Page.Start -> start(left)
             page == Page.Git -> listOf(group("git", GIT_MAP_GROUP, "ScrollView"))
             page == Page.Sessions -> listOf(group("all", "All sessions"))
@@ -229,28 +326,83 @@ class CodeWindow(
             if (!older) fake.elements += placed("new", "Start something new", "Button", 10.0, 80.0, 150.0, 30.0)
             if (small) fake.elements += placed("close", "Close", "Button", 170.0, 80.0, 60.0, 30.0)
         }
-        if (inSession && "files-btn" in open) fake.elements += placed("files", "Files", "Group", 800.0, 50.0, 400.0, 600.0)
-        if (inSession && "review-btn" in open) fake.elements += placed("review", REVIEW_CHANGES, "Group", 800.0, 50.0, 400.0, 600.0)
-        if (inSession && "more-btn" in open) fake.elements += placed("more", "More for this project", "Group", 0.0, 50.0, 1200.0, 200.0)
     }
 
-    /** What waited for a project goes into the conversation that is drawn. */
-    private fun conversation(session: String, left: Double): List<UiElement> {
+    /** The page of a session from side to side. In a small window it has room for one of them. */
+    private fun ofSession(left: Double): List<UiElement> {
+        val middle: ((Double, Double) -> List<UiElement>)? = when {
+            pane == Pane.Chat -> null
+            // The conversation keeps its place beside it, where the running page does not take that.
+            !small && live == Live.Closed -> { x, width -> editor(x, width, covers = false) }
+            else -> { x, width -> editor(x, width, covers = true) }
+        }
+        val panes: List<(Double, Double) -> List<UiElement>> = when {
+            small -> listOf(if (files) ::fileList else middle ?: if (live != Live.Closed) ::running else ::conversation)
+            live == Live.Full -> listOf(::running)
+            else -> listOfNotNull(
+                ::fileList.takeIf { files }, middle, ::conversation.takeIf { middle == null || live == Live.Closed }, ::running.takeIf { live != Live.Closed },
+            )
+        }
+        val width = (1200.0 - left) / panes.size
+        return panes.flatMapIndexed { at, pane -> pane(left + at * width, width) }
+    }
+
+    private fun fileList(x: Double, width: Double) = listOfNotNull(
+        placed("files", "Files", "Group", x, 50.0, width, 700.0),
+        placed("files-close", "Close", "Button", x + width - 60, 55.0, 50.0, 30.0).takeIf { small },
+        placed("pins", "Pins of the Raspberry Pi 5", "Button", x + 10, 90.0, width - 20, 30.0).takeIf { pins },
+        placed("file", "Open index.html", "Button", x + 10, 130.0, width - 20, 30.0),
+    )
+
+    private fun editor(x: Double, width: Double, covers: Boolean) = listOfNotNull(
+        placed("viewer", "File viewer", "Group", x, 50.0, width, 700.0).takeIf { pane == Pane.File },
+        placed("text", "index.html\n<h1>Shop</h1>", "Code", x + 10, 100.0, width - 20, 600.0).takeIf { pane == Pane.File },
+        // The drawing of the pins has no name of its own there.
+        placed("pins-close", "Close the pins", "Button", x + width - 100, 55.0, 30.0, 30.0).takeIf { pane == Pane.Pins },
+        placed("pane-back", "Back to the conversation", "Button", x + width - 60, 55.0, 50.0, 30.0).takeIf { covers },
+    )
+
+    private fun running(x: Double, width: Double): List<UiElement> {
+        val names = listOfNotNull(
+            ("live-back" to "Show the chat").takeIf { small },
+            ("live-reload" to "Load the page again").takeIf { runs != null },
+            ("live-browser" to "Open this page in your own browser").takeIf { runs != null },
+            ("live-stop" to "Stop the project").takeIf { runs != null },
+            ("live-start" to "Start: npm run dev").takeIf { runs == null },
+            ("live-full" to if (live == Live.Full) "Make the page smaller and show the chat beside it" else "Give the page all the room").takeIf { !small },
+            ("live-close" to "Close the page. The project keeps running.").takeIf { !small },
+        )
+        return listOf(
+            placed("live", LIVE_OUTPUT_GROUP, "Group", x, 50.0, width, 700.0),
+            placed("live-heading", runs ?: "Your project", "Heading", x + 10, 55.0, 100.0, 20.0),
+            placed("live-status", if (runs != null) "Running" else "Stopped", "Status", x + 110, 55.0, 60.0, 20.0),
+        ) + names.mapIndexed { at, (target, label) -> placed(target, label, "Button", x + 10 + at * 40, 80.0, 36.0, 30.0) }
+    }
+
+    /** What waited for a project goes into the message box that is drawn, and not before one is. */
+    private fun conversation(x: Double, width: Double): List<UiElement> {
         carried?.let {
+            val session = checkNotNull(session)
             if (it.board) boards += session
             if (it.words.isNotEmpty()) (if (it.sends) sent else boxes)[session] = it.words
         }
         carried = null
-        return listOf(
-            placed("log", CODE_CONVERSATION, "Log", left, 50.0, 1200.0 - left, 600.0),
-            placed("words", "The opening hours are on the page now.", "Article", left + 20, 70.0, 500.0, 30.0),
-            placed("box", CODE_BOX_LABEL, "MultilineTextInput", left + 20, 700.0, 700.0, 40.0),
+        val top = if (strip != null) 250.0 else 50.0
+        return listOfNotNull(
+            placed("more", "More for this project", "Group", x, 50.0, width, 200.0).takeIf { strip == "more-btn" },
+            placed("review", REVIEW_CHANGES, "Group", x, 50.0, width, 200.0).takeIf { strip == "review-btn" },
+            placed("review-close", REVIEW_CLOSE, "Button", x + width - 40, 55.0, 30.0, 30.0).takeIf { strip == "review-btn" },
+            placed("log", CODE_CONVERSATION, "Log", x, top, width, 650 - top),
+            placed("words", "The opening hours are on the page now.", "Article", x + 20, top + 20, width - 60, 30.0),
+            placed("note", "Your project is running at $runs.", "Status", x + 20, 655.0, width / 2, 30.0).takeIf { runs != null && live == Live.Closed },
+            placed("note-see", if (named) "$SEE_IT_RUNNING: http://$runs/menu" else SEE_IT_RUNNING, "Button", x + width / 2 + 30, 655.0, 80.0, 30.0).takeIf { runs != null && live == Live.Closed },
+            placed("box", CODE_BOX_LABEL, "MultilineTextInput", x + 20, 700.0, width - 60, 40.0),
         ) + asks?.let { what ->
             listOf(
-                placed("step", "$what · Waiting for you", "ListItem", left + 20, 120.0, 700.0, 40.0),
-                placed("allow", "Allow: $what", "Button", left + 40, 200.0, 80.0, 36.0),
-                placed("decline", "Decline", "Button", left + 130, 200.0, 80.0, 36.0),
-                placed("instead", "Tell it what to do instead", "Button", left + 220, 200.0, 200.0, 36.0),
+                placed("step", "$what · Waiting for you", "ListItem", x + 20, top + 70, width - 60, 40.0),
+                placed("allow", "Allow: $what", "Button", x + 40, top + 150, 80.0, 36.0),
+                placed("decline", "Decline", "Button", x + 130, top + 150, 80.0, 36.0),
+                placed("instead", "Tell it what to do instead", "Button", x + 220, top + 150, 100.0, 36.0),
             )
         }.orEmpty()
     }
