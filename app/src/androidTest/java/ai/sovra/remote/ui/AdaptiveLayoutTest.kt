@@ -39,6 +39,7 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
@@ -202,6 +203,9 @@ class AdaptiveLayoutTest {
             compose.onAllNodes(shut).onFirst().performClick()
             compose.waitUntil(5_000) { there(open) }
 
+            // The row on top left while the page was read, and a little way back brings it.
+            compose.onNode(hasScrollToNodeAction()).performTouchInput { swipeDown(startY = centerY, endY = centerY + height / 8) }
+            compose.waitUntil(5_000) { there(hasContentDescription("Everything in this project")) }
             compose.onNodeWithContentDescription("Everything in this project").performClick()
             compose.waitUntil(5_000) { there(does("Open Terminal")) }
             compose.onNode(does("Open Terminal")).performScrollTo().performClick()

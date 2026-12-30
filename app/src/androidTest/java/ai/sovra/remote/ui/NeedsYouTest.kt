@@ -532,9 +532,11 @@ class NeedsYouTest {
         assertEquals(listOf("More choices", "Fewer choices", "Decline"), clicks.toList())
     }
 
+    /** A computer whose list names no project of its own, so the folders of its board are the choice. */
     @Test
     fun codeShowsTheAgentsOfTheChosenFolder() {
-        desktop.show(CodeFixtures.observed(CodeFixtures.PROJECTS))
+        val rail = CodeFixtures.observed(CodeFixtures.PROJECTS)
+        desktop.show(rail.copy(elements = rail.elements.filterNot { it.label.orEmpty().startsWith("Show project ") || it.label == "Project garden-site, showing" }))
         open(Tab.Code)
         appears("Choose one of your projects")
         compose.onNodeWithText("Choose one of your projects").performScrollTo().performClick()
@@ -542,7 +544,27 @@ class NeedsYouTest {
         compose.onNodeWithText("code").performClick()
         appears("No sessions here yet")
         assertTrue(asked.isEmpty())
+        assertTrue(desktop.delivered.isEmpty())
         assertEquals("/home/me/code", store.agents.drafts.value.project)
+    }
+
+    /** A computer that names its projects: they are the choice, and a tap opens that one there. */
+    @Test
+    fun codeOpensTheChosenProjectOfTheComputer() {
+        val rail = CodeFixtures.observed(CodeFixtures.PROJECTS)
+        desktop.show(rail)
+        open(Tab.Code)
+        appears("Choose one of your projects")
+        compose.onNodeWithText("Choose one of your projects").performScrollTo().performClick()
+        appears("recipe-box")
+        compose.onNodeWithText("garden-site").assertExists()
+        compose.onNodeWithText("code").assertDoesNotExist()
+        compose.onNodeWithText("old-blog").performClick()
+        compose.waitUntil(15_000) { desktop.delivered.isNotEmpty() }
+        compose.waitForIdle()
+        val button = rail.elements.single { it.label == "Show project old-blog" }
+        assertEquals(listOf(button.target), desktop.delivered.map { it.target })
+        assertTrue(asked.isEmpty())
     }
 
     @Test
