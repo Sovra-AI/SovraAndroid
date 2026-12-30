@@ -30,6 +30,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -52,13 +53,19 @@ private class ProjectActions(
     val refresh: () -> Unit,
 )
 
-/** Two panes with bare space between them, or the one that is in front. Both keep their place when the window changes. */
+/**
+ * Two panes with bare space between them, or the one that is in front. Both keep their place when
+ * the window changes. Side by side, the bird stands on the list.
+ */
 @Composable
 internal fun ProjectPanes(split: Boolean, listWidth: Dp, open: Boolean, list: @Composable () -> Unit, detail: @Composable () -> Unit) {
     Row(Modifier.fillMaxSize()) {
         if (split || !open) Box((if (split) Modifier.width(listWidth) else Modifier.weight(1f)).fillMaxHeight()) { list() }
         if (split) Box(Modifier.width(PROJECT_GUTTER))
-        if (split || open) Box(Modifier.weight(1f).fillMaxHeight()) { detail() }
+        if (split || open) Box(Modifier.weight(1f).fillMaxHeight()) {
+            // One call for both cases: with two, what is open would start afresh when the phone folds.
+            CompositionLocalProvider(LocalBird provides if (split) null else LocalBird.current, content = detail)
+        }
     }
 }
 

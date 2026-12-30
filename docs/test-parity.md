@@ -213,7 +213,9 @@ that a hint this computer cannot follow, or whose skill is switched off there, i
 says, how it counts what needs the person, what is said when one or several sessions wait, that
 **Later** counts only until the chat has begun, and that a lost connection is called out in words
 that hold through every try. `EmptyChatSizeTest` checks which size of words is chosen for a height.
-`ReadingScrollTest` checks when the buttons over the conversation go and come back. `ThemeTest`
+`ReadingScrollTest` checks when the buttons over the conversation go and come back. `HeadingTest`
+checks when a page's title goes under its buttons and the bird, and that a name beside them is never cut
+short. `ThemeTest`
 checks in both themes that words reach 4.5:1 on every tone they are put on, that the edge of a
 box to type in reaches 3:1, and that surfaces and quiet buttons differ in tone from what is
 behind them. Words on a tint are checked place by place, from a list in the test: a new place

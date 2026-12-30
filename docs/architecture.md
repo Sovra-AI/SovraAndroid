@@ -492,10 +492,12 @@ including each element's label, role, state and bounds.
   (`CallOutLoss`), because the words of its pill change with every try. In Code the row of parts
   carries the bird when the pane is too low for the project's bar.
   Other pages take the bird from `LocalBird` into their own heading row (`PageHeading`,
-  `HeadingRow`, `PageBird`), so it takes no row of its own. A page without a heading row that can
-  carry it gets the bird above it (`birdAbove` in `RemoteScreen`: the connection page, the
-  closed-window page, Projects and Artifacts, and Meetings on a narrow window). On wide windows
-  `NavRail` holds both buttons and `LocalBird` is null.
+  `HeadingRow`, `PageBird`), so it takes no row of its own. A title that does not fit beside the
+  buttons goes under them (`goesUnder`). Where a list and what is open stand side by side, the list
+  carries the bird and the other pane gets a null `LocalBird` (`ProjectPanes`, `MorePanel`,
+  `WorkflowsScreen`). A page without a heading row gets the bird above it (`birdAbove` in
+  `RemoteScreen`: the connection page and, on a narrow window, the closed-window page). On wide
+  windows `NavRail` holds both buttons and `LocalBird` is null.
 - **An empty chat** shows `ui/EmptyChat.kt`: a hint, what waits for the person in its place, and
   three starters. The hints, their order and which one comes next are plain Kotlin
   (`data/Hints.kt`); the last one said is stored, so each new chat goes on to the next and none
@@ -547,7 +549,8 @@ including each element's label, role, state and bounds.
   - **Meetings in a project** use the one `MeetingNotebook`. `openProject(id, name)` loads a
     project's meetings without the projects directory. A draft that is not saved is never
     replaced: its own project lists it, another project names the one it belongs to and leads
-    there, and `rememberDraftGate` asks before anything that would drop it.
+    there, and `rememberDraftGate` asks before anything that would drop it. Tapping **More** again
+    puts the notebook away with `closeIfSaved`, so More then shows a draft that is not saved.
   - **Questions and drafts:** **Tasks** and **Ask about this project** send a built-in command
     through `store.send` once without retries. **Add** stages a draft into `ChatPanel` (asking
     before replacing a non-empty draft).

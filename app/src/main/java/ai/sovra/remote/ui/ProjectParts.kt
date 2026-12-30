@@ -171,8 +171,8 @@ internal fun StayAtTop(list: LazyListState, joined: Boolean) {
 }
 
 /**
- * The top of a page: the way back, the name, and what can be done here. On a narrow page, or
- * with large text, the name gets a line of its own.
+ * The top of a page: the way back, the name, what can be done here and the bird. A name that does
+ * not fit between them in two lines gets the width of the page, under them.
  */
 @Composable
 internal fun ProjectHeader(
@@ -185,20 +185,18 @@ internal fun ProjectHeader(
     main: Boolean = false,
     actions: @Composable () -> Unit = {},
 ) {
-    val fontScale = LocalDensity.current.fontScale
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val ownLine = main && maxWidth < 260.dp * fontScale
-        val name: @Composable (Modifier) -> Unit = { modifier ->
-            SText(title, modifier.semantics { heading() }, style = if (main) Type.title else Type.sectionTitle, maxLines = 2)
-        }
-        Column {
-            Row(Modifier.fillMaxWidth().heightIn(min = Layout.control), verticalAlignment = Alignment.CenterVertically) {
-                if (back != null) IconAction(backIcon, back, onBack, enabled = backEnabled)
-                if (ownLine) Box(Modifier.weight(1f)) else name(Modifier.weight(1f).padding(start = if (back == null) Space.small else 0.dp))
-                if (working) CircularProgressIndicator(Modifier.padding(horizontal = Space.small).size(16.dp), color = LocalPalette.current.ring, strokeWidth = 2.dp)
-                actions()
+    PageHeading(
+        back = { if (back != null) IconAction(backIcon, back, onBack, enabled = backEnabled) },
+        buttons = { actions() },
+        indent = Space.small,
+        lines = 2,
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            SText(title, Modifier.weight(1f, fill = false).semantics { heading() }, style = if (main) Type.title else Type.sectionTitle, maxLines = 2)
+            // The ring's place is always kept, so the name stays where it is when reading starts and ends.
+            Box(Modifier.padding(start = Space.small).size(16.dp)) {
+                if (working) CircularProgressIndicator(Modifier.fillMaxSize(), color = LocalPalette.current.ring, strokeWidth = 2.dp)
             }
-            if (ownLine) name(Modifier.fillMaxWidth().padding(horizontal = Space.small))
         }
     }
 }

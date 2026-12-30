@@ -311,12 +311,11 @@ internal fun WorkReader(
     BoxWithConstraints(Modifier.fillMaxSize().then(pane)) {
         val stacked = barStacks(maxHeight.value)
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconAction(SovraIcons.Back, backLabel, close, enabled = !changing)
-                if (embedded) {
-                    Spacer()
-                    actions.forEach { IconAction(it.icon, it.says, it.run, enabled = it.enabled) }
-                } else Box(
+            PageHeading(
+                back = { IconAction(SovraIcons.Back, backLabel, close, enabled = !changing) },
+                buttons = { if (embedded) actions.forEach { IconAction(it.icon, it.says, it.run, enabled = it.enabled) } },
+            ) {
+                if (!embedded) Box(
                     // The word beside the arrow goes back too. A screen reader has the arrow for it.
                     Modifier.clearAndSetSemantics {}.heightIn(min = Layout.control).clickable(enabled = !changing, onClick = close).padding(end = Space.medium),
                     contentAlignment = Alignment.CenterStart,

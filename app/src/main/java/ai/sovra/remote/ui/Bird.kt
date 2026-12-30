@@ -165,15 +165,22 @@ fun PageBird() {
 /**
  * The heading row of a page: the way back, the title, the page's own buttons and the bird
  * last. When the words are too large to stand beside the buttons they go under them, whole.
+ *
+ * @param indent how far from the edge the title begins at least, where the page's rows do too.
+ * @param lines the most lines the title may take beside the buttons, for a name somebody gave.
  */
 @Composable
 internal fun PageHeading(
     modifier: Modifier = Modifier,
     back: @Composable () -> Unit = {},
     buttons: @Composable RowScope.() -> Unit = {},
+    indent: Dp = 0.dp,
+    lines: Int = Int.MAX_VALUE,
     title: @Composable () -> Unit,
 ) = HeadingRow(
     modifier.fillMaxWidth(),
+    indent = indent,
+    lines = lines,
     lead = back,
     end = {
         Row(horizontalArrangement = Arrangement.spacedBy(Space.compact), verticalAlignment = Alignment.CenterVertically) {
@@ -184,19 +191,38 @@ internal fun PageHeading(
     title = title,
 )
 
-/** Something at the start, something at the end and words between them, or under them when their longest word needs it. */
+/**
+ * Whether words go under the buttons instead of between them: the longest [word] is wider than the
+ * room [beside] the buttons, or they might need more than [lines] lines there. [whole] is all of
+ * them on one line.
+ */
+internal fun goesUnder(word: Int, whole: Int, beside: Int, lines: Int): Boolean =
+    // Every line but the last one is filled up to less than the next word.
+    word > beside || (lines < Int.MAX_VALUE && whole > beside.toLong() * lines - word.toLong() * (lines - 1))
+
+/** Something at the start, something at the end and words between them, or under them when [goesUnder] says so. */
 @Composable
-internal fun HeadingRow(modifier: Modifier, lead: @Composable () -> Unit, end: @Composable () -> Unit, gap: Dp = Space.compact, title: @Composable () -> Unit) =
+internal fun HeadingRow(
+    modifier: Modifier,
+    lead: @Composable () -> Unit,
+    end: @Composable () -> Unit,
+    gap: Dp = Space.compact,
+    indent: Dp = 0.dp,
+    lines: Int = Int.MAX_VALUE,
+    title: @Composable () -> Unit,
+) =
     Layout(contents = listOf(lead, end, title), modifier = modifier) { (leads, ends, titles), bounds ->
         val loose = bounds.copy(minWidth = 0, minHeight = 0)
         val first = leads.map { it.measure(loose) }
         val last = ends.map { it.measure(loose) }
         val space = gap.roundToPx()
-        val before = first.sumOf { it.width }.let { if (it > 0) it + space else 0 }
+        val edge = indent.roundToPx()
+        val before = first.sumOf { it.width }.let { if (it > 0) it + space else 0 }.coerceAtLeast(edge)
         val after = last.sumOf { it.width }.let { if (it > 0) it + space else 0 }
         val beside = (bounds.maxWidth - before - after).coerceAtLeast(0)
-        val under = titles.any { it.minIntrinsicWidth(Constraints.Infinity) > beside } && before + after > 0
-        val words = titles.map { it.measure(loose.copy(maxWidth = if (under) bounds.maxWidth else beside)) }
+        val under = (first + last).any { it.width > 0 } &&
+            titles.any { goesUnder(it.minIntrinsicWidth(Constraints.Infinity), it.maxIntrinsicWidth(Constraints.Infinity), beside, lines) }
+        val words = titles.map { it.measure(loose.copy(maxWidth = if (under) (bounds.maxWidth - edge).coerceAtLeast(0) else beside)) }
         val row = (first + last).maxOfOrNull { it.height } ?: 0
         val text = words.maxOfOrNull { it.height } ?: 0
         val height = if (under) row + text else maxOf(row, text)
@@ -206,6 +232,6 @@ internal fun HeadingRow(modifier: Modifier, lead: @Composable () -> Unit, end: @
             first.forEach { it.placeRelative(x, (line - it.height) / 2); x += it.width }
             x = bounds.maxWidth - last.sumOf { it.width }
             last.forEach { it.placeRelative(x, (line - it.height) / 2); x += it.width }
-            words.forEach { it.placeRelative(if (under) 0 else before, if (under) row else (line - it.height) / 2) }
+            words.forEach { it.placeRelative(if (under) edge else before, if (under) row else (line - it.height) / 2) }
         }
     }

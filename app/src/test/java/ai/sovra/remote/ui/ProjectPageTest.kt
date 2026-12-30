@@ -139,7 +139,7 @@ class ProjectPageTest {
         assertEquals(ProjectSection.Chats, section(ProjectTab.Chats))
         assertEquals(ProjectSection.Artifacts, section(ProjectTab.Artifacts))
         assertEquals(ProjectSection.Meetings, section(ProjectTab.Meetings))
-        assertEquals(ProjectSection.Tasks, section(ProjectTab.Tools))
+        assertEquals(ProjectSection.Tasks, section(ProjectTab.Tasks))
     }
 
     // ---- When a second request is needed ----

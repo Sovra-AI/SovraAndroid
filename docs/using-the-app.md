@@ -203,12 +203,14 @@ updating the project if it can move forward without a merge. Neither action push
   - On a wide screen the page stays on the left and what you open appears on the right.
     Beside a project's chat you see the same page, and **All chats** at its top leads back
     to your other chats. On a small screen, the project bar at the top of Chat opens the
-    page at the part you tap. **Tools** opens it at **Tasks**.
+    page: tap the project's name for its chats, or a button for **Artifacts**, **Meetings**
+    or **Tasks**.
   - Searches and the chosen type belong to one project. They are cleared when you open
     another one.
   - The phone keeps one unsaved meeting. Its project shows it as **Not saved yet**, and
     any other project tells you where it is and takes you there. Leaving the meeting asks
     first: **Keep for later** leaves it in its project, **Discard changes** drops it.
+    Tapping **More** again drops nothing: it shows you that meeting.
 - Open **More → Artifacts** for the whole library as a gallery. A tile shows an
   item's first lines, or an icon for files, folders, recordings, pictures and web
   pages. Search by name, or swipe the tabs under the search box to see one kind:

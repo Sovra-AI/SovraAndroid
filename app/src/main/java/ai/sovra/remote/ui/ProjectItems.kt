@@ -52,8 +52,7 @@ internal enum class ProjectTab(val section: ProjectSection) {
     Chats(ProjectSection.Chats),
     Artifacts(ProjectSection.Artifacts),
     Meetings(ProjectSection.Meetings),
-    /** The board and the reminders came first there; the other questions follow further down. */
-    Tools(ProjectSection.Tasks),
+    Tasks(ProjectSection.Tasks),
 }
 
 /** What is open over the page, or beside it on a wide screen. */

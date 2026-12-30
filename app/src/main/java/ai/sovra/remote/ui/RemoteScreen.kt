@@ -448,7 +448,7 @@ fun RemoteScreen(
             destination == Tab.Chat && live -> newChat()
             destination == Tab.More && tab == Tab.More -> {
                 studioState.reset()
-                store.meetings.reset()
+                store.meetings.closeIfSaved()
                 moreBrowsingDirectory = true
                 moreActiveField = null
             }
@@ -594,10 +594,8 @@ fun RemoteScreen(
         // On a phone the buttons are over the conversation. The list of models is a page of its own.
         val floats = !wide && chatShown && models?.open != true
         val needs = if (offersBell(state, agents) || offersAgents(state, agents)) thingsForYou(agents.inbox, agents.board) else 0
-        val meetings by store.meetings.state.collectAsState()
-        // These have no heading row that carries the bird (yet): it gets a row of its own above them.
-        val birdAbove = if (wide) !pages else !pages || (windowClosed && over == null) ||
-            (over == null && tab == Tab.More && (studioState.active != null || (meetings.open && !moreSplit)))
+        // These have no heading row that carries the bird: it gets a row of its own above them.
+        val birdAbove = !pages || (!wide && windowClosed && over == null)
         val bird: @Composable (Modifier, Color) -> Unit = { where, ground ->
             BirdButton(birdSays(state, needs), linkOf(state), needs, state.working, where, ground) { birdOpen = true }
         }
@@ -1006,7 +1004,7 @@ private fun CallOutLoss(lost: Boolean, state: RemoteState) {
     }
 }
 
-/** Above a project's chat: the project, one tap from its chats, its saved work, its meetings and its tools. */
+/** Above a project's chat: the project, one tap from its chats, its saved work, its meetings and its tasks. */
 @Composable
 private fun ProjectChatBar(name: String, onOpen: (ProjectTab) -> Unit) {
     val p = LocalPalette.current
@@ -1029,7 +1027,7 @@ private fun ProjectChatBar(name: String, onOpen: (ProjectTab) -> Unit) {
         }
         IconAction(SovraIcons.Document, "Artifacts in $name", { onOpen(ProjectTab.Artifacts) })
         IconAction(SovraIcons.Calendar, "Meetings in $name", { onOpen(ProjectTab.Meetings) })
-        IconAction(SovraIcons.Settings, "Tools in $name", { onOpen(ProjectTab.Tools) })
+        IconAction(ProjectIcons.Tasks, "Tasks in $name", { onOpen(ProjectTab.Tasks) })
     }
 }
 
