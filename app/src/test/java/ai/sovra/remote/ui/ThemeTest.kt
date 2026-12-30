@@ -1,6 +1,7 @@
 package ai.sovra.remote.ui
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import org.junit.Assert.assertEquals
@@ -37,5 +38,60 @@ class ThemeTest {
         // 13% violet over white, and 20% over the dark canvas.
         assertEquals(0xFFEEE5FD.toInt(), LightPalette.tiles.first().fill.toArgb())
         assertEquals(0xFF281943.toInt(), DarkPalette.tiles.first().fill.toArgb())
+    }
+
+    /** Every colour of words on every ground they are put on: at least 4.5:1, in both themes. */
+    @Test
+    fun wordsReadOnEverySurface() {
+        for (theme in themes) {
+            val words = mapOf("text" to theme.text, "secondary" to theme.secondaryText, "muted" to theme.mutedText, "link" to theme.link,
+                "danger" to theme.danger, "success" to theme.success, "warning" to theme.warning)
+            val grounds = mapOf("canvas" to theme.canvas, "surface" to theme.surface, "raised" to theme.hover, "side" to theme.side,
+                "message box" to theme.composerBackground, "own message" to theme.userBubble)
+            for ((ground, under) in grounds) for ((word, ink) in words) {
+                reads("$word on $ground", theme, ink, under)
+            }
+            // A chosen row is tinted: what is on it still reads.
+            for (under in listOf(theme.canvas, theme.surface)) {
+                val chosen = theme.selection.compositeOver(under)
+                reads("text on a chosen row", theme, theme.text, chosen)
+                reads("link on a chosen row", theme, theme.link, chosen)
+                reads("secondary on a chosen row", theme, theme.secondaryText, chosen)
+            }
+            reads("code", theme, theme.text, theme.codeBackground)
+        }
+    }
+
+    @Test
+    fun whatSovraSaysAndEveryFilledButtonReads() {
+        for (theme in themes) {
+            reads("what Sovra says", theme, theme.speechText, theme.speech)
+            // Try it is the bubble's two colours the other way round.
+            reads("Try it", theme, theme.speech, theme.speechText)
+            reads("Send", theme, theme.sendReadyForeground, theme.sendReadyBackground)
+            reads("Stop", theme, Color.White, theme.stopBackground)
+            reads("a count", theme, theme.primaryForeground, theme.primary)
+            for (under in listOf(theme.canvas, theme.surface)) {
+                reads("a dangerous button", theme, theme.danger, theme.removedBackground.compositeOver(under))
+                reads("an added line", theme, theme.addedText, theme.addedBackground.compositeOver(under))
+                reads("a removed line", theme, theme.removedText, theme.removedBackground.compositeOver(under))
+            }
+        }
+    }
+
+    /** A thing with a ground is told from what is behind it by that ground alone. */
+    @Test
+    fun surfacesDifferInTone() {
+        for (theme in themes) {
+            val steps = listOf(theme.canvas, theme.surface, theme.hover).map { it.luminance() }
+            assertEquals("each step goes the same way, dark ${theme.dark}", if (theme.dark) steps.sorted() else steps.sortedDescending(), steps)
+            assertEquals(3, steps.distinct().size)
+            assertEquals("no line is drawn round a surface", 0f, theme.hairline.alpha, 0f)
+        }
+    }
+
+    private fun reads(what: String, theme: Palette, ink: Color, ground: Color) {
+        val ratio = contrast(ink, ground)
+        assertTrue("$what, dark ${theme.dark}: $ratio", ratio >= 4.5f)
     }
 }
