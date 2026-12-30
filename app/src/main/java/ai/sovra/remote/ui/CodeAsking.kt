@@ -54,6 +54,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
@@ -64,6 +65,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -200,6 +202,23 @@ internal fun Asking(
         // To the very end when only the card's own edge is left, or it would say that there is more.
         if (card.scroll.maxValue - card.scroll.value <= edge) card.scroll.scrollTo(card.scroll.maxValue)
     }
+    // The keyboard leaves the card little height. What is typed stays in it, clear of its soft ends, and Send if that fits too.
+    val own = remember { BringIntoViewRequester() }
+    var ownSize by remember { mutableStateOf(IntSize.Zero) }
+    var typing by remember { mutableStateOf(false) }
+    val ownInView: suspend () -> Unit = { own.bringIntoView(Rect(0f, -edge / 2f, ownSize.width.toFloat(), ownSize.height + edge / 2f)) }
+    LaunchedEffect(typing, room, whole) {
+        if (!typing) return@LaunchedEffect
+        repeat(3) { withFrameNanos {} }
+        if (whole) card.scroll.scrollTo(card.scroll.maxValue)
+        ownInView()
+    }
+    // The cursor alone would be content with its own line.
+    LaunchedEffect(card.words) {
+        if (!typing) return@LaunchedEffect
+        repeat(3) { withFrameNanos {} }
+        ownInView()
+    }
     Surface(
         modifier = Modifier
             .alpha(if (collapsed) 0f else 1f)
@@ -248,7 +267,13 @@ internal fun Asking(
                     // As tall as they are, also while there is less room: that is how the card learns that it needs more.
                     Box(Modifier.wrapContentHeight(Alignment.Top, unbounded = true).onSizeChanged { card.answers = it.height }) {
                         val first = Modifier.onSizeChanged { card.firstAnswer = it.height }
-                        if (writing) OwnAnswer(card, question != null, busy, opened, first.onFocusChanged { if (it.hasFocus) onTyping() }) { reply(target, it) }
+                        if (writing) OwnAnswer(
+                            card, question != null, busy, opened,
+                            first.onSizeChanged { ownSize = it }.bringIntoViewRequester(own).onFocusChanged {
+                                typing = it.hasFocus
+                                if (it.hasFocus) onTyping()
+                            },
+                        ) { reply(target, it) }
                         else if (question != null) QuestionAnswers(question, busy, press, first) { card.write() }
                         else AllowOrNot(step.answers.filter { it.label in MAIN }, busy, press, first)
                     }

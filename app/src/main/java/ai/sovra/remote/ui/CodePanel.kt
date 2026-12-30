@@ -26,6 +26,7 @@ import ai.sovra.remote.protocol.GitOperation
 import ai.sovra.remote.protocol.InspectResult
 import ai.sovra.remote.protocol.NOT_BACK
 import ai.sovra.remote.protocol.Outcome
+import ai.sovra.remote.protocol.PLACE_FIRST
 import ai.sovra.remote.protocol.RemoteClient
 import ai.sovra.remote.protocol.UiElement
 import ai.sovra.remote.protocol.closeCodeMore
@@ -267,7 +268,8 @@ fun CodePanel(
             var came: Outcome<InspectResult>? = null
             try {
                 // Its page here says it when the conversation does not come, with the button that tries again.
-                store.perform { client -> way(client, back).also { came = it }.let { if (it is Outcome.Failed && it.message == NOT_BACK) ok(Unit) else it } }
+                // That a new project needs its place first is no failure either.
+                store.perform { client -> way(client, back).also { came = it }.let { if (it is Outcome.Failed && (it.message == NOT_BACK || back.placeFirst)) ok(Unit) else it } }
             } finally {
                 val end = came
                 if (end == null || (end is Outcome.Failed && end.code == ErrorCode.Unreachable)) cut = true
@@ -277,6 +279,7 @@ fun CodePanel(
                     visits.now = visits.now.strayed(end.value.codeSession, back.front)
                     visits.arrive()
                 }
+                if (back.placeFirst) store.setNotice(Notice(Tone.Info, PLACE_FIRST))
                 if (end is Outcome.Ok && back.carried) store.setNotice(Notice(Tone.Info, "Your request waits in the message box on your computer."))
                 visits.ended((end as? Outcome.Ok)?.value, shown = store.state.value.snapshot)
             }

@@ -5,17 +5,26 @@ import ai.sovra.remote.data.Phase
 import ai.sovra.remote.data.RemoteStore
 import ai.sovra.remote.data.SavedDesktop
 import ai.sovra.remote.data.Storage
+import ai.sovra.remote.protocol.CodeFixtures
 import ai.sovra.remote.protocol.CodeVisit
 import ai.sovra.remote.protocol.CodeWindow
 import ai.sovra.remote.protocol.CodeWindow.Page
 import ai.sovra.remote.protocol.CodeWire
 import ai.sovra.remote.protocol.NOT_BACK
+import ai.sovra.remote.protocol.PLACE_FIRST
 import ai.sovra.remote.protocol.PhoneTransport
+import ai.sovra.remote.protocol.codeScreen
 import ai.sovra.remote.protocol.desktopAddress
 import android.content.Context
 import android.content.ContextWrapper
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -24,11 +33,14 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
@@ -194,6 +206,15 @@ class CodeWayBackTest {
         tab("Code")
         look()
         assertEquals(Page.Start, window.page)
+
+        // Open on a session would change the board of that one.
+        tap(hasText("Choose one of your projects"))
+        tap(SemanticsMatcher("Shop") { it.config.getOrNull(SemanticsActions.OnClick)?.label?.contains("Shop") == true })
+        tap(hasText("See its sessions"))
+        tap(hasText("Open") and SemanticsMatcher.keyIsDefined(SemanticsActions.OnClick))
+        wait("what comes first", hasText(PLACE_FIRST))
+        wait("the page once more", hasText("For your Raspberry Pi 5 at pi@kitchen.local"))
+        assertEquals(Page.Start, window.page)
         assertTrue(window.boards.isEmpty())
     }
 
@@ -247,6 +268,51 @@ class CodeWayBackTest {
         tap(hasText("Cancel"))
         wait("the typed folder", hasText("/home/sam/bulbs"))
         assertEquals("A shop for bulbs", window.request)
+    }
+
+    @Test
+    fun testK1TheCursorInTheCardsOwnBoxKeepsTheCard() {
+        var height by mutableStateOf(520.dp)
+        open(CodeWindow(Page.Session).apply {
+            asks = "Edit index.html"
+            draw()
+        }) { InABox(it, height) }
+        compose.runOnUiThread { checkNotNull(store).startLive() }
+        tap(hasText("Tell it what to do instead"))
+        val box = SemanticsMatcher("the box for the answer") { it.config.contains(SemanticsActions.SetText) && it.config.getOrNull(SemanticsProperties.ContentDescription)?.contains(BOX) != true }
+        wait("the box", box)
+        compose.onAllNodes(box).onFirst().performSemanticsAction(SemanticsActions.RequestFocus)
+        compose.waitForIdle()
+        assertTrue("There is room for both", !shows(hasContentDescription("Answer later")))
+        // As the keyboard does.
+        height = 190.dp
+        wait("the way back to the message box", hasContentDescription("Answer later"))
+        assertTrue(shows(box and isFocused()))
+        assertTrue(!shows(hasText("Review request")))
+    }
+
+    @Test
+    fun testK2AndK3TheNextQuestionOfTheStepIsThereWithStopInReach() {
+        val first = CodeFixtures.observed(CodeFixtures.QUESTION)
+        val question = checkNotNull(codeScreen(first)?.conversation?.waiting?.question).text
+        val window = CodeWindow(Page.Session)
+        window.fake.onInspect = null
+        window.fake.show(first)
+        open(window) { InABox(it, 190.dp) }
+        compose.runOnUiThread { checkNotNull(store).startLive() }
+        tap(hasText("Review request"))
+        wait("the first question", hasText(question))
+        assertTrue(shows(hasContentDescription("Stop the helper")) && shows(hasContentDescription("Answer later")))
+        window.fake.show(first.copy(elements = first.elements.map { if (it.label?.contains(question) == true) it.copy(label = it.label.replace(question, "Which colour?")) else it }))
+        window.fake.revision += 1
+        look()
+        wait("the next question", hasText("Which colour?"))
+        assertTrue(shows(hasContentDescription("Stop the helper")) && shows(hasContentDescription("Answer later")))
+    }
+
+    @Composable
+    private fun InABox(store: RemoteStore, height: Dp) = Box(Modifier.requiredSize(360.dp, height)) {
+        store.state.collectAsState().value.snapshot?.let { CodePanel(store, it, live = true, onScroll = { _, _ -> }) }
     }
 
     @Test
