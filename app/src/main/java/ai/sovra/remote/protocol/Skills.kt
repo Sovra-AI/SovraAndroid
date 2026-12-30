@@ -240,6 +240,14 @@ private suspend fun clearComposer(client: RemoteClient): Outcome<Unit> {
     return ok(Unit)
 }
 
+/**
+ * The skills that are switched on.
+ *
+ * @property complete the computer listed them itself, so one that is missing is off. Names read
+ *   from an older computer's `/` menu are what a look at its window showed, and prove no such thing.
+ */
+data class SkillList(val skills: List<Skill>, val complete: Boolean)
+
 private const val MENU_LOOKS = 4
 private const val MENU_WAIT_MS = 250L
 
@@ -247,10 +255,11 @@ private const val MENU_WAIT_MS = 250L
  * Read the skills by opening Sovra's `/` menu on the computer, then leave the chat box
  * empty again. Opens Chat first when another page is showing.
  */
-suspend fun loadSkills(client: RemoteClient): Outcome<List<Skill>> {
-    val records = client.workspaceSkills()
-    if (records is Outcome.Ok) return records
-    if (records is Outcome.Failed && records.code != ErrorCode.InvalidRequest) return records
+suspend fun loadSkills(client: RemoteClient): Outcome<SkillList> {
+    when (val records = client.workspaceSkills()) {
+        is Outcome.Ok -> return ok(SkillList(records.value, complete = true))
+        is Outcome.Failed -> if (records.code != ErrorCode.InvalidRequest) return records
+    }
     val page = openChatPage(client)
     if (page is Outcome.Failed) return page
     val composer = findComposer((page as Outcome.Ok).value)
@@ -272,5 +281,5 @@ suspend fun loadSkills(client: RemoteClient): Outcome<List<Skill>> {
         }
     }
     (clearComposer(client) as? Outcome.Failed)?.let { return it }
-    return if (skills.isEmpty()) fail(ErrorCode.InvalidRequest, "Sovra did not list its skills. Try again.") else ok(skills)
+    return if (skills.isEmpty()) fail(ErrorCode.InvalidRequest, "Sovra did not list its skills. Try again.") else ok(SkillList(skills, complete = false))
 }

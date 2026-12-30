@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -120,7 +121,8 @@ internal fun WorkflowsScreen(
             Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
                 if (top == WorkflowPlace.All) Quiet(CHOOSE_A_WORKFLOW, icon = SovraIcons.Workflow)
                 else {
-                    PageTop(titleOf(top, state), "Back", { onPlaces(places.dropLast(1)) })
+                    // The bird stands on the list beside this.
+                    CompositionLocalProvider(LocalBird provides null) { PageTop(titleOf(top, state), "Back", { onPlaces(places.dropLast(1)) }) }
                     Box(Modifier.weight(1f).fillMaxWidth()) { page(top) }
                 }
             }

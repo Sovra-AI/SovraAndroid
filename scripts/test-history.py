@@ -342,7 +342,7 @@ try:
                 wait(lambda: click("Chats"), "History tab missing")
                 wait(lambda: visible("Plan the launch"), "Saved conversation missing")
             wait(lambda: click("Chat"), "Chat bubble missing")
-            wait(lambda: visible("What can Sovra do for you?") and visible("Message to Sovra") and not visible("Report with sources"), "Chat did not open a fresh conversation")
+            wait(lambda: visible("Something else") and visible("Message to Sovra") and not visible("Report with sources"), "Chat did not open a fresh conversation")
             snapshot("fresh-chat")
             signal("finished")
             process.wait(timeout=90)

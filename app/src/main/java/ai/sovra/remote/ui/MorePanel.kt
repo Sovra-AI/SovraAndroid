@@ -39,7 +39,6 @@ import ai.sovra.remote.protocol.typeChoice
 import ai.sovra.remote.protocol.typeInto
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -50,20 +49,21 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -286,11 +286,15 @@ fun MorePanel(
             }
         } else if (snapshot.activeTab.equals("Workflows", ignoreCase = true)) {
             // The computer shows its own page. The phone's say the same, and can do more.
-            Box(Modifier.fillMaxSize().padding(Space.medium), contentAlignment = Alignment.Center) {
-                Card(subtle = true) {
+            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
+                PageHeading(back = { if (!twoPane) IconAction(SovraIcons.Back, "Back to everything in Sovra", backToDirectory, enabled = !disabled) }) {
                     SText("Workflows", Modifier.semantics { heading() }, style = Type.sectionTitle)
-                    SText("Workflows have pages of their own on this phone.", tone = TextTone.Secondary)
-                    SButton("Open Workflows", onOpenWorkflows, Modifier.fillMaxWidth().heightIn(min = Layout.touch), variant = ButtonVariant.Primary)
+                }
+                Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = Space.medium), contentAlignment = Alignment.Center) {
+                    Card(Modifier.verticalScroll(rememberScrollState()), subtle = true) {
+                        SText("Workflows have pages of their own on this phone.", tone = TextTone.Secondary)
+                        SButton("Open Workflows", onOpenWorkflows, Modifier.fillMaxWidth().heightIn(min = Layout.touch), variant = ButtonVariant.Primary)
+                    }
                 }
             }
         } else key(snapshot.activeTab ?: title ?: read.title) {
@@ -344,11 +348,10 @@ fun MorePanel(
                         groupsUnread = groupsState.totalUnread,
                     )
                 }
-                Box(Modifier.width(gutter).fillMaxHeight(), contentAlignment = Alignment.Center) {
-                    Box(Modifier.width(0.5.dp).fillMaxHeight().background(p.hairline))
-                }
+                Box(Modifier.width(gutter))
                 PullToUpdate(onUpdate = { store.pullScreen() }, modifier = Modifier.weight(1f).fillMaxHeight()) {
-                    detailPane()
+                    // The bird stands on the list beside this.
+                    CompositionLocalProvider(LocalBird provides null, content = detailPane)
                 }
             }
         }
@@ -431,7 +434,7 @@ internal fun MoreDirectory(
                 ),
                 verticalArrangement = Arrangement.spacedBy(Space.compact),
             ) {
-                SText("Everything in Sovra", Modifier.semantics { heading() }, style = if (showDescriptions) Type.pageTitle else Type.sectionTitle)
+                PageHeading { SText("Everything in Sovra", Modifier.semantics { heading() }, style = if (showDescriptions) Type.pageTitle else Type.sectionTitle) }
                 if (showDescriptions) {
                     SText("Open any part of Sovra. It shows up here, made for your phone.", tone = TextTone.Secondary)
                 }
@@ -455,7 +458,6 @@ internal fun MoreDirectory(
                     icon = if (compact) null else pageIcon(entry.id.ifBlank { entry.label }),
                     chevron = !compact,
                     selected = selected,
-                    showDivider = index < entries.lastIndex,
                     badge = if (compact) null else entry.badge,
                     titleMaxLines = Int.MAX_VALUE,
                     subtitleMaxLines = Int.MAX_VALUE,
@@ -486,14 +488,13 @@ private fun isGroupedControl(item: PageItem): Boolean = item is PageItem.Action 
 private data class PositionedPageItem(
     val item: PageItem,
     val position: GroupPosition,
-    val showDivider: Boolean,
     val startsGroup: Boolean,
     val endsGroup: Boolean,
 )
 
 private fun positionPageItems(items: List<PageItem>): List<PositionedPageItem> = items.mapIndexed { index, item ->
     if (!isGroupedControl(item)) {
-        PositionedPageItem(item, GroupPosition.Single, showDivider = false, startsGroup = false, endsGroup = false)
+        PositionedPageItem(item, GroupPosition.Single, startsGroup = false, endsGroup = false)
     } else {
         val prevIsControl = index > 0 && isGroupedControl(items[index - 1])
         val nextIsControl = index < items.lastIndex && isGroupedControl(items[index + 1])
@@ -506,7 +507,6 @@ private fun positionPageItems(items: List<PageItem>): List<PositionedPageItem> =
         PositionedPageItem(
             item = item,
             position = position,
-            showDivider = nextIsControl,
             startsGroup = !prevIsControl,
             endsGroup = !nextIsControl,
         )
@@ -671,25 +671,26 @@ internal fun PageView(
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val optionsLabel = "Options"
             val optionsWidth = with(density) { measurer.measure(AnnotatedString(optionsLabel), Type.label).size.width.toDp() + 24.dp }
-            val stackOptions = optionsAction != null && maxWidth < Layout.control + optionsWidth + 140.dp
+            val birdRoom = if (LocalBird.current != null) Layout.control + Space.compact else 0.dp
+            val stackOptions = optionsAction != null && maxWidth < Layout.control + optionsWidth + birdRoom + 140.dp
             val backAction: () -> Unit = { if (page.chooser != null) closeChoices() else onBack() }
             if (optionsAction != null && stackOptions) {
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.compact)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.compact)) {
-                        if (backLabel != null) IconAction(SovraIcons.Back, backLabel, backAction, enabled = !disabled)
-                        SText(headingText, Modifier.weight(1f).semantics { heading() }, style = Type.sectionTitle)
+                    PageHeading(back = { if (backLabel != null) IconAction(SovraIcons.Back, backLabel, backAction, enabled = !disabled) }) {
+                        SText(headingText, Modifier.semantics { heading() }, style = Type.sectionTitle)
                     }
                     SButton(optionsLabel, optionsAction, Modifier.align(Alignment.End), compact = true, variant = ButtonVariant.Ghost, enabled = !disabled)
                 }
             } else {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.compact)) {
+                PageHeading(
                     // Back first closes an open list of choices, as Escape does on the computer.
-                    if (backLabel != null) IconAction(SovraIcons.Back, backLabel, backAction, enabled = !disabled)
-                    SText(headingText, Modifier.weight(1f).semantics { heading() }, style = Type.sectionTitle)
-                    if (optionsAction != null) {
-                        SButton(optionsLabel, optionsAction, compact = true, variant = ButtonVariant.Ghost, enabled = !disabled)
-                    }
-                }
+                    back = { if (backLabel != null) IconAction(SovraIcons.Back, backLabel, backAction, enabled = !disabled) },
+                    buttons = {
+                        if (optionsAction != null) {
+                            SButton(optionsLabel, optionsAction, compact = true, variant = ButtonVariant.Ghost, enabled = !disabled)
+                        }
+                    },
+                ) { SText(headingText, Modifier.semantics { heading() }, style = Type.sectionTitle) }
             }
         }
         val chooser = page.chooser
@@ -731,7 +732,6 @@ internal fun PageView(
                                 enabled = !disabled,
                                 icon = SovraIcons.Calendar,
                                 chevron = true,
-                                showDivider = false,
                                 titleMaxLines = Int.MAX_VALUE,
                                 subtitleMaxLines = Int.MAX_VALUE,
                                 position = GroupPosition.Single,
@@ -769,7 +769,6 @@ internal fun PageView(
                             element = item.element,
                             disabled = disabled,
                             position = entry.position,
-                            showDivider = entry.showDivider,
                             modifier = groupPad,
                             onDecrease = { onStepSlider(item.element, "left") },
                             onIncrease = { onStepSlider(item.element, "right") },
@@ -782,7 +781,6 @@ internal fun PageView(
                                 disabled,
                                 subtitle = if (recording != null) "Plays on this phone" else null,
                                 position = entry.position,
-                                showDivider = entry.showDivider,
                                 modifier = groupPad,
                                 onClick = {
                                     if (recording != null) {
@@ -818,7 +816,7 @@ internal fun PageView(
                         }
                         is PageItem.Toggle -> ControlRow(
                             item.element.describe(), item.element, disabled,
-                            position = entry.position, showDivider = entry.showDivider, modifier = groupPad,
+                            position = entry.position, modifier = groupPad,
                             onClick = { press(item.element) },
                         ) {
                             Switch(
@@ -830,7 +828,7 @@ internal fun PageView(
                         // The row says it is the chosen one; a described tick would replace its name.
                         is PageItem.Choice -> ControlRow(
                             item.element.describe(), item.element, disabled, selected = item.chosen,
-                            position = entry.position, showDivider = entry.showDivider,
+                            position = entry.position,
                             modifier = groupPad.semantics { selected = item.chosen },
                             onClick = { press(item.element) },
                         ) {
@@ -838,7 +836,7 @@ internal fun PageView(
                         }
                         is PageItem.Field -> ControlRow(
                             item.element.describe(), item.element, disabled, subtitle = "Tap to type",
-                            position = entry.position, showDivider = entry.showDivider, modifier = groupPad,
+                            position = entry.position, modifier = groupPad,
                             onClick = {
                                 press(item.element)
                                 setSelectedFieldTarget(item.element.target)
@@ -850,15 +848,10 @@ internal fun PageView(
                             disabled,
                             subtitle = if (item.element.disabled == true) item.value else (item.value ?: "Tap to choose"),
                             position = entry.position,
-                            showDivider = entry.showDivider,
                             modifier = groupPad.semantics { stateDescription = item.value.orEmpty() },
                             onClick = { press(item.element) },
                         ) { SIcon(SovraIcons.Chevron, null, Modifier.rotate(90f), tint = p.link, size = 18.dp) }
-                        is PageItem.Break -> HorizontalDivider(
-                            Modifier.padding(vertical = Space.small),
-                            thickness = 0.5.dp,
-                            color = p.hairline,
-                        )
+                        is PageItem.Break -> VSpace(Space.medium)
                     }
                 }
                 page.scroll?.let { region ->
@@ -927,7 +920,6 @@ internal fun PageView(
                     .fillMaxWidth()
                     .clip(shape)
                     .background(p.surfaceContainerLow)
-                    .border(0.5.dp, p.hairline, shape)
                     .padding(if (tightKeyboard) Space.compact else Space.small),
                 verticalArrangement = Arrangement.spacedBy(if (tightKeyboard) Space.compact else Space.small),
             ) {
@@ -946,9 +938,7 @@ internal fun PageView(
                     Modifier
                         .fillMaxWidth()
                         .heightIn(min = Layout.control)
-                        .clip(box)
-                        .background(p.canvas)
-                        .border(0.5.dp, p.controlBorder, box)
+                        .typingBox(p, box, p.canvas)
                         .padding(horizontal = 12.dp, vertical = if (isMultiline) Space.small else 0.dp),
                     contentAlignment = if (isMultiline) Alignment.TopStart else Alignment.CenterStart,
                 ) {
@@ -999,7 +989,6 @@ private fun SliderRow(
     element: UiElement,
     disabled: Boolean,
     position: GroupPosition = GroupPosition.Single,
-    showDivider: Boolean = false,
     modifier: Modifier = Modifier,
     onDecrease: () -> Unit,
     onIncrease: () -> Unit,
@@ -1030,9 +1019,6 @@ private fun SliderRow(
             IconAction(SovraIcons.Minus, "Decrease $title", onDecrease, enabled = !disabled && !off, background = p.surfaceContainerHigh, tint = p.text, size = Layout.control)
             IconAction(SovraIcons.Add, "Increase $title", onIncrease, enabled = !disabled && !off, background = p.surfaceContainerHigh, tint = p.text, size = Layout.control)
         }
-        if (showDivider) {
-            HorizontalDivider(Modifier.padding(start = Space.medium), thickness = 0.5.dp, color = p.hairline)
-        }
     }
 }
 
@@ -1045,7 +1031,6 @@ private fun ControlRow(
     subtitle: String? = null,
     selected: Boolean = false,
     position: GroupPosition = GroupPosition.Single,
-    showDivider: Boolean = false,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
     trailing: @Composable () -> Unit,
@@ -1080,9 +1065,6 @@ private fun ControlRow(
                 note?.let { SText(it, style = Type.caption, tone = TextTone.Muted) }
             }
             trailing()
-        }
-        if (showDivider) {
-            HorizontalDivider(Modifier.padding(start = Space.medium), thickness = 0.5.dp, color = p.hairline)
         }
     }
 }
@@ -1133,7 +1115,6 @@ private fun ChooserView(
                 ControlRow(
                     option.label, option.element, disabled, selected = option.chosen,
                     position = groupPosition(index, chooser.options.size),
-                    showDivider = index < chooser.options.lastIndex,
                     modifier = Modifier.semantics { selected = option.chosen },
                     onClick = { press(option.element) },
                 ) { if (option.chosen) SIcon(SovraIcons.Check, null, tint = p.link, size = 20.dp) }

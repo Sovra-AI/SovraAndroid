@@ -1,8 +1,11 @@
 /*
  * Sovra design tokens, ported from the Sovra Harness design system
  * (`crates/sovra-ui/src/design/palette.rs` and `tokens.rs`) by way of the Expo app's
- * `src/theme/tokens.ts`. Raw colours live only here. Mobile adaptations: 48 dp minimum
- * touch targets, Material 3 expressive tonal surfaces, and clear optical type hierarchy.
+ * `src/theme/tokens.ts`. Raw colours live only here, named by what they are for. Mobile
+ * adaptations: 48 dp minimum touch targets, tonal surfaces and a clear type hierarchy.
+ *
+ * Surfaces are told apart by tone, never by an outline: canvas, then surface, then raised.
+ * Things that belong together stand close; there are no lines between them.
  */
 package ai.sovra.remote.ui
 
@@ -28,11 +31,13 @@ private object Brand {
     val violet = Color(0xFF7C3AED)
     val violetDeep = Color(0xFF6D28D9)
     val violetLight = Color(0xFF9F67FF)
-    val lilac = Color(0xFFB98CF0)
+    val lilac = Color(0xFFC9A8F7)
     /** Slightly deeper than brand indigo so white labels pass 4.5:1. */
     val indigoFill = Color(0xFF5566E6)
     /** The dark theme's canvas, which the dark tiles are mixed over. */
     val night = Color(0xFF131118)
+    /** The bird, light where the light falls on it. The same three on both themes, as in the logo file. */
+    val bird = listOf(Color(0xFFA855F7), Color(0xFF9333EA), Color(0xFF7E22CE))
 }
 
 /** The colours of a small coloured tile (a kind of file, an icon in a list): its ground and what is drawn on it. */
@@ -66,14 +71,19 @@ private fun mixed(top: Color, share: Float, under: Color) = Color(
 @Immutable
 data class Palette(
     val dark: Boolean,
+    /** The page itself. */
     val canvas: Color,
+    /** What stands on the page: cards, the message box, round buttons, sheets. */
     val surface: Color,
+    /** Raised or pressed, on a surface: a button in a card, the person's own message. */
     val hover: Color,
     val text: Color,
     val secondaryText: Color,
     val mutedText: Color,
     val link: Color,
+    /** A tonal edge for what has no ground of its own (a map's grid, the depth lines of a list). */
     val border: Color,
+    /** The edge of a box to type in and of an empty tick box: 3:1 on whatever they stand on. */
     val controlBorder: Color,
     val danger: Color,
     val success: Color,
@@ -83,20 +93,34 @@ data class Palette(
     val primaryForeground: Color,
     val selection: Color,
     val composerBackground: Color,
-    val composerBorder: Color,
-    val composerFocusBorder: Color,
     val sendReadyBackground: Color,
     val sendReadyForeground: Color,
     val stopBackground: Color,
     val userBubble: Color,
     val codeBackground: Color,
+    /** What Sovra itself says in the empty chat, and the words on it. Used for nothing else. */
+    val speech: Color,
+    val speechText: Color,
+    /** Behind the tabs at the side of a wide window. */
+    val side: Color,
     val surfaceContainerLowest: Color = surface,
     val surfaceContainerLow: Color = surface,
     val surfaceContainerHigh: Color = hover,
     val surfaceContainerHighest: Color = hover,
-    val hairline: Color = border,
-    val shadowColor: Color = Color.Black.copy(alpha = 0.08f),
+    /**
+     * The line the older look drew round and between things. The look now tells them apart by
+     * tone and space, so it is clear. Only the project pages still ask for it; it can go with
+     * their redesign. What needs an edge to be seen uses [border] or [controlBorder].
+     */
+    val hairline: Color = Color.Transparent,
 ) {
+    /**
+     * A button that is not the main one, or a choice that is not taken. A veil of the text's
+     * colour, as on the desktop, and not a tone of its own: buttons stand on the page, in cards,
+     * in sheets and on tinted notices, and must differ from each. Not for anything over a picture.
+     */
+    val buttonGround: Color get() = text.copy(alpha = if (dark) 0.10f else 0.07f)
+
     /** 102° violet → indigo, the desktop's `button_primary`. */
     val primaryGradient: Brush = Brush.horizontalGradient(listOf(Brand.violet, Brand.indigoFill))
 
@@ -104,10 +128,13 @@ data class Palette(
     val tiles: List<TileTone> = tileTones(dark)
 
     /** The lines of a change, the desktop's `DiffTokens`. */
-    val addedText: Color get() = if (dark) Color(0xFF86EFAC) else Color(0xFF15803D)
+    val addedText: Color get() = if (dark) Color(0xFF86EFAC) else Color(0xFF166534)
     val removedText: Color get() = if (dark) Color(0xFFFCA5A5) else Color(0xFFB91C1C)
     val addedBackground: Color get() = success.copy(alpha = if (dark) 0.16f else 0.12f)
-    val removedBackground: Color get() = danger.copy(alpha = if (dark) 0.16f else 0.10f)
+    val removedBackground: Color get() = danger.copy(alpha = if (dark) 0.14f else 0.10f)
+
+    /** The bird's own colours, lightest first. */
+    val bird: List<Color> get() = Brand.bird
 
     /** The camera screen is always dark, whatever the appearance. */
     val scannerBackground: Color get() = Color.Black
@@ -116,40 +143,40 @@ data class Palette(
 
 val DarkPalette = Palette(
     dark = true,
-    canvas = Color(0xFF111216), surface = Color(0xFF1B1C22), hover = Color(0xFF262730),
-    text = Color(0xFFEFF0F5), secondaryText = Color(0xFFB5B6C3), mutedText = Color(0xFFA0A2B2), link = Brand.lilac,
-    border = Color.White.copy(alpha = 0.12f), controlBorder = Color(0xFF7D7F91),
-    danger = Color(0xFFEF4444), success = Color(0xFF22C55E), warning = Color(0xFFF59E0B),
+    canvas = Brand.night, surface = Color(0xFF1E1B28), hover = Color(0xFF2A2638),
+    text = Color(0xFFF1EFF7), secondaryText = Color(0xFFBBB7CB), mutedText = Color(0xFFA9A5BA), link = Brand.lilac,
+    border = Color(0xFF2A2638), controlBorder = Color(0xFF827D95),
+    danger = Color(0xFFF26666), success = Color(0xFF22C55E), warning = Color(0xFFF59E0B),
     ring = Brand.violetLight, primary = Brand.violet, primaryForeground = Color.White,
     selection = Brand.violet.copy(alpha = 0.24f),
-    composerBackground = Color(0xFF1B1C22), composerBorder = Color.White.copy(alpha = 0.12f), composerFocusBorder = Brand.violet.copy(alpha = 0.6f),
-    sendReadyBackground = Color.White, sendReadyForeground = Color(0xFF0A0A0F), stopBackground = Color(0xFFDC2626),
-    userBubble = Color(0xFF262730), codeBackground = Color(0xFF0B0C0F),
-    surfaceContainerLowest = Color(0xFF0C0D11),
-    surfaceContainerLow = Color(0xFF17181E),
-    surfaceContainerHigh = Color(0xFF23242D),
-    surfaceContainerHighest = Color(0xFF2C2E38),
-    hairline = Color.White.copy(alpha = 0.08f),
-    shadowColor = Color.Black.copy(alpha = 0.32f),
+    composerBackground = Color(0xFF1E1B28),
+    sendReadyBackground = Color(0xFFF1EFF7), sendReadyForeground = Brand.night, stopBackground = Color(0xFFDC2626),
+    userBubble = Color(0xFF2A2638), codeBackground = Color(0xFF0E0C13),
+    speech = Color(0xFF34215E), speechText = Color(0xFFF5EFFF),
+    side = Color(0xFF0E0C13),
+    surfaceContainerLowest = Color(0xFF0E0C13),
+    surfaceContainerLow = Color(0xFF1E1B28),
+    surfaceContainerHigh = Color(0xFF2A2638),
+    surfaceContainerHighest = Color(0xFF383349),
 )
 
 val LightPalette = Palette(
     dark = false,
-    canvas = Color(0xFFFCFCFE), surface = Color.White, hover = Color(0xFFEFEFF5),
-    text = Color(0xFF22232C), secondaryText = Color(0xFF595B6B), mutedText = Color(0xFF666878), link = Brand.violetDeep,
-    border = Brand.violet.copy(alpha = 0.10f), controlBorder = Color(0xFF868798),
-    danger = Color(0xFFDC2626), success = Color(0xFF15803D), warning = Color(0xFFB45309),
+    canvas = Color(0xFFFBFAFE), surface = Color(0xFFF0EDF9), hover = Color(0xFFE6E1F4),
+    text = Color(0xFF211D2E), secondaryText = Color(0xFF5B566B), mutedText = Color(0xFF625D73), link = Brand.violetDeep,
+    border = Color(0xFFE6E1F4), controlBorder = Color(0xFF7D7891),
+    danger = Color(0xFFB91C1C), success = Color(0xFF146C33), warning = Color(0xFF9A4308),
     ring = Brand.violetDeep, primary = Brand.violet, primaryForeground = Color.White,
     selection = Brand.violet.copy(alpha = 0.10f),
-    composerBackground = Color.White, composerBorder = Color(0x294C1D95), composerFocusBorder = Brand.violet.copy(alpha = 0.6f),
-    sendReadyBackground = Color(0xFF0A0A0F), sendReadyForeground = Color.White, stopBackground = Color(0xFFDC2626),
-    userBubble = Color(0xFFEFEFF5), codeBackground = Color(0xFFF4F4F8),
-    surfaceContainerLowest = Color.White,
-    surfaceContainerLow = Color(0xFFF5F5FA),
-    surfaceContainerHigh = Color(0xFFECECF3),
-    surfaceContainerHighest = Color(0xFFE3E3EC),
-    hairline = Brand.violet.copy(alpha = 0.08f),
-    shadowColor = Color(0xFF2E1065).copy(alpha = 0.08f),
+    composerBackground = Color(0xFFF0EDF9),
+    sendReadyBackground = Color(0xFF211D2E), sendReadyForeground = Color(0xFFFBFAFE), stopBackground = Color(0xFFDC2626),
+    userBubble = Color(0xFFE6E1F4), codeBackground = Color(0xFFF3F0FB),
+    speech = Color(0xFFE4D7FD), speechText = Color(0xFF26134D),
+    side = Color(0xFFF3F0FB),
+    surfaceContainerLowest = Color(0xFFF3F0FB),
+    surfaceContainerLow = Color(0xFFF0EDF9),
+    surfaceContainerHigh = Color(0xFFE6E1F4),
+    surfaceContainerHighest = Color(0xFFD9D2EC),
 )
 
 /** 2/4/6/8/16/24/32 — the desktop `SpaceTokens`. */
@@ -163,14 +190,20 @@ object Space {
     val extra = 32.dp
 }
 
-/** Expressive rounded corners while preserving legacy token names. */
+/** Round shapes. Buttons and one-line boxes are full pills ([field]), icon buttons are circles. */
 object Radius {
-    val small = 6.dp
-    val button = 10.dp
-    val control = 14.dp
-    val panel = 18.dp
-    val card = 20.dp
-    val sheet = 24.dp
+    val small = 8.dp
+    val button = 14.dp
+    val control = 18.dp
+    /** A button, a search box, a notice: a full pill at 48 dp, still round when its words wrap. */
+    val field = 24.dp
+    val panel = 24.dp
+    val card = 24.dp
+    val sheet = 28.dp
+    /** What Sovra says, and the message box. */
+    val bubble = 28.dp
+    /** The one small corner of a bubble, at whoever is speaking. */
+    val tail = 8.dp
     val pill = 999.dp
 }
 
@@ -183,6 +216,8 @@ object Layout {
     /** Widest a column of text and controls grows on tablets, foldables and landscape. */
     val readable = 640.dp
     val navigationRail = 88.dp
+    /** A short window's rail, where the bird and New chat stand side by side so that every tab still fits. */
+    val shortNavigationRail = 96.dp
     val history = 280.dp
     val conversationMinimum = 480.dp
     /** From this width (dp) the tabs move to a side rail. */
@@ -199,6 +234,11 @@ object Type {
     val label = TextStyle(fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.1.sp)
     val navigation = TextStyle(fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.2.sp)
     val caption = TextStyle(fontSize = 13.sp, lineHeight = 18.sp, letterSpacing = 0.15.sp)
+    /** What Sovra says in the empty chat, and the same in the two smaller sizes for less room. */
+    val speech = TextStyle(fontSize = 27.sp, lineHeight = 33.5.sp, fontWeight = FontWeight.Medium, letterSpacing = (-0.27).sp)
+    val speechMedium = TextStyle(fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.Medium, letterSpacing = (-0.2).sp)
+    val speechSmall = TextStyle(fontSize = 18.sp, lineHeight = 24.sp, fontWeight = FontWeight.Medium, letterSpacing = (-0.1).sp)
+    val greeting = TextStyle(fontSize = 16.sp, lineHeight = 23.sp, fontWeight = FontWeight.Medium)
 }
 
 val LocalPalette = staticCompositionLocalOf { DarkPalette }
@@ -228,11 +268,11 @@ fun SovraTheme(appearance: ai.sovra.remote.data.Appearance, content: @Composable
         primaryContainer = palette.selection,
         onPrimaryContainer = palette.text,
         secondary = palette.link,
-        onSecondary = palette.primaryForeground,
+        onSecondary = palette.canvas,
         secondaryContainer = palette.surfaceContainerHigh,
         onSecondaryContainer = palette.text,
         tertiary = palette.warning,
-        onTertiary = palette.primaryForeground,
+        onTertiary = palette.canvas,
         background = palette.canvas,
         onBackground = palette.text,
         surface = palette.surface,
@@ -245,7 +285,7 @@ fun SovraTheme(appearance: ai.sovra.remote.data.Appearance, content: @Composable
         surfaceContainerHigh = palette.surfaceContainerHigh,
         surfaceContainerHighest = palette.surfaceContainerHighest,
         error = palette.danger,
-        onError = palette.primaryForeground,
+        onError = palette.canvas,
         errorContainer = palette.removedBackground,
         onErrorContainer = palette.removedText,
         outline = palette.controlBorder,
