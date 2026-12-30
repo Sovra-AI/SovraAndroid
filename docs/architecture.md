@@ -517,7 +517,8 @@ including each element's label, role, state and bounds.
   the list knows in the same frame how much of its end is covered and its last message can always
   be scrolled clear. Under the box the conversation runs on behind the tab bar on a phone
   (`WithTabs`) and behind the system's own bar, and fades there. What stands above the box (a
-  notice, the skills list, the projects after `@`) has a solid ground. On the other pages the tab
+  notice, the skills list, the projects after `@`) has a solid ground. The skills list takes only
+  the room that is left below the buttons and the project bar (`clearOf`). On the other pages the tab
   bar has the same shape and the page ends above it.
 - **An empty chat** shows `ui/EmptyChat.kt`: a hint, what waits for the person in its place, and
   three starters. The hints, their order and which one comes next are plain Kotlin
@@ -532,7 +533,9 @@ including each element's label, role, state and bounds.
 - **Chats** and **Skills** list Sovra's sidebar chats and its `/` skills.
 - **More** opens a directory of every non-Chat desktop page (`nav_tabs` from `Inspect`,
   including badges and active state, falling back to `pages` for older desktops) plus native
-  **Meetings**, **Projects** and **Artifacts**.
+  **Meetings**, **Projects** and **Artifacts**. Its title and the bird stand above the list and
+  move with it only in a low window. Beside an open page the names lose their pictures where the
+  longest word would not be whole at this text size.
   - **Projects and Artifacts (`ProjectStudio`):** unified `StudioState` hoisted above layout
     branches in `RemoteScreen` so resizing and reconnects preserve navigation, searches,
     filters, selected work and reader part offsets. On wide panes (`>= 560 dp`), Projects

@@ -191,9 +191,17 @@ internal fun PageHeading(
     title = title,
 )
 
-/** Something at the start, something at the end and words between them, or under them when their longest word needs it. */
+/**
+ * Something at the start, something at the end and words between them, or under them when their longest word needs it.
+ *
+ * @param staysBeside the title never goes under them. For a box to type in: it would, and the
+ *   page under it would jump, as soon as what is typed is wider than the box.
+ */
 @Composable
-internal fun HeadingRow(modifier: Modifier, lead: @Composable () -> Unit, end: @Composable () -> Unit, gap: Dp = Space.compact, title: @Composable () -> Unit) =
+internal fun HeadingRow(
+    modifier: Modifier, lead: @Composable () -> Unit, end: @Composable () -> Unit, gap: Dp = Space.compact, staysBeside: Boolean = false,
+    title: @Composable () -> Unit,
+) =
     Layout(contents = listOf(lead, end, title), modifier = modifier) { (leads, ends, titles), bounds ->
         val loose = bounds.copy(minWidth = 0, minHeight = 0)
         val first = leads.map { it.measure(loose) }
@@ -202,7 +210,7 @@ internal fun HeadingRow(modifier: Modifier, lead: @Composable () -> Unit, end: @
         val before = first.sumOf { it.width }.let { if (it > 0) it + space else 0 }
         val after = last.sumOf { it.width }.let { if (it > 0) it + space else 0 }
         val beside = (bounds.maxWidth - before - after).coerceAtLeast(0)
-        val under = titles.any { it.minIntrinsicWidth(Constraints.Infinity) > beside } && before + after > 0
+        val under = !staysBeside && titles.any { it.minIntrinsicWidth(Constraints.Infinity) > beside } && before + after > 0
         val words = titles.map { it.measure(loose.copy(maxWidth = if (under) bounds.maxWidth else beside)) }
         val row = (first + last).maxOfOrNull { it.height } ?: 0
         val text = words.maxOfOrNull { it.height } ?: 0

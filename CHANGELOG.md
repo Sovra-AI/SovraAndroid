@@ -14,6 +14,8 @@ Add entries under **Unreleased** as part of the change that introduces them.
 - The model in use no longer takes a card above the message box. Change it with the bird, then **AI model**. Wide windows show its name quietly in the message box.
 - Softer colours and round shapes. Most cards, rows and message boxes stand apart by tone instead of lines and shadows, in light and dark. Search boxes and other boxes to type in keep a clear edge. What waits for your OK stands on a light warm amber, in the dark theme on a deep one.
 - With large text on a small phone the names in the tab bar keep one size and no longer touch each other, and the short line about what needs you is said to its end.
+- The list of skills after `/` ends below the buttons at the top, also on a small phone with the keyboard open.
+- In **More** the title and the bird stay in place while the list moves, and with large text its names are no longer split in two.
 
 - Synced **Workflows** with `SovraHarness #170` (`52e1e501`): merged `main` (Material 3 adaptive UI, foldables, Groups, Media, Maps, Projects), copied updated core workflow and phone fixtures byte-for-byte, parsed `chat`/`chats` beside workflow questions, hid the **Turn on** switch for manual workflows (`when.at_a_time == false`), and updated unit/UI test expectations (including too-long `not_ready` new-change refusal without `ask`).
 - A message or another press is no longer refused as “stale” because it ended the phone’s own look at the computer a moment before that look was sent.

@@ -535,7 +535,8 @@ fun ChatPanel(
     // Where nothing floats above it, the list ends softly at its own edge, and rests just clear of that.
     val listTop = if (topRoom > 0.dp) topRoom else Space.hair + Layout.glassGap
     val listRoom = remember(listTop, endRoom) { EndRoom(listTop, endRoom) }
-    OverTheEnd(covered, barRoom, runsOn, page = {
+    // The list of skills is as tall as the room there is. It never goes under what floats above.
+    OverTheEnd(covered, barRoom, runsOn, clearOf = if (query != null) topRoom else 0.dp, page = {
         PullToUpdate(
             onUpdate = {
                 store.pullConversation()
@@ -763,7 +764,7 @@ fun ChatPanel(
 
         if (query != null) {
             Surface(
-                modifier = Modifier.fillMaxWidth().heightIn(max = 300.dp),
+                modifier = Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(max = 300.dp),
                 shape = RoundedCornerShape(Radius.card),
                 color = p.surfaceContainerLow,
             ) {
@@ -1001,7 +1002,9 @@ private class EndRoom(private val above: Dp, private val below: () -> Dp) : Padd
  * [covered], also while a keyboard comes up or the box grows.
  */
 @Composable
-private fun OverTheEnd(covered: MutableIntState, barRoom: () -> Int, runsOn: Dp, page: @Composable () -> Unit, box: @Composable ColumnScope.() -> Unit) = Layout(
+private fun OverTheEnd(
+    covered: MutableIntState, barRoom: () -> Int, runsOn: Dp, clearOf: Dp, page: @Composable () -> Unit, box: @Composable ColumnScope.() -> Unit,
+) = Layout(
     contents = listOf(
         page,
         {
@@ -1013,10 +1016,14 @@ private fun OverTheEnd(covered: MutableIntState, barRoom: () -> Int, runsOn: Dp,
 ) { (pages, boxes), bounds ->
     val bar = barRoom().coerceIn(0, bounds.maxHeight)
     val beyond = runsOn.roundToPx()
-    val over = boxes.map { it.measure(Constraints(bounds.maxWidth, bounds.maxWidth, 0, bounds.maxHeight - bar)) }
+    val free = bounds.maxHeight - bar
+    val over = boxes.map { it.measure(Constraints(bounds.maxWidth, bounds.maxWidth, 0, free - clearOf.roundToPx().coerceAtMost(free / 2))) }
     val tall = over.sumOf { it.height }
     covered.intValue = beyond + bar + tall
     val under = pages.map { it.measure(Constraints.fixed(bounds.maxWidth, bounds.maxHeight + beyond)) }
+ *
+ * @param clearOf the room at the top that the box leaves free. At most half of the height, so
+ *   that something is left for the box itself where there is little.
     layout(bounds.maxWidth, bounds.maxHeight) {
         under.forEach { it.place(0, 0) }
         over.forEach { it.place(0, bounds.maxHeight - bar - tall) }
