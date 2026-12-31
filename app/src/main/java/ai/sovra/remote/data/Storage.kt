@@ -180,6 +180,7 @@ class Storage internal constructor(context: Context, private val seal: Seal) {
     internal val drafts = mutableMapOf<String, MutableMap<String, String>>()
     internal val moreFields = mutableMapOf<String, MutableMap<String, String>>()
     internal val agentWriting = mutableMapOf<String, AgentDrafts>()
+    internal val unsavedTasks = mutableMapOf<String, MutableMap<String, UnsavedTasks>>()
     // The same, and written down as well: a meeting is a page of words, not a line.
     private val meetings = mutableMapOf<String, KeptMeeting>()
     private val prefs = context.getSharedPreferences("sovra", Context.MODE_PRIVATE)
@@ -268,6 +269,7 @@ class Storage internal constructor(context: Context, private val seal: Seal) {
             drafts.remove(it)
             moreFields.remove(it)
             agentWriting.remove(it)
+            unsavedTasks.remove(it)
             saveMeeting(it, null)
         }
         return removed

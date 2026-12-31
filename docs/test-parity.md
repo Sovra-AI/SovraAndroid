@@ -186,6 +186,13 @@ follows that way through the app's screen on a device, and checks where a notice
 answers to the question about unsaved notes stand. How the page looks and scrolls, folding and
 unfolding, TalkBack and large text need a device.
 
+`ProjectBoardsTest` compares every board request and answer with the desktop's own examples.
+`TaskBookTest` works on a stand-in with several boards (`BoardComputer`): answers that come
+late or never, changes from two sides, words that survive Back and the deletion of their board,
+and that nothing is sent twice. `TaskStoreTest` switches computers in between, and
+`TaskLinesTest` covers what the page and the board say. Dragging the clock, the calendar,
+holding a task down, TalkBack and the look need a device.
+
 ## Workflows
 
 The example messages in `app/src/sharedTest/resources/fixtures/workflows/` are the desktop's

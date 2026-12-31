@@ -27,12 +27,19 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -54,10 +61,12 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
@@ -79,6 +88,9 @@ internal object ProjectIcons {
 
     val Dots = draw("Dots", "M5.5 12h.01M12 12h.01M18.5 12h.01", 2.6f)
     val Tasks = draw("Tasks", "M4 7l1.6 1.6L8.5 5.5M4 16l1.6 1.6 2.9-3.1M12.5 7H20M12.5 16H20")
+    val Ring = draw("Ring", "M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 1 0 0-17z")
+    val Ticked = draw("Ticked", "M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 1 0 0-17zM8 12.2l2.8 2.8 5.2-5.6")
+    val Down = draw("Down", "M6 9l6 6 6-6")
     val Note = draw("Note", "M6 4h12a1 1 0 0 1 1 1v9l-6 6H6a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM13 20v-5a1 1 0 0 1 1-1h5")
 }
 
@@ -206,34 +218,116 @@ internal fun ProjectHeader(
     }
 }
 
-/** @property detail a second, quieter line. */
-internal class MenuChoice(val label: String, val detail: String? = null, val enabled: Boolean = true, val act: () -> Unit)
+/**
+ * @property detail a second, quieter line.
+ * @property dot the colour of the board it stands for.
+ * @property chosen it is the one in use now.
+ * @property leads it shows more choices in the same menu, which stays open.
+ */
+internal class MenuChoice(
+    val label: String,
+    val detail: String? = null,
+    val enabled: Boolean = true,
+    val dot: Color? = null,
+    val chosen: Boolean = false,
+    val leads: Boolean = false,
+    val act: () -> Unit,
+)
 
 /** An icon that opens a short list of things to do. */
 @Composable
 internal fun MenuButton(icon: ImageVector, label: String, choices: List<MenuChoice>) {
-    val p = LocalPalette.current
     var open by remember { mutableStateOf(false) }
     Box {
         IconAction(icon, label, { open = true })
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = p.surfaceContainerHigh, shape = RoundedCornerShape(Radius.control)) {
-            choices.forEach { choice ->
-                DropdownMenuItem(
-                    text = {
-                        Column(Modifier.alpha(if (choice.enabled) 1f else 0.45f)) {
-                            SText(choice.label)
-                            choice.detail?.let { SText(it, style = Type.caption, tone = TextTone.Secondary) }
-                        }
-                    },
-                    onClick = {
-                        open = false
-                        choice.act()
-                    },
-                    enabled = choice.enabled,
-                )
-            }
+        ChoiceMenu(open, { open = false }, choices)
+    }
+}
+
+/** A short list of things to do, over what it belongs to. */
+@Composable
+internal fun ChoiceMenu(open: Boolean, close: () -> Unit, choices: List<MenuChoice>) {
+    val p = LocalPalette.current
+    DropdownMenu(expanded = open, onDismissRequest = close, containerColor = p.surfaceContainerHigh, shape = RoundedCornerShape(Radius.control)) {
+        choices.forEach { choice ->
+            DropdownMenuItem(
+                text = {
+                    // Names of two lines and more stay apart from the next one.
+                    Column(Modifier.padding(vertical = Space.snug).alpha(if (choice.enabled) 1f else 0.45f)) {
+                        SText(choice.label)
+                        choice.detail?.let { SText(it, style = Type.caption, tone = TextTone.Secondary) }
+                    }
+                },
+                onClick = {
+                    if (!choice.leads) close()
+                    choice.act()
+                },
+                modifier = if (choice.chosen) Modifier.semantics { selected = true } else Modifier,
+                leadingIcon = choice.dot?.let { dot -> { Box(Modifier.size(10.dp).clip(CircleShape).background(dot)) } },
+                trailingIcon = if (choice.chosen) ({ SIcon(SovraIcons.Check, null, tint = p.link, size = 18.dp) }) else null,
+                enabled = choice.enabled,
+            )
         }
     }
+}
+
+private val LINE_BREAKS = Regex("[\\r\\n]+")
+
+/** A switch behind its words. All of the row turns it. */
+@Composable
+internal fun SwitchRow(words: String, on: Boolean, modifier: Modifier = Modifier, enabled: Boolean = true, change: (Boolean) -> Unit) {
+    val p = LocalPalette.current
+    Row(
+        modifier.fillMaxWidth().heightIn(min = Layout.control).toggleable(on, enabled = enabled, role = Role.Switch, onValueChange = change),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.small),
+    ) {
+        SText(words, Modifier.weight(1f), style = Type.label)
+        Switch(on, null, enabled = enabled, colors = SwitchDefaults.colors(
+            checkedTrackColor = p.primary, checkedThumbColor = p.primaryForeground,
+            uncheckedTrackColor = p.hover, uncheckedThumbColor = p.mutedText,
+        ))
+    }
+}
+
+/**
+ * A box to write in. Its [label] is read aloud; [placeholder] stands in it while it is empty.
+ *
+ * @param oneLine it takes no line breaks. Long words still go on in the next line, so that all of them can be read.
+ */
+@Composable
+internal fun WritingBox(
+    value: String,
+    change: (String) -> Unit,
+    placeholder: String,
+    label: String,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    style: TextStyle = Type.body,
+    oneLine: Boolean = false,
+    minLines: Int = 1,
+    maxLines: Int = 4,
+    keyboard: KeyboardOptions = KeyboardOptions.Default,
+    onDone: (() -> Unit)? = null,
+) {
+    val p = LocalPalette.current
+    BasicTextField(
+        value, { change(if (oneLine) it.replace(LINE_BREAKS, " ") else it) },
+        modifier
+            .fillMaxWidth()
+            .heightIn(min = Layout.control)
+            .typingBox(p, RoundedCornerShape(Radius.control))
+            .semantics { contentDescription = label }
+            .padding(12.dp),
+        enabled = enabled, minLines = minLines, maxLines = maxLines,
+        textStyle = style.copy(color = p.text), cursorBrush = SolidColor(p.ring),
+        keyboardOptions = keyboard, keyboardActions = KeyboardActions(onDone = onDone?.let { done -> { done() } }),
+        decorationBox = { words ->
+            Box(contentAlignment = if (oneLine) Alignment.CenterStart else Alignment.TopStart) {
+                if (value.isEmpty()) SText(placeholder, style = style, tone = TextTone.Muted)
+                words()
+            }
+        },
+    )
 }
 
 /**
@@ -328,7 +422,7 @@ internal fun rememberDraftGate(book: MeetingNotebook, onDraft: () -> Unit, later
     LaunchedEffect(held) { if (!held) waiting = null }
     val next = waiting
     if (next != null && held) DiscardDialog(
-        page, dismiss = { waiting = null },
+        meetingWords(page), busy = page.busy, dismiss = { waiting = null },
         keep = {
             waiting = null
             onDraft()
@@ -348,24 +442,31 @@ internal fun rememberDraftGate(book: MeetingNotebook, onDraft: () -> Unit, later
     return { action -> if (book.state.value.unsaved) waiting = action else action() }
 }
 
+internal fun meetingWords(page: NotebookState) = "Your meeting in ${page.shownProject} has changes you have not saved."
+
 /**
  * Asked before words that are not saved are dropped.
  *
- * @param later leaves the meeting and keeps its words; null where what comes next would replace them.
+ * @param words whose they are; null where that is on the screen already.
+ * @param later leaves them and keeps them; null where what comes next would replace them.
  */
 @Composable
-internal fun DiscardDialog(page: NotebookState, dismiss: () -> Unit, keep: () -> Unit, discard: () -> Unit, later: (() -> Unit)? = null) = AlertDialog(
+internal fun DiscardDialog(
+    words: String?, dismiss: () -> Unit, keep: () -> Unit, discard: () -> Unit, later: (() -> Unit)? = null, busy: Boolean = false,
+) = ProjectQuestionDialog("Discard your unsaved changes?", words, dismiss) {
+    SButton("Keep writing", keep)
+    if (later != null) SButton("Keep for later", later)
+    SButton("Discard changes", discard, variant = ButtonVariant.Danger, enabled = !busy)
+}
+
+/** Something is asked before it is done. The harmless answer comes first. */
+@Composable
+internal fun ProjectQuestionDialog(title: String, words: String?, dismiss: () -> Unit, answers: @Composable () -> Unit) = AlertDialog(
     onDismissRequest = dismiss,
     containerColor = LocalPalette.current.surface,
-    title = { SText("Discard your unsaved changes?", style = Type.sectionTitle) },
-    text = { SText("Your meeting in ${page.shownProject} has changes you have not saved.", Modifier.verticalScroll(rememberScrollState())) },
-    confirmButton = {
-        Choices {
-            SButton("Keep writing", keep)
-            if (later != null) SButton("Keep for later", later)
-            SButton("Discard changes", discard, variant = ButtonVariant.Danger, enabled = !page.busy)
-        }
-    },
+    title = { SText(title, style = Type.sectionTitle) },
+    text = words?.let { { SText(it, Modifier.verticalScroll(rememberScrollState())) } },
+    confirmButton = { Choices(answers) },
 )
 
 /** The buttons of a question: in one row when all of them fit, and else one under the other over the whole width. */

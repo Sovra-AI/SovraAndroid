@@ -132,10 +132,10 @@ class ProjectPageTest {
         assertEquals("See all", single.filterIsInstance<PageLine.Title>().first { it.section == ProjectSection.Meetings }.all)
     }
 
-    @Test fun aMeetingWithoutCardsSaysNothingOfThem() {
-        assertEquals("Today", withCards("Today", 0))
-        assertEquals("Today · 1 card", withCards("Today", 1))
-        assertEquals("Today · 2 cards", withCards("Today", 2))
+    @Test fun aMeetingWithoutTasksSaysNothingOfThem() {
+        assertEquals("Today", withTasks("Today", 0))
+        assertEquals("Today · 1 task", withTasks("Today", 1))
+        assertEquals("Today · 2 tasks", withTasks("Today", 2))
         val now = Instant.parse("2027-05-20T12:00:00Z").toEpochMilli()
         assertEquals("Today", meetingLine(MeetingSummary("a", "a", 1, now, now, 0), now))
     }
@@ -638,14 +638,14 @@ class ProjectPageTest {
         book.edit("Site visit", "Action: Call Malik", addActions = false)
         book.save()
         book.state.first { !it.busy }
-        // Every word is saved. The cards are on their way, and the answer may be that they were not added.
+        // Every word is saved. The tasks are on their way, and the answer may be that they were not added.
         book.edit(addActions = true)
         book.save()
         assertFalse(book.state.value.unsaved)
         book.putAway()
         assertEquals("Site visit", book.state.value.draft!!.title)
         book.state.first { !it.busy }
-        assertEquals("Saved and added 1 card to the board.", book.state.value.confirmation)
+        assertEquals("Saved and added 1 task to the board.", book.state.value.confirmation)
         book.putAway()
         assertNull(book.state.value.draft)
     }

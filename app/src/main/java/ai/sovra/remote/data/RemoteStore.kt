@@ -10,7 +10,6 @@ package ai.sovra.remote.data
 
 import ai.sovra.remote.protocol.AgentReply
 import ai.sovra.remote.protocol.AgentRequest
-import ai.sovra.remote.protocol.BoardAction
 import ai.sovra.remote.protocol.ChatUpdate
 import ai.sovra.remote.protocol.ErrorCode
 import ai.sovra.remote.protocol.ChatList
@@ -26,7 +25,6 @@ import ai.sovra.remote.protocol.LibraryProject
 import ai.sovra.remote.protocol.LibraryItem
 import ai.sovra.remote.protocol.Outcome
 import ai.sovra.remote.protocol.PhoneTransport
-import ai.sovra.remote.protocol.ProjectBoardsSnapshot
 import ai.sovra.remote.protocol.SavedOutput
 import ai.sovra.remote.protocol.startConnectorSetup
 import ai.sovra.remote.protocol.RemoteClient
@@ -175,7 +173,7 @@ class RemoteStore internal constructor(
         override fun write(kept: KeptMeeting?) {
             _state.value.desktop?.let { storage.saveMeeting(it.address.device, kept) }
         }
-    }) { if (retired) null else client }
+    }, tasksAdded = { project -> taskBooks[project]?.refresh() }) { if (retired) null else client }
     internal val groups = GroupBook(scope) { if (retired) null else client }
 
     /** The paired computer was forgotten or replaced: drop what was shown of it. */
@@ -221,6 +219,7 @@ class RemoteStore internal constructor(
         agents.reset()
         workflows.reset()
         meetings.leave()
+        closeTasks()
         groups.reset()
         onComputerGone?.invoke()
         onComputerGone = null
@@ -906,11 +905,26 @@ class RemoteStore internal constructor(
     internal suspend fun linkWork(query: LibraryQuery, item: LibraryItem, project: LibraryProject, linked: Boolean) =
         run { it.linkWork(query, item, project, linked) } ?: offlineLibrary()
 
-    internal suspend fun projectBoards(project: String): Outcome<ProjectBoardsSnapshot> =
-        runCatching { ensureClient() }.getOrNull()?.projectBoards(project) ?: offlineLibrary()
+    private val taskBooks = mutableMapOf<String, TaskBook>()
 
-    internal suspend fun mutateProjectBoard(project: String, action: BoardAction): Outcome<ProjectBoardsSnapshot> =
-        run { it.mutateProjectBoard(project, action) } ?: offlineLibrary()
+    /** One project's tasks, and what is being written for them. It outlives every screen that shows it. */
+    internal fun tasks(project: String): TaskBook = taskBooks.getOrPut(project) {
+        fun written() = _state.value.desktop?.let { storage.unsavedTasks.getOrPut(it.address.device) { mutableMapOf() } }
+        TaskBook(
+            scope,
+            unsaved = written()?.get(project) ?: UnsavedTasks(),
+            keep = { if (it.nothing) written()?.remove(project) else written()?.set(project, it) },
+            known = { client?.readsBoards },
+            boardsAre = { meetings.boardsAre(project, it) },
+            read = { runCatching { ensureClient() }.getOrNull()?.projectBoards(project) ?: offlineLibrary() },
+            send = { runCatching { ensureClient() }.getOrNull()?.mutateProjectBoard(project, it) ?: offlineLibrary() },
+        )
+    }
+
+    private fun closeTasks() {
+        taskBooks.values.forEach { it.close() }
+        taskBooks.clear()
+    }
 
     internal suspend fun openProjectChat(project: String, chat: String?): Boolean {
         val result = run { remote ->
@@ -1192,6 +1206,7 @@ class RemoteStore internal constructor(
         agents.reset()
         workflows.reset()
         meetings.reset()
+        closeTasks()
         groups.reset()
         onComputerGone?.invoke()
         _state.update {

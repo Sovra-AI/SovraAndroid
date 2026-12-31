@@ -79,7 +79,7 @@ class KeptMeetingTest {
     // ---- What is written down ----
 
     @Test fun whatIsKeptIsReadBackWhole() {
-        for (kept in listOf(KeptMeeting(draft), KeptMeeting(draft, "Kitchen", saved, unsure = true), KeptMeeting(draft, "Kitchen", saved, error = "The board is full."))) {
+        for (kept in listOf(KeptMeeting(draft), KeptMeeting(draft.copy(boardId = "design")), KeptMeeting(draft, "Kitchen", saved, unsure = true), KeptMeeting(draft, "Kitchen", saved, error = "The board is full."))) {
             assertEquals(kept, KeptMeeting.decode(kept.encode()))
         }
     }

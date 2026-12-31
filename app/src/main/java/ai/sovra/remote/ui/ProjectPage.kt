@@ -6,9 +6,13 @@
 package ai.sovra.remote.ui
 
 import ai.sovra.remote.data.NotebookState
+import ai.sovra.remote.data.OpeningTask
 import ai.sovra.remote.data.Phase
 import ai.sovra.remote.data.RemoteStore
+import ai.sovra.remote.data.TaskBook
+import ai.sovra.remote.data.TaskBookState
 import ai.sovra.remote.data.Tone
+import ai.sovra.remote.protocol.BoardColumn
 import ai.sovra.remote.protocol.LibraryProject
 import ai.sovra.remote.protocol.matchChats
 import androidx.activity.compose.BackHandler
@@ -33,6 +37,9 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.layout
@@ -46,6 +53,9 @@ private class ProjectActions(
     val meeting: (id: String, overList: Boolean) -> Unit,
     /** Goes to the unsaved meeting, whichever project it belongs to. */
     val draft: () -> Unit,
+    /** Opens a task, or a new one, from the page or from the board. */
+    val task: (OpeningTask, overBoard: Boolean) -> Unit,
+    val tick: (ListedTask) -> Unit,
     val run: (String) -> Unit,
     val stage: (String) -> Unit,
     val computer: () -> Unit,
@@ -93,7 +103,9 @@ internal fun ProjectWorkspace(
 ) {
     val book by store.meetings.state.collectAsState()
     val connected = store.state.collectAsState().value.phase == Phase.Connected
-    val showing = page.showing(book.draft?.id)
+    val tasks = remember(store, project.id) { store.tasks(project.id) }
+    val todo by tasks.state.collectAsState()
+    val showing = page.showing(book.draft?.id, todo)
     val own = book.list?.takeIf { it.project == project.id }
 
     LaunchedEffect(page, page.refresh, connected, currentChatId) {
@@ -108,6 +120,8 @@ internal fun ProjectWorkspace(
             store.meetings.reloadMeetings(project, shown = page.showing(now.draft?.id) == ProjectDetail.Meeting)
         }
     }
+    // Asked last, as a computer too old for it may end the connection over it.
+    LaunchedEffect(page, tasks, page.refresh, connected) { if (connected || !tasks.state.value.loaded) tasks.refresh() }
     // Another project's meeting that was shown here has been closed, or the notebook was put away.
     val needed = showing != ProjectDetail.Meeting && meetingsNeeded(book, project.id)
     LaunchedEffect(page, needed) {
@@ -133,6 +147,25 @@ internal fun ProjectWorkspace(
             }
         }
     }
+    val openTask: (OpeningTask, Boolean) -> Unit = { wanted, overBoard ->
+        if (tasks.begin(wanted)) page.openTask(overBoard)
+        else if (tasks.state.value.holdsUnsavedTask) page.askedTask = wanted to overBoard
+    }
+    page.askedTask?.let { (wanted, overBoard) ->
+        DiscardDialog(
+            "Another task in this project has words you have not saved.", busy = todo.savingTask,
+            dismiss = { page.askedTask = null },
+            keep = {
+                page.askedTask = null
+                page.openTask(overBoard)
+            },
+            discard = {
+                page.askedTask = null
+                tasks.discardTask()
+                openTask(wanted, overBoard)
+            },
+        )
+    }
     val actions = ProjectActions(
         chat = { id ->
             if (!page.openingChat && !disabled) {
@@ -148,6 +181,8 @@ internal fun ProjectWorkspace(
         },
         meeting = openMeeting,
         draft = toDraft,
+        task = openTask,
+        tick = { task -> page.tick(task) { key, column -> tasks.move(key.board, key.id, column) } },
         run = run,
         stage = stage,
         computer = computer,
@@ -157,8 +192,8 @@ internal fun ProjectWorkspace(
         },
     )
 
-    // The reader and the meeting editor answer Back themselves, as they may have to ask first.
-    val asksItself = showing == ProjectDetail.Work ||
+    // The reader and whatever is written in answer Back themselves, as they may have to ask first.
+    val asksItself = showing == ProjectDetail.Work || showing == ProjectDetail.Task || showing == ProjectDetail.BoardName ||
         showing == ProjectDetail.Meeting && !page.openingMeeting && page.meetingProblem == null
     BackHandler(enabled = !asksItself && (showing != ProjectDetail.Page || back != null)) {
         if (showing == ProjectDetail.Page) back?.invoke() else page.close(showing)
@@ -173,20 +208,34 @@ internal fun ProjectWorkspace(
         PagePart(page.chats != null, page.chatsProblem),
         PagePart(page.items != null, page.itemsProblem),
         meetings,
-    )
+    ) + if (todo.offered == false) emptyList() else listOf(PagePart(todo.loaded, todo.listProblem))
+    val now = rememberNow(60_000)
     val lines = projectLines(
         chats = page.chats, chatsFailed = page.chatsProblem != null, openChat = currentChatId,
         items = page.items, itemsFailed = page.itemsProblem != null,
         meetings = own?.meetings, meetingsFailed = meetings.problem != null,
         ownDraft = book.ownDraft(project.id), editing = book.draft?.id.takeIf { book.ownDraft(project.id) != null },
         otherDraft = otherDraft, saidAbove = nothingRead(parts),
+        tasks = remember(todo, page.ticked, now) { tasksOnPage(todo, page.ticked.keys) },
     )
     val problem = pageProblem(parts)
     val meeting = hiddenMeeting(book, project.id, onScreen = showing == ProjectDetail.Meeting)
+    // What was done is said where it was done, and not again on the page the person goes to next.
+    var before by remember(page) { mutableStateOf(showing) }
+    LaunchedEffect(tasks, showing) {
+        if (before != showing && (before == ProjectDetail.Page || before == ProjectDetail.Tasks)) tasks.dismissNotice()
+        before = showing
+    }
+    // What is being written says itself how its save went, beside the button.
+    val said = if (showing == ProjectDetail.Task || showing == ProjectDetail.BoardName) null else taskWords(todo)
     val notices: @Composable (Boolean) -> Unit = { inList ->
         ProjectNotices(
-            page, problem, meeting, disabled, actions, inList,
+            page, problem, meeting, said, disabled, actions, inList,
             closeMeeting = { store.meetings.reloadMeetings(project, shown = false) },
+            closeTasks = {
+                tasks.dismissNotice()
+                tasks.dismissProblem()
+            },
         )
     }
 
@@ -195,13 +244,13 @@ internal fun ProjectWorkspace(
         list = {
             Readable(Modifier.fillMaxHeight()) {
                 ProjectOverview(
-                    project, page, lines, book, showing, disabled, back, backLabel, allChats,
-                    said = listOfNotNull(problem, page.notice?.text, meeting?.text), notices, actions,
+                    project, page, lines, book, todo, showing, now, disabled, back, backLabel, allChats,
+                    said = listOfNotNull(problem, page.notice?.text, meeting?.text, said?.text), notices, actions,
                 )
             }
         },
         // Beside the page, the page says it.
-        detail = { ProjectOpenPart(store, project, page, book, showing, split, currentChatId, disabled, actions) { if (!split) notices(false) } },
+        detail = { ProjectOpenPart(store, project, page, book, tasks, todo, showing, split, currentChatId, disabled, actions) { if (!split) notices(false) } },
     )
 }
 
@@ -217,13 +266,15 @@ private fun ProjectNotices(
     page: ProjectPageState,
     problem: String?,
     meeting: MeetingWords?,
+    tasks: TaskWords?,
     disabled: Boolean,
     actions: ProjectActions,
     inList: Boolean,
     closeMeeting: () -> Unit,
+    closeTasks: () -> Unit,
 ) {
     val opening = page.openingChat && !inList
-    if (!opening && problem == null && page.notice == null && meeting == null) return
+    if (!opening && problem == null && page.notice == null && meeting == null && tasks == null) return
     Column(if (inList) Modifier.padding(bottom = Space.small) else Modifier.atMostHalf(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
         val each = if (inList) Modifier else Modifier.weight(1f, fill = false)
         if (opening) ProjectWaiting(OPENING_CHAT)
@@ -237,6 +288,11 @@ private fun ProjectNotices(
             action = if (meeting.opens) "Go to the meeting" else null,
             onDismiss = if (meeting.opens) null else closeMeeting,
             onAction = actions.draft,
+        )
+        if (tasks != null) ProjectNote(
+            tasks.tone, tasks.text, each, scrolls = !inList,
+            action = "Refresh".takeIf { tasks.refreshes }, enabled = !disabled && !page.reading,
+            onDismiss = closeTasks.takeIf { !tasks.refreshes }, onAction = actions.refresh,
         )
     }
 }
@@ -255,7 +311,9 @@ private fun ProjectOverview(
     page: ProjectPageState,
     lines: List<PageLine>,
     book: NotebookState,
+    todo: TaskBookState,
     showing: ProjectDetail,
+    now: Long,
     disabled: Boolean,
     back: (() -> Unit)?,
     backLabel: String,
@@ -264,18 +322,19 @@ private fun ProjectOverview(
     notices: @Composable (inList: Boolean) -> Unit,
     actions: ProjectActions,
 ) {
-    val now = rememberNow(60_000)
     val header: @Composable () -> Unit = {
         ProjectHeader(
             project.name, back = if (back == null) null else backLabel, onBack = { back?.invoke() },
-            working = page.reading && page.chats != null, main = true,
+            working = page.reading && page.chats != null || todo.saving, main = true,
         ) {
             MenuButton(
                 SovraIcons.Add, "Add",
                 listOf(
                     MenuChoice("New chat", enabled = !disabled && !page.openingChat) { actions.chat(null) },
                     MenuChoice("Meeting notes") { actions.meeting(NEW_MEETING, false) },
-                    MenuChoice("A task", enabled = !disabled) { actions.stage(TASK_DRAFT) },
+                    // On an older computer the chat still takes one.
+                    if (todo.loaded) MenuChoice("A task", enabled = !disabled) { actions.task(OpeningTask.New(BoardColumn.ToDo), false) }
+                    else MenuChoice("A task", enabled = !disabled) { actions.stage(TASK_DRAFT) },
                     MenuChoice("A note", enabled = !disabled) { actions.stage(NOTE_DRAFT) },
                     MenuChoice("Files or a folder", "Opens on your computer", enabled = !disabled) { actions.computer() },
                 ),
@@ -325,7 +384,7 @@ private fun ProjectOverview(
                     SButton("All chats", allChats, compact = true, variant = ButtonVariant.Ghost, hint = "Shows the chats outside this project too")
                 }
                 items(lines, key = { it.key }, contentType = { it::class }) { line ->
-                    ProjectLine(line, page, book, showing, now, disabled, actions)
+                    ProjectLine(line, page, book, todo, showing, now, disabled, actions)
                 }
                 if (!fixed.bottom) item(key = "ask") { AskAboutProject(page, disabled, actions) }
             }
@@ -348,6 +407,7 @@ private fun ProjectLine(
     line: PageLine,
     page: ProjectPageState,
     book: NotebookState,
+    todo: TaskBookState,
     showing: ProjectDetail,
     now: Long,
     disabled: Boolean,
@@ -359,7 +419,8 @@ private fun ProjectLine(
                 ProjectSection.Chats -> page.openList(ProjectDetail.Chats)
                 ProjectSection.Meetings -> page.openList(ProjectDetail.Meetings)
                 ProjectSection.Artifacts -> page.openLibrary(null)
-                ProjectSection.Files, ProjectSection.Tasks, ProjectSection.Ask -> Unit
+                ProjectSection.Tasks -> page.openList(ProjectDetail.Tasks)
+                ProjectSection.Files, ProjectSection.Ask -> Unit
             }
         }
         is PageLine.Chat -> ProjectRow(
@@ -382,6 +443,22 @@ private fun ProjectLine(
             selected = showing == ProjectDetail.Meeting && page.meeting == book.draft?.id, hint = "Go back to what you were writing",
             subtitleTone = TextTone.Warning, onClick = actions.draft,
         )
+        is PageLine.Task -> TaskRow(
+            line.task.card.title, line.task.detail, line.task.done, ready = !disabled && todo.ready,
+            selected = showing == ProjectDetail.Task && todo.task?.saved?.id == line.task.card.id, struck = line.task.done,
+            tick = { actions.tick(line.task) }, open = { actions.task(OpeningTask.Saved(line.task.card.id), false) },
+        )
+        is PageLine.OwnTask -> ProjectRow(
+            line.title, "Not saved yet", SovraIcons.Compose, selected = showing == ProjectDetail.Task,
+            hint = "Go back to what you were writing", subtitleTone = TextTone.Warning,
+        ) { page.openTask(overBoard = false) }
+        is PageLine.NoTasks -> Column {
+            ProjectHint(if (line.allDone) "Everything on the board is done." else NO_TASKS)
+            SButton(
+                "Add a task", { actions.task(OpeningTask.New(BoardColumn.ToDo), false) }, compact = true, variant = ButtonVariant.Ghost,
+                enabled = !disabled && todo.ready,
+            )
+        }
         is PageLine.Question -> ProjectRow(
             line.question.label, "Sovra answers in the chat", questionIcon(line.question),
             enabled = !disabled, hint = "Opens the project chat and asks for you",
@@ -414,7 +491,8 @@ private fun ProjectLine(
                 ProjectSection.Chats -> page.chatsProblem
                 ProjectSection.Files, ProjectSection.Artifacts -> page.itemsProblem ?: page.items?.problem
                 ProjectSection.Meetings -> book.listProblem ?: book.error
-                ProjectSection.Tasks, ProjectSection.Ask -> null
+                ProjectSection.Tasks -> todo.listProblem
+                ProjectSection.Ask -> null
             }
             if (line.saidAbove || why == null) ProjectHint("Not loaded yet.") else Retry(why, disabled || page.reading, actions.refresh)
         }
@@ -449,6 +527,8 @@ private fun ProjectOpenPart(
     project: LibraryProject,
     page: ProjectPageState,
     book: NotebookState,
+    tasks: TaskBook,
+    todo: TaskBookState,
     showing: ProjectDetail,
     split: Boolean,
     currentChatId: String?,
@@ -517,6 +597,24 @@ private fun ProjectOpenPart(
                 )
             }
         }
+        ProjectDetail.Tasks -> ProjectTasks(
+            tasks, todo, page, connected = !disabled, back, icon, close,
+            TaskWays(
+                task = { actions.task(it, true) },
+                name = {
+                    tasks.beginName(it)
+                    page.openBoardName()
+                },
+            ),
+            notices,
+        )
+        ProjectDetail.Task -> Readable(Modifier.fillMaxHeight()) {
+            val board = page.overBoard
+            TaskEditor(tasks, todo, connected = !disabled, if (board) BACK_TO_BOARD else back, if (board) SovraIcons.Back else icon, close, notices)
+        }
+        ProjectDetail.BoardName -> Readable(Modifier.fillMaxHeight()) {
+            BoardNameForm(tasks, todo, connected = !disabled, BACK_TO_BOARD, SovraIcons.Back, close, notices)
+        }
         ProjectDetail.Work -> page.work?.let { work ->
             Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
                 Box(Modifier.weight(1f)) {
@@ -566,6 +664,8 @@ private fun ProjectOpenPart(
         }
     }
 }
+
+private const val BACK_TO_BOARD = "Back to the board"
 
 /** All of the project's chats that the computer sent, with a search over them. */
 @Composable

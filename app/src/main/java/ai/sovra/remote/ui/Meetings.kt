@@ -10,7 +10,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -20,27 +19,22 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -138,7 +132,7 @@ internal fun MeetingRows(
         if (list.meetings.isEmpty() && unsaved == null) item(key = "none") { ProjectHint("Take notes and turn follow-ups into tasks.") }
         items(otherMeetings(list.meetings, editing.takeIf { unsaved != null }), key = { "meeting-${it.id}" }) {
             ProjectRow(
-                it.title, withCards(whenSaved(it.updated), it.actionCount), SovraIcons.Calendar,
+                it.title, withTasks(whenSaved(it.updated), it.actionCount), SovraIcons.Calendar,
                 enabled = connected && !busy, hint = "Open these meeting notes",
             ) { open(it.id) }
         }
@@ -172,7 +166,7 @@ internal fun MeetingEditor(
     val leave = { if (page.unsaved) discarding = true else close() }
     BackHandler { if (!page.busy) leave() }
     if (discarding) DiscardDialog(
-        page, dismiss = { discarding = false }, keep = { discarding = false },
+        meetingWords(page), busy = page.busy, dismiss = { discarding = false }, keep = { discarding = false },
         discard = { discarding = false; close() },
         later = { discarding = false; later() },
     )
@@ -224,17 +218,8 @@ private fun MeetingFields(book: MeetingNotebook, page: NotebookState, draft: Mee
         if (preview.isEmpty()) {
             SText("Try “Todo: Call Malik tomorrow at 9am” on its own line. Times follow your computer.", style = Type.caption, tone = TextTone.Secondary)
         } else {
-            Row(
-                Modifier.fillMaxWidth().heightIn(min = Layout.control)
-                    .toggleable(draft.addActions, enabled = enabled, role = Role.Switch) { book.edit(addActions = it) },
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.small),
-            ) {
-                SText("Add ${counted(preview.size, "card")} to the board", Modifier.weight(1f), style = Type.label)
-                Switch(draft.addActions, null, enabled = enabled, colors = SwitchDefaults.colors(
-                    checkedTrackColor = palette.primary, checkedThumbColor = palette.primaryForeground,
-                    uncheckedTrackColor = palette.hover, uncheckedThumbColor = palette.mutedText,
-                ))
-            }
+            SwitchRow("Add ${counted(preview.size, "task")} to the board", draft.addActions, enabled = enabled) { book.edit(addActions = it) }
+            page.targetBoard?.takeIf { draft.addActions }?.let { BoardChoice("Add tasks to:", page.boards, it, enabled, book::chooseBoard) }
             var expand by remember { mutableStateOf(false) }
             val visible = if (expand) preview else preview.take(8)
             visible.forEach { SText("• $it", tone = if (draft.addActions) TextTone.Primary else TextTone.Secondary) }
@@ -266,7 +251,7 @@ private fun MeetingFields(book: MeetingNotebook, page: NotebookState, draft: Mee
             }
             page.checking -> SButton("Check save", book::check, Modifier.fillMaxWidth(), ButtonVariant.Primary, enabled = connected && !page.busy)
             else -> SButton(
-                if (draft.addActions && preview.isNotEmpty()) "Save and add cards" else "Save notes",
+                if (draft.addActions && preview.isNotEmpty()) "Save and add tasks" else "Save notes",
                 book::save, Modifier.fillMaxWidth(), ButtonVariant.Primary, enabled = connected && page.canSave, whyNot = draft.problem(),
             )
         }
@@ -274,7 +259,8 @@ private fun MeetingFields(book: MeetingNotebook, page: NotebookState, draft: Mee
         if (cards.isNotEmpty()) {
             SText("On the board", Modifier.padding(top = Space.small).semantics { heading() }, style = Type.sectionTitle)
             cards.forEach { card ->
-                SText("${card.title} · ${if (card.archived) "Archived" else card.status}")
+                val board = card.boardName.takeIf { page.boards.size > 1 }
+                SText(listOfNotNull(card.title, if (card.archived) "Archived" else card.status, board).joinToString(" · "))
                 if (!card.archived && card.status != "Done") card.reminder?.let {
                     SText("Reminder ${it.replace('T', ' ')} · computer time", style = Type.caption, tone = TextTone.Secondary)
                 }

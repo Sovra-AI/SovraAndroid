@@ -197,13 +197,15 @@ updating the project if it can move forward without a merge. Neither action push
   on the page.
   - **Ask about this project**, the button at the bottom, starts a new chat in the project.
   - **Add** (the plus at the top) starts a new chat, meeting notes, a task or a note.
-    A task or a note is put in the message box for you to finish. Nothing is sent by
-    itself. **Files or a folder** opens Sovra on your computer, where files are added.
+    A note is put in the message box for you to finish. Nothing is sent by itself.
+    **Files or a folder** opens Sovra on your computer, where files are added.
   - **More choices** (the three dots) has **Refresh** and **Open on your computer**, where
     you can rename, share or delete the project and edit its instructions.
-  - **Tasks** and **Ask about this project** hold ready questions such as **Show the task
-    board** and **Project status**. Tap one and Sovra answers in the project's chat, even
-    without an AI model.
+  - **Tasks** lists what is still to do, the earliest reminder first. Tap the ring before a
+    task to tick it off, and tap it again to take that back. Tap its name to open it.
+    **Open board** shows all of them. See [Tasks and boards](#tasks-and-boards).
+  - **Ask about this project** holds ready questions such as **Project status** and **Show
+    reminders**. Tap one and Sovra answers in the project's chat, even without an AI model.
   - On a wide screen the page stays on the left and what you open appears on the right.
     Beside a project's chat you see the same page, and **All chats** at its top leads back
     to your other chats. On a small screen, the project bar at the top of Chat opens the
@@ -242,10 +244,11 @@ updating the project if it can move forward without a merge. Neither action push
   (**Open on your computer**) and do it there.
 - Open **More → Meetings**, choose a project and tap **New meeting**. Type a title
   and notes. Tap **Add action**, or write “Alex will send the quote” on a line of
-  its own. Review the suggested cards, then tap **Save and add cards**. Turn off
-  the board switch to save just the notes. Previously skipped actions stay off
+  its own. Review the suggested tasks, then tap **Save and add tasks**. Turn off
+  the board switch to save just the notes. In a project with several boards, **Add tasks
+  to** chooses the one they go to. Previously skipped actions stay off
   when you reopen the meeting. Open a saved meeting to edit it or
-  check the status of its cards.
+  check the status of its tasks.
 - For a reminder, write “Todo: Call Malik tomorrow at 9am” in the notes. Times
   follow your computer. Turn on notifications on your phone to receive alerts.
   From Chat you can also type `@`, choose a project and finish the message with
@@ -257,6 +260,31 @@ updating the project if it can move forward without a merge. Neither action push
 - A lost save reply offers **Check save**. If someone changed the notes, compare
   their version with your draft before choosing which to keep. If the app closes
   before the answer arrives, **Check save** is still there when you come back.
+
+### Tasks and boards
+
+On a project's page tap **Open board**. The tasks stand under **To do**, **In progress** and
+**Done**, side by side where there is room.
+
+- Tap the plus at the top or beside a column to add a task. It has a title and, if you
+  like, details and a reminder. Choose the day and the time; they follow your computer's
+  clock. **Where it stands** is its column.
+- Tap a task to change it. Hold it down to move it to another column or another board, or
+  to archive it. **Show archived tasks** at the end of the page lists what was archived;
+  open one and tap **Restore task** to bring it back.
+- For another board tap **More choices** and **New board**. A project can have up to 20.
+  With more than one, their names stand above the tasks with a dot in the board's colour,
+  and the project's page says which board a task is on. **Name and colour** and **Delete
+  this board** are under **More choices** too. Deleting asks first, takes the board's tasks
+  with it and can't be undone. The last board stays.
+- What you write is kept until it is saved, also when you go back, open another project or
+  delete the board it was meant for. It is listed as **Not saved yet**. The phone keeps it
+  while the app is running, not after Android has closed the app.
+- A change is sent once. If your computer does not answer, the phone looks up whether it
+  was done, or asks you to tap **Refresh**. If somebody changed the same words of a task,
+  you see both and choose.
+- On an older computer **Tasks** holds two questions instead, **Show the task board** and
+  **Show reminders**, which Sovra answers in the project's chat.
 
 ## Skills and plugin workspaces
 

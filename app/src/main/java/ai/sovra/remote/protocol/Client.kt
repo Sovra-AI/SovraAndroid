@@ -248,6 +248,8 @@ class RemoteClient(
     private var closed = false
     private var recordsGeneration: String? = null
     private var recordsKnown = false
+    private var boardsGeneration: String? = null
+    private var boardsKnown = false
     private var atomicSendGeneration: String? = null
     private var atomicSendKnown = false
 
@@ -604,15 +606,33 @@ class RemoteClient(
     }
 
     private fun unreadableBoards() =
-        fail(ErrorCode.InvalidRequest, "Couldn’t read this project’s boards. Update Sovra on both devices and try again.")
+        fail(ErrorCode.InvalidRequest, "Couldn’t read this project’s tasks. Update Sovra on both devices and try again.")
 
-    internal suspend fun projectBoards(project: String): Outcome<ProjectBoardsSnapshot> {
-        if (!validProjectId(project)) return unreadableBoards()
-        return when (val result = readRecord(projectBoardsQuery(project))) {
+    /** Learned per activation; an updated computer gets another chance after Hello. */
+    internal val readsBoards: Boolean? get() {
+        val generation = session?.generation ?: boardsGeneration ?: return null
+        return boardsKnown.takeIf { boardsGeneration == generation }
+    }
+
+    private fun rememberBoards(known: Boolean) {
+        boardsGeneration = session?.generation ?: return
+        boardsKnown = known
+    }
+
+    internal suspend fun projectBoards(project: String): Outcome<ProjectBoardsSnapshot> = withClientLock(Priority.User) {
+        if (!validProjectId(project)) return@withClientLock unreadableBoards()
+        if (readsBoards == false) return@withClientLock fail(ErrorCode.InvalidRequest, BOARDS_UNSUPPORTED)
+        when (val result = readRecord(projectBoardsQuery(project))) {
             is Outcome.Failed -> if (result.code == ErrorCode.InvalidRequest && result.message == LEGACY_DECODE_ERROR) {
-                fail(result.code, "Update Sovra on your computer to manage project boards.")
+                rememberBoards(false)
+                // A version that cannot decode this query hasn't consumed its sequence.
+                disconnect()
+                fail(result.code, BOARDS_UNSUPPORTED)
             } else result
-            is Outcome.Ok -> parseProjectBoards(result.value, project)?.let(::ok) ?: unreadableBoards()
+            is Outcome.Ok -> {
+                rememberBoards(true)
+                parseProjectBoards(result.value, project)?.let(::ok) ?: unreadableBoards()
+            }
         }
     }
 
@@ -622,10 +642,10 @@ class RemoteClient(
         action.validate()?.let { return fail(ErrorCode.InvalidRequest, it) }
         return when (val result = readRecord(projectBoardMutateQuery(project, action))) {
             is Outcome.Failed -> if (result.code == ErrorCode.InvalidRequest && result.message == LEGACY_DECODE_ERROR) {
-                fail(result.code, "Update Sovra on your computer to manage project boards.")
+                fail(result.code, BOARDS_UNSUPPORTED)
             } else result
             is Outcome.Ok -> parseProjectBoards(result.value, project)?.let(::ok)
-                ?: fail(ErrorCode.OutcomeUnknown, "Couldn’t confirm this board update. Refresh to check before trying again.")
+                ?: fail(ErrorCode.OutcomeUnknown, "Couldn’t confirm this change. Refresh to check before trying again.")
         }
     }
 

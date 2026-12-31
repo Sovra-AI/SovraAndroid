@@ -43,11 +43,15 @@ internal data class NotebookState(
     )
     val preview get() = draft?.let { meetingActions(it.notes, saved?.cards.orEmpty()) }.orEmpty()
 
-    /** Every word is saved, but the cards the person asked for were not added. */
-    private val cardsMissing get() = error != null && draft?.addActions == true && preview.isNotEmpty()
+    /** The board the tasks in the notes go to: the chosen one, or the first if that is gone. Null where there is no choice. */
+    val targetBoard: BoardSummary?
+        get() = boards.takeIf { it.size > 1 }?.let { all -> all.firstOrNull { it.id == draft?.boardId } ?: all.first() }
+
+    /** Every word is saved, but the tasks the person asked for were not added. */
+    private val tasksMissing get() = error != null && draft?.addActions == true && preview.isNotEmpty()
 
     /** It holds words, or a save that failed or that nobody confirmed, that only this phone knows of. */
-    val unsaved get() = draft != null && (dirty || checking || newer != null || cardsMissing)
+    val unsaved get() = draft != null && (dirty || checking || newer != null || tasksMissing)
     val canSave get() = draft != null && !busy && !checking && newer == null && draft.problem() == null &&
         (dirty || draft.addActions && preview.isNotEmpty())
 
@@ -75,10 +79,12 @@ private const val MAYBE_SAVED = "Your computer may have saved this. Check before
  *
  * @param shelf keeps the draft while the app is closed or another computer is chosen. What is on it
  *   when the notebook is made is in the notebook again.
+ * @param tasksAdded a saved meeting put tasks on a board of this project.
  */
 internal class MeetingNotebook(
     private val scope: CoroutineScope,
     private val shelf: MeetingShelf? = null,
+    private val tasksAdded: (project: String) -> Unit = {},
     private val client: () -> RemoteClient?,
 ) {
     /** What is on the [shelf] now. */
@@ -133,7 +139,7 @@ internal class MeetingNotebook(
 
     /**
      * Closes the notebook and drops nothing: words that are not saved stay in it, and so does a
-     * meeting the computer has not answered about, as the answer may be that its cards were not
+     * meeting the computer has not answered about, as the answer may be that its tasks were not
      * added. [open] shows them again.
      */
     fun putAway() {
@@ -299,23 +305,48 @@ internal class MeetingNotebook(
         now = page.copy(draft = draft.copy(boardId = boardId), confirmation = null, error = if (page.checking) page.error else null)
     }
 
+    /** The boards of [project] were read elsewhere. A meeting chooses from those there are now. */
+    fun boardsAre(project: String, boards: List<BoardSummary>) {
+        val list = now.list?.takeIf { it.project == project && it.boards != boards } ?: return
+        now = now.copy(list = list.copy(boards = boards))
+    }
+
     fun save() {
         if (!current.value.canSave) return
         load(saving = true) { remote, before ->
-            val draft = checkNotNull(before.draft)
+            // Without a list nobody knows which boards there are: the choice stays as it was made.
+            val written = checkNotNull(before.draft)
+            val draft = if (before.list == null) written else written.onOneOf(before.boards)
             when (val result = remote.saveMeeting(draft)) {
-                is Outcome.Ok -> before.show(result.value).copy(confirmation = when (val added = result.value.added) {
-                    0 -> "Meeting saved."
-                    1 -> "Saved and added 1 card to the board."
-                    else -> "Saved and added $added cards to the board."
-                })
+                is Outcome.Ok -> {
+                    val added = result.value.added
+                    if (added > 0) tasksAdded(draft.project)
+                    before.show(result.value).copy(
+                        confirmation = if (added == 0) "Meeting saved." else "Saved and added ${if (added == 1) "1 task" else "$added tasks"} to the board.",
+                    )
+                }
                 is Outcome.Failed -> when (result.code) {
                     ErrorCode.StaleObservation -> before.compare(remote, draft)
                     ErrorCode.OutcomeUnknown -> before.copy(checking = true, error = MAYBE_SAVED)
-                    else -> before.copy(error = result.message)
+                    else -> before.copy(error = result.message).withoutLostBoard(remote, draft)
                 }
             }
         }
+    }
+
+    /**
+     * The computer refused [draft]. If that is because its board was deleted meanwhile, the first
+     * one takes its place. The person saves again: nothing is sent by itself.
+     */
+    private suspend fun NotebookState.withoutLostBoard(remote: RemoteClient, draft: MeetingDraft): NotebookState {
+        if (draft.boardId == null) return this
+        val fresh = (remote.meetings(draft.project) as? Outcome.Ok)?.value ?: return this
+        if (fresh.boards.any { it.id == draft.boardId }) return this
+        val first = fresh.boards.firstOrNull()?.name
+        return copy(
+            list = fresh, draft = draft.onOneOf(fresh.boards),
+            error = "The board you chose is gone. " + (if (first == null) "Save again." else "The tasks now go to “$first”. Save again."),
+        )
     }
 
     /** Read-only recovery. Even after an unknown outcome this never issues another save. */

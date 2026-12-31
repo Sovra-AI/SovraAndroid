@@ -1,13 +1,19 @@
 package ai.sovra.remote.data
 
+import ai.sovra.remote.protocol.BoardSummary
 import ai.sovra.remote.protocol.FakeDesktop
 import ai.sovra.remote.protocol.MeetingCard
 import ai.sovra.remote.protocol.MeetingComputer
 import ai.sovra.remote.protocol.MeetingDraft
 import ai.sovra.remote.protocol.meetingActions
+import ai.sovra.remote.protocol.textField
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.flow.first
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -241,16 +247,16 @@ class MeetingNotebookTest {
         assertTrue(page.state.value.busy)
         page.state.first { !it.busy }
         assertTrue(page.state.value.open)
-        assertEquals("Saved and added 1 card to the board.", page.state.value.confirmation)
+        assertEquals("Saved and added 1 task to the board.", page.state.value.confirmation)
     }
 
-    @Test fun cardsThatWereNotAddedAreNotForgotten() = runTest {
+    @Test fun tasksThatWereNotAddedAreNotForgotten() = runTest {
         val page = setup()
         page.edit(addActions = false)
         page.save()
         page.state.first { !it.busy }
         page.edit(addActions = true)
-        // Every word is on the computer. The person asked for the cards, and leaves before the answer.
+        // Every word is on the computer. The person asked for the tasks, and leaves before the answer.
         assertFalse(page.state.value.unsaved)
         desktop.onRead = null
         page.save()
@@ -318,50 +324,92 @@ class MeetingNotebookTest {
         assertEquals(NotebookState(), page.state.value)
     }
 
-    @Test fun draftTracksSelectedBoardWhenMultipleBoardsExist() = runTest {
-        val multiBoardComputer = MeetingComputer()
-        val multiDesktop = FakeDesktop().apply {
-            onRead = { query ->
-                val base = multiBoardComputer.answer(query)
-                if (base != null && query["kind"]?.toString()?.trim('"') == "meetings") {
-                    kotlinx.serialization.json.buildJsonObject {
-                        for ((k, v) in base) put(k, v)
-                        put(
-                            "boards",
-                            kotlinx.serialization.json.buildJsonArray {
-                                add(kotlinx.serialization.json.buildJsonObject {
-                                    put("id", kotlinx.serialization.json.JsonPrimitive("main"))
-                                    put("name", kotlinx.serialization.json.JsonPrimitive("Main board"))
-                                    put("color_index", kotlinx.serialization.json.JsonPrimitive(0))
-                                })
-                                add(kotlinx.serialization.json.buildJsonObject {
-                                    put("id", kotlinx.serialization.json.JsonPrimitive("design"))
-                                    put("name", kotlinx.serialization.json.JsonPrimitive("Design"))
-                                    put("color_index", kotlinx.serialization.json.JsonPrimitive(1))
-                                })
-                            },
-                        )
-                    }
-                } else base
+    // ---- Which board its tasks go to ----
+
+    /** The names of the boards, as a computer with several sends them with every meeting. */
+    private var boards = listOf("main" to "Main board", "design" to "Design")
+
+    private fun JsonObject.withBoards() = JsonObject(
+        this + ("boards" to buildJsonArray {
+            boards.forEachIndexed { index, (id, name) ->
+                add(buildJsonObject { put("id", id); put("name", name); put("color_index", index) })
             }
-        }
-        val multiClient = multiDesktop.client()
-        val book = MeetingNotebook(this) { multiClient }
-        book.open()
-        book.state.first { !it.busy }
-        book.choose("kitchen")
-        book.state.first { !it.busy }
-        book.create()
-        assertEquals(2, book.state.value.boards.size)
-        assertEquals("main", book.state.value.draft!!.boardId)
+        }),
+    )
+
+    /** Refuses a board that is gone, as the computer does. */
+    private fun severalBoards(query: JsonObject): JsonObject? {
+        val board = query.textField("board_id")
+        if (board != null && boards.none { it.first == board }) throw FakeDesktop.Refusal("invalid_request", "That board is no longer here.")
+        return computer.answer(query)?.withBoards()
+    }
+
+    @Test fun theTasksOfAMeetingGoToTheChosenBoard() = runTest {
+        desktop.onRead = ::severalBoards
+        val book = setup()
+        assertEquals("Main board", book.state.value.targetBoard!!.name)
         book.chooseBoard("design")
-        assertEquals("design", book.state.value.draft!!.boardId)
+        assertEquals("Design", book.state.value.targetBoard!!.name)
         book.chooseBoard("nonexistent")
         assertEquals("design", book.state.value.draft!!.boardId)
-        book.edit(title = "Design review", notes = "Action: Call Malik")
         book.save()
         book.state.first { !it.busy }
-        val sent = multiBoardComputer.writes.single()
-        assertEquals("design", sent["board_id"]?.toString()?.trim('"'))
+        assertEquals("design", computer.writes.single().textField("board_id"))
+    }
+
+    @Test fun withOneBoardThereIsNothingToChoose() = runTest {
+        val book = setup()
+        assertNull(book.state.value.targetBoard)
+        book.save()
+        book.state.first { !it.busy }
+        assertNull(computer.writes.single().textField("board_id"))
+    }
+
+    @Test fun aChosenBoardThatIsGoneMakesWayForTheFirst() = runTest {
+        desktop.onRead = ::severalBoards
+        val book = setup()
+        book.chooseBoard("design")
+        // It was deleted on this phone: the notebook hears of it at once.
+        boards = listOf("main" to "Main board", "garden" to "Garden")
+        book.boardsAre("kitchen", listOf(BoardSummary("main", "Main board", 0), BoardSummary("garden", "Garden", 1)))
+        assertEquals("main", book.state.value.targetBoard!!.id)
+        book.save()
+        book.state.first { !it.busy }
+        assertEquals("main", computer.writes.single().textField("board_id"))
+        assertEquals("Saved and added 1 task to the board.", book.state.value.confirmation)
+    }
+
+    @Test fun aBoardDeletedOnTheComputerIsSaidAndNothingIsSentAgain() = runTest {
+        desktop.onRead = ::severalBoards
+        val book = setup()
+        book.chooseBoard("design")
+        boards = listOf("main" to "Main board", "garden" to "Garden")
+        val before = desktop.requests.count { it == "data:save_meeting" }
+        book.save()
+        val refused = book.state.first { !it.busy }
+        assertEquals("The board you chose is gone. The tasks now go to “Main board”. Save again.", refused.error)
+        assertEquals("Site visit", refused.draft!!.title)
+        assertEquals("main", refused.targetBoard!!.id)
+        assertEquals(before + 1, desktop.requests.count { it == "data:save_meeting" })
+        assertTrue(computer.writes.isEmpty())
+        book.save()
+        assertNull(book.state.first { !it.busy }.error)
+        assertEquals("main", computer.writes.single().textField("board_id"))
+    }
+
+    @Test fun theProjectsTasksAreReadAgainOnlyWhenAMeetingAddedSome() = runTest {
+        val told = mutableListOf<String>()
+        val book = MeetingNotebook(this, tasksAdded = { told += it }) { client }
+        book.openProject("kitchen", "Kitchen")
+        book.state.first { !it.busy }
+        book.create()
+        book.edit("Site visit", "Action: Call Malik", addActions = false)
+        book.save()
+        book.state.first { !it.busy }
+        assertTrue(told.isEmpty())
+        book.edit(addActions = true)
+        book.save()
+        book.state.first { !it.busy }
+        assertEquals(listOf("kitchen"), told)
     }
 }

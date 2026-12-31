@@ -482,8 +482,28 @@ only the sent text, preserving any edits made while waiting.
 `RemoteClient.saveMeeting` reads the project’s current meeting revisions under
 the connection lock before sending a single `save_meeting` operation. A mismatch
 opens the comparison. An uncertain save keeps the same ID for **Check save**.
-The desktop owns the board, timestamps and reminders. The phone previews
-actions by line and shows saved cards using their current titles and status.
+The desktop owns the boards, timestamps and reminders. The phone previews
+actions by line and shows saved tasks using their current titles, status and board. With
+several boards the draft carries the chosen one; one that is gone gives way to the first
+(`MeetingDraft.onOneOf`).
+
+**Tasks and boards.** A task is a *card* on the wire (`protocol/ProjectBoards.kt`, mirrored from the
+desktop). `project_boards` reads all boards of a project, and every `project_board_mutate`
+answers with all of them again. `RemoteStore.tasks(project)` gives each project one `TaskBook`
+that outlives its screens, so a late answer can only reach the project it was asked for;
+switching computers closes the books. The rules of `TaskBook`:
+
+- Changes go one after the other, each with the newest revision and each at most once.
+  `readRecord` neither reconnects for a change nor repeats it. A stale answer or none asks for a
+  reading, and until that has come nothing else is changed. What was being saved is then looked
+  up in the boards: a new task by its words (`TaskDraft.twins`), never by its number, because the
+  computer may give the number of a deleted task to another one.
+- `newBoardId` makes a random ID for every try, so the ID of a deleted board never comes back.
+- `TaskDraft` holds the words nobody has saved. `follow` puts them together with what the
+  computer sends: what the person did not touch follows the computer, and where both changed the
+  same words the person chooses. If the board is gone they move to the first one.
+- Drafts lie in `Storage.unsavedTasks`, in memory only, per computer and project.
+- A computer that cannot decode `project_boards` is asked once per start (`readsBoards`).
 
 The phone rebuilds mirrored controls from the desktop's Inspect snapshot,
 including each element's label, role, state and bounds.
@@ -572,6 +592,13 @@ including each element's label, role, state and bounds.
     lists, the reader and a meeting over it, or beside it from 560 dp. The gap between the
     panes is empty and falls on the middle of a foldable's window (`projectListWidth`).
     `ProjectTab` remains for callers and names the section the page opens at.
+  - **Tasks (`ProjectTasks.kt`, `TaskEditor.kt`):** the page of one board, with the names of the
+    boards above it only when there are several, and the editor of a task or of a board's name. Both
+    draw what `TaskBook` holds. `TaskLines.kt` decides without drawing: `taskPart` says whether
+    the project's page shows tasks or, for an older computer, the two questions. `tasksOnPage`
+    picks the open tasks of all boards. `columnsFit` puts the columns side by side from 744 dp,
+    unless the text is very large. A tick on the project's page is remembered by board and number
+    (`TaskKey`) until the person leaves, so it can be taken back.
   - **`ProjectItems.kt` holds the decisions, without drawing:** `projectLines` splits what was
     read into sections. One `library` request without a filter serves files, notes, saved work
     and recordings. `kindsToAsk` adds one request per kind only for a section that is still
@@ -616,9 +643,10 @@ including each element's label, role, state and bounds.
     an answer that comes later does not open it again. `StudioState.reset` puts it away, so More
     shows its list, or the page a `/` command opened. **Meetings** in More then says **Not saved
     yet** and opens the draft again. In More, leaving an open draft asks, with **Keep for later**.
-  - **Questions and drafts:** **Tasks** and **Ask about this project** send a built-in command
-    through `store.send` once without retries. **Add** stages a draft into `ChatPanel` (asking
-    before replacing a non-empty draft).
+  - **Questions and drafts:** **Ask about this project** sends a built-in command
+    through `store.send` once without retries. **Add** opens the task editor for a task and stages
+    a note into `ChatPanel` (asking before replacing a non-empty draft). On a computer without
+    boards a task is staged the same way.
   For other pages, from 560 dp of usable window width, the directory stays beside the open page.
   After navigation and padding, More reserves 320 dp for the page and fits the directory
   into the remaining space. A narrow directory keeps names and badges, with badges below

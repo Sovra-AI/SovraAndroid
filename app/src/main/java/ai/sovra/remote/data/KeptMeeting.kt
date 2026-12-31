@@ -29,7 +29,7 @@ internal interface MeetingShelf {
  * @property name what the project is called.
  * @property saved the meeting as the computer sent it last; null when it never had one.
  * @property unsure a save was on its way, or nobody knows how it ended. The person looks it up; it is never sent again by itself.
- * @property error every word is saved, and this is why the cards were not added.
+ * @property error every word is saved, and this is why the tasks were not added.
  */
 internal data class KeptMeeting(
     val draft: MeetingDraft,
