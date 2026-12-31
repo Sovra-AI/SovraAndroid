@@ -5,11 +5,16 @@
  */
 package ai.sovra.remote.ui
 
+import ai.sovra.remote.data.ConnectionAction
+import ai.sovra.remote.data.ConnectionProgress
 import ai.sovra.remote.data.SavedDesktop
 import ai.sovra.remote.data.RemoteState
+import ai.sovra.remote.data.actionLabel
 import ai.sovra.remote.data.linkOf
 import ai.sovra.remote.data.modelNote
+import ai.sovra.remote.data.offersTryNow
 import ai.sovra.remote.data.sheetWords
+import ai.sovra.remote.protocol.DesktopNotice
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -61,16 +66,24 @@ data class BirdPlaces(
     val sessionsNote: String?,
     /** The AI model in use, while another can be chosen. */
     val model: String?,
+    /** What waits for the person, where the page behind the sheet has room for a few words about it only. */
+    val waiting: List<DesktopNotice> = emptyList(),
+    /** The goal of the one session that waits. */
+    val goal: String? = null,
 )
 
-enum class BirdPlace { Notifications, Sessions, Model, AddComputer, Settings }
+enum class BirdPlace { Waiting, Notifications, Sessions, Model, AddComputer, Settings }
 
-/** @param computers every paired computer, this one too. */
+/**
+ * @param computers every paired computer, this one too.
+ * @param onHide puts what waits aside without opening it. The sheet stays.
+ * @param onTryNow skips the wait for the next try. The sheet stays, and says how it goes.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BirdSheet(
     state: RemoteState, places: BirdPlaces, computers: List<SavedDesktop>, wide: Boolean,
-    onSwitch: (String) -> Unit, onOpen: (BirdPlace) -> Unit, onClose: () -> Unit,
+    onSwitch: (String) -> Unit, onOpen: (BirdPlace) -> Unit, onHide: () -> Unit, onTryNow: () -> Unit, onClose: () -> Unit,
 ) {
     val p = LocalPalette.current
     // One choice closes it. A second tap while it slides away must not do something as well.
@@ -84,7 +97,7 @@ fun BirdSheet(
         }
         Dialog(onClose) {
             Surface(Modifier.widthIn(max = 420.dp).fillMaxWidth(), shape = RoundedCornerShape(Radius.sheet), color = p.surface) {
-                BirdSheetRows(state, places, computers, used, { choose { onSwitch(it) } }, { choose { onOpen(it) } }, Modifier.padding(top = Space.large))
+                BirdSheetRows(state, places, computers, used, { choose { onSwitch(it) } }, { choose { onOpen(it) } }, onHide, onTryNow, Modifier.padding(top = Space.large))
             }
         }
         return
@@ -100,17 +113,18 @@ fun BirdSheet(
     ModalBottomSheet(
         onClose, sheetState = sheet, containerColor = p.surface, contentColor = p.text,
         shape = RoundedCornerShape(topStart = Radius.sheet, topEnd = Radius.sheet),
-    ) { BirdSheetRows(state, places, computers, used, { choose { onSwitch(it) } }, { choose { onOpen(it) } }) }
+    ) { BirdSheetRows(state, places, computers, used, { choose { onSwitch(it) } }, { choose { onOpen(it) } }, onHide, onTryNow) }
 }
 
 /** @param used a choice was made and the sheet is going away: what it began must not change a row under the finger. */
 @Composable
 private fun BirdSheetRows(
     state: RemoteState, places: BirdPlaces, computers: List<SavedDesktop>, used: Boolean,
-    onSwitch: (String) -> Unit, onOpen: (BirdPlace) -> Unit, modifier: Modifier = Modifier,
+    onSwitch: (String) -> Unit, onOpen: (BirdPlace) -> Unit, onHide: () -> Unit, onTryNow: () -> Unit, modifier: Modifier = Modifier,
 ) {
     val p = LocalPalette.current
     val name = state.desktop?.name ?: "Your computer"
+    val now = rememberNow() // the seconds to the next try
     // Scrolls when large words make it taller than the window.
     Column(modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = Space.medium, end = Space.medium, bottom = Space.large)) {
         HeadingRow(
@@ -123,10 +137,17 @@ private fun BirdSheetRows(
                 SText(name, Modifier.semantics { heading() }, style = Type.title, maxLines = 2)
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.snug)) {
                     ConnectionDot(linkOf(state), 10.dp, ground = p.surface)
-                    SText(sheetWords(state), Modifier.weight(1f, fill = false), style = Type.caption.copy(fontSize = Type.label.fontSize), tone = TextTone.Secondary)
+                    SText(sheetWords(state, now), Modifier.weight(1f, fill = false), style = Type.caption.copy(fontSize = Type.label.fontSize), tone = TextTone.Secondary)
                     if (state.working) CircularProgressIndicator(Modifier.size(12.dp).clearAndSetSemantics {}, color = p.ring, strokeWidth = 2.dp)
                 }
+                // It keeps its place during a try, so the sheet does not change its height each time.
+                if (offersTryNow(state, now)) {
+                    SButton(actionLabel(ConnectionAction.TryNow), onTryNow, compact = true, enabled = state.progress?.step == ConnectionProgress.Step.Waiting)
+                }
             }
+        }
+        if (places.waiting.isNotEmpty()) Box(Modifier.padding(bottom = Space.small)) {
+            NeedsYouCard(places.waiting, { onOpen(BirdPlace.Waiting) }, onHide, places.goal, whole = true)
         }
         places.unread?.let { unread ->
             SheetRow(SovraIcons.Bell, "Notifications", null, unread, "$unread unread") { onOpen(BirdPlace.Notifications) }

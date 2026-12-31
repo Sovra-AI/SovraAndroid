@@ -10,6 +10,7 @@ package ai.sovra.remote.data
 
 import ai.sovra.remote.protocol.AgentReply
 import ai.sovra.remote.protocol.AgentRequest
+import ai.sovra.remote.protocol.BoardAction
 import ai.sovra.remote.protocol.ChatUpdate
 import ai.sovra.remote.protocol.ErrorCode
 import ai.sovra.remote.protocol.ChatList
@@ -25,6 +26,7 @@ import ai.sovra.remote.protocol.LibraryProject
 import ai.sovra.remote.protocol.LibraryItem
 import ai.sovra.remote.protocol.Outcome
 import ai.sovra.remote.protocol.PhoneTransport
+import ai.sovra.remote.protocol.ProjectBoardsSnapshot
 import ai.sovra.remote.protocol.SavedOutput
 import ai.sovra.remote.protocol.startConnectorSetup
 import ai.sovra.remote.protocol.RemoteClient
@@ -183,6 +185,19 @@ class RemoteStore internal constructor(
         storage.moreFields.getOrPut(it.address.device) { mutableMapOf() }
     } ?: mutableMapOf<String, String>()
     internal val hints get() = storage.hints
+
+    /** What **Later** put off. Kept here, so it is still put off on the way back from Settings. It does not outlive the app. */
+    internal val putOff = MutableStateFlow(PutOff())
+
+    /**
+     * What an empty chat is called while the computer does not say which chat is open, as older
+     * ones do not. **New chat** gives it another name: there is nothing else to tell two apart by.
+     */
+    internal val unnamedChat = MutableStateFlow("chat")
+
+    internal fun anotherUnnamedChat() {
+        unnamedChat.value = "chat ${System.currentTimeMillis()}"
+    }
     val computers get() = storage.savedComputers()
 
     // A new store owns every callback and client for the next computer. Old work
@@ -496,8 +511,10 @@ class RemoteStore internal constructor(
                     session == null -> ChatUpdate()
                     needMessages -> {
                         forceNextMessagesPoll = false
-                        val held = if (session == _state.value.chatUpdateOf) _state.value.chatUpdate else ChatUpdate()
-                        when (val page = remote.messages(session, view.value, held)) {
+                        val previous = _state.value
+                        val held = if (session == previous.chatUpdateOf) previous.chatUpdate else ChatUpdate()
+                        val includeResearch = previous.snapshot?.chatSession == session && previous.chatUpdate.report != null
+                        when (val page = remote.messages(session, view.value, held, includeResearch)) {
                             is Outcome.Ok -> {
                                 planSubjects(page.value)
                                 page.value
@@ -882,6 +899,12 @@ class RemoteStore internal constructor(
 
     internal suspend fun linkWork(query: LibraryQuery, item: LibraryItem, project: LibraryProject, linked: Boolean) =
         run { it.linkWork(query, item, project, linked) } ?: offlineLibrary()
+
+    internal suspend fun projectBoards(project: String): Outcome<ProjectBoardsSnapshot> =
+        runCatching { ensureClient() }.getOrNull()?.projectBoards(project) ?: offlineLibrary()
+
+    internal suspend fun mutateProjectBoard(project: String, action: BoardAction): Outcome<ProjectBoardsSnapshot> =
+        run { it.mutateProjectBoard(project, action) } ?: offlineLibrary()
 
     internal suspend fun openProjectChat(project: String, chat: String?): Boolean {
         val result = run { remote ->

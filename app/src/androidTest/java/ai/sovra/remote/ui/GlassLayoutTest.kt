@@ -68,6 +68,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 
 /** Glass over a page that moves, and a conversation that is never hidden behind its message box. */
 class GlassLayoutTest {
@@ -169,7 +172,7 @@ class GlassLayoutTest {
     private var text by mutableStateOf(1f)
     private var direction by mutableStateOf(LayoutDirection.Ltr)
 
-    private fun openChat() {
+    private fun openChat(more: FakeDesktop.() -> Unit = {}) {
         val desktop = FakeDesktop().apply {
             paired = true
             chatSession = "cafe"
@@ -177,6 +180,7 @@ class GlassLayoutTest {
             element("composer", "Message Sovra", "MultilineTextInput", 600.0)
             val file = element("remove-file", "Remove menu.pdf", "Button", 590.0)
             replace(file, file.copy(composerAction = "remove"))
+            more()
         }
         val storage = Storage(object : ContextWrapper(base) {
             override fun getSharedPreferences(ignored: String, mode: Int) = super.getSharedPreferences(prefs, mode)
@@ -234,6 +238,30 @@ class GlassLayoutTest {
         assertLastMessageIsClear("with a long draft")
         box.assertTextEquals("One line\nand another\nand a third\nand a fourth")
     }
+
+    /** In a window as low as a small phone with its keyboard open. */
+    private fun assertSkillsEndBelow(project: String?, floats: String) {
+        val skills = (1..12).joinToString(",") { """{"name":"skill$it","title":"Skill number $it","description":"What this one does","argument_hint":""}""" }
+        openChat {
+            chatProject = project
+            onRead = { query -> if (query["kind"]?.jsonPrimitive?.content == "skills") Json.parseToJsonElement("""{"skills":[$skills]}""").jsonObject else null }
+        }
+        compose.runOnUiThread { height = 420 }
+        val box = compose.onNode(hasSetTextAction())
+        val before = box.getUnclippedBoundsInRoot().height
+        box.performTextInput("/")
+        compose.waitUntil(15_000) { compose.onAllNodesWithText("/skill1 · Skill number 1").fetchSemanticsNodes().isNotEmpty() }
+        val list = compose.onNodeWithText("/skill1 · Skill number 1").assertIsDisplayed().getUnclippedBoundsInRoot()
+        val above = compose.onNodeWithContentDescription(floats).assertIsDisplayed().getUnclippedBoundsInRoot()
+        assertTrue("$floats at ${above.bottom}, the list from ${list.top}", list.top >= above.bottom)
+        assertEquals("The message box keeps its height", before, box.getUnclippedBoundsInRoot().height)
+    }
+
+    @Test
+    fun theListOfSkillsEndsBelowTheButtons() = assertSkillsEndBelow(null, "New chat")
+
+    @Test
+    fun theListOfSkillsEndsBelowTheBarOfAProject() = assertSkillsEndBelow("kitchen", "Tools in Kitchen")
 
     @Test
     fun whatFloatsKeepsItsSizeAndItsPlace() {

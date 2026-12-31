@@ -21,6 +21,7 @@ import ai.sovra.remote.data.WINDOW_CLOSED
 import ai.sovra.remote.data.WINDOW_CLOSED_HELP
 import ai.sovra.remote.data.WorkflowCenter
 import ai.sovra.remote.data.WorkflowPlace
+import ai.sovra.remote.data.actionLabel
 import ai.sovra.remote.data.agentsAwayNote
 import ai.sovra.remote.data.birdSays
 import ai.sovra.remote.data.connectionHasThePage
@@ -35,6 +36,7 @@ import ai.sovra.remote.data.reachesAgents
 import ai.sovra.remote.data.sessionsNote
 import ai.sovra.remote.data.showConnectionCard
 import ai.sovra.remote.data.thingsForYou
+import ai.sovra.remote.data.thingsThatWait
 import ai.sovra.remote.data.workflowsAwayNote
 import ai.sovra.remote.notify.Alerts
 import ai.sovra.remote.notify.KeepConnectedService
@@ -429,7 +431,9 @@ fun RemoteScreen(
     var birdOpen by rememberSaveable { mutableStateOf(false) }
     val assisted = rememberAssisted()
     // What the person put off in this chat while it was empty. Something new is still said.
-    var putOff by rememberSaveable(snapshot?.chatSession) { mutableStateOf(arrayListOf<String>()) }
+    val putOff by store.putOff.collectAsState()
+    val unnamedChat by store.unnamedChat.collectAsState()
+    val thisChat = snapshot?.chatSession ?: unnamedChat
 
     val busy = !live || state.working
     val scroll: (UiElement, Int) -> Unit = { element, lines -> store.launch { store.act(Intent.Scroll(element.ref(), lines)) } }
@@ -437,6 +441,7 @@ fun RemoteScreen(
         if (!busy && !startingChat) {
             startingChat = true
             tab = Tab.Chat
+            if (snapshot?.chatSession == null) store.anotherUnnamedChat()
             store.launch {
                 try {
                     store.perform { startFreshChat(it) }
@@ -476,7 +481,7 @@ fun RemoteScreen(
     }
     val hideWaiting: () -> Unit = { agents.inbox?.let { notifier?.dismiss(waiting, it) } }
     val asks = if (agents.inbox == null) null else forYou(waiting, agents.board)
-    val asksNow = asks?.unlessPutOff(putOff, top.begun)
+    val asksNow = asks?.unlessPutOff(putOff.inChat(thisChat), top.begun)
     // The skill that turns a task into a plan, in the message box and ready for the task itself.
     val describeTask: () -> Unit = {
         store.launch {
@@ -603,28 +608,36 @@ fun RemoteScreen(
         val chatShown = pages && !windowClosed && over == null && tab == Tab.Chat
         // On a phone the buttons are over the conversation. The list of models is a page of its own.
         val floats = !wide && chatShown && models?.open != true
-        val needs = if (offersBell(state, agents) || offersAgents(state, agents)) thingsForYou(agents.inbox, agents.board) else 0
+        val knows = offersBell(state, agents) || offersAgents(state, agents)
+        val count = if (knows) thingsForYou(agents.inbox, agents.board) else 0
+        // Most of what the number counts may be only news.
+        val waits = if (knows) thingsThatWait(waiting, agents.board) else 0
         val meetings by store.meetings.state.collectAsState()
         // These have no heading row that carries the bird (yet): it gets a row of its own above them.
         val birdAbove = if (wide) !pages else !pages || (windowClosed && over == null) ||
             (over == null && tab == Tab.More && (studioState.active != null || (meetings.open && !moreSplit)))
         val bird: @Composable (Modifier, Color, Boolean) -> Unit = { where, ground, over ->
-            BirdButton(birdSays(state, needs), linkOf(state), needs, state.working, where, ground, over) { birdOpen = true }
+            BirdButton(birdSays(state, count, waits), linkOf(state), count, state.working, where, ground, over) { birdOpen = true }
         }
         // Where the bird stands on a page that is dimmed because it waits: it still works, so it stays bright.
         // The same object each time it moves, so every report counts as a change.
         var birdAt by remember { mutableStateOf<LayoutCoordinates?>(null, neverEqualPolicy()) }
+        // In Chat a few words say what waits. All of it is here; the other pages have it at the top.
+        val shown = if (chatShown && agents.inbox != null) waiting else emptyList()
         if (birdOpen) BirdSheet(
             state,
             BirdPlaces(
                 unread = if (offersBell(state, agents)) agents.inbox?.unread ?: 0 else null,
                 sessionsNeedYou = if (offersAgents(state, agents)) agents.board?.needsYou ?: 0 else null,
-                sessionsNote = sessionsNote(agents.board),
+                sessionsNote = sessionsNote(agents.board, shown),
                 model = if (live && models?.opener != null && !models.open) models.current ?: "Choose one" else null,
+                waiting = shown,
+                goal = goalOf(agents.board, waiting.singleOrNull()?.agent),
             ),
             remember { store.computers }, wide, onSwitch = store::selectComputer,
             onOpen = { place ->
                 when (place) {
+                    BirdPlace.Waiting -> openWaiting()
                     BirdPlace.Notifications -> { focus = null; over = Over.Bell; forgetAgents() }
                     BirdPlace.Sessions -> { focus = null; showAgents() }
                     // The names are listed in Chat, in place of the conversation. An unfinished message stays.
@@ -637,6 +650,7 @@ fun RemoteScreen(
                     BirdPlace.Settings -> onSettings()
                 }
             },
+            onHide = hideWaiting, onTryNow = store::retryNow,
             onClose = { birdOpen = false },
         )
         val edge = if (tightKeyboard) Space.compact else Space.small
@@ -719,7 +733,9 @@ fun RemoteScreen(
                             // the window closing or opening while one is in use must not start it afresh and lose
                             // an open New session form, a folder being chosen or an answer being picked.
                             // The agents page says in words why its buttons wait, so it is not dimmed as well.
-                            val dimmed = !(live || windowClosed || over == Over.Agents || over == Over.Workflows || over == Over.Groups)
+                            // Nor is an empty chat that says what to do about the lost connection.
+                            val dimmed = !(live || windowClosed || over == Over.Agents || over == Over.Workflows || over == Over.Groups ||
+                                (chatShown && top.empty == true && gone != null))
                             val pageBird: @Composable () -> Unit = { bird(Modifier.onGloballyPositioned { birdAt = it }, p.canvas, false) }
                             Box(Modifier.weight(1f)) {
                                 var page by remember { mutableStateOf<LayoutCoordinates?>(null) }
@@ -869,7 +885,7 @@ fun RemoteScreen(
                                                                             low = !wide,
                                                                             forYou = asksNow,
                                                                             onAnswer = openWaiting,
-                                                                            onLater = { asksNow?.let { putOff = ArrayList(putOff + it.keys) } },
+                                                                            onLater = { asksNow?.let { store.putOff.value = putOff.adding(it, thisChat) } },
                                                                         )
                                                                     }
                                                                 }
@@ -973,7 +989,7 @@ fun RemoteScreen(
                                 if (floats) ChatTop(
                                     top,
                                     // What the person may need now does not go away while they read.
-                                    stay = assisted || resultAbove || needs > 0 || gone != null || asksNow != null || state.notice != null || state.preferences.developer,
+                                    stay = assisted || resultAbove || waits > 0 || gone != null || asksNow != null || state.notice != null || state.preferences.developer,
                                     buttons = !noRoomForButtons, inset = inset, onRoom = { chatRoom = it },
                                     bird = { bird(Modifier, p.canvas, true) },
                                     newChat = { there -> NewChatButton(there && !busy && !startingChat, floats = true, onClick = newChat) },
@@ -982,7 +998,7 @@ fun RemoteScreen(
                                             {
                                                 // These two take turns with every try. `CallOutLoss` has said it once.
                                                 if (gone.mood == ConnectionMood.Trying) TopPill("Reconnecting…", null, {}, busy = true, aloud = false)
-                                                else TopPill("Can’t reach $computer", gone.primary?.let { "Try again" }, { gone.primary?.let(act) }, aloud = false)
+                                                else TopPill("Can’t reach $computer", gone.primary?.let(::actionLabel), { gone.primary?.let(act) }, aloud = false)
                                             }
                                         }
                                         // The empty chat says it itself, in full.

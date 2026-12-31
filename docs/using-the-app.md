@@ -54,7 +54,11 @@ rail. Tap it for **Notifications**, **Sessions**, **AI model**, **Add a computer
 - “Working…” beside the connection means that your computer is still busy with what this phone
   asked for. **AI model** waits for that. You can change the model while an answer is being
   written: the next message goes to the new one.
-- A number means that many things need you.
+- A number counts what is new: unread notifications, and sessions that wait for you. A screen
+  reader says how many of them need you and how many are only news. The connection dot stays beside it.
+- While your computer cannot be reached, tapping the bird also shows in how many seconds the phone tries
+  again, with **Try now**.
+- In Chat, what waits for you is at the top of what the bird opens, with all its words and the goal it belongs to.
 
 ## Chat
 
@@ -63,10 +67,10 @@ rail. Tap it for **Notifications**, **Sessions**, **AI model**, **Add a computer
   that are switched off on your computer are left out. Under it are **Plan my week**,
   **Write an email** and **Sum up a document**. None of these sends anything, and Sovra asks before it replaces words you typed. A skill you picked stays picked.
   When something is waiting for you, Sovra says that first, with **Answer** and **Later**.
-  **Later** counts for the empty chat: once you have written in it, a short line at the top may say it again.
-  When the connection is lost for more than a moment, only a greeting is left. The same idea is back with the connection.
+  **Later** puts off what is waiting now, also while you are in Settings. Something new is still said. It counts for the empty chat: once you have written in it, a short line at the top may say it again.
+  When the connection is lost for more than a moment, the empty chat says that it can’t reach your computer and what to check there. The same idea is back with the connection.
 - On a phone the bird and **New chat** are over the conversation. They go away while you read
-  on and come back when you scroll up a little. They stay while something needs you, and while
+  on and come back when you scroll up a little. They stay while something waits for your answer, but not for news, and while
   you use a screen reader or a keyboard. In a very low window they make room for the keyboard;
   what needs you and a lost connection are still shown. On wide windows they are always in the side rail.
 - Tap the **Chat** tab or **New chat** to start a fresh conversation. Read the conversation as bubbles with Sovra's formatting, write a message that
