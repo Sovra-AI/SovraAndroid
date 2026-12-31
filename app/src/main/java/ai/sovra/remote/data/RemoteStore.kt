@@ -495,8 +495,10 @@ class RemoteStore internal constructor(
                     session == null -> ChatUpdate()
                     needMessages -> {
                         forceNextMessagesPoll = false
-                        val held = if (session == _state.value.chatUpdateOf) _state.value.chatUpdate else ChatUpdate()
-                        when (val page = remote.messages(session, view.value, held)) {
+                        val previous = _state.value
+                        val held = if (session == previous.chatUpdateOf) previous.chatUpdate else ChatUpdate()
+                        val includeResearch = previous.snapshot?.chatSession == session && previous.chatUpdate.report != null
+                        when (val page = remote.messages(session, view.value, held, includeResearch)) {
                             is Outcome.Ok -> {
                                 planSubjects(page.value)
                                 page.value

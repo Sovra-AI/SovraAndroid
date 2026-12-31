@@ -155,10 +155,28 @@ def research():
     snapshot("thinking")
     signal("thinking")
     wait(lambda: visible("Checking sources…") and visible("Reading project notes"), "The first team update was missing")
+    wait(lambda: click("View research steps"), "Steps unavailable")
+    wait(lambda: visible("Comparing plans"), "Active step was not expanded")
+    wait(lambda: click("Step 1 · Done · 2 sources Review launch costs"), "Completed step unavailable")
+    wait(lambda: visible("The estimates match.") and visible("Search result"), "Step details missing")
+    snapshot("research-steps")
+    wait(lambda: click("Lab study Read · example.test"), "Read page unavailable")
+    wait(lambda: marker("source-opened"), "Source did not reach the test browser")
+    wait(lambda: click("Close"), "Cannot return to chat")
+    wait(lambda: visible("Message to Sovra"), "Chat did not regain focus after closing research steps")
     type_into("Message to Sovra", "Keep this follow-up for later")
     interrupt_link("sources", "Reading project notes", "Reviewed 12 estimates")
     wait(lambda: visible("Comparing estimates…"), "Missing updated progress")
-    interrupt_link("estimates", "Reviewed 12 estimates", "Review complete. All 48 options checked.")
+    interrupt_link("estimates", "Reviewed 12 estimates", "Start of report")
+    wait(lambda: click("Sources"), "Completed report lost its sources")
+    wait(lambda: visible("Field trials") and visible("Lab study"), "Sources missing after reconnect")
+    snapshot("research-sources")
+    wait(lambda: click("Close"), "Cannot close sources")
+    wait(lambda: click("Start of report"), "Cannot jump to report")
+    # The merged accessibility label contains the first paragraph at both ends.
+    wait(lambda: visible("Research report") and visible("Option 1 has been checked") and
+         not visible("Start of report"), "Did not reach the beginning of the report")
+    snapshot("research-report")
     if visible("Stop what Sovra is doing") or visible("Comparing estimates…"):
         raise AssertionError("The task still looks active after completion")
 
@@ -177,7 +195,11 @@ try:
     def booted():
         if emulator.poll() is not None:
             raise AssertionError(f"Emulator stopped; see {OUT / 'emulator.log'}")
-        result = subprocess.run([ADB, "-s", SERIAL, "shell", "getprop", "sys.boot_completed"], capture_output=True, text=True, timeout=10)
+        try:
+            result = subprocess.run([ADB, "-s", SERIAL, "shell", "getprop", "sys.boot_completed"], capture_output=True, text=True, timeout=10)
+        except subprocess.TimeoutExpired:
+            # adb can appear before the guest can answer. Keep the overall boot deadline.
+            return False
         return result.stdout.strip() == "1"
     wait(booted, "Owned Android emulator did not boot", 300)
     adb("shell", "settings", "put", "system", "font_scale", str(args.font_scale))
