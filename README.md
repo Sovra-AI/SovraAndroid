@@ -68,6 +68,8 @@
 Read and write chats as you would on your computer. Add a photo, dictate a message,
 switch models or type `/` to pick a skill. Manage workflows from **More → Workflows**.
 
+- **Deep research** in Chat shows progress while the computer works. Choose it in Skills, or send `/deep-research` with a question. Tap **View research steps** to expand any step, or **Sources** to see web pages across all steps. **Read** means Sovra opened the page. **Search result** means the page appeared in a search. Tap a page to open it on your phone. **Partial report** means some steps could not finish. Use **Read report** or **Start of report** to jump to the beginning of a long answer. These controls need a compatible version of Sovra on the computer.
+
 If the connection drops, keep the app open. It reconnects by itself and never sends
 the same message twice.
 

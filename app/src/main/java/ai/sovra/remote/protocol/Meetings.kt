@@ -11,16 +11,38 @@ internal data class MeetingProject(val id: String, val name: String, val count: 
 internal data class MeetingSummary(
     val id: String, val title: String, val revision: Long, val created: Long, val updated: Long, val actionCount: Int,
 )
-internal data class MeetingList(val project: String, val name: String, val meetings: List<MeetingSummary>)
-internal data class MeetingCard(val original: String, val id: Long, val title: String, val status: String, val archived: Boolean, val reminder: String? = null)
-internal data class Meeting(val summary: MeetingSummary, val notes: String, val cards: List<MeetingCard>, val added: Int)
+internal data class MeetingList(
+    val project: String,
+    val name: String,
+    val meetings: List<MeetingSummary>,
+    val boards: List<BoardSummary> = emptyList(),
+)
+internal data class MeetingCard(
+    val original: String,
+    val id: Long,
+    val title: String,
+    val status: String,
+    val archived: Boolean,
+    val reminder: String? = null,
+    val boardId: String? = null,
+    val boardName: String? = null,
+)
+internal data class Meeting(
+    val summary: MeetingSummary,
+    val notes: String,
+    val cards: List<MeetingCard>,
+    val added: Int,
+    val boards: List<BoardSummary> = emptyList(),
+)
 
 internal data class MeetingDraft(
     val project: String, val id: String, val revision: Long,
     val title: String, val notes: String, val addActions: Boolean = true,
+    val boardId: String? = null,
 ) {
     fun problem(): String? = when {
         !meetingId.matches(project) || !meetingId.matches(id) || revision < 0 -> "Open the meeting again."
+        boardId != null && !meetingId.matches(boardId) -> "Choose a valid board."
         title.isBlank() -> "Give your meeting a title."
         title.trim().codePointCount(0, title.trim().length) > 120 -> "Use up to 120 characters for the title."
         title.any { it.isISOControl() } -> "Keep the title on one line."
@@ -29,13 +51,24 @@ internal data class MeetingDraft(
     }
 
     fun query() = buildJsonObject {
-        put("kind", "save_meeting")
-        put("project", project)
-        put("id", id)
-        put("revision", revision)
-        put("title", title.trim())
-        put("notes", notes)
-        put("add_actions", addActions)
+        if (boardId != null) {
+            put("add_actions", addActions)
+            put("board_id", boardId)
+            put("id", id)
+            put("kind", "save_meeting")
+            put("notes", notes)
+            put("project", project)
+            put("revision", revision)
+            put("title", title.trim())
+        } else {
+            put("kind", "save_meeting")
+            put("project", project)
+            put("id", id)
+            put("revision", revision)
+            put("title", title.trim())
+            put("notes", notes)
+            put("add_actions", addActions)
+        }
     }
 }
 
@@ -94,14 +127,16 @@ private fun summary(row: JsonObject): MeetingSummary? {
 internal fun meetingList(value: JsonElement, project: String): MeetingList? {
     val root = value as? JsonObject ?: return null
     if (root.textField("project") != project) return null
+    val boards = parseOptionalBoardSummaries(root) ?: return null
     val meetings = root.rows("meetings", 200, ::summary) ?: return null
     if (meetings.distinctBy { it.id }.size != meetings.size) return null
-    return MeetingList(project, root.title("name") ?: return null, meetings)
+    return MeetingList(project, root.title("name") ?: return null, meetings, boards)
 }
 
 internal fun meetingDetail(value: JsonElement, project: String, id: String): Meeting? {
     val root = value as? JsonObject ?: return null
     if (root.textField("project") != project) return null
+    val boards = parseOptionalBoardSummaries(root) ?: return null
     val row = root["meeting"] as? JsonObject ?: return null
     val details = summary(row)?.takeIf { it.id == id } ?: return null
     val notes = row.textField("notes")?.takeIf { utf8Length(it) <= 32_000 } ?: return null
@@ -112,16 +147,28 @@ internal fun meetingDetail(value: JsonElement, project: String, id: String): Mee
             "done" -> "Done"
             else -> return null
         }
+        val boardId = when (action["board_id"]) {
+            null, kotlinx.serialization.json.JsonNull -> null
+            else -> action.textField("board_id")?.takeIf(meetingId::matches) ?: return null
+        }
+        val boardName = when (action["board_name"]) {
+            null, kotlinx.serialization.json.JsonNull -> null
+            else -> action.textField("board_name")?.takeIf(String::isNotBlank) ?: return null
+        }
         MeetingCard(
             action.title() ?: return null,
             action.numberField("card_id")?.takeIf { it > 0 } ?: return null,
             action.title("card_title") ?: return null,
-            status, action.flag("archived") ?: return null, action.textField("reminder"),
+            status,
+            action.flag("archived") ?: return null,
+            action.textField("reminder"),
+            boardId = boardId,
+            boardName = boardName,
         )
     } ?: return null
     val added = root.count("added") ?: return null
     if (cards.size != details.actionCount || added > cards.size || cards.distinctBy { it.id }.size != cards.size) return null
-    return Meeting(details, notes, cards, added)
+    return Meeting(details, notes, cards, added, boards)
 }
 
 /** Only suggest names that can be addressed unambiguously. Never send while typing. */
