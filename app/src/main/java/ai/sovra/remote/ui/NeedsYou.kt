@@ -5,7 +5,6 @@
 package ai.sovra.remote.ui
 
 import ai.sovra.remote.protocol.DesktopNotice
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,7 +20,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
@@ -35,25 +33,15 @@ fun needsYouTitle(waiting: List<DesktopNotice>) = waiting.singleOrNull()?.title 
 /**
  * @param waiting never empty.
  * @param goal the shared goal of the one agent that waits, which no heading shows here.
+ * @param whole every word of it, also what the notice adds to its title: in a sheet, which scrolls.
  */
 @Composable
-fun NeedsYouCard(waiting: List<DesktopNotice>, onOpen: () -> Unit, onDismiss: () -> Unit, goal: String? = null) {
+fun NeedsYouCard(waiting: List<DesktopNotice>, onOpen: () -> Unit, onDismiss: () -> Unit, goal: String? = null, whole: Boolean = false) {
     val p = LocalPalette.current
-    val shape = RoundedCornerShape(Radius.card)
-    val accentBg = p.warning.copy(alpha = if (p.dark) 0.18f else 0.12f)
-    val pillBg = p.warning.copy(alpha = if (p.dark) 0.16f else 0.10f)
     Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .shadow(
-                elevation = if (p.dark) 0.dp else 2.dp,
-                shape = shape,
-                ambientColor = p.shadowColor,
-                spotColor = p.shadowColor,
-            ),
-        shape = shape,
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(Radius.card),
         color = p.surfaceContainerLow,
-        border = BorderStroke(0.5.dp, p.hairline),
     ) {
         Column(
             Modifier.padding(start = Space.medium, end = Space.compact, top = Space.compact, bottom = Space.medium),
@@ -68,7 +56,7 @@ fun NeedsYouCard(waiting: List<DesktopNotice>, onOpen: () -> Unit, onDismiss: ()
                         .padding(top = Space.compact)
                         .size(36.dp)
                         .clip(CircleShape)
-                        .background(accentBg),
+                        .background(p.warningGround),
                     contentAlignment = Alignment.Center,
                 ) {
                     SIcon(SovraIcons.Alert, null, tint = p.warning, size = 18.dp)
@@ -80,7 +68,7 @@ fun NeedsYouCard(waiting: List<DesktopNotice>, onOpen: () -> Unit, onDismiss: ()
                     Box(
                         Modifier
                             .clip(RoundedCornerShape(Radius.pill))
-                            .background(pillBg)
+                            .background(p.warningGround)
                             .padding(horizontal = Space.small, vertical = 2.dp),
                     ) {
                         SText(
@@ -94,8 +82,9 @@ fun NeedsYouCard(waiting: List<DesktopNotice>, onOpen: () -> Unit, onDismiss: ()
                         needsYouTitle(waiting),
                         Modifier.semantics { heading(); liveRegion = LiveRegionMode.Polite },
                         style = Type.label,
-                        maxLines = 3,
+                        maxLines = if (whole) Int.MAX_VALUE else 3,
                     )
+                    waiting.singleOrNull()?.body?.takeIf { whole && it.isNotBlank() }?.let { SText(it, style = Type.caption, tone = TextTone.Secondary) }
                 }
                 IconAction(SovraIcons.Close, "Hide this", onDismiss)
             }

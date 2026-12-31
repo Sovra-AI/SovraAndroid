@@ -244,6 +244,9 @@ class Storage(context: Context) {
         prefs.edit().apply { if (told == null) remove(TOLD) else putString(TOLD, encodeTold(told)) }.commit()
     }
 
+    /** What Sovra said last in an empty chat, so the next one starts on something else. */
+    internal val hints by lazy { HintTurns(SaidHint.decode(prefs.getString(HINT, null))) { prefs.edit().putString(HINT, it.encode()).apply() } }
+
     fun loadOnboarded(): Boolean = prefs.getBoolean(ONBOARDED, false)
 
     fun saveOnboarded() {
@@ -266,5 +269,6 @@ class Storage(context: Context) {
         /** No longer used: the phone never shows pictures of the computer. Removed on save. */
         const val SCREENSHOTS = "sovra.screenshots"
         const val ONBOARDED = "sovra.onboarded"
+        const val HINT = "sovra.hint.v1"
     }
 }

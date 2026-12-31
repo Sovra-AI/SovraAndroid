@@ -78,7 +78,6 @@ private fun NotificationsSection(notifications: NotificationSwitch, blocked: Boo
                     Alerts.Always -> "On, also when Sovra is closed."
                 },
                 icon = SovraIcons.Bell,
-                showDivider = false,
                 trailing = {
                     Switch(
                         notifications.alerts == Alerts.Always, notifications.turn,
@@ -102,7 +101,7 @@ fun SettingsScreen(store: RemoteStore, storage: Storage, onDone: () -> Unit, onF
     val leaving = state.desktop
     if (disconnecting && leaving != null) AlertDialog(
         onDismissRequest = { disconnecting = false },
-        containerColor = p.surfaceContainerHigh,
+        containerColor = p.surface,
         title = { SText("Disconnect from ${leaving.name}?", style = Type.sectionTitle) },
         // At a large text size this is taller than the dialog, which does not scroll by itself.
         text = { Column(Modifier.verticalScroll(rememberScrollState())) { SText(disconnectWarning(leaving.name)) } },
@@ -175,7 +174,6 @@ fun SettingsScreen(store: RemoteStore, storage: Storage, onDone: () -> Unit, onF
                             subtitle = "Selected · Paired ${DateFormat.getDateInstance().format(Date(desktop.pairedAt))}",
                             icon = SovraIcons.Computer,
                             selected = true,
-                            showDivider = true,
                         )
                     }
                     others.forEach { other ->
@@ -186,7 +184,6 @@ fun SettingsScreen(store: RemoteStore, storage: Storage, onDone: () -> Unit, onF
                             icon = SovraIcons.Computer,
                             chevron = true,
                             enabled = !state.disconnecting,
-                            showDivider = true,
                             onClick = {
                                 if (store.selectComputer(other.address.device)) onDone()
                             },
@@ -199,7 +196,6 @@ fun SettingsScreen(store: RemoteStore, storage: Storage, onDone: () -> Unit, onF
                         icon = SovraIcons.Add,
                         chevron = true,
                         enabled = !state.disconnecting,
-                        showDivider = desktop != null,
                         onClick = onAdd,
                     )
                     if (desktop != null) {
@@ -212,7 +208,6 @@ fun SettingsScreen(store: RemoteStore, storage: Storage, onDone: () -> Unit, onF
                             iconTint = p.danger,
                             iconBackground = p.removedBackground,
                             enabled = !state.disconnecting,
-                            showDivider = false,
                             hint = "Choose whether to disconnect from ${desktop.name}",
                             onClick = { disconnecting = true },
                         )
@@ -243,7 +238,6 @@ fun SettingsScreen(store: RemoteStore, storage: Storage, onDone: () -> Unit, onF
                         subtitle = "A quick look at what the app does and how to use it.",
                         icon = SovraIcons.Book,
                         chevron = true,
-                        showDivider = false,
                         onClick = onTour,
                     )
                 }
@@ -264,7 +258,6 @@ fun SettingsScreen(store: RemoteStore, storage: Storage, onDone: () -> Unit, onF
                             subtitleMaxLines = Int.MAX_VALUE,
                             title = "Same Wi-Fi only",
                             subtitle = "For testing: no relays, so mobile data will not work.",
-                            showDivider = developer || relay,
                             trailing = {
                                 Switch(
                                     preferences.localOnly,
@@ -279,7 +272,6 @@ fun SettingsScreen(store: RemoteStore, storage: Storage, onDone: () -> Unit, onF
                             subtitleMaxLines = Int.MAX_VALUE,
                             title = "Developer mode",
                             subtitle = "Shows the transport's own log on the remote screen, with a button to copy it.",
-                            showDivider = relay,
                             trailing = {
                                 Switch(
                                     preferences.developer,
@@ -294,7 +286,6 @@ fun SettingsScreen(store: RemoteStore, storage: Storage, onDone: () -> Unit, onF
                             subtitleMaxLines = Int.MAX_VALUE,
                             title = "Encrypted relay only",
                             subtitle = "For testing: skips direct connections, the way a phone on a strict network reaches your computer.",
-                            showDivider = false,
                             trailing = {
                                 Switch(
                                     preferences.relayOnly,
@@ -315,7 +306,6 @@ fun SettingsScreen(store: RemoteStore, storage: Storage, onDone: () -> Unit, onF
                             title = "Phone key",
                             subtitle = phone?.let(::short) ?: "Created on first connection",
                             icon = SovraIcons.Lock,
-                            showDivider = state.desktop != null,
                         )
                         state.desktop?.let {
                             GroupedRow(
@@ -324,7 +314,6 @@ fun SettingsScreen(store: RemoteStore, storage: Storage, onDone: () -> Unit, onF
                                 title = "Computer key",
                                 subtitle = short(it.address.device),
                                 icon = SovraIcons.Computer,
-                                showDivider = false,
                             )
                         }
                     }

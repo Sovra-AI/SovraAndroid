@@ -122,7 +122,7 @@ name box while renaming),
 `WindowClosedStoreTest` (a refused Send now saying the computer's words and reading the sessions again, Sovra's window closed, one refusal with a working screen
 never read as a closed window, access switched off closing the way to the sessions, a failed read
 in the background keeping the closed window, a connection kept open not saying "reconnecting"),
-`ConnectionStatusTest` (the Sessions page quiet for the first moment of a reconnect, when the bell
+`ConnectionStatusTest` (the Sessions page quiet for the first moment of a reconnect, when Notifications
 is offered, how often a closed window is looked at), `NotificationsTest` (fixtures, and when a
 notification is shown, updated, removed or kept quiet) and `KeepConnectedTest` (what the
 ongoing notification says and when it ends). The notification shade, the permission question
@@ -197,6 +197,36 @@ hears and what is left after Android puts the app away. It uses the test rule fr
 `junit4.v2`, which queues what the app starts as Android does. The older rule can run it in the
 middle of a layout, where the chat then fails to scroll to its end. To take pictures or walk
 through them with Development MCP, see [Native development](development.md).
+
+## The bird and an empty chat
+
+`HintsTest` keeps the hints and their order the same as in the iPhone app, and checks that none
+repeats before all were said, that a new chat goes on to the next one, also after a restart, and
+that a hint this computer cannot follow, or whose skill is switched off there, is left out. `BirdWordsTest` checks what the bird button
+says, how it counts what is new and how much of that needs the person, what is said when one or several sessions wait, that
+**Later** counts only until the chat has begun and only for what waited then, when the next try is, and that a lost connection is called out in words
+that hold through every try. `EmptyChatSizeTest` checks which size of words is chosen for a height.
+`ReadingScrollTest` checks when the buttons over the conversation go and come back. `ThemeTest`
+checks in both themes that words reach 4.5:1 on every tone they are put on, that the edge of a
+box to type in reaches 3:1, and that surfaces and quiet buttons differ in tone from what is
+behind them. Words on a tint are checked place by place, from a list in the test: a new place
+has to be added there. Words over a map, a picture or the camera are not checked. `GlassTest`
+puts the tint of glass over a white and a black photo, the violet of the app and everything Chat
+shows, in both themes, and checks that the words on it still reach 4.5:1 and the signs 3:1, that
+there is no more tint than those words need, and when glass is solid. On a device, `GlassLayoutTest`
+checks that glass shows what is under it now, also after scrolling, that the page is gone beside the
+glass and untouched where it rests, that scrolling composes nothing, that a tap never goes through it, and that the last message stands clear of the message box and the
+tabs at 100% and 200% text, in a low window, from right to left and while the draft grows. `EmptyChatTest` checks that hints and starters only fill the message
+box, that typed words are not replaced without asking, that Settings and Add a computer are two
+taps away at every width, that nothing is cut at 200% text on a 320 dp window, that **Try it** is above the message box there,
+that a window of 360 by 640 dp at ordinary text has the greeting and all three starters in view,
+that New chat goes on to the next hint where the computer does not name its chats, that the number on the bird never takes the place of the connection dot, and
+that a hint leaves only when the connection is really lost, that the page then says what to check, and that the hint comes back with it. `ChatModelPickerTest`
+checks that **AI model** behind the bird waits, and says why, while another request runs. `NeedsYouTest`
+opens Sessions and Notifications through the bird, and checks that the sheet has all of what waits when it is opened from Chat and that **Later** lasts through Settings but
+not for the next question. `GlassLayoutTest` also checks that the list after `/` ends below the buttons and a project's bar.
+`AdaptiveLayoutTest` checks that a long search does not move its box, that the title and the bird of
+**More** stay while its list moves, and that no name there is split at up to 200% text.
 
 ## More directory and desktop pages
 

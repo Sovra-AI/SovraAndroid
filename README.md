@@ -121,7 +121,7 @@ The pairing code works once. The app never logs or stores it.
 <table>
   <tr>
     <td width="33%" valign="top"><b>Skills</b><br>Pick a skill or open a <a href="docs/using-the-app.md#installed-plugin-workspaces">plugin workspace</a> from your computer.</td>
-    <td width="33%" valign="top"><b>Notifications</b><br>The bell shows <a href="docs/using-the-app.md#notifications-and-what-needs-you">what needs you</a>. Turn on alerts with one switch.</td>
+    <td width="33%" valign="top"><b>Notifications</b><br>Tap the bird to see <a href="docs/using-the-app.md#notifications-and-what-needs-you">what needs you</a>. Turn on alerts with one switch.</td>
     <td width="33%" valign="top"><b>Many computers</b><br><a href="docs/using-the-app.md#more-than-one-computer">Add a computer</a> and switch between Work and Personal.</td>
   </tr>
   <tr>

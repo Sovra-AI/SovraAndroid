@@ -232,13 +232,13 @@ tells the two apart in `onlyWindowClosed` (`data/AgentCenter.kt`, pure):
   not, the **Phone control is off** page shows as before.
   While the window is already known to be closed the second look is skipped.
 
-The phase is then `WindowClosed`, not `Disabled`. Sessions, the bell, Allow, Don't allow, answers,
+The phase is then `WindowClosed`, not `Disabled`. Sessions, Notifications, Allow, Don't allow, answers,
 messages, Stop and New session work as when connected. Chat, Code, Chats, Skills and More show one
 line in place of the page: "Sovra’s window is closed on your computer. Your sessions are still
 running.", what still works, the session counts and a **See your sessions** button. **Open** stays
 on the session cards but is unavailable, because it shows the session in that window; a screen reader
 is told "Not available. Sovra’s window is closed on your computer" (`OPEN_NEEDS_WINDOW`). The
-status dot is the neutral colour, not the warning one. The phone keeps looking, every
+dot on the bird is the connected one, because the computer answers. The phone keeps looking, every
 `closedLookMs` (the refresh interval, and 5 s at least), so the pages come back by themselves
 when the window opens; pulling down on the page looks at once.
 
@@ -247,19 +247,19 @@ while only the notifications are read in the background. A notification read tha
 (the network drops for a moment) shows as unreachable, and the read that works afterwards goes
 back to `WindowClosed`, never to `Connected`: the store remembers that the last answered look
 found the window closed (`windowWasClosed`) until a look works, or access is switched off, the
-phone is forgotten or an update is needed. Sessions and the bell are drawn from one
+phone is forgotten or an update is needed. Sessions and Notifications are drawn from one
 place in `RemoteScreen` whatever the window does. So a New session form, a folder being chosen or an
 answer being picked stays open when the person comes back, and when the window opens or closes.
 `WindowClosedStoreTest` drives `RemoteStore` against the in-memory desktop for each of these.
 
 The Sessions page never covers the connection page. `RemoteState.connectionHasThePage`
 (`data/ConnectionStatus.kt`, pure) is the one rule for "nothing to show, or a problem only the
-person can fix". While it holds, `RemoteScreen` closes `Over.Agents`, leaves the **Sessions** button
-and the bell off the top bar (`offersAgents`, `offersBell`) and remembers that Sessions was open or
+person can fix". While it holds, `RemoteScreen` closes `Over.Agents`, leaves **Sessions** and
+**Notifications** out of the bird's sheet (`offersAgents`, `offersBell`) and remembers that Sessions was open or
 asked for by a tapped notification (`agentsWanted`). When the computer is back, Sessions opens
 again as it was, New session included (a `SaveableStateHolder` keeps the page's own state
 meanwhile). That memory is plain view state, not saved with the screen, and any later choice
-(the bell, a tab, Back, another notification) ends it. While only reconnecting, with the last
+(Notifications, a tab, Back, another notification) ends it. While only reconnecting, with the last
 view still shown, the page stays and `agentsAwayNote` says why its buttons wait, after the same
 quiet first 1.5 s as the tabs' banner (`showConnectionCard`). Coming back to the app says
 "connecting" only when the phase was connected and the connection is really not open: one that
@@ -289,7 +289,7 @@ count from the computer; a list of paths is read too, so names show once a compu
 those with state `needs_you` first inside it, then the other sessions in the usual groups. With no
 goal the parts are exactly `groupAgents`. A card on the grouped page does not repeat its goal.
 Where no heading shows it, the words come from `ui/AgentWords.kt`: "On the goal: …" on the
-needs-you card and the bell (`goalOf`), " · Goal: …" in `openAgentLine`, shortened by
+needs-you card and in Notifications (`goalOf`), " · Goal: …" in `openAgentLine`, shortened by
 `shortened` with the iPhone's `shortGoal` rule (40 grapheme clusters; a word ending exactly at 40 is
 kept, else cut at the last space, inside a word only when there is no space; the shared cases are
 in `AgentsTest.shortensAGoalAsTheIPhoneDoes`), and "Changing now: …" (`changingNowLine`, with full paths in `changingNowSpoken`).
@@ -479,11 +479,72 @@ including each element's label, role, state and bounds.
 
 - Tapping **Chat** starts a fresh conversation through the computer’s New chat button. Restoring a tab or selecting a history row keeps its conversation. **Chat** reads the conversation's labelled messages and sends through Sovra's own chat box.
   Typing `/` offers the enabled skills from the paired computer.
+- **No top bar.** `ui/Bird.kt` draws the bird and its button: the connection dot, the number of
+  things that are new (`thingsForYou`, `data/BirdWords.kt`) and a ring while a request runs. The number
+  leaves nothing out that is unread, so most of it may be news. Only what `thingsThatWait` counts, by
+  the rule of the pill (`waitingForYou`), is said to need the person and keeps the buttons in view.
+  `ui/BirdSheet.kt` is what it opens. Opened from Chat it begins with all of what the pill says in a
+  few words, and while the connection is lost it counts down to the next try, with **Try now**. In Chat on a phone, `ChatTop` (`ui/ChatTop.kt`) floats the bird
+  and **New chat** over the conversation, with a pill between them only for what needs the person or
+  a lost connection; the project bar, a notice and the developer panel stand under them. The
+  conversation starts below all of it (`topRoom`) and runs up behind the status bar, where it
+  fades (`ChatTopState.fade`).
+  `ReadingScroll` (pure) decides when reading sends them away. They stay for a screen reader, a
+  keyboard in use, the top of the conversation, an empty chat, and anything that waits for the person, which news does not.
+  With the keyboard open in a very low window only the two buttons go (`noRoomForButtons`): the
+  pill, the project bar and a notice stay. A lost connection is called out to a screen reader once
+  (`CallOutLoss`), because the words of its pill change with every try. In Code the row of parts
+  carries the bird when the pane is too low for the project's bar.
+  Other pages take the bird from `LocalBird` into their own heading row (`PageHeading`,
+  `HeadingRow`, `PageBird`), so it takes no row of its own. A page without a heading row that can
+  carry it gets the bird above it (`birdAbove` in `RemoteScreen`: the connection page, the
+  closed-window page, Projects and Artifacts, and Meetings on a narrow window). On wide windows
+  `NavRail` holds both buttons and `LocalBird` is null.
+- **Glass** (`ui/Glass.kt`) is the ground of what floats over a page: the round buttons, the
+  pill, the project bar and the message box in Chat, and the tab bar. A page puts
+  `Modifier.underGlass()` on what scrolls and `Modifier.glass(shape)` on what stands over it, and
+  never asks which version it gets. `underGlass` draws the page through a `GraphicsLayer`; `glass`
+  draws that layer again, moved into place, blurred and under the tint `Palette.glass`. It records
+  this again before each frame that the window draws anyway, so scrolling composes nothing and a
+  still page costs nothing. Beside the glass `underGlass` covers the page with its own ground, from
+  the edge to the middle of what floats there, so no line of words is cut by the edge of a button;
+  the words come back softly and are untouched from `Layout.glassGap` past it, where the page rests.
+  Where nothing floats above the conversation, on wide windows, it ends as softly at its own edge.
+  Inside the glass the page goes on. Glass is solid, in the tone of a card, before Android 12, while Android
+  draws no blur between windows (battery saver, a slow graphics chip, the person's own setting),
+  on a phone that Android marks as having little memory, with high-contrast text on Android 16 and
+  later (`glassMayBlur`), where no page runs under it,
+  and in menus, sheets and dialogs, which are windows of their own. Words on glass use `text`,
+  `glassQuiet` and `glassLink` only. A page's words, cards and lists are never glass.
+  In Chat the message box (`OverTheEnd`) stands over the conversation and is measured first, so
+  the list knows in the same frame how much of its end is covered and its last message can always
+  be scrolled clear. Under the box the conversation runs on behind the tab bar on a phone
+  (`WithTabs`) and behind the system's own bar, and fades there. What stands above the box (a
+  notice, the skills list, the projects after `@`) has a solid ground. The skills list takes only
+  the room that is left below the buttons and the project bar (`clearOf`). On the other pages the tab
+  bar has the same shape and the page ends above it.
+- **An empty chat** shows `ui/EmptyChat.kt`: a hint, what waits for the person in its place, and
+  three starters. The hints, their order and which one comes next are plain Kotlin
+  (`data/Hints.kt`); the last one said is stored, so each new chat goes on to the next and none
+  repeats before all were said. An older computer does not say which chat is open: there **New chat**
+  itself begins another one (`RemoteStore.unnamedChat`). A hint that cannot work with this computer is left out, and so
+  is one whose skill (`Hint.skill`) is switched off there. That is read from the skill list the
+  phone already has, and only when it came from the skill records (`skillsComplete`), which hold
+  every enabled skill. Without such a list every hint may be said; one that is on the screen is
+  replaced only when the list says that its own skill is off. What **Later** puts off is kept in
+  the store (`PutOff`) by key, time and count, so a session's next question is said again. How large
+  the bird speaks follows the room (`Speaking`): the least size has no greeting, so that **Try it**
+  stands above the message box at 200% text on a small phone too. **Try it** and the starters only
+  fill the message box, and ask before they replace typed words. With no working AI, the page that
+  helps set one up shows instead. Without the connection the page says what is wrong and what to
+  check (`OutOfReach`, the same list as the connection page), but only after `QUIET_MS` (`rememberCutOff`), so a quick reconnect moves nothing. The iPhone app has the same hints in the same order.
 - **Deep research** reads live progress from chat activity cards, including the offscreen `live_team` card. Older computers still show their plain activity rows. The phone keeps polling without an overall research deadline and never resends work on reconnect. For a recent research report the messages request includes the preceding record so the matching research steps and sources remain available even when a long report pushes the card off the computer’s screen. Only matching research and closing message IDs are paired. Tap **View research steps** to expand or collapse a step. Tap **Sources** to see distinct web addresses, with pages read before search results. If no sources were shared, the steps view says so. Stopped runs keep the available details. **Read report** and **Start of report** pause following the newest text while you read.
 - **Chats** and **Skills** list Sovra's sidebar chats and its `/` skills.
 - **More** opens a directory of every non-Chat desktop page (`nav_tabs` from `Inspect`,
   including badges and active state, falling back to `pages` for older desktops) plus native
-  **Meetings**, **Projects** and **Artifacts**.
+  **Meetings**, **Projects** and **Artifacts**. Its title and the bird stand above the list and
+  move with it only in a low window. Beside an open page the names lose their pictures where the
+  longest word would not be whole at this text size.
   - **Projects and Artifacts (`ProjectStudio`):** unified `StudioState` hoisted above layout
     branches in `RemoteScreen` so resizing and reconnects preserve navigation, searches,
     filters, selected work and reader part offsets. On wide panes (`>= 560 dp`), Projects
@@ -496,7 +557,7 @@ including each element's label, role, state and bounds.
   - **Side-by-side Project Chat:** while viewing a project chat on a wide window that fits
     `historyWidth + conversationMinimum`, `RemoteScreen` shows `ProjectChatSidePane` with
     the same 4 tabs and an **All chats** toggle to inspect regular history. Compact screens
-    show a styled project context bar above `ChatPanel` with direct actions for **Artifacts**,
+    show a project bar (`ProjectChatBar`) over the conversation with direct actions for **Artifacts**,
     **Meetings**, and **Tools**.
   - **Embedded Meetings & Tools:** `MeetingNotebook.openProject(id, name)` loads a project's
     meetings directly without requiring the projects directory to be preloaded and preserves
@@ -578,7 +639,7 @@ the harness into `app/src/sharedTest/resources/fixtures/code/`.
   counts as the chat box.
 
 Phones get a bottom tab bar (Chat, Code, Chats, Skills, More) that steps aside while typing. Wider
-windows get a side rail, and content keeps a readable width of at most 640 dp. A
+windows get a side rail with the bird and **New chat** above the tabs, and content keeps a readable width of at most 640 dp. A
 five-page tour runs on first launch, once more after pairing from a link on a fresh install,
 and again from Settings or the Pair screen.
 

@@ -533,6 +533,7 @@ class WorkflowStoreTest {
         with { store ->
             store.refreshSkillMenu(recordsOnly = true)
             until { store.state.value.skills != null }
+            assertTrue("the computer listed them itself", store.state.value.skillsComplete)
             assertTrue(store.send("/find-patterns invoices"))
             stopped()
             repeat(5) { store.refresh() }

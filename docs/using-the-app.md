@@ -26,10 +26,10 @@ Your phone picks up the new name the next time it connects.
 
 ### More than one computer
 
-On your phone, tap the computer name at the top and choose **Add a computer**.
-Scan the code on the other computer. Tap the name again and choose **Switch to Work**
-or **Switch to Personal**. These choices are also in **Settings**. Even if the
-selected computer is offline, you can switch back.
+On your phone, tap the bird and choose **Add a computer**.
+Scan the code on the other computer. Tap the bird again, then **Switch**, and choose
+**Switch to Work** or **Switch to Personal**. These choices are also in **Settings**.
+Even if the selected computer is offline, you can switch back.
 
 Only the selected computer opens. Each computer keeps its own chats and work.
 Unsent Chat, Code and session text stays separate while the app is running. Computers
@@ -49,11 +49,41 @@ Choose **Settings → Disconnect** on your phone (it asks first and says what it
 removal, the phone clears its local pairing and asks you to check the computer.
 Disconnect the phone there if it is still listed.
 
+## The bird
+
+The bird leads to everything that is not about the page you are on. In Chat on a phone it is
+at the top left, on other pages beside the heading, and on wide windows at the top of the side
+rail. Tap it for **Notifications**, **Sessions**, **AI model**, **Add a computer**,
+**Settings** and **Switch**. It also says which computer this is and how it is connected.
+
+- A green dot means connected, an amber ring that the phone is trying, and a red dot with
+  a bar that it cannot reach your computer.
+- “Working…” beside the connection means that your computer is still busy with what this phone
+  asked for. **AI model** waits for that. You can change the model while an answer is being
+  written: the next message goes to the new one.
+- A number counts what is new: unread notifications, and sessions that wait for you. A screen
+  reader says how many of them need you and how many are only news. The connection dot stays beside it.
+- While your computer cannot be reached, tapping the bird also shows in how many seconds the phone tries
+  again, with **Try now**.
+- In Chat, what waits for you is at the top of what the bird opens, with all its words and the goal it belongs to.
+
 ## Chat
 
-- Tap the bubble to start a fresh conversation. Read the conversation as bubbles with Sovra's formatting, write a message that
+- An empty chat starts with something Sovra can do. **Try it** puts the start of a message in
+  the message box, ready for your own words. **Something else** shows another idea. Ideas for skills
+  that are switched off on your computer are left out. Under it are **Plan my week**,
+  **Write an email** and **Sum up a document**. None of these sends anything, and Sovra asks before it replaces words you typed. A skill you picked stays picked.
+  When something is waiting for you, Sovra says that first, with **Answer** and **Later**.
+  **Later** puts off what is waiting now, also while you are in Settings. Something new is still said. It counts for the empty chat: once you have written in it, a short line at the top may say it again.
+  When the connection is lost for more than a moment, the empty chat says that it can’t reach your computer and what to check there. The same idea is back with the connection.
+- On a phone the bird and **New chat** are over the conversation. They go away while you read
+  on and come back when you scroll up a little. They stay while something waits for your answer, but not for news, and while
+  you use a screen reader or a keyboard. In a very low window they make room for the keyboard;
+  what needs you and a lost connection are still shown. On wide windows they are always in the side rail.
+- Tap the **Chat** tab or **New chat** to start a fresh conversation. Read the conversation as bubbles with Sovra's formatting, write a message that
   is typed through Sovra's real chat box, pick `/` skills, and tap **Stop**. Tap **+** to take a photo, choose from your photo library, or open the computer’s files, helpers and thinking controls. Tap the microphone to dictate into your draft, then review it and tap **Send**.
-- Tap **Change** beside the current model to scroll through your choices. Type a model
+- Tap the bird, then **AI model**, to scroll through your choices. On wide windows the model
+  in use also shows quietly in the message box. Type a model
   or provider name and tap **Search** to search all connected models.
   Clear the search to see the full list again. Tap a model to switch or **Cancel change**
   to keep the current one. Your unfinished message stays in Chat. With older desktop
@@ -116,7 +146,7 @@ and the references are missing, pull down to refresh or check the conversation o
 
 ### Sessions
 
-Tap **Sessions** at the top of any page to see your coding conversations.
+Tap the bird, then **Sessions**, to see your coding conversations.
 Each session has a helper. Tap **All projects** or the current project
 to switch folders. The list shows that folder’s sessions and shared goals. **See all** brings
 back requests in other projects. A fresh **New session** form suggests the selected project.
@@ -171,7 +201,7 @@ updating the project if it can move forward without a merge. Neither action push
   **Artifacts**, **Meetings**, and **Tools** tabs. Wide screens (`>= 560 dp`)
   show the projects list beside the workspace, and wide project chats keep the
   same 4-tab project pane beside your conversation (with **All chats** to switch
-  back to regular history). On compact screens, the project bar above Chat
+  back to regular history). On compact screens, the project bar at the top of Chat
   opens **Chats**, **Artifacts**, **Meetings**, or **Tools** directly.
   - **Chats:** search project chats or tap **New project chat**.
   - **Artifacts:** filter by type, read inline with **Part N** indicators,
@@ -249,15 +279,21 @@ Sovra on your computer to use it.
   would not load a new list and reloading a workspace would drop unsaved writing.
 - A short tour runs the first time the app opens; Settings → **Show the tour again** replays it.
   Phones get a bottom tab bar; tablets and wide windows get a side rail and a readable column.
+  In Chat the conversation runs on under the buttons, the message box and the tabs, and fades
+  out beside them. From Android 12 on these are of frosted glass. With battery saver, with blur
+  switched off, on a phone with little memory, or with high-contrast text (Android 16 and later)
+  they are solid.
 
 ## Notifications and what needs you
 
-- **What needs you:** opening the app shows it at the top of the page, with one **Open** button
-  that goes straight to the session's question or step.
-- **Notifications:** the bell shows the computer's notifications, and the phone can show them
-  as its own. Tap one to go to that session.
+- **What needs you:** opening the app shows it. In an empty chat Sovra says it first, with
+  **Answer** and **Later**. In an open chat on a phone it is a short line at the top, like
+  “Kitchen refit asks”, with **Answer**. On other pages it is a card at the top, with one
+  **Open** button. Each goes straight to the session's question or step.
+- **Notifications:** tap the bird, then **Notifications**, for the computer's notifications.
+  The phone can show them as its own. Tap one to go to that session.
 - **Sovra's window closed on the computer:** Sovra and its sessions keep running there, and
-  Sessions and the bell keep working on the phone: allow a step, answer, message, stop or start
+  **Sessions** and **Notifications** keep working on the phone: allow a step, answer, message, stop or start
   a session. The other pages say "Sovra’s window is closed on your computer. Your sessions are
   still running.", with a **See your sessions** button, and come back by themselves when the
   window opens; pull down to look again at once. **Open** on a card is unavailable meanwhile,
@@ -277,7 +313,7 @@ Sovra on your computer to use it.
   connected so they arrive with the app closed too. It says so in a quiet notification with a
   **Stop** button. It uses some battery, Android may delay notifications while the phone
   sleeps, and no other phone can use Sovra on that computer meanwhile.
-- With it off, what needs you is at the top of the app when you open it, and the app connects
+- With it off, you see what needs you when you open the app, and the app connects
   only while it is on screen. It cannot wake a sleeping computer.
 - Replies are read from the labels Sovra gives each message, so they show as text with
   Sovra's formatting. Desktops without those labels fall back to the plain text inside the

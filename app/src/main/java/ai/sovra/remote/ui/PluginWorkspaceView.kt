@@ -59,9 +59,9 @@ fun PluginWorkspaceView(skill: Skill, store: RemoteStore, onClose: () -> Unit) {
         BackHandler { close() }
         Column(Modifier.fillMaxSize().background(p.canvas).safeDrawingPadding()) {
             Row(Modifier.fillMaxWidth().padding(Space.small), horizontalArrangement = Arrangement.spacedBy(Space.small), verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = ::close, modifier = Modifier.heightIn(min = 44.dp)) { Text("Close") }
+                TextButton(onClick = ::close, modifier = Modifier.heightIn(min = 44.dp)) { Text("Close", color = p.link) }
                 Text(workspace?.title ?: skill.title, modifier = Modifier.weight(1f).padding(vertical = Space.small), color = p.text)
-                if (workspace != null) TextButton(onClick = { leave({ reopening = true }, ::reopen) }, modifier = Modifier.heightIn(min = 44.dp)) { Text("Reopen") }
+                if (workspace != null) TextButton(onClick = { leave({ reopening = true }, ::reopen) }, modifier = Modifier.heightIn(min = 44.dp)) { Text("Reopen", color = p.link) }
             }
             val opened = workspace
             if (opened != null) key(opened.id) { WorkspaceBrowser(opened, store, page, Modifier.weight(1f)) }
@@ -79,13 +79,14 @@ fun PluginWorkspaceView(skill: Skill, store: RemoteStore, onClose: () -> Unit) {
         }
         if (leaving || reopening) AlertDialog(
             onDismissRequest = { leaving = false; reopening = false },
+            containerColor = p.surface,
             title = { Text(if (reopening) "Reopen saved workspace?" else "Close this workspace?") },
             text = { Text("Save unfinished changes before continuing. Your saved work stays available on your computer and phone.") },
             confirmButton = { TextButton(onClick = {
                 if (reopening) reopen() else onClose()
                 reopening = false; leaving = false
-            }) { Text(if (reopening) "Reopen workspace" else "Close workspace") } },
-            dismissButton = { TextButton(onClick = { leaving = false; reopening = false }) { Text("Keep working") } },
+            }) { Text(if (reopening) "Reopen workspace" else "Close workspace", color = p.link) } },
+            dismissButton = { TextButton(onClick = { leaving = false; reopening = false }) { Text("Keep working", color = p.link) } },
         )
     }
     LaunchedEffect(attempt) {
