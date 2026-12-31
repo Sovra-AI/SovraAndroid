@@ -34,6 +34,7 @@ internal enum class StudioMode { Projects, Artifacts }
 
 internal enum class ProjectTab(val label: String) {
     Chats("Chats"),
+    Boards("Boards"),
     Artifacts("Artifacts"),
     Meetings("Meetings"),
     Tools("Tools"),
@@ -265,7 +266,7 @@ internal fun ProjectStudio(
                                     Card(subtle = true) {
                                         SText("Choose a project", Modifier.semantics { heading() }, style = Type.sectionTitle)
                                         SText(
-                                            "Pick a project on the left to open its chats, artifacts, meetings and quick tools.",
+                                            "Pick a project on the left to open its chats, boards, artifacts, meetings and quick tools.",
                                             tone = TextTone.Secondary,
                                         )
                                     }
@@ -576,6 +577,11 @@ private fun ProjectWorkspacePane(
                         open = onOpenChat,
                     )
                 }
+                ProjectTab.Boards -> ProjectBoardsPane(
+                    store = store,
+                    project = project,
+                    disabled = disabled,
+                )
                 ProjectTab.Artifacts -> {
                     if (selectedWork != null) {
                         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {

@@ -182,7 +182,11 @@ class ProtocolTest {
         val result = checkNotNull(meetingDetail(value, request.project, request.id))
         assertEquals(request.notes, result.notes)
         assertEquals(1, result.added)
-        assertEquals(MeetingCard("Call Malik", 1, "Call Malik", "To do", false), result.cards.single())
+        assertEquals(
+            MeetingCard("Call Malik", 1, "Call Malik", "To do", false, boardId = "main", boardName = "Main board"),
+            result.cards.single(),
+        )
+        assertEquals(listOf(BoardSummary("main", "Main board", 0)), result.boards)
         val timed = Json.parseToJsonElement(value.toString().replace("\"archived\"", "\"reminder\":\"2028-04-01T09:00\",\"archived\""))
         assertEquals("2028-04-01T09:00", meetingDetail(timed, request.project, request.id)?.cards?.single()?.reminder)
         assertNull(meetingDetail(value, "other", request.id))
