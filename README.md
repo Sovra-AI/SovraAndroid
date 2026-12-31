@@ -133,7 +133,7 @@ The pairing code works once. The app never logs or stores it.
 
 ## Start in three steps
 
-1. In Sovra on your computer, open **Settings**, name the computer and choose **Use Sovra from your phone**.
+1. In Sovra on your computer, open **Settings → This computer**, name the computer and choose **Use Sovra from your phone**.
 2. On your phone, tap **Scan the code**. The code works once and expires after five minutes.
 3. Next time, just open the app. It connects by itself.
 

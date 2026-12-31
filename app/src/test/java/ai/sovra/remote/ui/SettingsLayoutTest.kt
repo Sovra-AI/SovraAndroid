@@ -1,0 +1,48 @@
+package ai.sovra.remote.ui
+
+import androidx.compose.ui.unit.dp
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class SettingsLayoutTest {
+    @Test
+    fun searchUnderstandsEverydayTermsAndComputerNames() {
+        assertEquals(setOf(SettingsGroup.Appearance), matchingSettings("  dark   THEME  "))
+        assertEquals(setOf(SettingsGroup.Computers), matchingSettings("Work Mac", listOf("Work Mac")))
+        assertEquals(setOf(SettingsGroup.Notifications), matchingSettings("alerts"))
+        assertEquals(setOf(SettingsGroup.Help), matchingSettings("tour"))
+        assertTrue(matchingSettings("alerts", notifications = false).isEmpty())
+        assertTrue(matchingSettings("does not exist").isEmpty())
+    }
+
+    @Test
+    fun advancedMatchesDoNotDependOnDisclosureState() {
+        for (term in listOf("Wi-Fi", "Wi‑Fi", "wifi", "wi fi", "local", "mobile data")) {
+            assertEquals(setOf(SettingsGroup.WiFi), matchingSettings(term))
+        }
+        assertEquals(setOf(SettingsGroup.Developer), matchingSettings("developer"))
+        assertEquals(setOf(SettingsGroup.Developer), matchingSettings("diagnostics log"))
+        assertEquals(setOf(SettingsGroup.Relay), matchingSettings("encrypted relay"))
+        assertEquals(setOf(SettingsGroup.WiFi, SettingsGroup.Relay), matchingSettings("network"))
+        assertEquals(setOf(SettingsGroup.Keys), matchingSettings("phone key"))
+        assertEquals(setOf(SettingsGroup.WiFi, SettingsGroup.Developer, SettingsGroup.Relay, SettingsGroup.Keys), matchingSettings("advanced"))
+        assertEquals(SettingsGroup.entries.toSet(), matchingSettings("  "))
+    }
+
+    @Test
+    fun searchScrollsInShortWindowsAndWithLargeText() {
+        assertTrue(pinSettingsSearch(640.dp, 1f))
+        assertFalse(pinSettingsSearch(256.dp, 1f))
+        assertFalse(pinSettingsSearch(480.dp, 2f))
+    }
+
+    @Test
+    fun settingsFitOnTheLargerSideOfAnOffCentreFold() {
+        assertEquals(0.dp to 312.dp, settingsInsets(744.dp, 432.dp, 456.dp))
+        assertEquals(336.dp to 0.dp, settingsInsets(744.dp, 312.dp, 336.dp))
+        assertEquals(0.dp to 512.dp, settingsInsets(1024.dp, 512.dp, 512.dp))
+        assertEquals(0.dp to 0.dp, settingsInsets(320.dp, null, null))
+    }
+}

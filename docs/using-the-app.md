@@ -14,14 +14,14 @@ and iPad app (SovraiOSNative, not yet public) screen for screen.
 No Play Store build or APK release is published yet;
 [build from source](../README.md#build-from-source).
 
-1. In Sovra on your computer, open **Settings**, enter a **Computer name** like **Work** or **Personal** and choose **Save name**.
+1. In Sovra on your computer, open **Settings → This computer**, enter a **Computer name** like **Work** or **Personal** and choose **Save name**.
 2. Choose **Use Sovra from your phone**. If you don’t see a code, choose **Start phone control** or **Pair another phone**.
 3. On your phone, tap **Scan the code** or open the `sovra://remote-control` link.
    The code works once and expires after five minutes.
 4. Next time, open the app and it connects by itself. Phone access stays on across
    restarts of Sovra until the last phone disconnects.
 
-You can change the name any time in **Settings** on the computer.
+You can change the name any time in **Settings → This computer** on the computer.
 Your phone picks up the new name the next time it connects.
 
 ### More than one computer
@@ -34,6 +34,13 @@ Even if the selected computer is offline, you can switch back.
 Only the selected computer opens. Each computer keeps its own chats and work.
 Unsent Chat, Code and session text stays separate while the app is running. Computers
 with the same name get a number, like **Work (2)**.
+
+### Phone settings
+
+Tap the bird on your phone, then **Settings**. Scroll through the page or
+type a word like **dark**, **Wi-Fi**, or a computer name in **Find a setting**.
+Search shows matching sections, including advanced options. Clear the search to
+see the full page again. The tour is under **Help & About**.
 
 ### Disconnect
 
