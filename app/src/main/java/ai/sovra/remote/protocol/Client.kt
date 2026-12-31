@@ -433,7 +433,7 @@ class RemoteClient(
         key: String? = null,
     ): Outcome<JsonElement> = withClientLock(priority, key) {
         val kind = query.textField("kind")
-        sendLocked(kind != "approval" && kind != "install_connector" && kind != "group_mutate") {
+        sendLocked(kind != "approval" && kind != "install_connector" && kind != "group_mutate" && kind != "project_board_mutate") {
             RemoteOperation.Data(it.generation, it.nonce, it.next, query)
         }
     }
@@ -603,6 +603,32 @@ class RemoteClient(
         lastError ?: fail(ErrorCode.StaleObservation, "The window kept changing. Try again.")
     }
 
+    private fun unreadableBoards() =
+        fail(ErrorCode.InvalidRequest, "Couldn’t read this project’s boards. Update Sovra on both devices and try again.")
+
+    internal suspend fun projectBoards(project: String): Outcome<ProjectBoardsSnapshot> {
+        if (!validProjectId(project)) return unreadableBoards()
+        return when (val result = readRecord(projectBoardsQuery(project))) {
+            is Outcome.Failed -> if (result.code == ErrorCode.InvalidRequest && result.message == LEGACY_DECODE_ERROR) {
+                fail(result.code, "Update Sovra on your computer to manage project boards.")
+            } else result
+            is Outcome.Ok -> parseProjectBoards(result.value, project)?.let(::ok) ?: unreadableBoards()
+        }
+    }
+
+    /** Board mutations never auto-reconnect and are never replayed. */
+    internal suspend fun mutateProjectBoard(project: String, action: BoardAction): Outcome<ProjectBoardsSnapshot> {
+        if (!validProjectId(project)) return unreadableBoards()
+        action.validate()?.let { return fail(ErrorCode.InvalidRequest, it) }
+        return when (val result = readRecord(projectBoardMutateQuery(project, action))) {
+            is Outcome.Failed -> if (result.code == ErrorCode.InvalidRequest && result.message == LEGACY_DECODE_ERROR) {
+                fail(result.code, "Update Sovra on your computer to manage project boards.")
+            } else result
+            is Outcome.Ok -> parseProjectBoards(result.value, project)?.let(::ok)
+                ?: fail(ErrorCode.OutcomeUnknown, "Couldn’t confirm this board update. Refresh to check before trying again.")
+        }
+    }
+
     internal suspend fun meetingProjects(): Outcome<List<MeetingProject>> =
         when (val result = readRecord(buildJsonObject { put("kind", "meeting_projects") })) {
             is Outcome.Failed -> if (result.code == ErrorCode.InvalidRequest) {
@@ -725,9 +751,14 @@ class RemoteClient(
     }
 
     /** Every page includes approvals, so the same read can recover clipped replies. */
-    suspend fun messages(chat: String, view: InspectResult? = null, held: ChatUpdate? = null): Outcome<ChatUpdate> {
+    suspend fun messages(
+        chat: String,
+        view: InspectResult? = null,
+        held: ChatUpdate? = null,
+        includeResearch: Boolean = false,
+    ): Outcome<ChatUpdate> {
         if (!isValidId(chat)) return fail(ErrorCode.InvalidRequest, "Pick a chat from the list first.")
-        val query = chatUpdateQuery(chat, view, held.takeIf { features?.contains(WORKFLOWS_FEATURE) == true })
+        val query = chatUpdateQuery(chat, view, held.takeIf { features?.contains(WORKFLOWS_FEATURE) == true }, includeResearch)
         val key = "messages:${query.before}:${query.limit}:$chat"
         return when (val result = readRecord(query.toJson(), Priority.Background, key)) {
             is Outcome.Failed -> result
