@@ -16,16 +16,16 @@ fun underDraft(draft: String, words: String): String = when {
 /** What Android keeps of a closed app has little room, and too much of it ends the app. This is in characters. */
 private const val MAX_SAVED = 100_000
 
-/** What [kept] has for Code, of all sessions: each name and then its words. What does not fit is left out, the longest first. */
-fun savedCodeWords(kept: Map<String, String>): List<String> {
+/** What [kept] has for Chat and Code, of all sessions: each name and then its words. What does not fit is left out, the longest first. */
+fun savedWords(kept: Map<String, String>): List<String> {
     var room = MAX_SAVED
-    return kept.entries.filter { it.key.startsWith("code") }.sortedBy { it.key.length + it.value.length }
+    return kept.entries.filter { it.key.startsWith("code") || it.key.startsWith("chat:") }.sortedBy { it.key.length + it.value.length }
         .takeWhile { (name, words) -> room -= name.length + words.length; room >= 0 }
         .flatMap { (name, words) -> listOf(name, words) }
 }
 
-/** Puts back what [savedCodeWords] gave. What is there already is newer. */
-fun bringBackCodeWords(kept: MutableMap<String, String>, saved: List<String>) =
+/** Puts back what [savedWords] gave. What is there already is newer. */
+fun bringBackWords(kept: MutableMap<String, String>, saved: List<String>) =
     saved.chunked(2).forEach { (name, words) -> if (name !in kept) kept[name] = words }
 
 /** Between the parts of what is noted of a step. No label has it. */

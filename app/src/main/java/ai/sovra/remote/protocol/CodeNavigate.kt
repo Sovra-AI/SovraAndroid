@@ -279,7 +279,7 @@ suspend fun showCodeFiles(client: RemoteClient, back: CodeWayBack = CodeWayBack(
 }
 
 /** Replace the text of a box on the computer (empty clears it). */
-private suspend fun fill(client: RemoteClient, box: UiElement, text: String, modelSearch: ElementRef? = null): Outcome<Unit> {
+internal suspend fun fill(client: RemoteClient, box: UiElement, text: String, modelSearch: ElementRef? = null): Outcome<Unit> {
     // "secondary" is Cmd on macOS and Ctrl elsewhere (GPUI keystroke syntax).
     for (step in listOf(Intent.Click(box.ref()), Intent.Key("secondary-a"), Intent.Key("backspace"))) {
         client.act(step, modelSearch = modelSearch).orStop { return it }
@@ -503,11 +503,28 @@ const val PICKER_SEARCH_LABEL = "Search..."
 internal const val NO_SUCH_CHOICE = "Your computer has no choice with that name. Check the spelling, or choose it on your computer."
 
 /**
+ * Types [text] into the [search] box of an open list and presses Enter. That takes the first name with those words
+ * in it, and the list closes. Without such a name Enter does nothing and the list stays open, which is how the
+ * phone knows. The computer can need a moment to close it.
+ *
+ * @return whether it was taken.
+ */
+internal suspend fun takesTyped(client: RemoteClient, search: UiElement, text: String): Outcome<Boolean> {
+    fill(client, search, text).orStop { return it }
+    client.act(Intent.Key("enter")).orStop { return it }
+    repeat(LOOKS) { look ->
+        if (look > 0) delay(LOOK_MS)
+        val view = client.inspect().orStop { return it }
+        if (view.elements.none { it.visible && it.label == PICKER_SEARCH_LABEL }) return ok(true)
+    }
+    return ok(false)
+}
+
+/**
  * Choose from a picker that does not list its choices (language, how much the helper
  * thinks, or which board). Sovra reports that picker's search box
- * but not its choices, so the choice is typed there and Enter takes the match.
- * It lists only names that contain what was typed. Without one Enter does nothing and the list
- * stays open, which is how the phone knows. It is closed then, so that nothing is left in it.
+ * but not its choices, so the choice is typed there ([takesTyped]). A list that does not have it is
+ * closed, so that nothing is left in it.
  * The chat model and the Code project's model are named buttons: [chooseModel].
  */
 suspend fun chooseInCode(client: RemoteClient, picker: ElementRef, choice: String, session: String? = null): Outcome<Unit> {
@@ -523,14 +540,7 @@ suspend fun chooseInCode(client: RemoteClient, picker: ElementRef, choice: Strin
     if (session != null && session != view.codeSession) return gone()
     val search = view.elements.firstOrNull { it.visible && it.label == PICKER_SEARCH_LABEL }
         ?: return fail(ErrorCode.InvalidRequest, "The list of choices did not open on your computer.")
-    fill(client, search, text).orStop { return it }
-    client.act(Intent.Key("enter")).orStop { return it }
-    // The computer can need a moment to close it.
-    repeat(LOOKS) { look ->
-        if (look > 0) delay(LOOK_MS)
-        view = client.inspect().orStop { return it }
-        if (view.elements.none { it.visible && it.label == PICKER_SEARCH_LABEL }) return ok(Unit)
-    }
+    if (takesTyped(client, search, text).orStop { return it }) return ok(Unit)
     // Without another look first: the less time between the last one and this, the less a list can close in it.
     client.act(Intent.Key("escape")).orStop { return it }
     return fail(ErrorCode.InvalidRequest, NO_SUCH_CHOICE)

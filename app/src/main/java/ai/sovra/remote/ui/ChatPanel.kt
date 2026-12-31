@@ -181,19 +181,10 @@ fun ChatPanel(
     val state by store.state.collectAsState()
     val projectChat = snapshot.chatSession.takeIf { snapshot.chatProject != null }
     val draftKey = "chat:${snapshot.chatSession}"
-    // Reconcile against store.drafts on entry so a message cleared while another
-    // tab was open is not resurrected from rememberSaveable's saved bundle.
-    var draft by rememberSaveable(draftKey) { mutableStateOf(store.drafts[draftKey].orEmpty()) }
-    var draftSynced by remember(draftKey) { mutableStateOf(false) }
-    if (!draftSynced) {
-        draft = store.drafts[draftKey].orEmpty()
-        draftSynced = true
-    }
-    SideEffect {
-        if (draftSynced) {
-            if (draft.isEmpty()) store.drafts.remove(draftKey) else store.drafts[draftKey] = draft
-        }
-    }
+    // The screen saves store.drafts for when Android closes the app. A second copy saved here would bring back
+    // a message that was cleared while another tab was open.
+    var draft by remember(draftKey) { mutableStateOf(store.drafts[draftKey].orEmpty()) }
+    SideEffect { if (draft.isEmpty()) store.drafts.remove(draftKey) else store.drafts[draftKey] = draft }
     val skills = state.skills
     var skillName by rememberSaveable(draftKey) { mutableStateOf<String?>(null) }
     var helpName by rememberSaveable(draftKey) { mutableStateOf<String?>(null) }

@@ -200,9 +200,9 @@ internal class CodeHost(private val compose: ComposeContentTestRule, val desktop
         look()
     }
 
-    /** The whole app with the tab Code. */
-    fun showApp() {
-        compose.setContent { Kept { SovraTheme(Appearance.Light) { RemoteScreen(store, onSettings = {}, onUnpaired = {}, startTab = Tab.Code) } } }
+    /** The whole app with the tab Code, or [tab]. */
+    fun showApp(tab: Tab = Tab.Code) {
+        compose.setContent { Kept { SovraTheme(Appearance.Light) { RemoteScreen(store, onSettings = {}, onUnpaired = {}, startTab = tab) } } }
         look()
     }
 

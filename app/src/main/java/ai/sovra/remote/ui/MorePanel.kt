@@ -1105,11 +1105,15 @@ private fun ChooserView(
     val searchable = chooser.search != null && (chooser.options.isEmpty() || chooser.options.size >= LONG_LIST)
     val submit = submit@{
         val text = words
-        if (text.isBlank()) return@submit
-        words = ""
+        // The Search key of the keyboard is never off as a button is. Two at once type over each other there.
+        if (text.isBlank() || disabled || store.state.value.working) return@submit
         val search = chooser.search
-        if (chooser.options.isEmpty()) store.launch { store.perform { typeChoice(it, text) } }
-        else if (search != null) store.launch { store.perform { typeInto(it, search, text) } }
+        // A name the computer does not have stays here to be put right.
+        if (chooser.options.isEmpty()) store.launch { if (store.perform { typeChoice(it, text) } && words == text) words = "" }
+        else if (search != null) {
+            words = ""
+            store.launch { store.perform { typeInto(it, search, text) } }
+        }
     }
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
         SText(chooser.name, Modifier.semantics { heading() }, style = Type.label)

@@ -329,17 +329,53 @@ class ChatAiTest {
         assertEquals(emptyList<Input>(), closed.delivered)
     }
 
+    /** An open list that names no choices to the phone. As on the computer it closes only for a name with the typed words in it. */
+    private class TypedList(vararg names: String) {
+        val desktop = FakeDesktop()
+        var chosen: String? = null
+        private var typed = ""
+        private var all = false
+
+        init {
+            val view = observed("my-ais-picker-open")
+            desktop.show(view.copy(elements = view.elements.filter { it.role != "ListBoxOption" }))
+            desktop.onDeliver = { input ->
+                when {
+                    input.text != null -> typed += input.text
+                    input.key == "secondary-a" -> all = true
+                    input.key == "backspace" && all -> { typed = ""; all = false }
+                    input.key == "enter" -> names.firstOrNull { it.contains(typed, ignoreCase = true) }?.let { chosen = it; desktop.show(observed("my-ais")) }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun aNameTheComputerDoesNotHaveIsSaidAndTheListStaysOpenForTheNextTry() = runTest {
+        val list = TypedList("Think a little", "Think hard")
+        val missing = typeChoice(list.desktop.client(), "think harder")
+        assertEquals("Your computer has no choice with that name. Check the spelling, or choose it on your computer.", (missing as Outcome.Failed).message)
+        assertNull(list.chosen)
+        // The page here still shows that list, and its Cancel closes it.
+        assertNotNull(openChooser(list.desktop.snapshot()))
+        assertTrue(list.desktop.delivered.none { it.key == "escape" })
+        // The next try is not typed behind those words.
+        assertTrue(typeChoice(list.desktop.client(), "think hard") is Outcome.Ok)
+        assertEquals("Think hard", list.chosen)
+    }
+
     @Test
     fun aChoiceCanBeTypedIntoAPickerThatDoesNotNameItsChoices() = runTest {
-        val desktop = FakeDesktop()
-        val view = observed("my-ais-picker-open")
-        desktop.show(view.copy(elements = view.elements.filter { it.role != "ListBoxOption" }))
+        val desktop = TypedList("Think hard").desktop
         val chooser = checkNotNull(openChooser(desktop.snapshot()))
         assertTrue(chooser.options.isEmpty())
         val search = checkNotNull(chooser.search)
         assertTrue(typeChoice(desktop.client(), "think hard") is Outcome.Ok)
         assertEquals(
-            listOf(Input("click", search.target), Input("type", text = "think hard"), Input("key", key = "enter")),
+            listOf(
+                Input("click", search.target), Input("key", key = "secondary-a"), Input("key", key = "backspace"),
+                Input("type", text = "think hard"), Input("key", key = "enter"),
+            ),
             desktop.delivered,
         )
         // Nothing is typed when no list is open.

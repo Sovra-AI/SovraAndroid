@@ -150,8 +150,8 @@ Settings and the computer menu select by desktop public key. A switch creates a 
 view, stops polling the old computer and prevents late requests from obtaining
 the new client. When the connection preference stays the same, the new client
 reuses the phone's transport endpoint while the old session closes.
-Chat and Code text drafts stay in memory by device and session. Those of Code for the
-selected computer also outlive Android closing the app ([Code](#code)).
+Chat and Code text drafts stay in memory by device and session. Those for the selected
+computer also outlive Android closing the app ([Code](#code)).
 Switching keeps unsent session messages and new task text in memory for that
 computer. Project choices, pending requests and confirmations stay behind.
 Disconnect removes only the selected record and leaves the choice of another
@@ -605,7 +605,9 @@ including each element's label, role, state and bounds.
     with its current choice (disabled pickers keep their current value). Tapping it opens it
     on the computer; while it is `expanded`, `openChooser` (`protocol/Desktop.kt`) lists its
     choices (each a `ListBoxOption`) for the phone to tap, and Back or Cancel presses Escape.
-    A picker that does not name its choices asks for the words, typed into its `Search...` box.
+    A picker that does not name its choices asks for the words, typed into its `Search...` box in
+    the place of what is there. When it is still open after Enter, it has no such choice: the app
+    says so, and the list and the words stay for another try (`typeChoice`).
     A button that reports `checked` is a choice.
   - Every `ScrollView` on the page is read whole: what is under the window's edge is listed
     too, and `pressOnPage` / `fillField` (`protocol/Navigate.kt`) scroll outer and nested
@@ -667,7 +669,7 @@ the harness into `app/src/sharedTest/resources/fixtures/code/`.
   chosen, the session of the one before is held back for as long as `code_session` still names it.
 - What was typed and not sent is kept for its session and step in `store.drafts`
   (`protocol/CodeDrafts.kt`), and a folder for its request. For when Android closes the app,
-  `RemoteScreen` saves the words of all sessions together, with the computer they are for. They come
+  `RemoteScreen` saves these words and those of Chat together, with the computer they are for. They come
   back under their own names, so a session that is not open then has them when it opens again. An
   answer whose step was answered meanwhile goes to the message box of its session. Android has little
   room for this: above 100,000 characters the longest are left out. The boxes and choices in the parts

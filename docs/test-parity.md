@@ -106,6 +106,7 @@ that wait and what is behind the **+**, and `CodePartsTest` the result beside th
 file, the terminal and **More**.
 `SessionPage.kt` makes up the pages that the recordings do not hold. `CodeWordsTest` checks whose words
 are in a box after another page, another session, a new connection and a restart of the app.
+`ChatWordsTest` does the same for the message box of Chat and a restart.
 
 `CodeWaysTest` covers where each part is found and which project Git is about. `CodeVisitTest` covers when
 the phone goes back to the conversation by itself, and `CodeDraftsTest` the words that were typed and not

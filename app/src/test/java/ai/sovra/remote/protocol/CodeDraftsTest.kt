@@ -154,18 +154,20 @@ class CodeDraftsTest {
         CodeDrafts(kept, "two").message = "Fix the login"
         CodeFolderDraft(kept, "A shop").folder = "/new/shop"
         kept["chat:one"] = "Of the chat"
-        val saved = savedCodeWords(kept)
+        kept["other:one"] = "Not words of a person"
+        val saved = savedWords(kept)
 
         val anew = mutableMapOf("code:two" to "Written since")
-        bringBackCodeWords(anew, saved)
+        bringBackWords(anew, saved)
         assertEquals("What is there is newer", "Written since", CodeDrafts(anew, "two").message)
         assertEquals("/new/shop", CodeFolderDraft(anew, "A shop").folder)
-        assertFalse("Chat keeps its own", "chat:one" in anew)
+        assertEquals("Of the chat", anew["chat:one"])
+        assertFalse("nothing else goes with them", "other:one" in anew)
         val back = CodeDrafts(anew, "one")
         assertEquals("Make the logo larger", back.message)
         assertEquals("Green", back.look(step("2:ask", "Red", "Blue"), 2))
         // Its step was answered meanwhile.
-        val later = mutableMapOf<String, String>().also { bringBackCodeWords(it, saved) }
+        val later = mutableMapOf<String, String>().also { bringBackWords(it, saved) }
         CodeDrafts(later, "one").look(null, 2)
         assertEquals("Make the logo larger\nGreen", CodeDrafts(later, "one").message)
     }
@@ -176,9 +178,9 @@ class CodeDraftsTest {
         CodeDrafts(kept, "one").message = "a".repeat(200_000)
         CodeDrafts(kept, "two").message = "Fix the login"
         CodeDrafts(kept, "three").message = "b".repeat(32_000)
-        val saved = savedCodeWords(kept)
+        val saved = savedWords(kept)
         assertTrue(saved.sumOf { it.length } <= 100_000)
-        assertEquals(setOf("code:two", "code:three"), mutableMapOf<String, String>().also { bringBackCodeWords(it, saved) }.keys)
+        assertEquals(setOf("code:two", "code:three"), mutableMapOf<String, String>().also { bringBackWords(it, saved) }.keys)
     }
 
     /** The one before was answered while the phone still looked on, so this one is new. */
