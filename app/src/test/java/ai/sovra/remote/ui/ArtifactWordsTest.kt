@@ -221,6 +221,10 @@ class ArtifactWordsTest {
         assertEquals("Edited yesterday", at("2026-12-29T23:50:00Z"))
         assertEquals("Edited Monday", at("2026-12-28T08:00:00Z"))
         assertEquals("Edited Dec 23, 2026", at("2026-12-23T12:00:00Z"))
+        val overMidnight = editedWords(
+            Instant.parse("2026-12-29T23:58:00Z").toEpochMilli(), Instant.parse("2026-12-30T00:03:00Z").toEpochMilli(), ZoneOffset.UTC, Locale.US,
+        )
+        assertEquals("minutes over midnight are minutes", "Edited 5 min ago", overMidnight)
         assertNull(editedWords(0, now))
         val item = LibraryItem("a", "Plan", LibraryKind.Saved, now, emptyList(), null, "Document")
         fun says(item: LibraryItem, vararg places: String) = tileCaption(item, places.toList(), now, ZoneOffset.UTC, Locale.US)

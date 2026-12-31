@@ -191,7 +191,7 @@ internal fun editedWords(then: Long, now: Long, zone: ZoneId = ZoneId.systemDefa
     val minutes = (now - then) / 60_000
     val ago = when {
         minutes < 1 -> "just now"
-        days < 1 && minutes < 60 -> "$minutes min ago"
+        minutes < 60 -> "$minutes min ago"
         days < 1 && minutes < 120 -> "1 hour ago"
         days < 1 -> "${minutes / 60} hours ago"
         days == 1L -> "yesterday"
