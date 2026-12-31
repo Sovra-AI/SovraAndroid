@@ -1,6 +1,6 @@
 /*
- * How the Artifacts gallery looks: tiles, rows beside a reader, and the tabs above them. Every
- * item has the same colours. Its preview or icon and the word under its title tell its kind.
+ * How the Artifacts gallery looks: first pages in soft frames, rows beside a reader, what makes
+ * something new, and the tabs above them. Only what makes something new is coloured.
  */
 package ai.sovra.remote.ui
 
@@ -12,6 +12,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -26,15 +27,20 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected as semanticsSelected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
-/** What every tile and every row's icon stands on. Words on it are [Palette.text]. */
+/** The frame around every page, and what a row's icon stands on. */
 internal val Palette.artifactGround: Color get() = surface
 
-/** Icons, tick boxes and step numbers on it. */
+/** A row's icon on it. */
 internal val Palette.artifactSign: Color get() = secondaryText
 
 internal fun artifactIcon(kind: LibraryKind, detail: String): ImageVector = when (kind) {
@@ -57,24 +63,30 @@ internal fun artifactIcon(kind: LibraryKind, detail: String): ImageVector = when
     }
 }
 
-private val PREVIEW_HEIGHT = 132.dp
+private val FRAME_HEIGHT = 152.dp
+private val FRAME = RoundedCornerShape(Radius.control)
+private val PAGE = RoundedCornerShape(topStart = Radius.small, topEnd = Radius.small)
 
-/** Square corners at the bottom would show in the press ripple. Round ones would cut into the words. */
-private val TILE_SHAPE = RoundedCornerShape(topStart = Radius.card, topEnd = Radius.card, bottomStart = Radius.button, bottomEnd = Radius.button)
+/** Words on a page in a frame. Small, as on a page seen from further away. */
+private val PAGE_WORDS = Type.caption.copy(fontSize = 11.sp, lineHeight = 15.sp)
 
+/**
+ * @param caption the line that is seen, [spoken] what a screen reader says for it: that cannot see
+ *   the page, which tells the kind.
+ */
 @Composable
-internal fun ArtifactTile(item: LibraryItem, caption: String, projects: String, lines: List<PreviewLine>, open: () -> Unit) {
+internal fun ArtifactTile(item: LibraryItem, caption: String, spoken: String, lines: List<PreviewLine>, open: () -> Unit) {
     Column(
         Modifier
             .fillMaxWidth()
-            .clip(TILE_SHAPE)
+            .clip(FRAME)
             .clickable(role = Role.Button, onClickLabel = "Open", onClick = open),
-        verticalArrangement = Arrangement.spacedBy(Space.hair),
     ) {
-        PreviewPane(item, lines)
+        PageInFrame(item, lines)
         Column(Modifier.padding(start = Space.compact, end = Space.compact, top = Space.small, bottom = Space.small)) {
-            SText(item.title.ifBlank { item.kind.label }, style = Type.body.copy(fontWeight = FontWeight.SemiBold), maxLines = 2)
-            ArtifactDetails(caption, projects)
+            SText(item.title.ifBlank { item.kind.label }, style = Type.label, maxLines = titleLines(LocalDensity.current.fontScale, hasPage = lines.isNotEmpty()))
+            // A second line only where the project's name would be cut off.
+            SText(caption, Modifier.clearAndSetSemantics { text = AnnotatedString(spoken) }, style = Type.caption, tone = TextTone.Secondary, maxLines = 2)
         }
     }
 }
@@ -85,49 +97,119 @@ private fun ArtifactDetails(caption: String, projects: String) {
     if (projects.isNotEmpty()) SText(projects, style = Type.caption, tone = TextTone.Secondary, maxLines = 2)
 }
 
-/** A glimpse for the eye. A screen reader gets the title and caption, not half a document. */
+/**
+ * The item's first page, which goes on past the lower edge of its frame. For the eye only: a
+ * screen reader gets the title and caption, not half a document.
+ */
 @Composable
-private fun PreviewPane(item: LibraryItem, lines: List<PreviewLine>) {
+private fun PageInFrame(item: LibraryItem, lines: List<PreviewLine>) {
     val p = LocalPalette.current
+    val code = readsAsCode(item.kind, item.detail)
+    val tone = if (lines.isEmpty() || code) p.darkPage else p.paper
     Box(
         Modifier
             .fillMaxWidth()
-            .height(PREVIEW_HEIGHT)
-            .clip(RoundedCornerShape(Radius.card))
+            .height(FRAME_HEIGHT)
+            .clip(FRAME)
             .background(p.artifactGround)
             .clearAndSetSemantics {}
-            .padding(Space.medium),
-        contentAlignment = if (lines.isEmpty()) Alignment.Center else Alignment.TopStart,
+            .padding(start = 12.dp, end = 12.dp, top = Space.medium),
+        contentAlignment = Alignment.TopCenter,
     ) {
-        if (lines.isEmpty()) SIcon(artifactIcon(item.kind, item.detail), null, size = 34.dp, tint = p.artifactSign)
-        else Column(verticalArrangement = Arrangement.spacedBy(Space.hair)) {
-            lines.take(previewLinesShown(LocalDensity.current.fontScale)).forEach { PreviewText(it) }
+        val page = Modifier.fillMaxHeight().clip(PAGE).background(tone.ground)
+        if (lines.isEmpty()) Box(page.fillMaxWidth(0.6f), contentAlignment = Alignment.Center) {
+            SIcon(artifactIcon(item.kind, item.detail), null, size = 32.dp, tint = tone.quiet)
+        } else Column(
+            // As tall as its words, so that the last line is cut by the frame and never squeezed.
+            page.fillMaxWidth().wrapContentHeight(Alignment.Top, unbounded = true).padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(Space.compact),
+        ) {
+            if (readsAsDocument(item.kind, item.detail) && item.title.isNotBlank()) {
+                SText(item.title, style = PAGE_WORDS.copy(fontSize = 13.sp, lineHeight = 17.sp, fontWeight = FontWeight.SemiBold, color = tone.ink), maxLines = 2)
+            }
+            lines.forEach { PageLine(it, tone, code) }
         }
     }
 }
 
 @Composable
-private fun PreviewText(line: PreviewLine) {
-    val sign = LocalPalette.current.artifactSign
-    val style = Type.caption
+private fun PageLine(line: PreviewLine, tone: PageTone, code: Boolean) {
+    val style = PAGE_WORDS.copy(color = tone.ink, fontFamily = if (code) FontFamily.Monospace else null)
     val strong = style.copy(fontWeight = FontWeight.Bold)
-    Row(horizontalArrangement = Arrangement.spacedBy(Space.small), verticalAlignment = Alignment.CenterVertically) {
+    Row(horizontalArrangement = Arrangement.spacedBy(Space.snug), verticalAlignment = Alignment.CenterVertically) {
         when (line.look) {
             PreviewLook.Heading -> SText(line.text, style = strong, maxLines = 1)
-            PreviewLook.Body -> SText(line.text, style = style, maxLines = 1)
+            PreviewLook.Body -> SText(line.text, style = style, maxLines = if (code) 1 else 2)
             PreviewLook.Done, PreviewLook.ToDo -> {
                 val shape = RoundedCornerShape(Space.compact)
-                val box = Modifier.size(12.dp).clip(shape)
-                Box(if (line.look == PreviewLook.Done) box.background(sign) else box.border(1.5.dp, sign, shape))
-                SText(line.text, style = style, maxLines = 1)
+                val box = Modifier.size(11.dp).clip(shape)
+                Box(if (line.look == PreviewLook.Done) box.background(tone.quiet) else box.border(1.5.dp, tone.quiet, shape))
+                SText(line.text, style = if (line.look == PreviewLook.Done) style.copy(color = tone.quiet) else style, maxLines = 1)
             }
             PreviewLook.Step -> {
-                SText("${line.number}", style = strong.copy(color = sign), maxLines = 1)
+                SText("${line.number}", style = strong.copy(color = tone.quiet), maxLines = 1)
                 SText(line.text, style = style, maxLines = 1)
             }
             PreviewLook.Cells -> {
                 SText(line.text, Modifier.weight(1f), style = style, maxLines = 1)
                 if (line.value.isNotEmpty()) SText(line.value, Modifier.weight(1f, fill = false), style = style, maxLines = 1)
+            }
+        }
+    }
+}
+
+private fun Make.icon(): ImageVector = when (this) {
+    Make.Document -> SovraIcons.Document
+    Make.Checklist -> SovraIcons.Check
+    Make.Table -> SovraIcons.Table
+    Make.WebPage -> SovraIcons.Leaves
+    Make.Picture -> SovraIcons.Eye
+    Make.Diagram -> SovraIcons.Workflow
+    Make.Code -> SovraIcons.Code
+    Make.Other -> SovraIcons.Add
+}
+
+/** The same colours as on the desktop: colour is for making something, what a person made stays calm. */
+internal fun Palette.makeTone(make: Make): TileTone = when (make) {
+    Make.Document -> tiles[1]
+    Make.Checklist -> tiles[3]
+    Make.Table -> tiles[2]
+    Make.WebPage -> tiles[0]
+    Make.Picture -> tiles[4]
+    Make.Diagram -> coral
+    Make.Code -> tiles[5]
+    Make.Other -> TileTone(surface, secondaryText)
+}
+
+/** **Make something new**: a press opens Chat with the start of a sentence, which the person finishes. */
+@Composable
+internal fun MakeRow(enabled: Boolean, make: (Make) -> Unit) {
+    val p = LocalPalette.current
+    val scale = LocalDensity.current.fontScale
+    Column(Modifier.fillMaxWidth().padding(bottom = Space.small), verticalArrangement = Arrangement.spacedBy(Space.small)) {
+        SText("Make something new", Modifier.semantics { heading() }, style = Type.label, tone = TextTone.Secondary)
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val fits = makesFit(maxWidth.value, scale, Space.small.value)
+            Row(
+                if (fits) Modifier.fillMaxWidth() else Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(Space.small),
+            ) {
+                Make.entries.forEach { each ->
+                    val tone = p.makeTone(each)
+                    Column(
+                        (if (fits) Modifier.weight(1f) else Modifier.width(makeWidth(scale).dp))
+                            .alpha(if (enabled) 1f else 0.5f)
+                            .clip(FRAME)
+                            .clickable(enabled = enabled, role = Role.Button, onClickLabel = "Start it in Chat") { make(each) }
+                            .semantics { contentDescription = each.says },
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Box(Modifier.fillMaxWidth().height(64.dp).clip(FRAME).background(tone.fill), contentAlignment = Alignment.Center) {
+                            SIcon(each.icon(), null, size = 26.dp, tint = tone.ink)
+                        }
+                        SText(each.label, Modifier.padding(vertical = Space.compact), style = Type.caption, maxLines = 1)
+                    }
+                }
             }
         }
     }

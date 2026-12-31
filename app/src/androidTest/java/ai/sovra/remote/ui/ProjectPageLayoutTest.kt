@@ -337,6 +337,52 @@ class ProjectPageLayoutTest {
         compose.onAllNodes(hasText("Try again")).onFirst().assertIsDisplayed()
     }
 
+    @Test fun theGalleryIsAsItWasOnceTheItemBesideItIsClosed() {
+        val items = (1..40).joinToString(",") {
+            """{"id":"$it","title":"Plan $it","kind":"saved","updated_at_ms":1,"projects":["kitchen"],"origin":"kitchen","detail":"Document"}"""
+        }
+        desktop.onRead = { query ->
+            when (query.textField("kind")) {
+                "library" -> """{"projects":[{"id":"kitchen","name":"Kitchen","revision":1}],"items":[$items],"next_offset":null}"""
+                "library_item" -> """{"text":"Words of a plan.","next_offset":null}"""
+                else -> null
+            }?.let { Json.parseToJsonElement(it).jsonObject }
+        }
+        val store = store()
+        runBlocking(Dispatchers.Main) { store.pullConnection() }
+        val state = StudioState().apply { open(StudioMode.Artifacts) }
+        val made = mutableListOf<Make>()
+        show {
+            CompositionLocalProvider(LocalDensity provides Density(1f)) {
+                Box(Modifier.size(900.dp, 700.dp)) {
+                    ProjectStudio(
+                        store, state, disabled = false, back = {}, chat = {}, backToChat = {}, computer = {},
+                        onRunProjectCommand = { _, _ -> }, onStageProjectDraft = { _, _ -> }, make = { made += it },
+                    )
+                }
+            }
+        }
+        val document = says(Make.Document.says)
+        fun plan(number: Int) = hasText("Plan $number") and hasClickAction()
+        appears(plan(1))
+        val place = compose.onNode(document).assertIsDisplayed().getUnclippedBoundsInRoot()
+        tap(plan(1))
+        appears(says("Close"))
+        compose.onNode(document).assertDoesNotExist()
+        compose.onNode(plan(2)).assertIsDisplayed()
+        tap(says("Close"))
+        // Not under the search and the tabs, which float over the list.
+        assertEquals(place, compose.onNode(document).getUnclippedBoundsInRoot())
+        compose.onNode(document).performClick()
+        assertEquals(listOf(Make.Document), made)
+
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(plan(30))
+        tap(plan(30))
+        appears(says("Close"))
+        tap(says("Close"))
+        compose.onNode(plan(30)).assertIsDisplayed()
+    }
+
     @Test fun backLeadsToThePageAChatWasOpenedFromAndToTheChatAPageWasOpenedFrom() {
         desktop.records = mapOf(
             "chats" to Json.parseToJsonElement("""{"chats":[],"total":0,"open":null}"""),

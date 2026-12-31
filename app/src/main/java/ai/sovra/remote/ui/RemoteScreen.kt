@@ -147,6 +147,10 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withTimeoutOrNull
 
 enum class Tab(val label: String, val icon: ImageVector) {
     Chat("Chat", SovraIcons.Chat),
@@ -296,6 +300,7 @@ fun RemoteScreen(
         wayKept = true
     }
     var stagedDraft by remember { mutableStateOf<String?>(null) }
+    var beginWith by remember { mutableStateOf<String?>(null) }
     var runningProjectCommand by remember { mutableStateOf(false) }
     var moreBrowsingDirectory by rememberSaveable { mutableStateOf(true) }
     var moreActiveField by rememberSaveable { mutableStateOf<String?>(null) }
@@ -455,6 +460,34 @@ fun RemoteScreen(
             store.launch {
                 try {
                     store.perform { startFreshChat(it) }
+                } finally {
+                    startingChat = false
+                }
+            }
+        }
+    }
+
+    // Artifacts → Make something new: Chat, and the start of a sentence for the chat that is open.
+    // A project's chat is left for a new ordinary one. The words are for the visit that asked for them.
+    LaunchedEffect(tab, over) { if (tab != Tab.Chat || over != null) beginWith = null }
+    val makeNew: (Make) -> Unit = { make ->
+        if (!busy && !startingChat) {
+            studioState.forgetWay()
+            tab = Tab.Chat
+            startingChat = true
+            store.launch {
+                try {
+                    val there = goToOrdinaryChat(
+                        store.state.map { it.snapshot },
+                        stillWanted = { tab == Tab.Chat && over == null },
+                        showChat = { store.perform { openChatPage(it) } },
+                        newChat = { store.perform { startFreshChat(it) } },
+                    )
+                    if (tab == Tab.Chat && over == null) when (there) {
+                        true -> beginWith = make.words.ifEmpty { null }
+                        false -> store.setNotice(Notice(Tone.Warning, "Couldn’t confirm which chat is open. Tap New chat and try again."))
+                        null -> Unit
+                    }
                 } finally {
                     startingChat = false
                 }
@@ -908,6 +941,8 @@ fun RemoteScreen(
                                                                             onWorkflows = { openWorkflows(WorkflowPlace.All) }.takeIf { state.offersWorkflows == true },
                                                                             stagedDraft = stagedDraft,
                                                                             onStagedDraftUsed = { stagedDraft = null },
+                                                                            beginWith = beginWith.takeIf { chatToMakeIn(snapshot) == MakeIn.OpenChat },
+                                                                            onBeginWithUsed = { beginWith = null },
                                                                             top = top,
                                                                             topRoom = if (resultAbove) 0.dp else buttonsRoom,
                                                                             barRoom = { tabRoom.intValue },
@@ -986,6 +1021,7 @@ fun RemoteScreen(
                                                         },
                                                         onRunProjectCommand = runProjectCommand,
                                                         onStageProjectDraft = stageProjectDraft,
+                                                        make = makeNew,
                                                     )
                                                 } else MorePanel(
                                                     onLibrary = { studioState.open(if (it == "projects") StudioMode.Projects else StudioMode.Artifacts) },
@@ -1261,4 +1297,34 @@ private fun DrawScope.dimAround(canvas: Color, bird: Rect?) {
     // The number on its corner stands out a little.
     val hole = Path().apply { addOval(bird.inflate(4.dp.toPx())) }
     clipPath(hole, ClipOp.Difference) { drawRect(dim) }
+}
+
+/** Where something new is made. [Unknown]: the computer shows another page, and says of no chat whether it is a project's. */
+internal enum class MakeIn { OpenChat, NewChat, Unknown }
+
+/** The computer names a project only while the message box is in view, so without one its silence means nothing. */
+internal fun chatToMakeIn(seen: ai.sovra.remote.protocol.InspectResult): MakeIn = when {
+    seen.chatProject != null -> MakeIn.NewChat
+    findComposer(seen) != null -> MakeIn.OpenChat
+    else -> MakeIn.Unknown
+}
+
+/**
+ * Brings up the chat something new is made in: the open one, as on the desktop, or a new one in
+ * place of a project's. True once the phone shows it, false when it did not come in good time, and
+ * null when a request failed, which was said already, or when the person went on to something else.
+ */
+internal suspend fun goToOrdinaryChat(
+    looks: Flow<ai.sovra.remote.protocol.InspectResult?>, stillWanted: () -> Boolean, showChat: suspend () -> Boolean, newChat: suspend () -> Boolean,
+): Boolean? {
+    suspend fun shows(wanted: (MakeIn) -> Boolean): MakeIn? =
+        withTimeoutOrNull(4_000) { looks.map { seen -> seen?.let(::chatToMakeIn) }.first { it != null && wanted(it) } }
+    var place = looks.first()?.let(::chatToMakeIn) ?: MakeIn.Unknown
+    if (place == MakeIn.Unknown) {
+        if (!showChat()) return null
+        place = shows { it != MakeIn.Unknown } ?: return false
+    }
+    if (place == MakeIn.OpenChat) return true
+    if (!stillWanted() || !newChat()) return null
+    return shows { it == MakeIn.OpenChat } != null
 }

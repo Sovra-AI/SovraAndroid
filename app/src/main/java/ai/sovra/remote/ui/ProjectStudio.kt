@@ -29,6 +29,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -237,6 +238,8 @@ internal fun ProjectStudio(
     computer: (StudioMode) -> Unit,
     onRunProjectCommand: (LibraryProject, String) -> Unit,
     onStageProjectDraft: (LibraryProject, String) -> Unit,
+    /** Goes to Chat with the start of a sentence, in an ordinary chat. */
+    make: (Make) -> Unit,
 ) {
     val project = state.selectedProject
     val currentChatId = store.state.collectAsState().value.snapshot?.chatSession
@@ -248,7 +251,7 @@ internal fun ProjectStudio(
         val listWidth = projectListWidth(maxWidth)
         when {
             state.active == StudioMode.Artifacts -> ArtifactStudio(
-                store, state, split, listWidth, disabled, back, computer = { computer(StudioMode.Artifacts) },
+                store, state, split, listWidth, disabled, back, computer = { computer(StudioMode.Artifacts) }, make,
             )
             project == null -> ProjectPanes(
                 split, listWidth, open = false,
@@ -343,6 +346,7 @@ private fun ArtifactStudio(
     disabled: Boolean,
     back: () -> Unit,
     computer: () -> Unit,
+    make: (Make) -> Unit,
 ) {
     val work = state.selectedWork
     BackHandler(enabled = work == null, onBack = back)
@@ -356,28 +360,33 @@ private fun ArtifactStudio(
                     }
                 },
             ) {
-                LibraryBrowser(
-                    store = store,
-                    project = null,
-                    search = state.artifactSearch,
-                    onSearchChange = { state.artifactSearch = it },
-                    filter = state.filter,
-                    onFilterChange = { state.filter = it },
-                    scope = state.artifactScope,
-                    onScopeChange = { state.artifactScope = it },
-                    selectedKey = work?.item?.key,
-                    refresh = state.libraryRefresh,
-                    onRefresh = {
-                        state.libraryNotice = null
-                        state.libraryRefresh++
-                    },
-                    confirmation = state.libraryNotice,
-                    onDismissConfirmation = { state.libraryNotice = null },
-                    disabled = disabled,
-                    computer = computer,
-                    onProjectsLoaded = { state.projects = it },
-                    onSelect = { state.selectWork(it) },
-                )
+                // What stands over the items comes and goes with the reader. A new browser takes up the
+                // place without it; one that stays would keep its first item and hide it under the bar.
+                key(work != null) {
+                    LibraryBrowser(
+                        store = store,
+                        project = null,
+                        search = state.artifactSearch,
+                        onSearchChange = { state.artifactSearch = it },
+                        filter = state.filter,
+                        onFilterChange = { state.filter = it },
+                        scope = state.artifactScope,
+                        onScopeChange = { state.artifactScope = it },
+                        selectedKey = work?.item?.key,
+                        refresh = state.libraryRefresh,
+                        onRefresh = {
+                            state.libraryNotice = null
+                            state.libraryRefresh++
+                        },
+                        confirmation = state.libraryNotice,
+                        onDismissConfirmation = { state.libraryNotice = null },
+                        disabled = disabled,
+                        computer = computer,
+                        onProjectsLoaded = { state.projects = it },
+                        make = make,
+                        onSelect = { state.selectWork(it) },
+                    )
+                }
             }
         },
         detail = {

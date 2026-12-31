@@ -183,8 +183,9 @@ another project, Back, an unsaved meeting seen from its own and from another pro
 page opened by a command is not hidden by one kept for later, and the commands sent, unchanged.
 It also covers the way back between a project's page and its chat. `ProjectPageLayoutTest`
 follows that way through the app's screen on a device, and checks where a notice and the
-answers to the question about unsaved notes stand. How the page looks and scrolls, folding and
-unfolding, TalkBack and large text need a device.
+answers to the question about unsaved notes stand. It also checks that the gallery of all artifacts
+is as it was, with **Make something new** in sight, once the item beside it is closed. How the page
+looks and scrolls, folding and unfolding, TalkBack and large text need a device.
 
 `ProjectBoardsTest` compares every board request and answer with the desktop's own examples.
 `TaskBookTest` works on a stand-in with several boards (`BoardComputer`): answers that come
@@ -242,7 +243,11 @@ there is no more tint than those words need, and when glass is solid. On a devic
 checks that glass shows what is under it now, also after scrolling, that the page is gone beside the
 glass and untouched where it rests, that scrolling composes nothing, that a tap never goes through it,
 and that the last message stands clear of the message box and the tabs at 100% and 200% text, in a low
-window, from right to left and while the draft grows. `ArtifactBarsTest` checks when a bar over
+window, from right to left and while the draft grows. `ArtifactWordsTest` checks what a tile
+says and when, that words on every page and sign read at 4.5:1 in both themes, what **Make something
+new** puts in the message box, that it leaves only a project's chat, also when the computer shows another page and does not name the project, where that row stands, and that typed words are not replaced without
+asking. On a device, `MakeRowTest` checks that every one of its names can be reached and is whole at
+200% text on a 320 dp window. `ArtifactBarsTest` checks when a bar over
 Artifacts floats or goes with the words. On a device, `ArtifactBarsLayoutTest` checks that no line stays
 behind one and that the search box keeps the keyboard in a low window. `EmptyChatTest` checks that hints and starters only fill the message
 box, that typed words are not replaced without asking, that Settings and Add a computer are two

@@ -44,6 +44,10 @@ private object Brand {
 @Immutable
 data class TileTone(val fill: Color, val ink: Color)
 
+/** A page in a frame: its ground, its words, and its signs and quieter words. */
+@Immutable
+data class PageTone(val ground: Color, val ink: Color, val quiet: Color)
+
 /**
  * One tone per hue, always in this order: violet, sky, green, amber, pink, teal, neutral. The
  * same as the desktop's `tiles.categories`. The ground is opaque, so a tile looks the same on
@@ -147,6 +151,16 @@ data class Palette(
     val removedText: Color get() = if (dark) Color(0xFFFCA5A5) else Color(0xFFB91C1C)
     val addedBackground: Color get() = success.copy(alpha = if (dark) 0.16f else 0.12f)
     val removedBackground: Color get() = danger.copy(alpha = if (dark) 0.14f else 0.10f)
+
+    /** Coral, for a diagram beside the other things to make. Not one of [tiles], whose order is shared. */
+    val coral: TileTone get() =
+        if (dark) TileTone(mixed(Color(0xFFEF4444), 0.20f, Brand.night), Color(0xFFFCA5A5))
+        else TileTone(mixed(Color(0xFFEF4444), 0.13f, Color.White), Color(0xFF991B1B))
+
+    /** The first page of something written, in its frame: paper is light in both themes, and dimmed in the dark one. */
+    val paper: PageTone get() = PageTone(if (dark) Color(0xFFDEDEDF) else Color.White, Color(0xFF211D2E), Color(0xFF5B566B))
+    /** The page of code or data, and of what has no words to show. Dark in both themes. */
+    val darkPage: PageTone get() = PageTone(Color(0xFF0E0C13), Color(0xFFF1EFF7), Color(0xFFBBB7CB))
 
     /** The bird's own colours, lightest first. */
     val bird: List<Color> get() = Brand.bird

@@ -1,5 +1,6 @@
 package ai.sovra.remote.ui
 
+import ai.sovra.remote.data.Phase
 import ai.sovra.remote.data.RemoteStore
 import ai.sovra.remote.data.Tone
 import ai.sovra.remote.protocol.*
@@ -36,7 +37,9 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 
 /**
  * The gallery. Tiles, or rows while an item is read beside it: see [showsRows].
@@ -60,13 +63,17 @@ internal fun LibraryBrowser(
     disabled: Boolean,
     computer: () -> Unit,
     onProjectsLoaded: (List<LibraryProject>) -> Unit,
+    make: (Make) -> Unit = {},
     onSelect: (SelectedWork) -> Unit,
 ) {
     var choosingProject by remember { mutableStateOf(false) }
     val memory = remember(store) { artifactMemory(store) }
     val request = LibraryQuery(project ?: scope?.id, filter, search.trim())
     val listing = remember(memory, request, refresh) { memory.listing(request, refresh) }
-    val grid = remember(memory) { LazyGridState(memory.firstItem, memory.firstOffset) }
+    val showsMakes = showsMakes(project, scope?.id, filter, search, selectedKey != null)
+    // The lines over the items differ with and without a reader beside them, so the place is kept without them.
+    val over by rememberUpdatedState(listOf(confirmation != null, listing.page?.notice != null, showsMakes).count { it })
+    val grid = remember(memory) { LazyGridState(firstLine(memory.firstItem, over), memory.firstOffset) }
     val tabs = remember(memory) { ScrollState(memory.tabsScrolled) }
     DisposableEffect(memory) {
         memory.lists++
@@ -74,10 +81,13 @@ internal fun LibraryBrowser(
     }
     LaunchedEffect(memory, grid, tabs) {
         snapshotFlow { Triple(grid.firstVisibleItemIndex, grid.firstVisibleItemScrollOffset, tabs.value) }.collect { (item, offset, tab) ->
-            memory.firstItem = item
-            memory.firstOffset = offset
+            memory.firstItem = listPlace(item, offset, over)
+            memory.firstOffset = if (memory.firstItem == 0) 0 else offset
             memory.tabsScrolled = tab
         }
+    }
+    LaunchedEffect(memory, store) {
+        store.state.map { it.phase == Phase.Connected }.distinctUntilChanged().collect { if (it) memory.previews.reachable() }
     }
     LaunchedEffect(listing, listing.offset) {
         // Taken over from the page this one replaced: already read, and already where it was left.
@@ -94,7 +104,7 @@ internal fun LibraryBrowser(
         // A read this page gave up on answers "reconnect", which is not true of the computer.
         currentCoroutineContext().ensureActive()
         if (reply is Outcome.Ok) {
-            memory.previews.listWasRead()
+            memory.previews.reachable()
             onProjectsLoaded(reply.value.projects)
             if (scope != null) {
                 val updated = reply.value.projects.firstOrNull { it.id == scope.id } ?: scope
@@ -159,15 +169,20 @@ internal fun LibraryBrowser(
         ) {
             confirmation?.let { line { NoticeBanner(Tone.Info, it, onDismissConfirmation) } }
             listing.page?.notice?.let { line { NoticeBanner(Tone.Warning, it) } }
+            if (showsMakes) line { MakeRow(!disabled, make) }
             items(listing.locations, key = { it.item.key }, contentType = { rows }) { work ->
                 val item = work.item
                 val caption = artifactCaption(item, now)
-                val memberships = item.projects.mapNotNull { names[it] }.joinToString(" · ")
+                val places = item.projects.mapNotNull { names[it] }
+                val memberships = places.joinToString(" · ")
                 if (rows) {
                     ArtifactRow(item, caption, memberships, selectedKey == item.key) { onSelect(work) }
                 } else {
                     LoadPreview(store, memory.previews, grid, listing, work, disabled)
-                    ArtifactTile(item, caption, memberships, memory.previews.lines(item)) { onSelect(work) }
+                    ArtifactTile(
+                        item, tileCaption(item, places, now), listOf(caption, memberships).filter(String::isNotEmpty).joinToString(" · "),
+                        memory.previews.lines(item),
+                    ) { onSelect(work) }
                 }
             }
             if (listing.locations.isEmpty() && !listing.loading && listing.problem == null) line {
@@ -210,12 +225,12 @@ private fun LoadPreview(store: RemoteStore, previews: PreviewLoader, grid: LazyG
     // Tiles are prepared ahead of the scroll, so being composed is not yet being seen.
     val visible by remember(grid, key) { derivedStateOf { grid.layoutInfo.visibleItemsInfo.any { it.key == key } } }
     val held by rememberUpdatedState(disabled)
-    LaunchedEffect(previews, listing, key, work.item.updated, visible) {
+    LaunchedEffect(previews, previews.round, listing, key, work.item.updated, visible) {
         if (!visible) return@LaunchedEffect
         // A tile that only flies past asks for nothing.
         delay(200)
         snapshotFlow { previewMayLoad(visible, listing.loading, held) }.first { it }
-        previews.load(work.item) { store.libraryItem(work.item, 0, work.page.project) }
+        previews.load(work.item) { store.libraryItem(work.item, 0, work.page.project, Priority.Background) }
     }
 }
 
@@ -379,7 +394,10 @@ internal fun WorkReader(
                                     val words = result.value.text
                                     when {
                                         words.isBlank() -> SText("No text to show.")
-                                        readsAsDocument(work.kind, work.detail) -> Markdown(if (offset == 0L) withoutTitle(words, work.title) else words)
+                                        readsAsDocument(work.kind, work.detail) -> SelectionContainer {
+                                            // One selection over all of it, so that it can run from one paragraph into the next.
+                                            Markdown(if (offset == 0L) withoutTitle(words, work.title) else words, selectable = false)
+                                        }
                                         else -> SelectionContainer { SText(words) }
                                     }
                                     result.value.next?.let { next ->

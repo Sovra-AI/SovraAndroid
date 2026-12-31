@@ -597,10 +597,12 @@ including each element's label, role, state and bounds.
     keep where the person is. It also remembers one way back: `chatFrom` is the project whose
     page opened the chat, `fromChat` says that the bar over a chat opened the page. Changing
     tabs, opening another chat or starting the app forgets it (`forgetWay`). Artifacts
-    is `LibraryBrowser` with `WorkReader` over it, or beside it from 560 dp. `WorkReader` shows
+    is `LibraryBrowser` in full width until an item is open, then with `WorkReader` over it, or
+    beside it from 560 dp. `WorkReader` shows
     a `Part N` indicator and a **Copy** action (hidden for recordings, empty text, and any
     text containing `sovra://remote-control`). Its actions sit in a bottom bar on a full page
-    and in a bar with Back at the top beside the list.
+    and in a bar with **Close** at the top beside the list. All of a laid-out text is one selection
+    (`Markdown(selectable = false)` in one `SelectionContainer`).
   - **One project (`ProjectPage.kt`):** a single `LazyColumn` of fixed sections, with full
     lists, the reader and a meeting over it, or beside it from 560 dp. The gap between the
     panes is empty and falls on the middle of a foldable's window (`projectListWidth`).
@@ -633,8 +635,17 @@ including each element's label, role, state and bounds.
   - **Artifacts gallery (`LibraryBrowser`):** measures its own pane. `ArtifactWords.kt` holds
     the pure decisions: `galleryColumns` from width and text size, an even number so a fold falls
     between two, `showsRows` when a reader is beside the list or the pane is under 270 dp,
-    captions and preview lines. Every tile and row has the same colours, `Palette.artifactGround`
-    and `artifactSign` in `ArtifactTiles.kt`; the preview or icon and the caption tell the kind.
+    captions and preview lines. A tile is a frame (`Palette.artifactGround`) with the item's first
+    page in it, on `Palette.paper`, or on `Palette.darkPage` for code, data and what has only a
+    sign. The page runs off the lower edge. `tileCaption` is the line that is seen;
+    `artifactCaption`, with the kind, is what a screen reader says and what rows show.
+  - **Make something new (`MakeRow`):** over **All** and **Saved** only, with no search or project chosen (`showsMakes`). A
+    press goes to Chat and gives `ChatPanel` the words of `Make` through `beginWith`, the same way
+    **Try it** begins a message. It stays in the open chat. The
+    computer names a project only while its message box is in view, so without a box
+    `goToOrdinaryChat` first brings up the Chat page and looks again. A project's chat is left with
+    **New chat** (`startFreshChat`). The words are offered only once a message box without a project
+    shows, and are dropped if the person leaves Chat first. `beginning` never replaces typed words without asking, and nothing is sent.
   - **Bars over the Artifacts pages (`ArtifactBars.kt`):** `PageUnderBar` lays one glass bar over
     the gallery (search, project, tabs) or an open item (its actions). The bar is measured first and
     its height is the page's padding at that end, so the last lines scroll clear. A bar taller than
@@ -645,10 +656,15 @@ including each element's label, role, state and bounds.
   - **Tile previews (`PreviewLoader`):** read the first part of visible saved text, notes and
     meetings with the ordinary `library_item` request, at most two at a time, after the list has
     loaded. Only up to five short lines are kept, in memory, per item and `updated_at_ms`. A tile
-    that leaves the screen drops a read still waiting its turn; one already sent finishes. A failed
-    read shows the icon until the person refreshes the list, and text containing
+    that leaves the screen drops a read still waiting its turn; one already sent finishes. They
+    wait behind everything the person does (`Priority.Background`). A failed
+    read shows the icon until the person refreshes the list. One that found the computer out of
+    reach stops the others, and they go on when the phone is connected again. Text containing
     `sovra://remote-control` is never shown. `ArtifactMemory` also hands the loaded list, scroll
-    place and open text from one layout to the next when the phone folds.
+    place and open text from one layout to the next when the phone folds. The place leaves out the
+    lines over the items (`listPlace`), so a list at its top shows **Make something new** again when
+    the item beside it is closed. `ArtifactStudio` makes the browser anew for that whenever a reader
+    comes or goes.
   - **Side-by-side Project Chat:** while viewing a project chat on a wide window that fits
     `historyWidth + conversationMinimum`, `RemoteScreen` shows `ProjectChatSidePane`, the same
     page as one stack, with **All chats** to see regular history. Compact screens show a project

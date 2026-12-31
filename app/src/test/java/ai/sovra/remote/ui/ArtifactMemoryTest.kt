@@ -56,7 +56,7 @@ class ArtifactMemoryTest {
         previews.load(item("b")) { asked++; fail(ErrorCode.Unreachable, "Gone") }
         previews.load(item("c")) { asked++; hello }
         assertEquals("nothing more is asked of a computer that is gone", 2, asked)
-        previews.listWasRead()
+        previews.reachable()
         previews.load(item("a")) { asked++; hello }
         assertEquals("another list does not retry what failed", 2, asked)
         previews.load(item("c")) { hello }
@@ -64,6 +64,26 @@ class ArtifactMemoryTest {
         previews.allowAgain()
         previews.load(item("a")) { hello }
         assertEquals("Hello", previews.lines(item("a")).single().text)
+    }
+
+    @Test fun previewsGoOnOnceTheComputerIsThereAgain() = runTest {
+        val previews = PreviewLoader()
+        var asked = 0
+        val gone = suspend { asked++; fail(ErrorCode.Unreachable, "Gone") }
+        for (id in listOf("a", "b", "a")) previews.load(item(id), gone)
+        assertEquals("one try finds out for all", 1, asked)
+        val before = previews.round
+        previews.reachable()
+        assertTrue("the tiles on screen ask again", previews.round > before)
+        previews.load(item("a"), gone)
+        previews.load(item("b"), gone)
+        assertEquals("one more for each time it came back", 2, asked)
+        previews.reachable()
+        previews.load(item("a")) { hello }
+        assertEquals("being out of reach was no fault of the item", "Hello", previews.lines(item("a")).single().text)
+        val settled = previews.round
+        previews.reachable()
+        assertEquals("nothing had stopped", settled, previews.round)
     }
 
     @Test fun theListCarriesOnOnlyWhileAnArtifactsPageIsOpen() {

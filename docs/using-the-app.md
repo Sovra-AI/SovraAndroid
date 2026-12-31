@@ -229,16 +229,21 @@ updating the project if it can move forward without a merge. Neither action push
     when you save or discard them, or disconnect that computer. Notes with a pairing link in
     them are kept only while the app is open.
 - Open **More → Artifacts** for the whole library as a gallery. A tile shows an
-  item's first lines, or an icon for files, folders, recordings, pictures and web
-  pages. Search by name, or swipe the tabs under the search box to see one kind:
+  item's first page in a frame, or a sign for files, folders, recordings, pictures and web
+  pages. Its name, when it was edited and its project stand below. Search by name, or swipe the tabs under the search box to see one kind:
   **Saved work**, **Files**, **Notes**, **Folders**, **Meetings** or **Recordings**.
   Tap the folder button to show one project. “In Kitchen” then stays under the search
   box; tap the cross beside it to see all projects again. The list runs on under the search
   and the tabs. When the window is low or the text large, they go away as you scroll down and
   come back when you scroll up.
+- **Make something new** stands over the gallery: a document, checklist, table, web page,
+  picture, diagram or code. Swipe the row sideways to see them all. A tap opens Chat with
+  the start of a sentence for you to finish; nothing is sent until you send it. You stay in the
+  chat that is open on your computer, or get a new ordinary one if that is a project's. **Other** only
+  opens Chat. The row makes way while you search, pick a kind or a project, or read an item.
 - Tap an item to read saved text, a note, a meeting, extracted file text or a
   folder listing. On wide screens the list becomes rows on the left and the item
-  opens on the right. Use **Next part** for longer text.
+  opens on the right; close it with the cross to get the whole gallery back. Use **Next part** for longer text.
   Recording details are visible here. Play recordings on the computer.
 - To reuse saved work, open it and tap **Projects** (the folder button on wide screens). Choose
   a project and confirm the change. **Remove link** keeps the saved work.
