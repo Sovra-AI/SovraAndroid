@@ -45,6 +45,7 @@ internal data class KeptMeeting(
         put("title", draft.title)
         put("notes", draft.notes)
         put("add_actions", draft.addActions)
+        draft.boardId?.let { put("board", it) }
         put("unsure", unsure)
         name?.let { put("name", it) }
         error?.let { put("error", it) }
@@ -59,7 +60,7 @@ internal data class KeptMeeting(
                 root.textField("project") ?: return null, root.textField("id") ?: return null,
                 root.numberField("revision") ?: return null,
                 root.textField("title") ?: return null, root.textField("notes") ?: return null,
-                root.flag("add_actions") ?: return null,
+                root.flag("add_actions") ?: return null, root.textField("board"),
             )
             if (!draft.named) return null
             return KeptMeeting(

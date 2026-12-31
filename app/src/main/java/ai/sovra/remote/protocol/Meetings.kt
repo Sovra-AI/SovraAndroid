@@ -3,6 +3,7 @@ package ai.sovra.remote.protocol
 
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -11,19 +12,48 @@ internal data class MeetingProject(val id: String, val name: String, val count: 
 internal data class MeetingSummary(
     val id: String, val title: String, val revision: Long, val created: Long, val updated: Long, val actionCount: Int,
 )
-internal data class MeetingList(val project: String, val name: String, val meetings: List<MeetingSummary>)
-internal data class MeetingCard(val original: String, val id: Long, val title: String, val status: String, val archived: Boolean, val reminder: String? = null)
-internal data class Meeting(val summary: MeetingSummary, val notes: String, val cards: List<MeetingCard>, val added: Int)
+internal data class MeetingList(
+    val project: String,
+    val name: String,
+    val meetings: List<MeetingSummary>,
+    val boards: List<BoardSummary> = emptyList(),
+)
+internal data class MeetingCard(
+    val original: String,
+    val id: Long,
+    val title: String,
+    val status: String,
+    val archived: Boolean,
+    val reminder: String? = null,
+    val boardId: String? = null,
+    val boardName: String? = null,
+)
+internal data class Meeting(
+    val summary: MeetingSummary,
+    val notes: String,
+    val cards: List<MeetingCard>,
+    val added: Int,
+    val boards: List<BoardSummary> = emptyList(),
+)
 
 internal data class MeetingDraft(
     val project: String, val id: String, val revision: Long,
     val title: String, val notes: String, val addActions: Boolean = true,
+    val boardId: String? = null,
 ) {
+    /** The tasks in it go to the board that was chosen. One that is gone is not asked for: the first takes its place. */
+    fun onOneOf(boards: List<BoardSummary>): MeetingDraft = when {
+        boards.size < 2 -> copy(boardId = null)
+        boards.any { it.id == boardId } -> this
+        else -> copy(boardId = boards.first().id)
+    }
+
     /** It says which meeting it is, in a way the computer can look up. */
     val named get() = meetingId.matches(project) && meetingId.matches(id) && revision >= 0
 
     fun problem(): String? = when {
         !named -> "Open the meeting again."
+        boardId != null && !meetingId.matches(boardId) -> "Choose the board for the tasks again."
         title.isBlank() -> "Give your meeting a title."
         title.trim().codePointCount(0, title.trim().length) > 120 -> "Use up to 120 characters for the title."
         title.any { it.isISOControl() } -> "Keep the title on one line."
@@ -32,13 +62,24 @@ internal data class MeetingDraft(
     }
 
     fun query() = buildJsonObject {
-        put("kind", "save_meeting")
-        put("project", project)
-        put("id", id)
-        put("revision", revision)
-        put("title", title.trim())
-        put("notes", notes)
-        put("add_actions", addActions)
+        if (boardId != null) {
+            put("add_actions", addActions)
+            put("board_id", boardId)
+            put("id", id)
+            put("kind", "save_meeting")
+            put("notes", notes)
+            put("project", project)
+            put("revision", revision)
+            put("title", title.trim())
+        } else {
+            put("kind", "save_meeting")
+            put("project", project)
+            put("id", id)
+            put("revision", revision)
+            put("title", title.trim())
+            put("notes", notes)
+            put("add_actions", addActions)
+        }
     }
 }
 
@@ -97,9 +138,10 @@ private fun summary(row: JsonObject): MeetingSummary? {
 internal fun meetingList(value: JsonElement, project: String): MeetingList? {
     val root = value as? JsonObject ?: return null
     if (root.textField("project") != project) return null
+    val boards = parseOptionalBoardSummaries(root) ?: return null
     val meetings = root.rows("meetings", 200, ::summary) ?: return null
     if (meetings.distinctBy { it.id }.size != meetings.size) return null
-    return MeetingList(project, root.title("name") ?: return null, meetings)
+    return MeetingList(project, root.title("name") ?: return null, meetings, boards)
 }
 
 private val COLUMNS = mapOf("to_do" to "To do", "in_progress" to "In progress", "done" to "Done")
@@ -107,21 +149,34 @@ private val COLUMNS = mapOf("to_do" to "To do", "in_progress" to "In progress", 
 internal fun meetingDetail(value: JsonElement, project: String, id: String): Meeting? {
     val root = value as? JsonObject ?: return null
     if (root.textField("project") != project) return null
+    val boards = parseOptionalBoardSummaries(root) ?: return null
     val row = root["meeting"] as? JsonObject ?: return null
     val details = summary(row)?.takeIf { it.id == id } ?: return null
     val notes = row.textField("notes")?.takeIf { utf8Length(it) <= 32_000 } ?: return null
     val cards = row.rows("actions", 200) { action ->
         val status = COLUMNS[action.textField("column")] ?: return null
+        val boardId = when (action["board_id"]) {
+            null, JsonNull -> null
+            else -> action.textField("board_id")?.takeIf(meetingId::matches) ?: return null
+        }
+        val boardName = when (action["board_name"]) {
+            null, JsonNull -> null
+            else -> action.textField("board_name")?.takeIf(String::isNotBlank) ?: return null
+        }
         MeetingCard(
             action.title() ?: return null,
             action.numberField("card_id")?.takeIf { it > 0 } ?: return null,
             action.title("card_title") ?: return null,
-            status, action.flag("archived") ?: return null, action.textField("reminder"),
+            status,
+            action.flag("archived") ?: return null,
+            action.textField("reminder"),
+            boardId = boardId,
+            boardName = boardName,
         )
     } ?: return null
     val added = root.count("added") ?: return null
     if (cards.size != details.actionCount || added > cards.size || cards.distinctBy { it.id }.size != cards.size) return null
-    return Meeting(details, notes, cards, added)
+    return Meeting(details, notes, cards, added, boards)
 }
 
 /** What [meetingDetail] reads, for a meeting this phone keeps beside a draft of it. It is never sent. */
@@ -143,9 +198,18 @@ internal fun Meeting.toJson(project: String): JsonObject = buildJsonObject {
                 put("column", COLUMNS.entries.first { it.value == card.status }.key)
                 put("archived", card.archived)
                 card.reminder?.let { put("reminder", it) }
+                card.boardId?.let { put("board_id", it) }
+                card.boardName?.let { put("board_name", it) }
             }
         }))
     })
+    put("boards", JsonArray(boards.map { board ->
+        buildJsonObject {
+            put("id", board.id)
+            put("name", board.name)
+            put("color_index", board.colorIndex)
+        }
+    }))
     put("added", added)
 }
 

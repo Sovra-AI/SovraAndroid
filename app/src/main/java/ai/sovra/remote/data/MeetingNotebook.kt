@@ -1,5 +1,6 @@
 package ai.sovra.remote.data
 
+import ai.sovra.remote.protocol.BoardSummary
 import ai.sovra.remote.protocol.ErrorCode
 import ai.sovra.remote.protocol.Meeting
 import ai.sovra.remote.protocol.MeetingDraft
@@ -34,6 +35,9 @@ internal data class NotebookState(
     /** Why [list] could not be read around a draft. The draft itself is as it was. */
     val listProblem: String? = null,
 ) {
+    /** The project's boards as the computer named them last. Empty when it names none. */
+    val boards: List<BoardSummary>
+        get() = list?.boards?.takeIf { it.isNotEmpty() } ?: saved?.boards.orEmpty()
     val dirty get() = draft != null && (
         draft.title != saved?.summary?.title.orEmpty() || draft.notes != saved?.notes.orEmpty()
     )
@@ -244,7 +248,7 @@ internal class MeetingNotebook(
     fun create() {
         val page = current.value
         if (page.busy || page.draft != null || page.list == null) return
-        now = page.copy(draft = MeetingDraft(page.list.project, UUID.randomUUID().toString(), 0, "", ""), error = null)
+        now = page.copy(draft = MeetingDraft(page.list.project, UUID.randomUUID().toString(), 0, "", "").onOneOf(page.list.boards), error = null)
     }
 
     fun read(id: String) {
@@ -263,9 +267,15 @@ internal class MeetingNotebook(
         val summary = meeting.summary
         // A draft that was kept is there before its list is.
         val around = list ?: now.list
+        val boards = meeting.boards.ifEmpty { around?.boards.orEmpty() }
         return copy(
-            list = around?.copy(meetings = (around.meetings.filterNot { it.id == summary.id } + summary).sortedByDescending { it.updated }),
-            draft = MeetingDraft(project, summary.id, summary.revision, summary.title, meeting.notes, draft?.addActions ?: meetingActions(meeting.notes, meeting.cards).isEmpty()),
+            list = around?.copy(
+                meetings = (around.meetings.filterNot { it.id == summary.id } + summary).sortedByDescending { it.updated }, boards = boards,
+            ),
+            draft = MeetingDraft(
+                project, summary.id, summary.revision, summary.title, meeting.notes,
+                draft?.addActions ?: meetingActions(meeting.notes, meeting.cards).isEmpty(), boardId = draft?.boardId,
+            ).onOneOf(boards),
             saved = meeting, checking = false, error = null, confirmation = null, newer = null,
         )
     }
@@ -278,6 +288,15 @@ internal class MeetingNotebook(
             draft = draft.copy(title = title ?: draft.title, notes = notes ?: draft.notes, addActions = addActions ?: draft.addActions),
             confirmation = null, error = if (page.checking) page.error else null,
         )
+    }
+
+    /** Which board the tasks in the notes go to, where there are several. */
+    fun chooseBoard(boardId: String?) {
+        val page = current.value
+        val draft = page.draft ?: return
+        if (page.busy || page.newer != null) return
+        if (boardId != null && page.boards.none { it.id == boardId }) return
+        now = page.copy(draft = draft.copy(boardId = boardId), confirmation = null, error = if (page.checking) page.error else null)
     }
 
     fun save() {
