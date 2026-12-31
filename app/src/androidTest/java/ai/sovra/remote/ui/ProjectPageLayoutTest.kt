@@ -226,6 +226,19 @@ class ProjectPageLayoutTest {
         compose.onNodeWithText("Not saved yet").assertDoesNotExist()
     }
 
+    @Test fun whereATaskIsArchivedItSaysThatItCanComeBack() {
+        boards(kitchen(), ProjectPageState("kitchen"))
+        tap(says("Open the board Main board · 1 task left"))
+        tap(hasText("Call Malik"))
+        appears("Archive task")
+        compose.onNodeWithText(ARCHIVED_COME_BACK).performScrollTo().assertIsDisplayed()
+        pressBack()
+        // And in what holding it down offers.
+        appears("Call Malik")
+        compose.onNode(hasText("Call Malik")).performSemanticsAction(SemanticsActions.OnLongClick)
+        appears(hasText("Archive") and hasText(ARCHIVED_COME_BACK))
+    }
+
     @Test fun nothingOfAnArchivedTaskCanBePressedButRestore() {
         boards(kitchen(), ProjectPageState("kitchen"))
         tap(says("Open the board Main board · 1 task left"))

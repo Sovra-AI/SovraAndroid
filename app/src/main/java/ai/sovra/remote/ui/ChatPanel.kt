@@ -873,7 +873,7 @@ fun ChatPanel(
                     SButton("@$name", { draft = "@project $name: " }, compact = true, hint = "Ask in the project $name")
                 }
             } else if (projects.any { draft == "@project ${it.name}: " }) {
-                OverNote("Try “Add todo to call Malik tomorrow at 9am”", TextTone.Secondary)
+                OverNote(TASK_EXAMPLE, TextTone.Secondary)
             }
         }
 

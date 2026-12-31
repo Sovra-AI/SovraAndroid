@@ -224,7 +224,7 @@ private fun BoardTask(card: BoardCard, board: ProjectBoard, book: TaskBook, stat
         stateTone = if (writing) TextTone.Warning else TextTone.Secondary,
         choices = BoardColumn.entries.filter { it != card.column }.map { column ->
             MenuChoice("Move to ${column.label}", enabled = ready) { book.move(board.id, card.id, column) }
-        } + MenuChoice("Archive", enabled = ready) { book.archive(board.id, card.id, true) },
+        } + MenuChoice("Archive", ARCHIVED_COME_BACK, enabled = ready) { book.archive(board.id, card.id, true) },
         others = state.boards.filter { it.id != board.id }.map { other ->
             MenuChoice(other.name, enabled = ready, dot = LocalPalette.current.boardTone(other.colorIndex)) { book.moveToBoard(board.id, card.id, other.id) }
         },

@@ -24,6 +24,12 @@ import java.util.Locale
 /** What a board without tasks says. Its button stands under it, and the chat takes the same words. */
 internal fun emptyBoard(name: String): String = "No tasks yet. Press Add task, or type “Add task to $name: Pick tiles” in the chat."
 
+/** Said on the project's page until its only board has had a task. */
+internal const val WHAT_A_BOARD_IS = "A board is a list of tasks. Open it to add the first one."
+
+/** Said once where a task can be archived. */
+internal const val ARCHIVED_COME_BACK = "Archived tasks can be brought back."
+
 /** What stands under **Boards** on a project's page. */
 internal enum class BoardPart {
     /** The computer has no boards, or nobody knows: the two questions Sovra answers in the chat. */
@@ -73,6 +79,7 @@ internal const val BOARDS_SHOWN = 5
  * @property count how many boards there are, shown or not.
  * @property all every one of them is shown.
  * @property most how many the computer lets a project have.
+ * @property first the project has one board, and nothing was ever put on it: not even an archived task is there.
  * @property unsavedTask what the task is called that nobody has saved yet, and [unsavedName] the same for a board's name.
  */
 internal data class BoardsOnPage(
@@ -81,6 +88,7 @@ internal data class BoardsOnPage(
     val count: Int = rows.size,
     val all: Boolean = true,
     val most: Int = MAX_BOARDS,
+    val first: Boolean = false,
     val unsavedTask: String? = null,
     val unsavedName: String? = null,
 )
@@ -96,6 +104,7 @@ internal fun boardsOnPage(book: TaskBookState, all: Boolean = false): BoardsOnPa
         count = book.boards.size,
         all = few || all,
         most = book.maxBoards,
+        first = book.boards.singleOrNull()?.cards?.isEmpty() == true,
         unsavedTask = book.task?.takeIf { it.holdsUnsaved }?.let(::unsavedTaskTitle),
         unsavedName = book.naming?.takeIf { it.holdsUnsaved }?.let(::unsavedBoardName),
     )

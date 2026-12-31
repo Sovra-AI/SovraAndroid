@@ -181,8 +181,13 @@ class ProjectPageTest {
     @Test fun whatIsSentToTheComputerIsUnchanged() {
         assertEquals(listOf("Show board", "List reminders"), BOARD_QUESTIONS.map { it.command })
         assertEquals(listOf("Show project status", "Show sources", "Show notes", "Show recordings"), PROJECT_QUESTIONS.map { it.command })
-        assertEquals("Add todo to ", TASK_DRAFT)
+    }
+
+    /** The computer takes these beginnings, and the person reads them in the message box. */
+    @Test fun whatTheMessageBoxStartsWithSaysTask() {
+        assertEquals("Add a task to ", TASK_DRAFT)
         assertEquals("Add note ", NOTE_DRAFT)
+        assertEquals("Try “Add a task to call Malik tomorrow at 9am”", TASK_EXAMPLE)
     }
 
     @Test fun theOldTabsOpenThePageAtTheirSection() {

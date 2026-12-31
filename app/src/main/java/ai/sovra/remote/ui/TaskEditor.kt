@@ -67,6 +67,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import java.time.Instant
 import java.time.LocalDate
@@ -296,10 +297,10 @@ private fun TaskButtons(book: TaskBook, state: TaskBookState, draft: TaskDraft, 
             },
             Modifier.fillMaxWidth(), ButtonVariant.Primary, enabled = connected && state.canSaveTask, whyNot = draft.problem,
         )
-        if (saved != null && board != null && !draft.holdsUnsaved) SButton(
-            "Archive task", { book.archive(board, saved.id, true) }, Modifier.fillMaxWidth(), ButtonVariant.Ghost,
-            enabled = ready, hint = "It can be restored from the board",
-        )
+        if (saved != null && board != null && !draft.holdsUnsaved) Column {
+            SButton("Archive task", { book.archive(board, saved.id, true) }, Modifier.fillMaxWidth(), ButtonVariant.Ghost, enabled = ready)
+            SText(ARCHIVED_COME_BACK, Modifier.fillMaxWidth(), style = Type.caption.copy(textAlign = TextAlign.Center), tone = TextTone.Secondary)
+        }
     }
 }
 

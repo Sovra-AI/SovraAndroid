@@ -3,6 +3,7 @@ package ai.sovra.remote.ui
 import ai.sovra.remote.data.MeetingNotebook
 import ai.sovra.remote.data.NotebookState
 import ai.sovra.remote.data.Tone
+import ai.sovra.remote.protocol.ACTION_EXAMPLE
 import ai.sovra.remote.protocol.MeetingDraft
 import ai.sovra.remote.protocol.MeetingList
 import androidx.activity.compose.BackHandler
@@ -216,7 +217,7 @@ private fun MeetingFields(book: MeetingNotebook, page: NotebookState, draft: Mee
             focus.requestFocus()
         }, compact = true, variant = ButtonVariant.Ghost, enabled = enabled)
         if (preview.isEmpty()) {
-            SText("Try “Todo: Call Malik tomorrow at 9am” on its own line. Times follow your computer.", style = Type.caption, tone = TextTone.Secondary)
+            SText("Try “$ACTION_EXAMPLE” on its own line. Times follow your computer.", style = Type.caption, tone = TextTone.Secondary)
         } else {
             SwitchRow("Add ${counted(preview.size, "task")} to the board", draft.addActions, enabled = enabled) { book.edit(addActions = it) }
             page.targetBoard?.takeIf { draft.addActions }?.let { BoardChoice("Add tasks to:", page.boards, it, enabled, book::chooseBoard) }

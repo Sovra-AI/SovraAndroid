@@ -298,7 +298,7 @@ try:
         if args.meetings:
             type_into("Message to Sovra", "@kit")
             tap("@Kitchen")
-            wait(lambda: visible("Add todo to call Malik tomorrow at 9am"), "No reminder example for this project")
+            wait(lambda: visible("Add a task to call Malik tomorrow at 9am"), "No reminder example for this project")
             snapshot("project-suggestion")
             tap("More")
             tap("Meetings")

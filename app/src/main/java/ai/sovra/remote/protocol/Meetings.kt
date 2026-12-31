@@ -87,6 +87,9 @@ private val meetingId = Regex("[a-zA-Z0-9_-]{1,128}")
 private val prefixes = listOf("[ ] ", "action:", "action item:", "todo:", "to do:", "task:", "follow up:", "follow-up:")
 private val spaces = Regex("\\s+")
 
+/** A line of notes that becomes a task with a reminder. */
+internal const val ACTION_EXAMPLE = "Action: Call Malik tomorrow at 9am"
+
 /** Mirror the desktop preview. Only a successful save on the computer establishes a link. */
 internal fun meetingActions(notes: String, cards: List<MeetingCard>): List<String> {
     val titles = cards.mapTo(mutableSetOf()) { it.original.lowercase() }

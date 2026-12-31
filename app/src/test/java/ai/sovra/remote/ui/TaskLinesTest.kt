@@ -116,6 +116,24 @@ class TaskLinesTest {
         assertEquals("Main board", unsavedBoardName(BoardNameDraft(BoardSummary("main", "Main board", 0), name = "")))
     }
 
+    @Test fun whoHasNoTaskYetReadsWhatABoardIs() {
+        fun keys(state: TaskBookState) = lines(boardsOnPage(state)).under(ProjectSection.Boards).map { it.key }
+        val empty = board("main", "Main board")
+        assertEquals("under the heading, before the board", listOf("first-board", "board-main", "new-board"), keys(book(empty)))
+        assertEquals("A board is a list of tasks. Open it to add the first one.", WHAT_A_BOARD_IS)
+        // What nobody saved yet stays on top.
+        assertEquals(listOf("own-task", "first-board", "board-main", "new-board"), keys(book(empty, task = TaskDraft("main", ToDo, "Lamp"))))
+        // Whoever has had a task, or made a second board, knows.
+        assertEquals(listOf("board-main", "new-board"), keys(book(main)))
+        assertEquals("all done", listOf("board-main", "new-board"), keys(book(board("main", "Main board", paid))))
+        assertEquals("archived", listOf("board-main", "new-board"), keys(book(board("main", "Main board", card(4, "Old", archived = true)))))
+        assertEquals(listOf("board-main", "board-design", "new-board"), keys(book(empty, board("design", "Design"))))
+        // Nor is it said before the boards were read, or on a computer that does not send them.
+        for (state in listOf(TaskBookState(), TaskBookState(offered = false), TaskBookState(offered = true, listProblem = "Offline"))) {
+            assertFalse("first-board" in keys(state))
+        }
+    }
+
     @Test fun withoutBoardsThePartIsTheTwoQuestions() {
         assertEquals(BoardPart.Loading, boardPart(TaskBookState()))
         assertEquals(BoardPart.Questions, boardPart(TaskBookState(offered = false)))

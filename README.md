@@ -98,7 +98,7 @@ Open **More → Projects** for a project's boards, chats, files and notes, meeti
 artifacts on one page. Tap a board to add tasks and tick them off. Or type straight into Chat:
 
 ```text
-@Kitchen add todo to call Malik tomorrow at 9am
+@Kitchen add a task to call Malik tomorrow at 9am
 ```
 
 [Projects, artifacts and meetings →](docs/using-the-app.md#projects-artifacts-and-meetings)

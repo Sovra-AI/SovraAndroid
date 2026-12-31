@@ -252,11 +252,11 @@ updating the project if it can move forward without a merge. Neither action push
   to** chooses the one they go to. Previously skipped actions stay off
   when you reopen the meeting. Open a saved meeting to edit it or
   check the status of its tasks.
-- For a reminder, write “Todo: Call Malik tomorrow at 9am” in the notes. Times
+- For a reminder, write “Action: Call Malik tomorrow at 9am” in the notes. Times
   follow your computer. Turn on notifications on your phone to receive alerts.
   From Chat you can also type `@`, choose a project and finish the message with
-  “Add todo to call Malik tomorrow at 9am”. For a one-word project, try
-  `@Kitchen add todo to call Malik tomorrow at 9am`. Tap **Send** when ready.
+  “Add a task to call Malik tomorrow at 9am”. For a one-word project, try
+  `@Kitchen add a task to call Malik tomorrow at 9am`. Tap **Send** when ready.
   If the computer can’t open the project or needs you to remove an attachment,
   the phone shows the reason and keeps your draft in the original chat. If
   delivery is uncertain, check the computer before sending again.
@@ -280,6 +280,7 @@ stand under **To do**, **In progress** and **Done**, side by side where there is
   to change it. Hold it down to move it to another column or another board, or to archive it.
   **Show archived tasks** at the end of the page lists what was archived; open one and tap
   **Restore task** to bring it back.
+- Until a project's only board has had a task, its page says what a board is.
 - The three dots at the top have **Name and colour**, **Delete this board** and **Refresh**.
   Deleting asks first. The board's tasks go with it and can't be brought back, so move the
   ones you need to another board first. The last board stays.

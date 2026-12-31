@@ -506,6 +506,7 @@ private fun ProjectLine(
             enabled = !disabled, hint = "Opens the project chat and asks for you",
         ) { actions.run(line.question.command) }
         is PageLine.Answers -> ProjectHint("Sovra answers in the chat.")
+        PageLine.FirstBoard -> ProjectHint(WHAT_A_BOARD_IS)
         is PageLine.Empty -> Column {
             ProjectHint(
                 when (line.section) {

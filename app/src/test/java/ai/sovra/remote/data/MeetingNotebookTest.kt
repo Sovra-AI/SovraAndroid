@@ -5,6 +5,7 @@ import ai.sovra.remote.protocol.FakeDesktop
 import ai.sovra.remote.protocol.MeetingCard
 import ai.sovra.remote.protocol.MeetingComputer
 import ai.sovra.remote.protocol.MeetingDraft
+import ai.sovra.remote.protocol.ACTION_EXAMPLE
 import ai.sovra.remote.protocol.meetingActions
 import ai.sovra.remote.protocol.textField
 import kotlinx.coroutines.CoroutineScope
@@ -52,6 +53,7 @@ class MeetingNotebookTest {
             Follow-up: Order tiles
             TO DO: Book room
         """.trimIndent()
+        assertEquals("the example does what it says", listOf("Call Malik tomorrow at 9am"), meetingActions(ACTION_EXAMPLE, emptyList()))
         assertEquals(listOf("Call Malik", "Arrange visit", "Alex will send quotes", "Visit at 2027-05-21 16:00", "Order tiles", "Book room"), meetingActions(notes, cards))
     }
 

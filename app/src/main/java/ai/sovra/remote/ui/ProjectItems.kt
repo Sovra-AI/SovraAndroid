@@ -77,7 +77,9 @@ internal val PROJECT_QUESTIONS = listOf(
     ProjectQuestion("Notes", "Show notes"),
     ProjectQuestion("Recordings", "Show recordings"),
 )
-internal const val TASK_DRAFT = "Add todo to "
+internal const val TASK_DRAFT = "Add a task to "
+/** Shown in Chat once a project is chosen after `@`. */
+internal const val TASK_EXAMPLE = "Try “${TASK_DRAFT}call Malik tomorrow at 9am”"
 internal const val NOTE_DRAFT = "Add note "
 
 // ---------------------------------------------------------------------------------------
@@ -215,6 +217,10 @@ internal sealed interface PageLine {
     data class Board(val board: ListedBoard) : PageLine {
         override val key get() = "board-${board.id}"
     }
+    /** What a board is, for somebody who never had one. */
+    data object FirstBoard : PageLine {
+        override val key get() = "first-board"
+    }
     /** @property most how many boards a project can have, when it has them all. Null while there is room. */
     data class NewBoard(val most: Int?) : PageLine {
         override val key get() = "new-board"
@@ -328,6 +334,7 @@ internal fun projectLines(
         BoardPart.Loading -> add(PageLine.Loading(ProjectSection.Boards))
         BoardPart.Unread -> add(PageLine.Failed(ProjectSection.Boards, saidAbove))
         BoardPart.Boards -> {
+            if (boards.first) add(PageLine.FirstBoard)
             boards.rows.forEach { add(PageLine.Board(it)) }
             add(PageLine.NewBoard(boards.most.takeIf { boards.count >= it }))
         }
