@@ -823,6 +823,33 @@ class NeedsYouTest {
     }
 
     @Test
+    fun settingsSearchRevealsAdvancedMatchesWithoutChangingPreferences() {
+        open()
+        val original = storage.loadPreferences()
+        compose.runOnUiThread {
+            compose.activity.setContent {
+                SovraTheme(look) { SettingsScreen(store, storage, onDone = {}, onForgotten = {}, onTour = {}) }
+            }
+        }
+        val search = compose.onNodeWithContentDescription("Find a setting")
+        search.performTextInput("wifi")
+        compose.onNodeWithText("Same Wi-Fi only").performScrollTo().assertIsDisplayed()
+        assertFalse(shown("Appearance"))
+        assertFalse(shown("Developer mode"))
+        assertFalse(shown("Encrypted relay only"))
+        val clear = compose.onNodeWithContentDescription("Clear search")
+        if (!clear.isDisplayed()) clear.performScrollTo()
+        clear.performClick()
+        assertFalse(shown("Same Wi-Fi only"))
+        search.performTextInput("unfindable")
+        compose.onNodeWithText("No settings found").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Show all settings").performScrollTo().performClick()
+        compose.onNodeWithText("Advanced settings").performScrollTo().assertIsDisplayed()
+        assertEquals(original, storage.loadPreferences())
+        assertNotNull(storage.loadDesktop())
+    }
+
+    @Test
     fun disconnectAsksFirstAndCancelKeepsTheComputer() {
         open()
         compose.runOnUiThread {
