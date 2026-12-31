@@ -5,10 +5,11 @@ same pull request as a behavior change, and keep the README concise. Record rele
 in [CHANGELOG.md](../CHANGELOG.md), not in dated appendices to guides. Track proposals and
 future work in GitHub issues.
 
-SovraAndroid, [SovraiOS](https://github.com/Sovra-AI/SovraiOS), and
+SovraAndroid, [SovraiOSNative](https://github.com/Sovra-AI/SovraiOSNative), and
 [SovraHarness](https://github.com/Sovra-AI/SovraHarness) share one documentation style, and
-the same license files. When you change the shape of a README, guide, or community file here,
-make the matching change in the other repositories.
+the same license files. [SovraiOS](https://github.com/Sovra-AI/SovraiOS) holds the shared
+Rust transport crate used by Android. When you change the shape of a README, guide, or
+community file here, make the matching change in the other repositories.
 
 ## Choose the right guide
 
@@ -49,8 +50,9 @@ aligned with SovraHarness.
 | [CHANGELOG](../CHANGELOG.md) | Release history | Commits since the last release; one Added, Changed and Fixed section each |
 | [Google Play release](play-store.md) | How-to and reference | [android-release.sh](../scripts/android-release.sh), [build.gradle.kts](../app/build.gradle.kts), the screens and labels in the listing |
 | [Development](development.md) | How-to | [build.gradle.kts](../app/build.gradle.kts), [libs.versions.toml](../gradle/libs.versions.toml), [build-rust.sh](../scripts/build-rust.sh) |
+| [Development MCP](development-mcp.md) | How-to and reference | [sovra_android_development_mcp.py](../tools/development-mcp/sovra_android_development_mcp.py), `app/src/debug/` |
 | [Architecture](architecture.md) | Explanation | `protocol/`, `data/`, `ui/`, the shared Rust transport, and their tests |
-| [Test parity](test-parity.md) | Reference | SovraiOS's Jest tests and `app/src/test/` |
+| [Test parity](test-parity.md) | Reference | SovraiOS's Jest tests (legacy contract reference) and `app/src/test/` |
 | [Documentation index](README.md) | Index | This inventory |
 | [Pull request](../.github/pull_request_template.md) and issue templates | Contributor forms | The checks in CONTRIBUTING |
 

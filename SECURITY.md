@@ -104,10 +104,24 @@ typed into an answer, and a press that nobody answered for, are also in the stat
 for the screen while the app is put away.
 
 Opening Projects or Artifacts requests active project names, revisions and
-a page of library entries from the paired computer. Search words and filters
-go to that computer. Opening an item requests text in parts using its ID and
+a page of library entries from the paired computer. **Boards** reads and updates
+project kanban boards through `project_boards` and `project_board_mutate` with
+revision checks, so conflicting edits prompt a refresh instead of overwriting.
+Search words and filters go to that computer. Opening an item requests text in parts using its ID and
 version. This reader accepts no filesystem paths, requests no original files
-and displays only metadata for recordings. Project conversations open by ID.
+and displays only metadata for recordings (compatible chat recordings fetched over
+`DataQuery::Media` play locally from the app's `chat-media/` LRU cache). Project
+conversations open by ID.
+
+Native **Groups** (`More → Groups`) communicates with the paired computer over the
+same encrypted channel for creating or joining groups (by link, QR code, or 6-digit
+code with 4-emoji verification), sharing items, managing invites and roles, and
+toggling AI sharing settings.
+
+Interactive **Places** maps in Chat fetch map tiles from OpenStreetMap into a
+7-day disk cache (`cacheDir/map-tiles`) so the tile server sees map tile requests
+and the phone's IP address, not chat text or search queries. Tapping **Open in Maps**
+hands the location to Android's `geo:` handler or OpenStreetMap in the browser.
 After confirmation, linking saved work makes its contents available to chats
 in that project. The phone rechecks the item and project before sending the
 change once. Removing a link keeps the original saved work.
