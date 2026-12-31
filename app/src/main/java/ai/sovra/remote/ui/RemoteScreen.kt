@@ -457,22 +457,26 @@ fun RemoteScreen(
         }
     }
 
-    // Artifacts → Make something new: the New chat button, and then the start of a sentence. The
-    // words wait for the new chat, or they would go into the one that was open.
+    // Artifacts → Make something new: Chat, and the start of a sentence. From a project's chat it
+    // goes to a new ordinary one, and the words wait for that, or they would go into the project's.
     val makeNew: (Make) -> Unit = { make ->
         if (!busy && !startingChat) {
-            startingChat = true
             tab = Tab.Chat
-            val before = snapshot.chatSession
-            if (before == null) store.anotherUnnamedChat()
-            store.launch {
-                try {
-                    if (store.perform { startFreshChat(it) } && make.words.isNotEmpty()) {
-                        if (newChatShows(before, store.state.map { it.snapshot })) beginWith = make.words
-                        else store.setNotice(Notice(Tone.Warning, "Couldn’t confirm the new chat. Tap New chat and try again."))
+            val words = make.words.ifEmpty { null }
+            when (chatToMakeIn(snapshot.chatProject)) {
+                MakeIn.OpenChat -> beginWith = words
+                MakeIn.NewChat -> {
+                    startingChat = true
+                    store.launch {
+                        try {
+                            if (store.perform { startFreshChat(it) } && words != null) {
+                                if (ordinaryChatShows(store.state.map { it.snapshot })) beginWith = words
+                                else store.setNotice(Notice(Tone.Warning, "Couldn’t confirm the new chat. Tap New chat and try again."))
+                            }
+                        } finally {
+                            startingChat = false
+                        }
                     }
-                } finally {
-                    startingChat = false
                 }
             }
         }
@@ -1258,20 +1262,11 @@ private fun DrawScope.dimAround(canvas: Color, bird: Rect?) {
     clipPath(hole, ClipOp.Difference) { drawRect(dim) }
 }
 
-/** Whether [seen] shows an ordinary chat that nothing was said in yet, or at least another one than [before]. */
-internal fun isNewChat(before: String?, seen: ai.sovra.remote.protocol.InspectResult): Boolean =
-    seen.chatProject == null && (seen.chatSession != before || ai.sovra.remote.protocol.transcript(seen).messages.isEmpty())
+internal enum class MakeIn { OpenChat, NewChat }
 
-/**
- * Waits until the phone shows the chat that **New chat** opened. The first look may be from before
- * the press, so an empty chat that was open already counts only once no other came, and a new look did.
- */
-internal suspend fun newChatShows(before: String?, looks: Flow<ai.sovra.remote.protocol.InspectResult?>): Boolean {
-    val old = looks.first()
-    if (before != null) {
-        val other = withTimeoutOrNull(1_500) { looks.first { it != null && it.chatProject == null && it.chatSession != null && it.chatSession != before } }
-        if (other != null) return true
-    }
-    withTimeoutOrNull(4_000) { looks.first { it != null && it !== old && isNewChat(before, it) } }?.let { return true }
-    return looks.first()?.let { isNewChat(before, it) } == true
-}
+/** Something new is made in the open chat, as on the desktop. A project's chat is left for an ordinary one. */
+internal fun chatToMakeIn(openProject: String?): MakeIn = if (openProject == null) MakeIn.OpenChat else MakeIn.NewChat
+
+/** Waits until the phone shows that the project's chat was left. False when it did not in good time. */
+internal suspend fun ordinaryChatShows(looks: Flow<ai.sovra.remote.protocol.InspectResult?>): Boolean =
+    withTimeoutOrNull(4_000) { looks.first { it != null && it.chatProject == null } } != null

@@ -106,25 +106,21 @@ class ArtifactWordsTest {
         assertEquals(Beginning.Stays, beginning(words, null, words))
     }
 
-    @Test fun theWordsWaitForTheNewChat() {
-        val empty = InspectResult(emptyList(), 0, false, "dark", 100, "r1")
-        assertTrue(isNewChat("old", empty.copy(chatSession = "new")))
-        assertTrue("an empty chat is as good as new", isNewChat("old", empty.copy(chatSession = "old")))
-        assertFalse(isNewChat("old", empty.copy(chatSession = "new", chatProject = "kitchen")))
+    @Test fun somethingNewStaysInTheOpenChatUnlessItIsAProjects() {
+        assertEquals(MakeIn.OpenChat, chatToMakeIn(openProject = null))
+        assertEquals(MakeIn.NewChat, chatToMakeIn(openProject = "kitchen"))
     }
 
-    /** The first look after the press may still show the empty chat from before it. */
-    @Test fun wordsNeverGoIntoTheChatThatIsLeaving() = runTest {
-        val old = InspectResult(emptyList(), 0, false, "dark", 100, "r1").copy(chatSession = "old")
-        val looks = MutableStateFlow<InspectResult?>(old)
-        val shows = async { newChatShows("old", looks) }
+    @Test fun theWordsWaitUntilTheProjectsChatIsLeft() = runTest {
+        val project = InspectResult(emptyList(), 0, false, "dark", 100, "r1").copy(chatSession = "old", chatProject = "kitchen")
+        val looks = MutableStateFlow<InspectResult?>(project)
+        val shows = async { ordinaryChatShows(looks) }
         advanceTimeBy(1_000)
         assertFalse(shows.isCompleted)
-        looks.value = old.copy(chatSession = "new")
+        looks.value = project.copy(chatSession = "new", chatProject = null)
         assertTrue(shows.await())
         assertEquals("sent on by the look, not by a wait", 1_000L, currentTime)
-        assertTrue("the computer keeps an empty chat", newChatShows("old", MutableStateFlow(old)))
-        assertFalse(newChatShows("old", MutableStateFlow(old.copy(chatProject = "kitchen"))))
+        assertFalse("it never came", ordinaryChatShows(MutableStateFlow(project)))
     }
 
     @Test fun previewsShowPlainFirstLines() {

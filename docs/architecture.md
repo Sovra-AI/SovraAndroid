@@ -564,9 +564,10 @@ including each element's label, role, state and bounds.
     sign. The page runs off the lower edge. `tileCaption` is the line that is seen;
     `artifactCaption`, with the kind, is what a screen reader says and what rows show.
   - **Make something new (`MakeRow`):** over the whole, unfiltered library only (`showsMakes`). A
-    press is the **New chat** button (`startFreshChat`). Once the new chat shows (`isNewChat`), its
-    `ChatPanel` gets the words of `Make` through `beginWith`, the same way **Try it** begins a
-    message: `beginning` never replaces typed words without asking, and nothing is sent.
+    press goes to Chat and gives `ChatPanel` the words of `Make` through `beginWith`, the same way
+    **Try it** begins a message. It stays in the open chat and asks the computer for nothing, unless
+    that chat is a project's (`chatToMakeIn`): then it presses **New chat** (`startFreshChat`) and the
+    words wait until an ordinary chat shows (`ordinaryChatShows`). In both, `beginning` never replaces typed words without asking, and nothing is sent.
   - **Bars over the Artifacts pages (`ArtifactBars.kt`):** `PageUnderBar` lays one glass bar over
     the gallery (search, project, tabs) or an open item (its actions). The bar is measured first and
     its height is the page's padding at that end, so the last lines scroll clear. A bar taller than
