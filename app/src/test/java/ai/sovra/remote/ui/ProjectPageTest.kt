@@ -75,7 +75,7 @@ class ProjectPageTest {
     @Test fun everySectionIsAlwaysThereInTheSameOrder() {
         val nothing = projectLines(null, false, null, null, false, null, false)
         val some = lines(ChatList(listOf(chat("a")), 1, null, true), found(null, item("f", LibraryKind.File)), listOf(meeting("m", 1)))
-        val names = listOf("Chats", "Files and notes", "Tasks", "Meetings", "Artifacts", "Ask about this project")
+        val names = listOf("Boards", "Chats", "Files and notes", "Meetings", "Artifacts", "Ask about this project")
         for (page in listOf(nothing, lines(), some)) {
             assertEquals(names, page.filterIsInstance<PageLine.Title>().map { it.section.title })
             assertEquals(page.size, page.map { it.key }.toSet().size)
@@ -92,21 +92,26 @@ class ProjectPageTest {
         fun names(section: ProjectSection) = page.under(section).filterIsInstance<PageLine.Work>().map { it.work.item.id }
         assertEquals(listOf("plan", "ideas", "photos"), names(ProjectSection.Files))
         assertEquals(listOf("report", "call", "list"), names(ProjectSection.Artifacts))
-        fun kinds(section: ProjectSection) = page.under(section).filterIsInstance<PageLine.Kinds>().single().kinds
-        assertEquals(listOf(LibraryKind.File, LibraryKind.Folder, LibraryKind.Note), kinds(ProjectSection.Files))
-        assertEquals(listOf(LibraryKind.Saved, LibraryKind.Recording), kinds(ProjectSection.Artifacts))
+        // Nothing but the things themselves takes a line, and the heading leads to all of them.
+        for (section in listOf(ProjectSection.Files, ProjectSection.Artifacts)) assertEquals(NEWEST, page.under(section).size)
+        fun title(section: ProjectSection) = page.filterIsInstance<PageLine.Title>().single { it.section == section }
+        assertEquals("See all" to "See all files and notes", title(ProjectSection.Files).let { it.all to it.says })
+        assertEquals("See all" to "See all artifacts", title(ProjectSection.Artifacts).let { it.all to it.says })
         // A saved meeting has a section of its own, which the notebook fills.
         assertFalse(page.any { it is PageLine.Work && it.work.item.id == "visit" })
     }
 
-    @Test fun onlyKindsThatExistGetAButton() {
-        val page = lines(items = found(null, item("ideas", LibraryKind.Note)))
-        assertEquals(listOf(LibraryKind.Note), page.under(ProjectSection.Files).filterIsInstance<PageLine.Kinds>().single().kinds)
-        assertEquals(listOf(PageLine.Empty(ProjectSection.Artifacts)), page.under(ProjectSection.Artifacts))
+    @Test fun allFilesAndNotesStartWithAKindThatExists() {
+        assertEquals(LibraryKind.Note, found(null, item("ideas", LibraryKind.Note), item("report", LibraryKind.Saved)).first(FILE_KINDS))
+        assertEquals(LibraryKind.File, found(null, item("ideas", LibraryKind.Note, 9), item("plan", LibraryKind.File, 1)).first(FILE_KINDS))
+        val nothing = found(null, item("report", LibraryKind.Saved))
+        assertNull(nothing.first(FILE_KINDS))
+        assertNull(lines(items = nothing).filterIsInstance<PageLine.Title>().single { it.section == ProjectSection.Files }.all)
+        assertEquals(listOf(PageLine.Empty(ProjectSection.Files)), lines(items = nothing).under(ProjectSection.Files))
     }
 
     @Test fun aCountIsOnlySaidWhenItIsAllOfThem() {
-        fun title(total: Int) = lines(ChatList(listOf(chat("a")), total, null, true)).filterIsInstance<PageLine.Title>().first()
+        fun title(total: Int) = lines(ChatList(listOf(chat("a")), total, null, true)).filterIsInstance<PageLine.Title>().single { it.section == ProjectSection.Chats }
         assertEquals("See all 12", title(12).all)
         assertEquals("See all 12 chats", title(12).says)
         assertEquals("See all", title(MAX_DATA_PAGE).all)
@@ -136,8 +141,25 @@ class ProjectPageTest {
         assertEquals("Today", withTasks("Today", 0))
         assertEquals("Today · 1 task", withTasks("Today", 1))
         assertEquals("Today · 2 tasks", withTasks("Today", 2))
+    }
+
+    /** A name, one short word at the end, and nothing else. What the word or the icon leaves out is said aloud. */
+    @Test fun everythingOnThePageIsOneLine() {
         val now = Instant.parse("2027-05-20T12:00:00Z").toEpochMilli()
-        assertEquals("Today", meetingLine(MeetingSummary("a", "a", 1, now, now, 0), now))
+        val before = Instant.parse("2027-05-12T12:00:00Z").toEpochMilli()
+        fun words(line: LineWords) = listOf(line.name, line.end, line.says)
+        val tiles = ChatSummary("a", "Which tiles?", false, false, before, "The matt ones, as they hide the marks", 4)
+        assertEquals(listOf("Which tiles?", "12 May", "Which tiles?, 12 May"), words(chatLine(tiles, open = false, now)))
+        assertEquals(listOf("Which tiles?", "Open now", "Which tiles?, Open now"), words(chatLine(tiles, open = true, now)))
+        assertEquals(listOf("New chat", "Today", "New chat, pinned, Today"), words(chatLine(tiles.copy(title = "", pinned = true, updatedAtMs = now), open = false, now)))
+        // Neither its tasks nor its hour.
+        assertEquals(listOf("Fitter", "12 May", "Fitter, 12 May"), words(meetingLine(MeetingSummary("m", "Fitter", 1, before, now, 3), now)))
+        fun work(kind: LibraryKind, detail: String) = words(workLine(LibraryItem("x", "Plan", kind, before, listOf("kitchen"), "kitchen", detail)))
+        assertEquals("nothing at its end: a file here is always read", listOf("Plan", null, "Plan, file"), work(LibraryKind.File, "File"))
+        assertEquals(listOf("Plan", null, "Plan, note"), work(LibraryKind.Note, "Note"))
+        assertEquals(listOf("Plan", "Web page", "Plan, Web page"), work(LibraryKind.Saved, "Web page"))
+        assertEquals(listOf("Plan", null, "Plan"), work(LibraryKind.Saved, ""))
+        assertEquals(listOf("Plan", "4 MB", "Plan, recording, 4 MB"), work(LibraryKind.Recording, "4 MB"))
     }
 
     /** The list on the left has nothing to pick from while it is read, when it is empty and when nothing fits. */
@@ -157,7 +179,7 @@ class ProjectPageTest {
     }
 
     @Test fun whatIsSentToTheComputerIsUnchanged() {
-        assertEquals(listOf("Show board", "List reminders"), TASK_QUESTIONS.map { it.command })
+        assertEquals(listOf("Show board", "List reminders"), BOARD_QUESTIONS.map { it.command })
         assertEquals(listOf("Show project status", "Show sources", "Show notes", "Show recordings"), PROJECT_QUESTIONS.map { it.command })
         assertEquals("Add todo to ", TASK_DRAFT)
         assertEquals("Add note ", NOTE_DRAFT)
@@ -169,10 +191,12 @@ class ProjectPageTest {
             state.open(StudioMode.Projects, kitchen, tab)
             return state.studioPage("kitchen").jump
         }
-        assertEquals(ProjectSection.Chats, section(ProjectTab.Chats))
         assertEquals(ProjectSection.Artifacts, section(ProjectTab.Artifacts))
         assertEquals(ProjectSection.Meetings, section(ProjectTab.Meetings))
-        assertEquals(ProjectSection.Tasks, section(ProjectTab.Tasks))
+        assertEquals(ProjectSection.Boards, section(ProjectTab.Boards))
+        // Opened by itself, a project starts at the top.
+        state.open(StudioMode.Projects, kitchen)
+        assertEquals(ProjectSection.entries.first(), state.studioPage("kitchen").jump)
     }
 
     // ---- When a second request is needed ----
@@ -415,13 +439,13 @@ class ProjectPageTest {
         state.toChat(kitchen)
         state.forgetWay()
         assertNull(state.chatFrom)
-        state.openFromChat(garden, ProjectTab.Tasks)
+        state.openFromChat(garden, ProjectTab.Boards)
         state.toProjects()
         assertFalse(state.fromChat)
-        state.openFromChat(garden, ProjectTab.Tasks)
+        state.openFromChat(garden, ProjectTab.Boards)
         state.toDraft(NotebookState(projectName = "Kitchen", draft = MeetingDraft("kitchen", "m", 0, "Visit", "")))
         assertFalse(state.fromChat)
-        state.openFromChat(garden, ProjectTab.Tasks)
+        state.openFromChat(garden, ProjectTab.Boards)
         state.reset()
         assertFalse(state.fromChat)
         assertNull(state.chatFrom)
@@ -765,7 +789,8 @@ class ProjectPageTest {
         fun words(text: String) = dayWords(at(text), now, ZoneOffset.UTC, Locale.UK)
         assertEquals("Today", words("2026-12-30T00:01:00Z"))
         assertEquals("Yesterday", words("2026-12-29T23:59:00Z"))
-        assertEquals("28 Dec 2026", words("2026-12-28T23:59:00Z"))
+        assertEquals("28 Dec", words("2026-12-28T23:59:00Z"))
+        assertEquals("28 Dec 2025", words("2025-12-28T23:59:00Z"))
         // The computer's clock may be a little ahead.
         assertEquals("Today", words("2026-12-31T00:01:00Z"))
         assertNull(dayWords(0, now, ZoneOffset.UTC, Locale.UK))

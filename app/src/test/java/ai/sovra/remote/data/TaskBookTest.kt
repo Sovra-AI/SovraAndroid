@@ -11,8 +11,11 @@ import ai.sovra.remote.protocol.numberField
 import ai.sovra.remote.protocol.textField
 import java.time.LocalDateTime
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
@@ -23,7 +26,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** One project's tasks, as every screen of the app reads and changes them. */
+/** One project's boards and tasks, as every screen of the app reads and changes them. */
+@OptIn(ExperimentalCoroutinesApi::class)
 class TaskBookTest {
     private val computer = BoardComputer().apply {
         put(
@@ -223,6 +227,77 @@ class TaskBookTest {
         assertEquals("Looks", book.named().board!!.name)
     }
 
+    @Test fun aNameIsNeverReplacedByTheNameOfAnotherBoard() = runTest {
+        val book = open()
+        val design = book.state.value.boards[1].summary()
+        assertTrue(book.beginName(null))
+        // Nothing is written yet, so nothing is lost.
+        assertTrue(book.beginName(design))
+        book.writeName(name = "Looks")
+        assertFalse(book.beginName(null))
+        assertFalse(book.beginName(book.state.value.boards[0].summary()))
+        assertEquals("Looks", book.state.value.naming!!.name)
+        assertEquals("Looks", kept.getValue("kitchen").naming!!.name)
+        book.endName()
+        assertTrue("it is gone on with, also after something else was opened", book.beginName(design))
+        assertEquals("Looks", book.state.value.naming!!.name)
+        book.discardName()
+        assertTrue(book.beginName(null))
+        book.endName()
+        assertNull("a form that was only looked at leaves nothing", book.state.value.naming)
+        assertTrue(computer.changes.isEmpty())
+    }
+
+    @Test fun aNewColourLeavesANameThatWasChangedOnTheComputer() = runTest {
+        val book = open()
+        book.beginName(book.state.value.boards[1].summary())
+        book.writeName(colorIndex = 4)
+        // Renamed there after the phone has read it. A name and a colour go together, and the computer compares neither.
+        computer.put("kitchen", computer.board("kitchen", "main"), Board("design", "Looks", 1, 2, computer.board("kitchen", "design").tasks))
+        assertEquals("Updated board “Looks”.", book.named().notice)
+        assertEquals("Looks" to 4, computer.board("kitchen", "design").let { it.name to it.color })
+        // The other way round: a new name leaves a colour that was changed there, and is not lost to a name that was.
+        book.beginName(book.state.value.boards[1].summary())
+        book.writeName(name = "Colours")
+        computer.put("kitchen", computer.board("kitchen", "main"), Board("design", "Paint", 2, 9))
+        book.refresh()
+        assertEquals("Colours" to 2, book.answered().naming!!.let { it.name to it.colorIndex })
+        book.named()
+        assertEquals("Colours" to 2, computer.board("kitchen", "design").let { it.name to it.color })
+        // Somebody was faster with the very same words: there is nothing left to send.
+        book.beginName(book.state.value.boards[1].summary())
+        book.writeName(name = "Paint and tiles")
+        computer.put("kitchen", computer.board("kitchen", "main"), Board("design", "Paint and tiles", 2, 12))
+        assertEquals("Updated board “Paint and tiles”.", book.named().notice)
+        assertEquals(2, computer.changes.size)
+    }
+
+    @Test fun aBoardIsNotRenamedWhileNobodyKnowsWhatItIsCalledNow() = runTest {
+        val book = open()
+        book.beginName(book.state.value.boards[1].summary())
+        book.writeName(colorIndex = 4)
+        desktop.closeConnections()
+        desktop.unreachable = true
+        val stuck = book.named()
+        assertNotNull(stuck.problem)
+        assertEquals(4, stuck.naming!!.colorIndex)
+        assertTrue(computer.changes.isEmpty())
+        desktop.unreachable = false
+        assertEquals("Updated board “Design”.", book.named().notice)
+        assertEquals(1, computer.changes.size)
+    }
+
+    @Test fun onlyABoardThatWasJustMadeIsOpened() = runTest {
+        val book = open()
+        book.beginName(null)
+        book.writeName(name = "Garden")
+        assertEquals(book.named().board!!.id, book.state.value.made)
+        book.beginName(book.state.value.board!!.summary())
+        assertNull(book.state.value.made)
+        book.writeName(name = "Garden and shed")
+        assertNull(book.named().made)
+    }
+
     // ---- What somebody writes is not lost ----
 
     @Test fun wordsSurviveBackAnotherBoardAndAnotherProject() = runTest {
@@ -301,6 +376,16 @@ class TaskBookTest {
         assertTrue(kept.getValue("kitchen").nothing)
     }
 
+    @Test fun aReminderThatIsSwitchedOffAndOnIsTheSame() {
+        val chosen = TaskDraft("main", BoardColumn.ToDo, "Call Malik", reminder = "2030-05-14T09:00")
+        val off = chosen.remind(false)
+        assertNull(off.reminder)
+        assertEquals("2030-05-14T09:00", off.remind(true).reminder)
+        assertEquals("twice", "2030-05-14T09:00", off.remind(false).remind(true).reminder)
+        // One that was never set starts tomorrow at nine.
+        assertEquals(suggestedReminder(), TaskDraft("main", BoardColumn.ToDo).remind(true).reminder)
+    }
+
     // ---- Changing tasks ----
 
     @Test fun everyChangeIsSentOnceWithTheNewestRevision() = runTest {
@@ -324,6 +409,24 @@ class TaskBookTest {
         assertEquals("Task moved to Design.", book.answered().notice)
         assertEquals("done", computer.board("kitchen", "design").tasks.last().column)
         assertEquals(7, computer.changes.size)
+    }
+
+    /** The list shows it to whoever sees it. */
+    @Test fun aMoveIsSaidAloudOnceItIsDone() = runTest {
+        val book = open()
+        val heard = mutableListOf<String>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { book.aloud.collect { heard += it } }
+        book.ticked(1, BoardColumn.Done)
+        assertEquals(listOf("Task moved to Done."), heard)
+        assertNull("words above the list would push it away under the finger", book.state.value.notice)
+        book.ticked(1, BoardColumn.Done)
+        book.ticked(1, BoardColumn.ToDo)
+        assertEquals(listOf("Task moved to Done.", "Task moved to To do."), heard)
+        // One that was not done says why instead.
+        computer.edit("kitchen", 2) { Task(it.id, "Buy blue tiles") }
+        book.ticked(1, BoardColumn.Done)
+        assertEquals(2, heard.size)
+        assertNotNull(book.state.value.problem)
     }
 
     @Test fun wordsAreSavedBeforeTheMoveAndOnlyWhatChanged() = runTest {
@@ -384,7 +487,124 @@ class TaskBookTest {
         assertNull(book.answered().task)
     }
 
+    /** Pressed while the boards are read: what is saved is what was there to be seen at the press. */
+    @Test fun nothingIsWrittenInAfterSaveWasPressed() = runTest {
+        val book = open()
+        book.begin(OpeningTask.New(BoardColumn.ToDo))
+        book.write { it.copy(title = "Order the lamp") }
+        desktop.replyDelayMs = { 200 }
+        book.refresh()
+        book.state.first { it.reading }
+        book.saveTask()
+        assertTrue(book.state.value.savingTask)
+        assertFalse(book.state.value.canSaveTask)
+        book.write { it.copy(title = "Order the lamp and a bulb") }
+        book.discardTask()
+        assertEquals("Order the lamp", book.state.value.task!!.title)
+        assertFalse(book.answered().savingTask)
+        assertEquals("Order the lamp", computer.board("kitchen", "main").tasks.last().title)
+
+        book.beginName(null)
+        book.writeName(name = "Garden")
+        book.refresh()
+        book.state.first { it.reading }
+        book.saveName()
+        assertTrue(book.state.value.savingName)
+        assertFalse("only what is being saved stands still", book.state.value.savingTask)
+        book.writeName(name = "Garden and shed")
+        assertEquals("Garden", book.answered().board!!.name)
+        assertEquals(listOf("add_card", "create_board"), computer.words)
+    }
+
+    @Test fun aSaveStopsWhereTheReadingBeforeItBroughtNews() = runTest {
+        val book = open()
+        book.begin(OpeningTask.Saved(1))
+        book.write { it.copy(title = "Call Malik today") }
+        computer.edit("kitchen", 1) { null }
+        desktop.replyDelayMs = { 200 }
+        book.refresh()
+        book.state.first { it.reading }
+        book.saveTask()
+        val after = book.answered()
+        assertEquals("This task is no longer on your computer. Saving adds it as a new one.", after.problem)
+        assertEquals("Call Malik today", after.task!!.title)
+        assertTrue("the person decides", computer.changes.isEmpty())
+        assertTrue(after.canSaveTask)
+    }
+
     // ---- Somebody else changes the same board ----
+
+    /** The computer looks for the task before it looks at the revision, so this is a refusal and not a stale answer. */
+    @Test fun aTaskThatIsGoneThereIsNotGoneOnWithForEver() = runTest {
+        val book = open()
+        book.begin(OpeningTask.Saved(1))
+        book.write { it.copy(title = "Call Malik today") }
+        computer.edit("kitchen", 1) { null }
+        val asked = desktop.requests.count { it == "data:project_boards" }
+        val refused = book.saved()
+        assertEquals(listOf("edit_card"), computer.words)
+        assertEquals("the boards are read once by themselves", asked + 1, desktop.requests.count { it == "data:project_boards" })
+        assertEquals("This task is no longer on your computer. Saving adds it as a new one.", refused.problem)
+        assertEquals(listOf("Buy tiles"), refused.boards[0].cards.map { it.title })
+        assertEquals("Task added to To do.", book.saved().notice)
+        assertEquals(listOf("Buy tiles", "Call Malik today"), titles("kitchen", "main"))
+    }
+
+    @Test fun aBoardThatIsGoneThereIsNotShownAnyMore() = runTest {
+        val book = open()
+        book.choose("design")
+        computer.put("kitchen", computer.board("kitchen", "main"))
+        book.ticked(3, BoardColumn.Done, board = "design")
+        val after = book.state.value
+        assertEquals("That board is no longer here.", after.problem)
+        assertEquals("main", after.board!!.id)
+        assertTrue("and everything else can be changed at once", after.ready)
+        // The same while its name was written.
+        computer.put("kitchen", computer.board("kitchen", "main"), Board("design", "Design", tasks = listOf(Task(3, "Pick colours"))))
+        book.refresh()
+        book.answered()
+        book.beginName(book.state.value.boards[1].summary())
+        book.writeName(name = "Looks")
+        computer.put("kitchen", computer.board("kitchen", "main"))
+        val named = book.named()
+        assertEquals("This board is no longer on your computer. Saving makes a new one.", named.problem)
+        assertEquals("Looks", book.named().board!!.name)
+        assertEquals(listOf("move_card", "create_board"), computer.words)
+    }
+
+    @Test fun aTaskThatWasArchivedThereIsRestoredBeforeItsWordsAreSaved() = runTest {
+        val book = open()
+        book.begin(OpeningTask.Saved(1))
+        book.write { it.copy(title = "Call Malik today") }
+        computer.edit("kitchen", 1) { Task(it.id, it.title, it.details, it.column, archived = true) }
+        val refused = book.saved()
+        assertEquals("This task was archived on your computer. Restore it to save your words.", refused.problem)
+        assertTrue(refused.task!!.holdsUnsaved)
+        assertFalse(refused.canSaveTask)
+        book.archive("main", 1, false)
+        assertTrue(book.answered().canSaveTask)
+        assertEquals("Task saved.", book.saved().notice)
+        assertEquals("Call Malik today", computer.board("kitchen", "main").tasks.first().title)
+    }
+
+    @Test fun thePersonAlsoChoosesForATaskThatWasArchivedMeanwhile() = runTest {
+        for (keep in listOf(true, false)) {
+            computer.edit("kitchen", 1) { Task(1, "Call Malik") }
+            val book = open()
+            book.begin(OpeningTask.Saved(1))
+            book.write { it.copy(title = "Call Malik today") }
+            computer.edit("kitchen", 1) { Task(1, "Write to Malik", archived = true) }
+            book.refresh()
+            assertEquals("Write to Malik", book.answered().task!!.theirs!!.title)
+            book.resolveTask(keep)
+            val chosen = book.state.value.task!!
+            assertNull(chosen.theirs)
+            assertEquals(if (keep) "Call Malik today" else "Write to Malik", chosen.title)
+            assertEquals(keep, chosen.holdsUnsaved)
+            book.discardTask()
+        }
+        assertTrue(computer.changes.isEmpty())
+    }
 
     @Test fun aChangeOnTheComputerIsPutTogetherWithTheWords() = runTest {
         val book = open()

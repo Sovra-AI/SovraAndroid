@@ -1075,7 +1075,7 @@ private fun CallOutLoss(lost: Boolean, state: RemoteState) {
     }
 }
 
-/** Above a project's chat: the project, one tap from its chats, its saved work, its meetings and its tasks. */
+/** Above a project's chat: the project, one tap from its page, its boards, its meetings and its artifacts. */
 @Composable
 private fun ProjectChatBar(name: String, onOpen: (ProjectTab) -> Unit) {
     val p = LocalPalette.current
@@ -1088,7 +1088,7 @@ private fun ProjectChatBar(name: String, onOpen: (ProjectTab) -> Unit) {
                 .weight(1f)
                 .heightIn(min = Layout.control)
                 .clip(RoundedCornerShape(Radius.field))
-                .clickable(role = Role.Button, onClickLabel = "Chats in $name") { onOpen(ProjectTab.Chats) }
+                .clickable(role = Role.Button, onClickLabel = "Open this project") { onOpen(ProjectTab.Boards) }
                 .padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Space.small),
@@ -1096,9 +1096,9 @@ private fun ProjectChatBar(name: String, onOpen: (ProjectTab) -> Unit) {
             SIcon(SovraIcons.Folder, null, tint = p.glassLink, size = 18.dp)
             SText(name, Modifier.weight(1f), style = Type.label, maxLines = 1)
         }
-        IconAction(SovraIcons.Document, "Artifacts in $name", { onOpen(ProjectTab.Artifacts) })
+        IconAction(ProjectIcons.Tasks, "Boards in $name", { onOpen(ProjectTab.Boards) })
         IconAction(SovraIcons.Calendar, "Meetings in $name", { onOpen(ProjectTab.Meetings) })
-        IconAction(ProjectIcons.Tasks, "Tasks in $name", { onOpen(ProjectTab.Tasks) })
+        IconAction(SovraIcons.Document, "Artifacts in $name", { onOpen(ProjectTab.Artifacts) })
     }
 }
 

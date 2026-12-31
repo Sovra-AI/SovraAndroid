@@ -6,7 +6,11 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 
-/** Projects with boards of tasks. The computer's own checks, kept apart from what the phone checks itself. */
+/**
+ * Projects with boards of tasks. The computer's own checks, in its own order and with its own
+ * answers, kept apart from what the phone checks itself: `persist_board` in
+ * `SovraHarness/crates/sovra-runtime/src/projects/meetings.rs` and `projects/board.rs` in its core.
+ */
 class BoardComputer(private val maxBoards: Int = 20) {
     class Task(val id: Long, val title: String, val details: String = "", val column: String = "to_do", val archived: Boolean = false, val reminder: String? = null)
     class Board(val id: String, val name: String, val color: Int = 0, val revision: Long = 1, val tasks: List<Task> = emptyList())
@@ -51,7 +55,8 @@ class BoardComputer(private val maxBoards: Int = 20) {
         }
     }
 
-    private fun refuse(words: String): Nothing = throw FakeDesktop.Refusal("invalid_request", words)
+    private fun refuse(words: String): Nothing = throw FakeDesktop.Refusal("storage_unavailable", words)
+    private fun noTask(): Nothing = refuse("That task is no longer here. Check the board and try again.")
 
     private fun Board.with(tasks: List<Task>) = Board(id, name, color, revision + 1, tasks)
 
@@ -64,9 +69,9 @@ class BoardComputer(private val maxBoards: Int = 20) {
         fun latest(id: String) = known(id).also {
             if (it.revision != action.numberField("revision")) throw FakeDesktop.Refusal("stale_observation", "The board changed.")
         }
-        fun Board.changed(change: (Task) -> Task): List<Board> {
+        fun Board.changed(archived: Boolean = false, change: (Task) -> Task): List<Board> {
             val id = checkNotNull(action.numberField("card_id"))
-            if (tasks.none { it.id == id }) refuse("That task is no longer here. Check the board and try again.")
+            if (tasks.none { it.id == id && it.archived == archived }) noTask()
             val next = with(tasks.map { if (it.id == id) change(it) else it })
             return this@after.map { if (it.id == next.id) next else it }
         }
@@ -80,7 +85,8 @@ class BoardComputer(private val maxBoards: Int = 20) {
             "rename_board" -> {
                 val board = known(words("board_id"))
                 named(board.id, words("name"))
-                map { if (it === board) Board(it.id, words("name"), checkNotNull(action.numberField("color_index")).toInt(), it.revision + 1, it.tasks) else it }
+                val same = board.name == words("name") && board.color.toLong() == action.numberField("color_index")
+                if (same) this else map { if (it === board) Board(it.id, words("name"), checkNotNull(action.numberField("color_index")).toInt(), it.revision + 1, it.tasks) else it }
             }
             "delete_board" -> {
                 if (size == 1) refuse("A project keeps at least one board.")
@@ -93,15 +99,22 @@ class BoardComputer(private val maxBoards: Int = 20) {
                 val next = board.with(board.tasks + Task(id, words("title"), action.textField("details").orEmpty(), words("column"), reminder = action.textField("reminder")))
                 map { if (it === board) next else it }
             }
-            "edit_card" -> latest(words("board_id")).changed {
-                Task(it.id, words("title"), action.textField("details").orEmpty(), it.column, it.archived, action.textField("reminder"))
+            "edit_card" -> {
+                // The one change that looks for its task before the revision, and before the board.
+                val on = firstOrNull { it.id == words("board_id") }
+                if (on?.tasks.orEmpty().none { it.id == action.numberField("card_id") && !it.archived }) noTask()
+                latest(words("board_id")).changed {
+                    Task(it.id, words("title"), action.textField("details").orEmpty(), it.column, it.archived, action.textField("reminder"))
+                }
             }
             "move_card" -> latest(words("board_id")).changed { Task(it.id, it.title, it.details, words("column"), it.archived, it.reminder) }
-            "archive_card" -> latest(words("board_id")).changed { Task(it.id, it.title, it.details, it.column, action.flag("archived") == true, it.reminder) }
+            "archive_card" -> (action.flag("archived") == true).let { put ->
+                latest(words("board_id")).changed(archived = !put) { Task(it.id, it.title, it.details, it.column, put, it.reminder) }
+            }
             "move_card_to_board" -> {
-                val from = latest(words("from_board"))
                 val to = known(words("to_board"))
-                val task = from.tasks.firstOrNull { it.id == action.numberField("card_id") } ?: refuse("That task is no longer here. Check the board and try again.")
+                val from = latest(words("from_board"))
+                val task = from.tasks.firstOrNull { it.id == action.numberField("card_id") && !it.archived } ?: noTask()
                 map {
                     when {
                         it === from -> from.with(from.tasks - task)

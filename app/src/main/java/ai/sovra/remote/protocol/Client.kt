@@ -606,7 +606,7 @@ class RemoteClient(
     }
 
     private fun unreadableBoards() =
-        fail(ErrorCode.InvalidRequest, "Couldn’t read this project’s tasks. Update Sovra on both devices and try again.")
+        fail(ErrorCode.InvalidRequest, "Couldn’t read this project’s boards. Update Sovra on both devices and try again.")
 
     /** Learned per activation; an updated computer gets another chance after Hello. */
     internal val readsBoards: Boolean? get() {

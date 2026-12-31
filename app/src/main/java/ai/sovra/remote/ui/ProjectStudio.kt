@@ -159,7 +159,7 @@ internal class StudioState(notebook: MeetingNotebook? = null) {
     }
 
     /** Opens Projects or Artifacts. A project opens on its page, at the section that took the place of [tab]. */
-    fun open(mode: StudioMode, project: LibraryProject? = null, tab: ProjectTab = ProjectTab.Chats) {
+    fun open(mode: StudioMode, project: LibraryProject? = null, tab: ProjectTab = ProjectTab.Boards) {
         active = mode
         fromChat = false
         selectWork(null)
@@ -261,7 +261,7 @@ internal fun ProjectStudio(
                     when (besideProjects(state.projects, state.projectSearch)) {
                         BesideProjects.Pick -> Quiet("Pick a project on the left to open it.", title = "Choose a project")
                         BesideProjects.WhatFor -> Quiet(
-                            "It keeps the chats, files and notes, tasks, meetings and artifacts of one piece of work together, on one page.",
+                            "It keeps the boards, chats, files and notes, meetings and artifacts of one piece of work together, on one page.",
                             title = "What a project is for",
                         )
                         BesideProjects.Nothing -> Unit

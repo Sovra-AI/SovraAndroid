@@ -191,26 +191,29 @@ updating the project if it can move forward without a merge. Neither action push
   `@Kitchen add actions from meeting Weekly` to put the task on the board.
   Get everyone's permission and start any recording on the computer.
 - Open **More → Projects** and choose a project. Everything in it is on one page:
-  **Chats**, **Files and notes**, **Tasks**, **Meetings**, **Artifacts** and
-  **Ask about this project**. Each part shows its newest three things. Tap **See all**,
-  or a button such as **All files**, for the full list. Back returns to where you were
-  on the page.
+  **Boards**, **Chats**, **Files and notes**, **Meetings**, **Artifacts** and
+  **Ask about this project**. Everything takes one line: its name and, at the end, a short
+  word such as the day of a chat or the kind of an artifact. Boards are listed with what is
+  left on each. The other parts show their newest three things. Tap **See all** for the full
+  list. Files, folders and notes are tabs of one list, and so are saved work and recordings.
+  Back returns to where you were on the page.
   - **Ask about this project**, the button at the bottom, starts a new chat in the project.
-  - **Add** (the plus at the top) starts a new chat, meeting notes, a task or a note.
+  - **Add** (the plus at the top) starts a new chat, meeting notes, a task, a board or a note.
     A note is put in the message box for you to finish. Nothing is sent by itself.
     **Files or a folder** opens Sovra on your computer, where files are added.
   - **More choices** (the three dots) has **Refresh** and **Open on your computer**, where
     you can rename, share or delete the project and edit its instructions.
-  - **Tasks** lists what is still to do, the earliest reminder first. Tap the ring before a
-    task to tick it off, and tap it again to take that back. Tap its name to open it.
-    **Open board** shows all of them. See [Tasks and boards](#tasks-and-boards).
+  - **Boards** shows every board on one line, for example “Design” and “3 tasks left”. Tap a
+    board to open it, or **New board** below them to make one. With more than five boards the
+    page shows five, those with something left first, and **See all** shows the rest. See
+    [Boards](#boards).
   - **Ask about this project** holds ready questions such as **Project status** and **Show
     reminders**. Tap one and Sovra answers in the project's chat, even without an AI model.
   - On a wide screen the page stays on the left and what you open appears on the right.
     Beside a project's chat you see the same page, and **All chats** at its top leads back
     to your other chats. On a small screen, the project bar at the top of Chat opens the
-    page: tap the project's name for its chats, or a button for **Artifacts**, **Meetings**
-    or **Tasks**.
+    page: tap the project's name for the top of it, or a button for **Boards**, **Meetings**
+    or **Artifacts**.
   - Back leads to where you came from. From a chat you opened on a project's page it leads
     to that page, as you left it. From a page you opened with the bar over a project's chat
     it leads back to that chat. Once you change tabs yourself, Back in Chat leaves the app.
@@ -261,29 +264,34 @@ updating the project if it can move forward without a merge. Neither action push
   their version with your draft before choosing which to keep. If the app closes
   before the answer arrives, **Check save** is still there when you come back.
 
-### Tasks and boards
+### Boards
 
-On a project's page tap **Open board**. The tasks stand under **To do**, **In progress** and
-**Done**, side by side where there is room.
+A project keeps its tasks on boards. Tap a board on the project's page to open it. Its tasks
+stand under **To do**, **In progress** and **Done**, side by side where there is room.
 
+- The names of the project's boards stand above the tasks, each with a dot in the board's
+  colour and the number of tasks left on it. Tap one to go to that board. **New board** is
+  after the last name and on the project's page. A project can have up to 20. Going back
+  without making it leads to where you were, and a new board is open once it is made.
 - Tap the plus at the top or beside a column to add a task. It has a title and, if you
   like, details and a reminder. Choose the day and the time; they follow your computer's
-  clock. **Where it stands** is its column.
-- Tap a task to change it. Hold it down to move it to another column or another board, or
-  to archive it. **Show archived tasks** at the end of the page lists what was archived;
-  open one and tap **Restore task** to bring it back.
-- For another board tap **More choices** and **New board**. A project can have up to 20.
-  With more than one, their names stand above the tasks with a dot in the board's colour,
-  and the project's page says which board a task is on. **Name and colour** and **Delete
-  this board** are under **More choices** too. Deleting asks first, takes the board's tasks
-  with it and can't be undone. The last board stays.
+  clock. **Where it stands** is its column, and with more than one board also its board.
+- Tap the ring before a task to tick it off, and tap it again to take that back. Tap a task
+  to change it. Hold it down to move it to another column or another board, or to archive it.
+  **Show archived tasks** at the end of the page lists what was archived; open one and tap
+  **Restore task** to bring it back.
+- The three dots at the top have **Name and colour**, **Delete this board** and **Refresh**.
+  Deleting asks first. The board's tasks go with it and can't be brought back, so move the
+  ones you need to another board first. The last board stays.
 - What you write is kept until it is saved, also when you go back, open another project or
-  delete the board it was meant for. It is listed as **Not saved yet**. The phone keeps it
-  while the app is running, not after Android has closed the app.
+  delete the board it was meant for. It stands at the top of **Boards** and of an open board
+  as **Not saved yet**. The phone keeps it while the app is running, not after Android has
+  closed the app. It asks before the name of another board replaces one you have not saved.
 - A change is sent once. If your computer does not answer, the phone looks up whether it
   was done, or asks you to tap **Refresh**. If somebody changed the same words of a task,
-  you see both and choose.
-- On an older computer **Tasks** holds two questions instead, **Show the task board** and
+  you see both and choose. If a task or a board is no longer on the computer, the phone reads
+  the boards again and says what you can do with your words.
+- On an older computer **Boards** holds two questions instead, **Show the boards** and
   **Show reminders**, which Sovra answers in the project's chat.
 
 ## Skills and plugin workspaces

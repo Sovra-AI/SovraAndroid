@@ -34,6 +34,7 @@ private fun letters(text: String) = text.codePointCount(0, text.length)
 /**
  * @property saved the computer's copy it was made from, and [savedBoard] the board that one is on. Null for a new task.
  * @property reminder a day and a time on the computer's clock, "YYYY-MM-DDTHH:MM", or none.
+ * @property setAside the reminder that was switched off. Switching it on again brings it back.
  * @property theirs the computer's copy, while both sides have changed the same words. The person chooses.
  * @property sent it went out and no answer came. How many tasks on its board said the same before that.
  * @property gone it was on the computer and is not any more, so saving makes a new one.
@@ -44,6 +45,7 @@ internal data class TaskDraft(
     val title: String = "",
     val details: String = "",
     val reminder: String? = null,
+    val setAside: String? = null,
     val saved: BoardCard? = null,
     val savedBoard: String? = null,
     val theirs: BoardCard? = null,
@@ -64,6 +66,11 @@ internal data class TaskDraft(
 
     /** Something would be lost, or a save the computer has not confirmed. */
     val holdsUnsaved: Boolean get() = wordsChanged || moved || sent != null
+
+    /** The reminder is switched on or off. */
+    fun remind(on: Boolean): TaskDraft =
+        if (on) copy(reminder = reminder ?: setAside ?: saved?.reminder ?: suggestedReminder())
+        else copy(reminder = null, setAside = reminder ?: setAside)
 
     /** Why it cannot be saved as it is. */
     val problem: String? get() = when {
@@ -135,6 +142,19 @@ internal data class BoardNameDraft(
     /** Something would be lost. The colour of a board that has no name yet is not. */
     val holdsUnsaved: Boolean get() = sent != null ||
         if (board == null) name.isNotBlank() else name.trim() != board.name.trim() || colorIndex != board.colorIndex
+
+    /**
+     * Goes on from the board as the computer has it [now]. What the person did not touch follows
+     * the computer: a new colour never brings back a name that was changed there.
+     */
+    fun follow(now: BoardSummary): BoardNameDraft {
+        val was = board ?: return this
+        return copy(
+            board = now,
+            name = if (name.trim() == was.name.trim()) now.name else name,
+            colorIndex = if (colorIndex == was.colorIndex) now.colorIndex else colorIndex,
+        )
+    }
 
     val problem: String? get() = when {
         name.isBlank() -> "Give the board a name."

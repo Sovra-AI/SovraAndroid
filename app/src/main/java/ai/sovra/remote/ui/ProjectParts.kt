@@ -58,6 +58,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -103,8 +104,83 @@ internal fun kindIcon(kind: LibraryKind): ImageVector = when (kind) {
 }
 
 /**
- * A row with no outline, divider or fill: an icon as quiet as in the gallery of Artifacts, a name,
- * and one quieter line.
+ * One thing on a project's page, on one line: a small sign, its name, and at the end the little
+ * that is worth knowing before it is opened. It is as high as a finger needs and grows only with
+ * the text. At the largest sizes the two would leave each other no room: the end goes under the
+ * name, which then has up to two lines.
+ *
+ * @param says read aloud instead of what is seen, with what only the sign shows.
+ * @param sign an icon, or the dot of a board.
+ */
+@Composable
+internal fun PageRow(
+    name: String,
+    end: String?,
+    says: String? = null,
+    selected: Boolean = false,
+    enabled: Boolean = true,
+    hint: String? = null,
+    nameTone: TextTone = TextTone.Primary,
+    endTone: TextTone = TextTone.Secondary,
+    onClick: () -> Unit,
+    sign: @Composable () -> Unit,
+) {
+    val p = LocalPalette.current
+    val large = LocalDensity.current.fontScale >= 1.5f
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = Layout.control)
+            .clip(RoundedCornerShape(Radius.control))
+            .background(if (selected) p.selection else Color.Transparent)
+            .clickable(enabled = enabled, role = Role.Button, onClickLabel = hint, onClick = onClick)
+            .semantics {
+                if (selected) this.selected = true
+                if (says != null) contentDescription = says
+            }
+            .alpha(if (enabled) 1f else WAITING)
+            .padding(horizontal = Space.small, vertical = Space.compact),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) { sign() }
+        val word = end?.takeIf { it.isNotBlank() }
+        if (large) Column(Modifier.weight(1f)) {
+            SText(name, tone = nameTone, maxLines = 2)
+            if (word != null) SText(word, style = Type.caption, tone = endTone, maxLines = 1)
+        } else {
+            SText(name, Modifier.weight(1f), tone = nameTone, maxLines = 1)
+            if (word != null) SText(word, Modifier.atMostHalfWide(), style = Type.caption, tone = endTone, maxLines = 1)
+        }
+    }
+}
+
+/** The same with an icon in front, which is only seen. */
+@Composable
+internal fun PageRow(
+    name: String,
+    end: String?,
+    icon: ImageVector,
+    says: String? = null,
+    selected: Boolean = false,
+    enabled: Boolean = true,
+    hint: String? = null,
+    nameTone: TextTone = TextTone.Primary,
+    endTone: TextTone = TextTone.Secondary,
+    onClick: () -> Unit,
+) = PageRow(name, end, says, selected, enabled, hint, nameTone, endTone, onClick) {
+    SIcon(icon, null, tint = LocalPalette.current.artifactSign, size = 19.dp)
+}
+
+/** Whatever stands at the end of a line leaves at least half of it to the name. */
+private fun Modifier.atMostHalfWide(): Modifier = layout { measurable, room ->
+    val words = measurable.measure(if (room.hasBoundedWidth) room.copy(minWidth = 0, maxWidth = room.maxWidth / 2) else room)
+    layout(words.width, words.height) { words.place(0, 0) }
+}
+
+/**
+ * A row of a full list, with no outline, divider or fill: an icon as quiet as in the gallery of
+ * Artifacts, a name, and one quieter line.
  * Only the open one is tinted.
  */
 @Composable
@@ -116,11 +192,13 @@ internal fun ProjectRow(
     enabled: Boolean = true,
     hint: String? = null,
     subtitleTone: TextTone = TextTone.Secondary,
+    nameLines: Int = 1,
     onClick: () -> Unit,
 ) {
     val p = LocalPalette.current
     // Very large text gets more lines instead of a name cut to a word.
-    val lines = if (LocalDensity.current.fontScale >= 1.5f) 3 else 1
+    val large = LocalDensity.current.fontScale >= 1.5f
+    val lines = if (large) 3 else 1
     Row(
         Modifier
             .fillMaxWidth()
@@ -139,7 +217,7 @@ internal fun ProjectRow(
             contentAlignment = Alignment.Center,
         ) { SIcon(icon, null, tint = p.artifactSign, size = 19.dp) }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.hair)) {
-            SText(title, style = Type.body.copy(fontWeight = FontWeight.Medium), maxLines = lines)
+            SText(title, style = Type.body.copy(fontWeight = FontWeight.Medium), maxLines = if (large) nameLines + 2 else nameLines)
             if (!subtitle.isNullOrBlank()) SText(subtitle, style = Type.caption, tone = subtitleTone, maxLines = lines)
         }
     }
@@ -315,6 +393,7 @@ internal fun WritingBox(
         modifier
             .fillMaxWidth()
             .heightIn(min = Layout.control)
+            .alpha(if (enabled) 1f else WAITING)
             .typingBox(p, RoundedCornerShape(Radius.control))
             .semantics { contentDescription = label }
             .padding(12.dp),

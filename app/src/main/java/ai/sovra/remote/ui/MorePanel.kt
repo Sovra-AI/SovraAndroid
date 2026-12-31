@@ -389,7 +389,7 @@ internal fun MoreDirectory(
     meetingsUnsaved: Boolean = false,
 ) {
     val entries = remember(snapshot, groupsUnread) {
-        val notebook = DirectoryEntry("meetings", "Meetings", "Take project notes and turn actions into board cards.")
+        val notebook = DirectoryEntry("meetings", "Meetings", "Take project notes and turn actions into tasks on a board.")
         val desktop = directoryEntries(snapshot)
         fun same(page: DirectoryEntry, id: String) =
             page.id.trim().equals(id, ignoreCase = true) || page.label.trim().equals(id, ignoreCase = true)

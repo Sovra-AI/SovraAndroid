@@ -1,6 +1,6 @@
 /*
  * One task to read and change, or a new one, and the name and colour of a board. They open over
- * the board or the project's page. The words are in the TaskBook: "Keep for later" leaves them
+ * a board or the project's page. The words are in the TaskBook: "Keep for later" leaves them
  * there, and a row leads back to them.
  */
 package ai.sovra.remote.ui
@@ -11,7 +11,6 @@ import ai.sovra.remote.data.TaskDraft
 import ai.sovra.remote.data.Tone
 import ai.sovra.remote.data.reminderText
 import ai.sovra.remote.data.reminderTime
-import ai.sovra.remote.data.suggestedReminder
 import ai.sovra.remote.protocol.BOARD_COLOR_COUNT
 import ai.sovra.remote.protocol.BoardCard
 import ai.sovra.remote.protocol.BoardColumn
@@ -132,13 +131,15 @@ internal fun TaskEditor(
             // A save nobody answered is looked up first. Until then its words are what may be on the computer.
             val open = !saving && draft.sent == null && draft.saved?.archived != true
             TaskText(draft, open) { edit -> book.write(edit) }
-            Reminder(draft, open) { time -> book.write { it.copy(reminder = time) } }
+            Reminder(draft, open) { edit -> book.write(edit) }
             TaskPlace(state, draft, open) { edit -> book.write(edit) }
             val theirs = draft.theirs
             if (theirs != null) Compare(theirs, keep = { book.resolveTask(keepDraft = true) }, replace = { replacing = true })
             else {
                 when {
-                    draft.saved?.archived == true -> ProjectNote(Tone.Info, "This task is archived. Restore it to change it.")
+                    draft.saved?.archived == true -> ProjectNote(
+                        Tone.Info, if (draft.holdsUnsaved) "This task is archived. Restore it to save your words." else "This task is archived. Restore it to change it.",
+                    )
                     draft.holdsUnsaved -> draft.problem?.let { ProjectNote(Tone.Warning, it) }
                 }
                 LastProblem(book, state, connected)
@@ -171,14 +172,12 @@ private fun TaskText(draft: TaskDraft, enabled: Boolean, write: ((TaskDraft) -> 
 /** The computer keeps a day and a time and no zone, so they are chosen and shown exactly as they are. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Reminder(draft: TaskDraft, enabled: Boolean, remind: (String?) -> Unit) {
+private fun Reminder(draft: TaskDraft, enabled: Boolean, write: ((TaskDraft) -> TaskDraft) -> Unit) {
     var day by remember { mutableStateOf(false) }
     var clock by remember { mutableStateOf(false) }
     val time = reminderTime(draft.reminder)
     Column(Modifier.padding(horizontal = Space.small)) {
-        SwitchRow("Remind me", draft.reminder != null, enabled = enabled) { on ->
-            remind(if (on) draft.saved?.reminder ?: suggestedReminder() else null)
-        }
+        SwitchRow("Remind me", draft.reminder != null, enabled = enabled) { on -> write { it.remind(on) } }
         if (time == null) SText("No reminder", style = Type.caption, tone = TextTone.Secondary)
         else {
             val date = DateTimeFormatter.ofPattern("EEE, d MMM uuuu").format(time)
@@ -191,11 +190,11 @@ private fun Reminder(draft: TaskDraft, enabled: Boolean, remind: (String?) -> Un
     }
     if (time != null && day) DayDialog(time.toLocalDate(), { day = false }) {
         day = false
-        remind(reminderText(LocalDateTime.of(it, time.toLocalTime())))
+        write { draft -> draft.copy(reminder = reminderText(LocalDateTime.of(it, time.toLocalTime()))) }
     }
     if (time != null && clock) ClockDialog(time.toLocalTime(), { clock = false }) {
         clock = false
-        remind(reminderText(LocalDateTime.of(time.toLocalDate(), it)))
+        write { draft -> draft.copy(reminder = reminderText(LocalDateTime.of(time.toLocalDate(), it))) }
     }
 }
 
@@ -255,8 +254,7 @@ private fun TaskPlace(state: TaskBookState, draft: TaskDraft, enabled: Boolean, 
         SText("Where it stands", Modifier.padding(horizontal = Space.small), style = Type.label)
         Segmented(
             BoardColumn.entries.map { it.label }, draft.column.ordinal,
-            { index -> if (enabled) write { it.copy(column = BoardColumn.entries[index]) } },
-            Modifier.alpha(if (enabled) 1f else WAITING),
+            { index -> write { it.copy(column = BoardColumn.entries[index]) } }, enabled = enabled,
         )
         val board = state.boards.firstOrNull { it.id == draft.board }
         if (state.several && board != null) BoardChoice("Board:", state.boards.map { it.summary() }, board.summary(), enabled) { id ->
@@ -348,7 +346,14 @@ internal fun BoardNameForm(
         book.saveName()
     }
     BackHandler { if (!saving) goBack() }
-    if (leaving) DiscardDialog(null, dismiss = { leaving = false }, keep = { leaving = false }, discard = { leaving = false; drop() }, busy = saving)
+    if (leaving) DiscardDialog(
+        null, dismiss = { leaving = false }, keep = { leaving = false }, discard = { leaving = false; drop() },
+        later = {
+            leaving = false
+            leave()
+        },
+        busy = saving,
+    )
     LaunchedEffect(Unit) { if (draft.board == null && draft.name.isEmpty() && open) focus.requestFocus() }
     ProjectColumn(
         header = {

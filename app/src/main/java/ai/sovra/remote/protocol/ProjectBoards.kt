@@ -13,8 +13,8 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-/** A computer whose Sovra is older than its boards. Its projects still answer about tasks in a chat. */
-internal const val BOARDS_UNSUPPORTED = "Update Sovra on your computer to see a project’s tasks here."
+/** A computer whose Sovra is older than its boards. Its projects still answer about them in a chat. */
+internal const val BOARDS_UNSUPPORTED = "Update Sovra on your computer to see a project’s boards here."
 
 internal const val BOARD_COLOR_COUNT = 6
 internal const val MAX_BOARDS = 20

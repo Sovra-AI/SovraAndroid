@@ -11,7 +11,7 @@ import ai.sovra.remote.data.NotebookState
 import ai.sovra.remote.data.OpeningTask
 import ai.sovra.remote.data.TaskBookState
 import ai.sovra.remote.data.Tone
-import ai.sovra.remote.protocol.BoardColumn
+import ai.sovra.remote.protocol.BoardSummary
 import ai.sovra.remote.protocol.ChatList
 import ai.sovra.remote.protocol.ChatSummary
 import ai.sovra.remote.protocol.LibraryItem
@@ -33,7 +33,6 @@ import androidx.compose.ui.unit.dp
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
 import java.time.temporal.ChronoUnit
 import java.util.Locale
 import kotlinx.coroutines.currentCoroutineContext
@@ -42,9 +41,9 @@ import kotlinx.coroutines.flow.first
 
 /** The parts of a project's page, in the order they are shown. Every one is always there. */
 internal enum class ProjectSection(val title: String) {
+    Boards("Boards"),
     Chats("Chats"),
     Files("Files and notes"),
-    Tasks("Tasks"),
     Meetings("Meetings"),
     Artifacts("Artifacts"),
     Ask("Ask about this project"),
@@ -52,14 +51,14 @@ internal enum class ProjectSection(val title: String) {
 
 /** Where a project's page starts when another screen opens it. */
 internal enum class ProjectTab(val section: ProjectSection) {
-    Chats(ProjectSection.Chats),
-    Artifacts(ProjectSection.Artifacts),
+    /** The first part, so this is the top of the page. */
+    Boards(ProjectSection.Boards),
     Meetings(ProjectSection.Meetings),
-    Tasks(ProjectSection.Tasks),
+    Artifacts(ProjectSection.Artifacts),
 }
 
 /** What is open over the page, or beside it on a wide screen. */
-internal enum class ProjectDetail { Page, Chats, Library, Meetings, Tasks, Work, Meeting, Task, BoardName }
+internal enum class ProjectDetail { Page, Chats, Library, Meetings, Boards, Work, Meeting, Task, BoardName }
 
 /** How many of its newest things a section shows. */
 internal const val NEWEST = 3
@@ -71,7 +70,7 @@ internal val ARTIFACT_KINDS = listOf(LibraryKind.Saved, LibraryKind.Recording)
 internal data class ProjectQuestion(val label: String, val command: String)
 
 private val REMINDERS = ProjectQuestion("Show reminders", "List reminders")
-internal val TASK_QUESTIONS = listOf(ProjectQuestion("Show the task board", "Show board"), REMINDERS)
+internal val BOARD_QUESTIONS = listOf(ProjectQuestion("Show the boards", "Show board"), REMINDERS)
 internal val PROJECT_QUESTIONS = listOf(
     ProjectQuestion("Project status", "Show project status"),
     ProjectQuestion("Files and notes", "Show sources"),
@@ -103,8 +102,8 @@ internal data class ProjectItems(
 ) {
     fun of(kinds: List<LibraryKind>): List<SelectedWork> = rows.filter { it.item.kind in kinds }.sortedByDescending { it.item.updated }
 
-    /** The kinds that exist here, in the order of [kinds]. */
-    fun present(kinds: List<LibraryKind>): List<LibraryKind> = kinds.filter { kind -> rows.any { it.item.kind == kind } }
+    /** Where **See all** of [kinds] starts: the first of them that exists here. The others are its tabs. */
+    fun first(kinds: List<LibraryKind>): LibraryKind? = kinds.firstOrNull { kind -> rows.any { it.item.kind == kind } }
 }
 
 /**
@@ -154,23 +153,36 @@ internal suspend fun readProjectItems(
     return null
 }
 
-/** The line under a saved thing's name. */
-internal fun workLine(item: LibraryItem, nowMs: Long): String = when (item.kind) {
-    LibraryKind.Recording -> "Recording · Play on computer"
-    LibraryKind.Saved -> listOfNotNull(item.detail.ifBlank { "Saved work" }, dayWords(item.updated, nowMs)).joinToString(" · ")
-    // A file or a note carries the time its project changed, not its own.
-    else -> item.detail.ifBlank { item.kind.label }
+/**
+ * A thing on the project's page stands on one line.
+ *
+ * @property end the little that is worth knowing before it is opened, at the end of the line.
+ * @property says the same for a screen reader, with what only the icon shows.
+ */
+internal data class LineWords(val name: String, val end: String?, val says: String)
+
+private fun lineWords(name: String, end: String?, vararg aloud: String?) =
+    LineWords(name, end, listOfNotNull(name, *aloud, end).joinToString(", "))
+
+internal fun chatLine(chat: ChatSummary, open: Boolean, nowMs: Long): LineWords =
+    lineWords(chat.title.ifBlank { "New chat" }, if (open) "Open now" else dayWords(chat.updatedAtMs, nowMs), "pinned".takeIf { chat.pinned })
+
+/** The day it was held. */
+internal fun meetingLine(meeting: MeetingSummary, nowMs: Long): LineWords = lineWords(meeting.title, dayWords(meeting.created, nowMs))
+
+internal fun workLine(item: LibraryItem): LineWords {
+    val name = item.title.ifBlank { item.kind.label }
+    return when (item.kind) {
+        // How large it is.
+        LibraryKind.Recording -> lineWords(name, item.detail.ifBlank { null }, "recording")
+        // What it is, such as a document. The full list has its day as well.
+        LibraryKind.Saved, LibraryKind.Meeting -> lineWords(name, item.detail.ifBlank { null })
+        // A file or a note carries the time its project changed, not its own, and the computer does not say here how it is read.
+        LibraryKind.File, LibraryKind.Folder, LibraryKind.Note -> lineWords(name, null, item.kind.name.lowercase())
+    }
 }
 
-/** The line under a chat's name. */
-internal fun chatLine(chat: ChatSummary, open: Boolean, nowMs: Long): String =
-    listOfNotNull("Pinned".takeIf { chat.pinned }, if (open) "Open now" else dayWords(chat.updatedAtMs, nowMs)).joinToString(" · ")
-
-/** The line under a meeting's name: the day it was held and the tasks it put on the board. */
-internal fun meetingLine(meeting: MeetingSummary, nowMs: Long): String =
-    withTasks(dayWords(meeting.created, nowMs), meeting.actionCount)
-
-/** The tasks a meeting put on the board, after its [day]. A meeting without any says nothing of them. */
+/** The tasks a meeting put on a board, after its [day]. A meeting without any says nothing of them. */
 internal fun withTasks(day: String?, tasks: Int): String =
     listOfNotNull(day, counted(tasks, "task").takeIf { tasks > 0 }).joinToString(" · ")
 
@@ -200,22 +212,27 @@ internal sealed interface PageLine {
     data class Meeting(val meeting: MeetingSummary) : PageLine {
         override val key get() = "meeting-${meeting.id}"
     }
-    data class Task(val task: ListedTask) : PageLine {
-        override val key get() = "task-${task.board}-${task.card.id}"
+    data class Board(val board: ListedBoard) : PageLine {
+        override val key get() = "board-${board.id}"
+    }
+    /** @property most how many boards a project can have, when it has them all. Null while there is room. */
+    data class NewBoard(val most: Int?) : PageLine {
+        override val key get() = "new-board"
     }
     /** The task of this project that is not saved yet. */
     data class OwnTask(val title: String) : PageLine {
         override val key get() = "own-task"
     }
-    data class NoTasks(val allDone: Boolean) : PageLine {
-        override val key get() = "no-tasks"
+    /** The name of a board, new or not, that is not saved yet. */
+    data class OwnBoard(val title: String) : PageLine {
+        override val key get() = "own-board"
     }
     data class Question(val section: ProjectSection, val question: ProjectQuestion) : PageLine {
         override val key get() = "question-${question.command}"
     }
-    /** One quiet button for each kind that exists. */
-    data class Kinds(val section: ProjectSection, val kinds: List<LibraryKind>) : PageLine {
-        override val key get() = "kinds-${section.name}"
+    /** Who answers the questions of this section, and where. Said once above them. */
+    data class Answers(val section: ProjectSection) : PageLine {
+        override val key get() = "answers-${section.name}"
     }
     /** Looked for, and there is nothing. */
     data class Empty(val section: ProjectSection) : PageLine {
@@ -248,11 +265,12 @@ private fun title(section: ProjectSection, total: Int, what: String): PageLine.T
     return PageLine.Title(section, listOfNotNull("See all", count).joinToString(" "), listOfNotNull("See all", count, what).joinToString(" "))
 }
 
-/** The way to all of the tasks, with how many are still to do. */
-private fun boardTitle(left: Int) = PageLine.Title(
-    ProjectSection.Tasks, if (left == 0) "Open board" else "Open board ($left)",
-    if (left == 0) "Open the task board" else "Open the task board. $left still to do",
-)
+/** The way to all of the boards and back to a few of them, where there are more than a few. */
+private fun boardsTitle(boards: BoardsOnPage): PageLine.Title = when {
+    boards.count <= BOARDS_SHOWN -> PageLine.Title(ProjectSection.Boards)
+    boards.all -> PageLine.Title(ProjectSection.Boards, "Show fewer", "Show fewer boards")
+    else -> PageLine.Title(ProjectSection.Boards, "See all ${boards.count}", "See all ${boards.count} boards")
+}
 
 /** One part of the page that is read from the computer: whether there is anything of it yet, and what went wrong last. */
 internal data class PagePart(val known: Boolean, val problem: String?)
@@ -274,14 +292,14 @@ internal fun pageProblem(parts: List<PagePart>): String? =
  * @param ownDraft the title of this project's unsaved meeting, null without one.
  * @param editing which meeting that is. A saved one that is being changed is listed once, as not saved yet.
  * @param otherDraft another project's unsaved meeting is in the notebook, which holds only one.
- * @param tasks an older computer only answers questions about them.
+ * @param boards an older computer only answers questions about them.
  */
 internal fun projectLines(
     chats: ChatList?, chatsFailed: Boolean, openChat: String?,
     items: ProjectItems?, itemsFailed: Boolean,
     meetings: List<MeetingSummary>?, meetingsFailed: Boolean,
     ownDraft: String? = null, editing: String? = null, otherDraft: Boolean = false, saidAbove: Boolean = false,
-    tasks: TasksOnPage = TasksOnPage(TaskPart.Questions),
+    boards: BoardsOnPage = BoardsOnPage(BoardPart.Questions),
 ): List<PageLine> = buildList<PageLine> {
     fun unknown(section: ProjectSection, failed: Boolean) {
         add(if (failed) PageLine.Failed(section, saidAbove) else PageLine.Loading(section))
@@ -290,14 +308,28 @@ internal fun projectLines(
         val newest = items?.of(kinds).orEmpty().take(NEWEST)
         when {
             items == null -> unknown(section, itemsFailed)
-            newest.isNotEmpty() -> {
-                newest.forEach { add(PageLine.Work(it)) }
-                add(PageLine.Kinds(section, items.present(kinds)))
-            }
+            newest.isNotEmpty() -> newest.forEach { add(PageLine.Work(it)) }
             // The list itself could not be read again. That is said above, over the rows that are left.
             itemsFailed && kinds.any { it in items.unread } -> add(PageLine.Failed(section, saidAbove = true))
             kinds.any { it in items.unread } -> unknown(section, items.problem != null)
             else -> add(PageLine.Empty(section))
+        }
+    }
+
+    add(boardsTitle(boards))
+    // What somebody began and did not save stands above everything else, also on a computer that is asked in the chat.
+    if (boards.unsavedTask != null) add(PageLine.OwnTask(boards.unsavedTask))
+    if (boards.unsavedName != null) add(PageLine.OwnBoard(boards.unsavedName))
+    when (boards.part) {
+        BoardPart.Questions -> {
+            add(PageLine.Answers(ProjectSection.Boards))
+            BOARD_QUESTIONS.forEach { add(PageLine.Question(ProjectSection.Boards, it)) }
+        }
+        BoardPart.Loading -> add(PageLine.Loading(ProjectSection.Boards))
+        BoardPart.Unread -> add(PageLine.Failed(ProjectSection.Boards, saidAbove))
+        BoardPart.Boards -> {
+            boards.rows.forEach { add(PageLine.Board(it)) }
+            add(PageLine.NewBoard(boards.most.takeIf { boards.count >= it }))
         }
     }
 
@@ -309,20 +341,11 @@ internal fun projectLines(
         else -> newestChats.forEach { add(PageLine.Chat(it, it.id == (openChat ?: chats.open))) }
     }
 
-    add(PageLine.Title(ProjectSection.Files))
+    add(
+        if (items?.of(FILE_KINDS).isNullOrEmpty()) PageLine.Title(ProjectSection.Files)
+        else PageLine.Title(ProjectSection.Files, "See all", "See all files and notes"),
+    )
     work(ProjectSection.Files, FILE_KINDS)
-
-    add(if (tasks.part == TaskPart.Tasks) boardTitle(tasks.left) else PageLine.Title(ProjectSection.Tasks))
-    when (tasks.part) {
-        TaskPart.Questions -> TASK_QUESTIONS.forEach { add(PageLine.Question(ProjectSection.Tasks, it)) }
-        TaskPart.Loading -> add(PageLine.Loading(ProjectSection.Tasks))
-        TaskPart.Unread -> add(PageLine.Failed(ProjectSection.Tasks, saidAbove))
-        TaskPart.Tasks -> {
-            tasks.rows.forEach { add(PageLine.Task(it)) }
-            if (tasks.rows.isEmpty() && tasks.unsaved == null) add(PageLine.NoTasks(tasks.allDone))
-        }
-    }
-    if (tasks.unsaved != null) add(PageLine.OwnTask(tasks.unsaved))
 
     val newestMeetings = otherMeetings(meetings.orEmpty(), editing).sortedByDescending { it.updated }.take(NEWEST)
     add(if (!meetings.isNullOrEmpty()) title(ProjectSection.Meetings, meetings.size, "meetings") else PageLine.Title(ProjectSection.Meetings))
@@ -340,20 +363,22 @@ internal fun projectLines(
     items?.notice?.takeIf { it.isNotBlank() }?.let { add(PageLine.Told(it)) }
 
     add(PageLine.Title(ProjectSection.Ask))
+    add(PageLine.Answers(ProjectSection.Ask))
     PROJECT_QUESTIONS.forEach { add(PageLine.Question(ProjectSection.Ask, it)) }
-    // Where the tasks themselves stand on the page, the reminders are still worth asking for.
-    if (tasks.part != TaskPart.Questions) add(PageLine.Question(ProjectSection.Ask, REMINDERS))
+    // Where the boards themselves stand on the page, the reminders are still worth asking for.
+    if (boards.part != BoardPart.Questions) add(PageLine.Question(ProjectSection.Ask, REMINDERS))
 }.distinctBy { it.key }
 
-/** "Today", "Yesterday", or the date. Null when the computer gave no time. */
+/** "Today", "Yesterday", "28 Dec", or "28 Dec 2025" in another year. Null when the computer gave no time. */
 internal fun dayWords(thenMs: Long, nowMs: Long, zone: ZoneId = ZoneId.systemDefault(), locale: Locale = Locale.getDefault()): String? {
     if (thenMs <= 0) return null
     val day = Instant.ofEpochMilli(thenMs).atZone(zone).toLocalDate()
-    val ago = ChronoUnit.DAYS.between(day, Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate())
+    val today = Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
+    val ago = ChronoUnit.DAYS.between(day, today)
     return when {
         ago <= 0 -> "Today"
         ago == 1L -> "Yesterday"
-        else -> DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale).format(day)
+        else -> DateTimeFormatter.ofPattern(if (day.year == today.year) "d MMM" else "d MMM uuuu", locale).format(day)
     }
 }
 
@@ -400,7 +425,7 @@ internal class ListPlace {
  */
 @Stable
 internal class ProjectPageState(val project: String) {
-    /** The full list that is open: Chats, Library, Meetings or Tasks; Page for none. */
+    /** The full list that is open: Chats, Library, Meetings or Boards; Page for none. */
     var list by mutableStateOf(ProjectDetail.Page)
         private set
     var work by mutableStateOf<SelectedWork?>(null)
@@ -417,16 +442,17 @@ internal class ProjectPageState(val project: String) {
     /** The meeting was chosen in the full list, so leaving it goes back there. */
     var meetingFromList by mutableStateOf(false)
         private set
-    /** A task is open: over the board, where [list] is that, or else over the page. */
+    /** A task is open: over its board, where [list] is that, or else over the page. */
     private var task by mutableStateOf(false)
-    /** The name of a board is being written, over the board. */
+    /** The name of a board is being written, over a board or over the page in the same way. */
     private var boardName by mutableStateOf(false)
     /** The task the person asked for, and whether on the board, while another one has words that are not saved. */
     var askedTask by mutableStateOf<Pair<OpeningTask, Boolean>?>(null)
+    /** The board the person wants to name, null for a new one, while the name of another one is not saved. */
+    var askedName by mutableStateOf<AskedName?>(null)
     var showArchived by mutableStateOf(false)
-    /** The tasks ticked on this visit to the page, with the column each came from. */
-    var ticked by mutableStateOf<Map<TaskKey, BoardColumn>>(emptyMap())
-        private set
+    /** Every board stands on the page, and not only a few of many. */
+    var allBoards by mutableStateOf(false)
     /** A chat is being opened on the computer: a second tap must not open another. */
     var openingChat by mutableStateOf(false)
 
@@ -458,12 +484,12 @@ internal class ProjectPageState(val project: String) {
     private val scrolled = ListPlace()
     private val chatsScrolled = ListPlace()
     private val meetingsScrolled = ListPlace()
-    private val tasksScrolled = ListPlace()
-    private val places = listOf(scrolled, chatsScrolled, meetingsScrolled, tasksScrolled)
+    private val boardScrolled = ListPlace()
+    private val places = listOf(scrolled, chatsScrolled, meetingsScrolled, boardScrolled)
     val scroll get() = scrolled.list
     val chatScroll get() = chatsScrolled.list
     val meetingScroll get() = meetingsScrolled.list
-    val taskScroll get() = tasksScrolled.list
+    val boardScroll get() = boardScrolled.list
 
     /** The screen is gone. Only how far its lists were scrolled is left of it. */
     fun letGo() = places.forEach { it.letGo() }
@@ -517,15 +543,20 @@ internal class ProjectPageState(val project: String) {
 
     /**
      * @param draft the meeting that is in the notebook now, whichever project it belongs to.
-     * @param tasks what is being written about this project's tasks. What is saved is not open any more.
+     * @param tasks what is being written about this project's boards. What is saved is not open any more,
+     *   and a board that was just made takes the place of its name.
      */
     fun showing(draft: String?, tasks: TaskBookState = TaskBookState()): ProjectDetail = when {
         boardName && tasks.naming != null -> ProjectDetail.BoardName
+        makesBoard(tasks) -> ProjectDetail.Boards
         task && tasks.task != null -> ProjectDetail.Task
         meeting != null && (openingMeeting || meetingProblem != null || draft == meeting) -> ProjectDetail.Meeting
         work != null -> ProjectDetail.Work
         else -> list
     }
+
+    /** The name that was being written here has become a board, which is to be opened. */
+    fun makesBoard(tasks: TaskBookState): Boolean = boardName && tasks.naming == null && tasks.made != null
 
     /** Back to the page itself, at one of its sections. */
     fun home(section: ProjectSection) {
@@ -542,14 +573,13 @@ internal class ProjectPageState(val project: String) {
         notice = null
         jump = null
         askedTask = null
+        askedName = null
         showArchived = false
-        ticked = emptyMap()
+        allBoards = false
     }
 
     fun openList(list: ProjectDetail) {
         this.list = list
-        // On the board what was ticked stands under Done.
-        if (list == ProjectDetail.Tasks) ticked = emptyMap()
         closeAll()
     }
 
@@ -560,14 +590,14 @@ internal class ProjectPageState(val project: String) {
         closeWriting()
     }
 
-    /** The words are in the project's tasks: closing drops none of them. */
+    /** The words are in the project's TaskBook: closing drops none of them. */
     private fun closeWriting() {
         task = false
         boardName = false
     }
 
-    /** The board that was open stays under the task, so Back returns to it. */
-    val overBoard: Boolean get() = list == ProjectDetail.Tasks
+    /** The board that was open stays under what is written, so Back returns to it. */
+    val overBoard: Boolean get() = list == ProjectDetail.Boards
 
     /** @param overBoard it was chosen on the board, so Back returns to that. */
     fun openTask(overBoard: Boolean) {
@@ -576,18 +606,11 @@ internal class ProjectPageState(val project: String) {
         task = true
     }
 
-    fun openBoardName() {
+    /** @param overBoard it was asked for on a board, so Back returns to that, and else to the page. */
+    fun openBoardName(overBoard: Boolean) {
+        if (!overBoard) list = ProjectDetail.Page
         closeAll()
         boardName = true
-    }
-
-    /** Ticks [task] off, or takes that back: then it goes where it came from. The page keeps it in sight for that. */
-    fun tick(task: ListedTask, move: (TaskKey, BoardColumn) -> Unit) {
-        if (task.done) move(task.key, ticked[task.key] ?: BoardColumn.ToDo)
-        else {
-            ticked = ticked + (task.key to task.card.column)
-            move(task.key, BoardColumn.Done)
-        }
     }
 
     fun openLibrary(kind: LibraryKind?) {
@@ -710,6 +733,9 @@ internal class ProjectPageState(val project: String) {
         }
     }
 }
+
+/** @property board null for a new one. @property overBoard it was asked for on a board. */
+internal data class AskedName(val board: BoardSummary?, val overBoard: Boolean)
 
 // ---------------------------------------------------------------------------------------
 // The meeting draft

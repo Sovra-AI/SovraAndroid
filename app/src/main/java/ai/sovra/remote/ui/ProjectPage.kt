@@ -13,6 +13,7 @@ import ai.sovra.remote.data.TaskBook
 import ai.sovra.remote.data.TaskBookState
 import ai.sovra.remote.data.Tone
 import ai.sovra.remote.protocol.BoardColumn
+import ai.sovra.remote.protocol.BoardSummary
 import ai.sovra.remote.protocol.LibraryProject
 import ai.sovra.remote.protocol.matchChats
 import androidx.activity.compose.BackHandler
@@ -21,8 +22,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -34,6 +33,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -44,6 +44,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Dp
 
 /** What the rows, menus and buttons of a project do. */
@@ -53,9 +54,12 @@ private class ProjectActions(
     val meeting: (id: String, overList: Boolean) -> Unit,
     /** Goes to the unsaved meeting, whichever project it belongs to. */
     val draft: () -> Unit,
-    /** Opens a task, or a new one, from the page or from the board. */
+    /** Opens a board, from the page. */
+    val board: (String) -> Unit,
+    /** Asks for the name of a board, or of a new one for null, from the page or from a board. */
+    val name: (BoardSummary?, overBoard: Boolean) -> Unit,
+    /** Opens a task, or a new one, from the page or from its board. */
     val task: (OpeningTask, overBoard: Boolean) -> Unit,
-    val tick: (ListedTask) -> Unit,
     val run: (String) -> Unit,
     val stage: (String) -> Unit,
     val computer: () -> Unit,
@@ -166,6 +170,24 @@ internal fun ProjectWorkspace(
             },
         )
     }
+    val openName: (BoardSummary?, Boolean) -> Unit = { board, overBoard ->
+        if (tasks.beginName(board)) page.openBoardName(overBoard) else page.askedName = AskedName(board, overBoard)
+    }
+    page.askedName?.let { (board, overBoard) ->
+        DiscardDialog(
+            "The name or colour of another board in this project is not saved yet.", busy = todo.savingName,
+            dismiss = { page.askedName = null },
+            keep = {
+                page.askedName = null
+                page.openBoardName(overBoard)
+            },
+            discard = {
+                page.askedName = null
+                tasks.discardName()
+                openName(board, overBoard)
+            },
+        )
+    }
     val actions = ProjectActions(
         chat = { id ->
             if (!page.openingChat && !disabled) {
@@ -181,8 +203,13 @@ internal fun ProjectWorkspace(
         },
         meeting = openMeeting,
         draft = toDraft,
+        board = { id ->
+            tasks.choose(id)
+            page.boardScroll.requestScrollToItem(0)
+            page.openList(ProjectDetail.Boards)
+        },
+        name = openName,
         task = openTask,
-        tick = { task -> page.tick(task) { key, column -> tasks.move(key.board, key.id, column) } },
         run = run,
         stage = stage,
         computer = computer,
@@ -216,15 +243,29 @@ internal fun ProjectWorkspace(
         meetings = own?.meetings, meetingsFailed = meetings.problem != null,
         ownDraft = book.ownDraft(project.id), editing = book.draft?.id.takeIf { book.ownDraft(project.id) != null },
         otherDraft = otherDraft, saidAbove = nothingRead(parts),
-        tasks = remember(todo, page.ticked, now) { tasksOnPage(todo, page.ticked.keys) },
+        boards = remember(todo, page.allBoards) { boardsOnPage(todo, page.allBoards) },
     )
     val problem = pageProblem(parts)
     val meeting = hiddenMeeting(book, project.id, onScreen = showing == ProjectDetail.Meeting)
     // What was done is said where it was done, and not again on the page the person goes to next.
     var before by remember(page) { mutableStateOf(showing) }
     LaunchedEffect(tasks, showing) {
-        if (before != showing && (before == ProjectDetail.Page || before == ProjectDetail.Tasks)) tasks.dismissNotice()
+        if (before != showing && (before == ProjectDetail.Page || before == ProjectDetail.Boards)) tasks.dismissNotice()
         before = showing
+        // The state as it is now: what is opened this moment has not reached this screen yet.
+        val open = page.showing(store.meetings.state.value.draft?.id, tasks.state.value)
+        if (open != ProjectDetail.Task) tasks.endTask()
+        if (open != ProjectDetail.BoardName) tasks.endName()
+    }
+    // Nor is it still there on the next visit to the project.
+    DisposableEffect(tasks) { onDispose { tasks.dismissNotice() } }
+    val makesBoard = page.makesBoard(todo)
+    LaunchedEffect(makesBoard) { if (makesBoard) page.openList(ProjectDetail.Boards) }
+    // A task that was ticked off or moved has changed its place in the list. Nothing else says so.
+    val view = LocalView.current
+    LaunchedEffect(tasks, view) {
+        @Suppress("DEPRECATION")
+        tasks.aloud.collect { view.announceForAccessibility(it) }
     }
     // What is being written says itself how its save went, beside the button.
     val said = if (showing == ProjectDetail.Task || showing == ProjectDetail.BoardName) null else taskWords(todo)
@@ -329,12 +370,15 @@ private fun ProjectOverview(
         ) {
             MenuButton(
                 SovraIcons.Add, "Add",
-                listOf(
+                listOfNotNull(
                     MenuChoice("New chat", enabled = !disabled && !page.openingChat) { actions.chat(null) },
                     MenuChoice("Meeting notes") { actions.meeting(NEW_MEETING, false) },
                     // On an older computer the chat still takes one.
                     if (todo.loaded) MenuChoice("A task", enabled = !disabled) { actions.task(OpeningTask.New(BoardColumn.ToDo), false) }
                     else MenuChoice("A task", enabled = !disabled) { actions.stage(TASK_DRAFT) },
+                    if (todo.loaded) MenuChoice(
+                        "A board", "Up to ${todo.maxBoards}".takeIf { todo.full }, enabled = !disabled && todo.ready && !todo.full,
+                    ) { actions.name(null, false) } else null,
                     MenuChoice("A note", enabled = !disabled) { actions.stage(NOTE_DRAFT) },
                     MenuChoice("Files or a folder", "Opens on your computer", enabled = !disabled) { actions.computer() },
                 ),
@@ -401,7 +445,7 @@ private fun AskAboutProject(page: ProjectPageState, disabled: Boolean, actions: 
     enabled = !disabled && !page.openingChat, hint = "Starts a new chat in this project",
 )
 
-@OptIn(ExperimentalLayoutApi::class)
+/** One line of the page. Everything on it is a [PageRow]; the full lists have room for more. */
 @Composable
 private fun ProjectLine(
     line: PageLine,
@@ -419,55 +463,49 @@ private fun ProjectLine(
                 ProjectSection.Chats -> page.openList(ProjectDetail.Chats)
                 ProjectSection.Meetings -> page.openList(ProjectDetail.Meetings)
                 ProjectSection.Artifacts -> page.openLibrary(null)
-                ProjectSection.Tasks -> page.openList(ProjectDetail.Tasks)
-                ProjectSection.Files, ProjectSection.Ask -> Unit
+                ProjectSection.Boards -> page.allBoards = !page.allBoards
+                ProjectSection.Files -> page.openLibrary(page.items?.first(FILE_KINDS))
+                ProjectSection.Ask -> Unit
             }
         }
-        is PageLine.Chat -> ProjectRow(
-            line.chat.title.ifBlank { "New chat" }, chatLine(line.chat, line.open, now), SovraIcons.Chat,
-            selected = line.open, enabled = !disabled && !page.openingChat, hint = "Open this project chat",
-        ) { actions.chat(line.chat.id) }
-        is PageLine.Work -> {
+        is PageLine.Board -> PageRow(
+            line.board.name, line.board.left, says = line.board.says,
+            selected = page.overBoard && todo.board?.id == line.board.id,
+            onClick = { actions.board(line.board.id) },
+        ) { BoardDot(line.board.colorIndex) }
+        is PageLine.NewBoard -> PageRow(
+            "New board", line.most?.let { "Up to $it" }, SovraIcons.Add, says = newBoardAloud(line.most),
+            enabled = !disabled && todo.ready && line.most == null, nameTone = TextTone.Secondary,
+        ) { actions.name(null, false) }
+        is PageLine.Chat -> chatLine(line.chat, line.open, now).let { words ->
+            PageRow(
+                words.name, words.end, SovraIcons.Chat, words.says,
+                selected = line.open, enabled = !disabled && !page.openingChat, hint = "Open this project chat",
+            ) { actions.chat(line.chat.id) }
+        }
+        is PageLine.Work -> workLine(line.work.item).let { words ->
             val item = line.work.item
-            ProjectRow(
-                item.title.ifBlank { item.kind.label }, workLine(item, now), kindIcon(item.kind),
+            PageRow(
+                words.name, words.end, kindIcon(item.kind), words.says,
                 selected = showing == ProjectDetail.Work && page.work?.item?.key == item.key, hint = "Read in Sovra",
             ) { page.openWork(line.work, overList = false) }
         }
-        is PageLine.Meeting -> ProjectRow(
-            line.meeting.title, meetingLine(line.meeting, now), SovraIcons.Calendar,
-            selected = showing == ProjectDetail.Meeting && page.meeting == line.meeting.id, enabled = !disabled, hint = "Open these meeting notes",
-        ) { actions.meeting(line.meeting.id, false) }
-        is PageLine.OwnDraft -> ProjectRow(
-            line.title, "Not saved yet", SovraIcons.Compose,
-            selected = showing == ProjectDetail.Meeting && page.meeting == book.draft?.id, hint = "Go back to what you were writing",
-            subtitleTone = TextTone.Warning, onClick = actions.draft,
-        )
-        is PageLine.Task -> TaskRow(
-            line.task.card.title, line.task.detail, line.task.done, ready = !disabled && todo.ready,
-            selected = showing == ProjectDetail.Task && todo.task?.saved?.id == line.task.card.id, struck = line.task.done,
-            tick = { actions.tick(line.task) }, open = { actions.task(OpeningTask.Saved(line.task.card.id), false) },
-        )
-        is PageLine.OwnTask -> ProjectRow(
-            line.title, "Not saved yet", SovraIcons.Compose, selected = showing == ProjectDetail.Task,
-            hint = "Go back to what you were writing", subtitleTone = TextTone.Warning,
-        ) { page.openTask(overBoard = false) }
-        is PageLine.NoTasks -> Column {
-            ProjectHint(if (line.allDone) "Everything on the board is done." else NO_TASKS)
-            SButton(
-                "Add a task", { actions.task(OpeningTask.New(BoardColumn.ToDo), false) }, compact = true, variant = ButtonVariant.Ghost,
-                enabled = !disabled && todo.ready,
-            )
+        is PageLine.Meeting -> meetingLine(line.meeting, now).let { words ->
+            PageRow(
+                words.name, words.end, SovraIcons.Calendar, words.says,
+                selected = showing == ProjectDetail.Meeting && page.meeting == line.meeting.id, enabled = !disabled, hint = "Open these meeting notes",
+            ) { actions.meeting(line.meeting.id, false) }
         }
-        is PageLine.Question -> ProjectRow(
-            line.question.label, "Sovra answers in the chat", questionIcon(line.question),
+        is PageLine.OwnDraft -> UnsavedRow(line.title, showing == ProjectDetail.Meeting && page.meeting == book.draft?.id, open = actions.draft)
+        is PageLine.OwnTask -> UnsavedRow(line.title, showing == ProjectDetail.Task && todo.holdsUnsavedTask) { page.openTask(overBoard = false) }
+        is PageLine.OwnBoard -> UnsavedRow(line.title, showing == ProjectDetail.BoardName, "Go back to the board you were naming") {
+            page.openBoardName(overBoard = false)
+        }
+        is PageLine.Question -> PageRow(
+            line.question.label, null, questionIcon(line.question),
             enabled = !disabled, hint = "Opens the project chat and asks for you",
         ) { actions.run(line.question.command) }
-        is PageLine.Kinds -> FlowRow(Modifier.fillMaxWidth()) {
-            line.kinds.forEach { kind ->
-                SButton("All ${kind.label.lowercase()}", { page.openLibrary(kind) }, compact = true, variant = ButtonVariant.Ghost)
-            }
-        }
+        is PageLine.Answers -> ProjectHint("Sovra answers in the chat.")
         is PageLine.Empty -> Column {
             ProjectHint(
                 when (line.section) {
@@ -475,7 +513,7 @@ private fun ProjectLine(
                     ProjectSection.Files -> "Nothing added yet. Add files on your computer."
                     ProjectSection.Meetings -> "Take notes and turn follow-ups into tasks."
                     ProjectSection.Artifacts -> "Saved replies and recordings appear here."
-                    ProjectSection.Tasks, ProjectSection.Ask -> ""
+                    ProjectSection.Boards, ProjectSection.Ask -> ""
                 },
             )
             if (line.section == ProjectSection.Meetings) {
@@ -491,7 +529,7 @@ private fun ProjectLine(
                 ProjectSection.Chats -> page.chatsProblem
                 ProjectSection.Files, ProjectSection.Artifacts -> page.itemsProblem ?: page.items?.problem
                 ProjectSection.Meetings -> book.listProblem ?: book.error
-                ProjectSection.Tasks -> todo.listProblem
+                ProjectSection.Boards -> todo.listProblem
                 ProjectSection.Ask -> null
             }
             if (line.saidAbove || why == null) ProjectHint("Not loaded yet.") else Retry(why, disabled || page.reading, actions.refresh)
@@ -502,6 +540,13 @@ private fun ProjectLine(
         )
     }
 }
+
+/** What somebody began and did not save: a press goes on with it. */
+@Composable
+private fun UnsavedRow(title: String, selected: Boolean, hint: String = "Go back to what you were writing", open: () -> Unit) = PageRow(
+    title, "Not saved yet", SovraIcons.Compose, selected = selected, hint = hint,
+    endTone = TextTone.Warning, onClick = open,
+)
 
 private fun questionIcon(question: ProjectQuestion): ImageVector = when (question.command) {
     "Show board" -> ProjectIcons.Tasks
@@ -597,23 +642,17 @@ private fun ProjectOpenPart(
                 )
             }
         }
-        ProjectDetail.Tasks -> ProjectTasks(
+        ProjectDetail.Boards -> ProjectBoards(
             tasks, todo, page, connected = !disabled, back, icon, close,
-            TaskWays(
-                task = { actions.task(it, true) },
-                name = {
-                    tasks.beginName(it)
-                    page.openBoardName()
-                },
-            ),
-            notices,
+            BoardWays(task = { actions.task(it, true) }, name = { actions.name(it, true) }), notices,
         )
         ProjectDetail.Task -> Readable(Modifier.fillMaxHeight()) {
             val board = page.overBoard
             TaskEditor(tasks, todo, connected = !disabled, if (board) BACK_TO_BOARD else back, if (board) SovraIcons.Back else icon, close, notices)
         }
         ProjectDetail.BoardName -> Readable(Modifier.fillMaxHeight()) {
-            BoardNameForm(tasks, todo, connected = !disabled, BACK_TO_BOARD, SovraIcons.Back, close, notices)
+            val board = page.overBoard
+            BoardNameForm(tasks, todo, connected = !disabled, if (board) BACK_TO_BOARD else back, if (board) SovraIcons.Back else icon, close, notices)
         }
         ProjectDetail.Work -> page.work?.let { work ->
             Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {

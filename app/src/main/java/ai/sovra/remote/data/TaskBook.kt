@@ -18,7 +18,9 @@ import ai.sovra.remote.protocol.ProjectBoardsSnapshot
 import ai.sovra.remote.protocol.newBoardId
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -35,9 +37,12 @@ internal const val NOT_CHECKED = "Couldn’t check the save. Your writing is sti
  * @property offered whether the computer has boards. Null until it was asked.
  * @property reading the boards are being read.
  * @property saving a change is on its way.
+ * @property savingTask the words of the task are being saved, from the press on. They stand still until that has ended.
+ * @property savingName the same for the name of a board.
  * @property needsRefresh what is shown may not be what the computer has. Nothing is changed before the next reading.
  * @property listProblem why the tasks could not be read.
  * @property problem why a change was not done.
+ * @property made the board that was made from the name written last. It is to be shown.
  */
 internal data class TaskBookState(
     val boards: List<ProjectBoard> = emptyList(),
@@ -46,6 +51,8 @@ internal data class TaskBookState(
     val offered: Boolean? = null,
     val reading: Boolean = false,
     val saving: Boolean = false,
+    val savingTask: Boolean = false,
+    val savingName: Boolean = false,
     val needsRefresh: Boolean = false,
     val chosen: String? = null,
     val listProblem: String? = null,
@@ -53,6 +60,7 @@ internal data class TaskBookState(
     val notice: String? = null,
     val task: TaskDraft? = null,
     val naming: BoardNameDraft? = null,
+    val made: String? = null,
 ) {
     /** The board that is shown. */
     val board: ProjectBoard? get() = boards.firstOrNull { it.id == chosen } ?: boards.firstOrNull()
@@ -61,13 +69,11 @@ internal data class TaskBookState(
 
     /** The boards are what the computer has, as far as anybody knows, and can be changed. */
     val ready: Boolean get() = loaded && !needsRefresh
-    /** The words are on their way to the computer. They stand still until it answers. */
-    val savingTask: Boolean get() = saving && task?.sent != null
-    val savingName: Boolean get() = saving && naming?.sent != null
     val holdsUnsavedTask: Boolean get() = task?.holdsUnsaved == true
-    val canSaveTask: Boolean get() = ready && task != null && task.sent == null && task.problem == null && task.theirs == null &&
+    val holdsUnsavedName: Boolean get() = naming?.holdsUnsaved == true
+    val canSaveTask: Boolean get() = ready && !savingTask && task != null && task.sent == null && task.problem == null && task.theirs == null &&
         task.saved?.archived != true && (task.saved == null || task.wordsChanged || task.moved)
-    val canSaveName: Boolean get() = ready && naming != null && naming.sent == null && naming.problem == null &&
+    val canSaveName: Boolean get() = ready && !savingName && naming != null && naming.sent == null && naming.problem == null &&
         (naming.board != null && naming.holdsUnsaved || naming.board == null && !full)
 
     /** This is the task with the unsaved words. */
@@ -96,6 +102,10 @@ internal class TaskBook(
 ) {
     private val current = MutableStateFlow(TaskBookState(task = unsaved.task, naming = unsaved.naming))
     val state = current.asStateFlow()
+
+    private val spoken = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    /** What was done where the list alone shows it. Said to whoever listens then, and to nobody later. */
+    val aloud = spoken.asSharedFlow()
 
     private var now: TaskBookState
         get() = current.value
@@ -138,11 +148,12 @@ internal class TaskBook(
         reading = scope.launch { look() }
     }
 
-    private suspend fun look() {
-        if (closed) return
+    /** @return whether what is shown now is what the computer has. */
+    private suspend fun look(): Boolean {
+        if (closed) return false
         now = now.copy(reading = true, offered = now.offered ?: known())
         val reply = read()
-        if (closed) return
+        if (closed) return false
         now = now.copy(reading = false, offered = now.offered ?: known())
         when {
             reply is Outcome.Ok -> {
@@ -158,6 +169,7 @@ internal class TaskBook(
                     now.copy(needsRefresh = true, problem = NOT_CHECKED, listProblem = reply.message.takeUnless { now.loaded })
                 else now.copy(listProblem = reply.message)
         }
+        return reply is Outcome.Ok
     }
 
     private fun apply(snapshot: ProjectBoardsSnapshot) {
@@ -175,15 +187,21 @@ internal class TaskBook(
 
     private enum class Answer { Done, Refused, Changed, Unknown }
 
-    /** One change after the other, each once. It waits for a reading under way, so that it carries the newest revision. */
-    private fun change(work: suspend () -> Unit) {
+    private enum class Writing { Task, Name }
+
+    /**
+     * One change after the other, each once. It waits for a reading under way, so that it carries the newest revision.
+     *
+     * @param saves what the person cannot write in until it is done.
+     */
+    private fun change(saves: Writing? = null, work: suspend () -> Unit) {
         if (closed || !now.loaded) return
         if (now.needsRefresh) {
             now = now.copy(problem = now.problem ?: BOARD_CHANGED)
             return
         }
         waiting++
-        now = now.copy(saving = true)
+        now = now.copy(saving = true, savingTask = now.savingTask || saves == Writing.Task, savingName = now.savingName || saves == Writing.Name)
         scope.launch {
             try {
                 turn.withLock {
@@ -192,7 +210,11 @@ internal class TaskBook(
                     if (!closed && now.ready) work()
                 }
             } finally {
-                if (--waiting == 0) now = now.copy(saving = false)
+                waiting--
+                now = now.copy(
+                    saving = waiting > 0,
+                    savingTask = now.savingTask && saves != Writing.Task, savingName = now.savingName && saves != Writing.Name,
+                )
             }
         }
     }
@@ -230,6 +252,15 @@ internal class TaskBook(
                     if (!closed) now = now.copy(problem = now.problem ?: NOT_SENT)
                     Answer.Refused
                 }
+                // It looked and said no. A task or a board that is gone there may still be in sight here.
+                ErrorCode.StorageUnavailable, ErrorCode.InvalidRequest -> {
+                    forgetSent()
+                    now = now.copy(problem = reply.message)
+                    look()
+                    // The reading itself may have said why. Else the computer's own reason stays.
+                    if (!closed && now.problem == null) now = now.copy(problem = reply.message)
+                    Answer.Refused
+                }
                 else -> {
                     forgetSent()
                     now = now.copy(problem = reply.message)
@@ -261,10 +292,12 @@ internal class TaskBook(
         return on to card
     }
 
-    /** The list shows it: words above it would only push it away under the finger. */
+    /** The list shows it: words above it would only push it away under the finger. They are said [aloud]. */
     fun move(board: String, id: Long, column: BoardColumn) = change {
         val (on, card) = find(board, id) ?: return@change
-        if (card.column != column) done(BoardAction.MoveCard(on.id, on.revision, id, column), null)
+        if (card.column != column && done(BoardAction.MoveCard(on.id, on.revision, id, column), null)) {
+            spoken.tryEmit("Task moved to ${column.label}.")
+        }
     }
 
     fun moveToBoard(board: String, id: Long, to: String) = change {
@@ -308,8 +341,12 @@ internal class TaskBook(
     }
 
     fun write(edit: (TaskDraft) -> TaskDraft) {
+        if (now.task?.saved?.archived != true) rewrite(edit)
+    }
+
+    private fun rewrite(edit: (TaskDraft) -> TaskDraft) {
         val draft = now.task ?: return
-        if (draft.sent == null && draft.saved?.archived != true) now = now.copy(task = edit(draft))
+        if (draft.sent == null && !now.savingTask) now = now.copy(task = edit(draft))
     }
 
     /** A save that is on its way is not dropped: its answer says how it ended. */
@@ -324,7 +361,8 @@ internal class TaskBook(
         if (!now.holdsUnsavedTask) discardTask()
     }
 
-    fun resolveTask(keepDraft: Boolean) = write { it.resolve(keepDraft) }
+    /** Also for a task that was archived meanwhile: choosing changes nothing on the computer. */
+    fun resolveTask(keepDraft: Boolean) = rewrite { it.resolve(keepDraft) }
 
     /** What went wrong before is not said about the next thing, unless the boards are still to be read again. */
     private fun forgetProblem() = dismissProblem()
@@ -334,9 +372,10 @@ internal class TaskBook(
      * once. If only the first is done, only the second is still to do.
      */
     fun saveTask() {
-        if (!now.canSaveTask) return
-        change {
-            val draft = now.task?.takeIf { it.theirs == null } ?: return@change
+        val pressed = now.task?.takeIf { now.canSaveTask } ?: return
+        change(Writing.Task) {
+            // A reading that was under way may have brought something the person has to see first.
+            val draft = now.task?.takeIf { it.theirs == null && it.saved?.id == pressed.saved?.id && it.saved?.archived != true } ?: return@change
             val saved = draft.saved ?: return@change addTask(draft)
             if (draft.wordsChanged) {
                 val on = boardOf(draft.savedBoard) ?: return@change
@@ -393,6 +432,8 @@ internal class TaskBook(
         val problem = when {
             draft.gone && !isNew && !before.holdsUnsaved -> "This task is no longer on your computer."
             draft.gone && !isNew -> "This task is no longer on your computer. Saving adds it as a new one."
+            draft.saved?.archived == true && before.saved?.archived == false && draft.holdsUnsaved ->
+                "This task was archived on your computer. Restore it to save your words."
             before.sent == null || draft.theirs != null -> now.problem
             isNew -> "This task wasn’t saved. Try saving again."
             draft.wordsChanged -> "Your changes weren’t saved. Try saving again."
@@ -403,17 +444,20 @@ internal class TaskBook(
 
     // ---- The name of a board ----
 
-    /** @param board null for a new one. A name nobody saved yet is gone on with, if it is for the same board. */
-    fun beginName(board: BoardSummary?) {
-        val held = now.naming
-        if (held != null && held.holdsUnsaved && held.board?.id == board?.id) return
-        if (held?.sent != null) return
+    /**
+     * @param board null for a new one. A name nobody saved yet is gone on with, if it is for the same board.
+     * @return false while the name of another one is not saved. It is never replaced here.
+     */
+    fun beginName(board: BoardSummary?): Boolean {
+        val held = now.naming?.takeIf { it.holdsUnsaved }
+        if (held != null) return held.board?.id == board?.id
         forgetProblem()
-        now = now.copy(naming = if (board == null) BoardNameDraft.new(now.boards) else BoardNameDraft(board))
+        now = now.copy(naming = if (board == null) BoardNameDraft.new(now.boards) else BoardNameDraft(board), made = null)
+        return true
     }
 
     fun writeName(name: String? = null, colorIndex: Int? = null) {
-        val draft = now.naming?.takeIf { it.sent == null } ?: return
+        val draft = now.naming?.takeIf { it.sent == null && !now.savingName } ?: return
         now = now.copy(naming = draft.copy(name = name ?: draft.name, colorIndex = colorIndex ?: draft.colorIndex))
     }
 
@@ -423,11 +467,23 @@ internal class TaskBook(
         now = now.copy(naming = null)
     }
 
+    /** Nothing is kept of a name that was only looked at. */
+    fun endName() {
+        if (!now.holdsUnsavedName) discardName()
+    }
+
     /** The name stays in its box until the computer has it. */
     fun saveName() {
-        if (!now.canSaveName) return
-        change {
-            val draft = now.naming ?: return@change
+        val pressed = now.naming?.takeIf { now.canSaveName } ?: return
+        change(Writing.Name) {
+            // The computer takes a name and a colour together and does not check what they were before.
+            // So they are read first: only what the person changed may be different afterwards.
+            if (pressed.board != null && !look()) {
+                if (!closed) now = now.copy(problem = now.problem ?: now.listProblem)
+                return@change
+            }
+            val draft = now.naming?.takeIf { it.board?.id == pressed.board?.id } ?: return@change
+            if (draft.board != null && !draft.holdsUnsaved) return@change finishName(draft, draft.board.id)
             // A new one for every try, so that the name of a deleted board can be used again and its ID never is.
             val id = draft.board?.id ?: newBoardId()
             now = now.copy(naming = draft.copy(sent = id))
@@ -447,7 +503,7 @@ internal class TaskBook(
     private fun finishName(draft: BoardNameDraft, id: String) {
         val name = draft.name.trim()
         now = now.copy(
-            naming = null, problem = null, chosen = id,
+            naming = null, problem = null, chosen = id, made = id.takeIf { draft.board == null },
             notice = if (draft.board == null) "Created board “$name”." else "Updated board “$name”.",
         )
     }
@@ -455,7 +511,8 @@ internal class TaskBook(
     private fun followName() {
         val draft = now.naming ?: return
         val sent = draft.sent
-        val gone = draft.board != null && now.boards.none { it.id == draft.board.id }
+        val there = now.boards.firstOrNull { it.id == draft.board?.id }?.summary()
+        val gone = draft.board != null && there == null
         now = when {
             sent != null && draft.isIn(now.boards) -> return finishName(draft, sent)
             gone && !draft.holdsUnsaved -> now.copy(naming = null)
@@ -464,8 +521,10 @@ internal class TaskBook(
                 naming = draft.copy(board = null, sent = null),
                 problem = "This board is no longer on your computer. Saving makes a new one.",
             )
-            sent != null -> now.copy(naming = draft.copy(sent = null), problem = "The board wasn’t saved. Try saving again.")
-            else -> return
+            else -> now.copy(
+                naming = (if (there == null) draft else draft.follow(there)).copy(sent = null),
+                problem = if (sent != null) "The board wasn’t saved. Try saving again." else now.problem,
+            )
         }
     }
 }

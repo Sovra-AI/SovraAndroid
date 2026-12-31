@@ -188,10 +188,12 @@ unfolding, TalkBack and large text need a device.
 
 `ProjectBoardsTest` compares every board request and answer with the desktop's own examples.
 `TaskBookTest` works on a stand-in with several boards (`BoardComputer`): answers that come
-late or never, changes from two sides, words that survive Back and the deletion of their board,
-and that nothing is sent twice. `TaskStoreTest` switches computers in between, and
-`TaskLinesTest` covers what the page and the board say. Dragging the clock, the calendar,
-holding a task down, TalkBack and the look need a device.
+late or never, changes from two sides, a task or a board that is gone, words that survive Back and
+the deletion of their board, and that nothing is sent twice. The stand-in checks a
+change in the desktop's own order, which looks for a changed task before the revision. `TaskStoreTest` switches computers
+in between, and `TaskLinesTest` covers what the page and the boards say and where Back leads.
+`ProjectPageLayoutTest` opens and makes boards on a device. Dragging the clock, the calendar,
+holding a task down, TalkBack and the look need a person with a device.
 
 ## Workflows
 

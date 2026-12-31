@@ -94,8 +94,8 @@ send the next request or **Stop** it.
 
 ## Keep projects moving
 
-Open **More → Projects** for a project's chats, files, tasks, meetings and artifacts on
-one page. Tick a task off there, or keep several boards of tasks. Or type straight into Chat:
+Open **More → Projects** for a project's boards, chats, files and notes, meetings and
+artifacts on one page. Tap a board to add tasks and tick them off. Or type straight into Chat:
 
 ```text
 @Kitchen add todo to call Malik tomorrow at 9am

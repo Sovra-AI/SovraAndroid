@@ -487,7 +487,8 @@ actions by line and shows saved tasks using their current titles, status and boa
 several boards the draft carries the chosen one; one that is gone gives way to the first
 (`MeetingDraft.onOneOf`).
 
-**Tasks and boards.** A task is a *card* on the wire (`protocol/ProjectBoards.kt`, mirrored from the
+**Boards.** *Boards* is the one name of the place, and a *task* is a thing on a board. It is a
+*card* only on the wire (`protocol/ProjectBoards.kt`, mirrored from the
 desktop). `project_boards` reads all boards of a project, and every `project_board_mutate`
 answers with all of them again. `RemoteStore.tasks(project)` gives each project one `TaskBook`
 that outlives its screens, so a late answer can only reach the project it was asked for;
@@ -498,7 +499,19 @@ switching computers closes the books. The rules of `TaskBook`:
   reading, and until that has come nothing else is changed. What was being saved is then looked
   up in the boards: a new task by its words (`TaskDraft.twins`), never by its number, because the
   computer may give the number of a deleted task to another one.
+- The computer looks for the board, and for the task whose words are changed, before it compares
+  the revision. A change to something that is gone is therefore refused and not stale. After a
+  refusal the boards are read once, and the draft then says what became of its task or board.
+  Nothing is sent again by itself.
+- From the press on Save until the answer, `savingTask` and `savingName` lock what is being saved,
+  also while a reading that was already under way is waited for. If that reading brings news about
+  the task, the save stops and the person decides.
+- The computer has no revision for the name and colour of a board. They are read right before they
+  are sent, and what the person did not touch is sent as it is there now (`BoardNameDraft.follow`).
+- `beginName` refuses while the name of another board is not saved, and the page asks first.
+- `aloud` tells TalkBack that a task moved. A note above the list would push it away.
 - `newBoardId` makes a random ID for every try, so the ID of a deleted board never comes back.
+  `made` is the board that was just created, which the page then opens.
 - `TaskDraft` holds the words nobody has saved. `follow` puts them together with what the
   computer sends: what the person did not touch follows the computer, and where both changed the
   same words the person chooses. If the board is gone they move to the first one.
@@ -592,19 +605,25 @@ including each element's label, role, state and bounds.
     lists, the reader and a meeting over it, or beside it from 560 dp. The gap between the
     panes is empty and falls on the middle of a foldable's window (`projectListWidth`).
     `ProjectTab` remains for callers and names the section the page opens at.
-  - **Tasks (`ProjectTasks.kt`, `TaskEditor.kt`):** the page of one board, with the names of the
-    boards above it only when there are several, and the editor of a task or of a board's name. Both
-    draw what `TaskBook` holds. `TaskLines.kt` decides without drawing: `taskPart` says whether
-    the project's page shows tasks or, for an older computer, the two questions. `tasksOnPage`
-    picks the open tasks of all boards. `columnsFit` puts the columns side by side from 744 dp,
-    unless the text is very large. A tick on the project's page is remembered by board and number
-    (`TaskKey`) until the person leaves, so it can be taken back.
+  - **Boards (`ProjectBoards.kt`, `TaskEditor.kt`):** one open board under the names of all of
+    them, with **New board** as the last chip, and the editor of a task or of a board's name. Both
+    draw what `TaskBook` holds. `TaskLines.kt` decides without drawing: `boardPart` says whether
+    the project's page shows boards or, for an older computer, the two questions. `boardsOnPage`
+    picks the boards the page lists: all in the order they were made or, of more than five, only
+    five, those with something left before the others. `columnsFit` puts the columns side by side from 744 dp,
+    unless the text is very large. `ProjectPageState.overBoard` remembers whether the form for a
+    board was opened over a board or from the page, so that Back leads there.
   - **`ProjectItems.kt` holds the decisions, without drawing:** `projectLines` splits what was
     read into sections. One `library` request without a filter serves files, notes, saved work
     and recordings. `kindsToAsk` adds one request per kind only for a section that is still
     empty while the computer has more. A section is called empty only after that, and a count
     is shown only when it is complete. After a failed refresh the old rows stay. A saved meeting
     that is being changed is one row, **Not saved yet**.
+  - **One line each:** everything on the page is a `PageRow` (`ProjectParts.kt`), 48 dp high: a
+    sign, the name on one line and one short word at the end (`LineWords`). What the word leaves out,
+    such as pinned or the kind of a file, is said by TalkBack. From text size 150% the word goes under
+    the name, which may take two lines. Files have no word, because the computer does not say how far
+    it has read one.
   - **Notices of a project** stand under the way back and the title of what is open. In a low
     window or at large text (`newsStays`) they scroll with the page, which goes to them when they
     say something new; elsewhere they stand still, long words scroll and the button stays in sight.

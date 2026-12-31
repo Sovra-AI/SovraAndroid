@@ -550,13 +550,14 @@ fun ListRow(
 
 /** Choices stack when their full labels no longer fit beside one another. */
 @Composable
-fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
+fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
     val p = LocalPalette.current
     val textMeasurer = rememberTextMeasurer()
     val density = LocalDensity.current
     BoxWithConstraints(
         modifier
             .fillMaxWidth()
+            .alpha(if (enabled) 1f else WAITING)
             .clip(RoundedCornerShape(Radius.field))
             .background(p.surfaceContainerHigh)
             .padding(3.dp),
@@ -572,7 +573,7 @@ fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit, mod
                     .clip(itemShape)
                     // The chosen one stands forward: lighter than its ground in both themes.
                     .background(if (!chosen) Color.Transparent else if (p.dark) p.surfaceContainerHighest else p.canvas)
-                    .clickable(role = Role.Tab, onClickLabel = label) { onSelect(index) }
+                    .clickable(enabled = enabled, role = Role.Tab, onClickLabel = label) { onSelect(index) }
                     .semantics { this.selected = chosen }
                     .padding(horizontal = Space.small, vertical = Space.small),
                 contentAlignment = Alignment.Center,
