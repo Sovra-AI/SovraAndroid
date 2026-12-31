@@ -8,7 +8,8 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ## [Unreleased]
 
-- **Artifacts is a gallery.** Each item is a tile with its first lines or its icon, and its kind, when it changed and its projects under it. Notes, files and folders show no time, because the computer only knows when their project changed. Two tiles sit side by side on a phone, four or six where there is room, one at very large text. All tiles have the same quiet colours. With a reader beside the list, the tiles become rows.
+- **Artifacts is a gallery.** The first page of each item looks out of a soft frame: lines of a letter, ticks on a list, rows of a table. Files, folders, recordings, pictures and web pages show their sign. Its name, when it was edited and its project stand below. Notes, files and folders show no time, because the computer only knows when their project changed. Two tiles sit side by side on a phone, four or six where there is room, one at very large text. With a reader beside the list, the tiles become rows.
+- **Make something new, right from Artifacts.** One tap for a document, checklist, table, web page, picture, diagram or code opens a new chat with the start of a sentence for you to finish. Nothing is sent. Words you typed are not replaced without asking. **Other** only opens the chat.
 - The kinds in **Artifacts** are tabs you swipe through under the search box, and the folder button beside the search box filters by project. The chosen project shows as “In Kitchen” under the search box, with a cross to clear it.
 - An open item shows headings and lists laid out, at a comfortable reading width. **Copy** and **Projects** sit in a bar at the bottom on a phone and at the top beside the list.
 - In **Artifacts** the search, its tabs and the bar of an open item are of frosted glass, and the tiles and the text run on under them. In a low window or at large text a bar goes away as you read on and comes back when you scroll back.

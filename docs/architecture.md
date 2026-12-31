@@ -559,8 +559,14 @@ including each element's label, role, state and bounds.
   - **Artifacts gallery (`LibraryBrowser`):** measures its own pane. `ArtifactWords.kt` holds
     the pure decisions: `galleryColumns` from width and text size, an even number so a fold falls
     between two, `showsRows` when a reader is beside the list or the pane is under 270 dp,
-    captions and preview lines. Every tile and row has the same colours, `Palette.artifactGround`
-    and `artifactSign` in `ArtifactTiles.kt`; the preview or icon and the caption tell the kind.
+    captions and preview lines. A tile is a frame (`Palette.artifactGround`) with the item's first
+    page in it, on `Palette.paper`, or on `Palette.darkPage` for code, data and what has only a
+    sign. The page runs off the lower edge. `tileCaption` is the line that is seen;
+    `artifactCaption`, with the kind, is what a screen reader says and what rows show.
+  - **Make something new (`MakeRow`):** over the whole, unfiltered library only (`showsMakes`). A
+    press is the **New chat** button (`startFreshChat`). Once the new chat shows (`isNewChat`), its
+    `ChatPanel` gets the words of `Make` through `beginWith`, the same way **Try it** begins a
+    message: `beginning` never replaces typed words without asking, and nothing is sent.
   - **Bars over the Artifacts pages (`ArtifactBars.kt`):** `PageUnderBar` lays one glass bar over
     the gallery (search, project, tabs) or an open item (its actions). The bar is measured first and
     its height is the page's padding at that end, so the last lines scroll clear. A bar taller than

@@ -130,6 +130,8 @@ internal fun ProjectStudio(
     computer: (StudioMode) -> Unit,
     onRunProjectCommand: (LibraryProject, String) -> Unit,
     onStageProjectDraft: (LibraryProject, String) -> Unit,
+    /** Opens an ordinary new chat with the start of a sentence. */
+    make: (Make) -> Unit,
 ) {
     val p = LocalPalette.current
     val mode = state.active ?: StudioMode.Projects
@@ -245,6 +247,7 @@ internal fun ProjectStudio(
                                 disabled = disabled,
                                 computer = { computer(StudioMode.Artifacts) },
                                 onProjectsLoaded = { knownProjects = it },
+                                make = make,
                                 onSelect = { state.selectWork(it) },
                             )
                         }
@@ -419,6 +422,7 @@ internal fun ProjectStudio(
                         disabled = disabled,
                         computer = { computer(StudioMode.Artifacts) },
                         onProjectsLoaded = { knownProjects = it },
+                        make = make,
                         onSelect = { state.selectWork(it) },
                     )
                 }

@@ -60,6 +60,7 @@ internal fun LibraryBrowser(
     disabled: Boolean,
     computer: () -> Unit,
     onProjectsLoaded: (List<LibraryProject>) -> Unit,
+    make: (Make) -> Unit = {},
     onSelect: (SelectedWork) -> Unit,
 ) {
     var choosingProject by remember { mutableStateOf(false) }
@@ -159,15 +160,20 @@ internal fun LibraryBrowser(
         ) {
             confirmation?.let { line { NoticeBanner(Tone.Info, it, onDismissConfirmation) } }
             listing.page?.notice?.let { line { NoticeBanner(Tone.Warning, it) } }
+            if (showsMakes(project, scope?.id, filter, search, selectedKey != null)) line { MakeRow(!disabled, make) }
             items(listing.locations, key = { it.item.key }, contentType = { rows }) { work ->
                 val item = work.item
                 val caption = artifactCaption(item, now)
-                val memberships = item.projects.mapNotNull { names[it] }.joinToString(" · ")
+                val places = item.projects.mapNotNull { names[it] }
+                val memberships = places.joinToString(" · ")
                 if (rows) {
                     ArtifactRow(item, caption, memberships, selectedKey == item.key) { onSelect(work) }
                 } else {
                     LoadPreview(store, memory.previews, grid, listing, work, disabled)
-                    ArtifactTile(item, caption, memberships, memory.previews.lines(item)) { onSelect(work) }
+                    ArtifactTile(
+                        item, tileCaption(item, places, now), listOf(caption, memberships).filter(String::isNotEmpty).joinToString(" · "),
+                        memory.previews.lines(item),
+                    ) { onSelect(work) }
                 }
             }
             if (listing.locations.isEmpty() && !listing.loading && listing.problem == null) line {

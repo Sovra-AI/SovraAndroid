@@ -146,6 +146,10 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withTimeoutOrNull
 
 enum class Tab(val label: String, val icon: ImageVector) {
     Chat("Chat", SovraIcons.Chat),
@@ -287,6 +291,7 @@ fun RemoteScreen(
     // Lifted above the `if (!pages)` branch so reconnects and resizes never wipe More navigation.
     val studioState = remember(store) { StudioState() }
     var stagedDraft by remember { mutableStateOf<String?>(null) }
+    var beginWith by remember { mutableStateOf<String?>(null) }
     var runningProjectCommand by remember { mutableStateOf(false) }
     var moreBrowsingDirectory by rememberSaveable { mutableStateOf(true) }
     var moreActiveField by rememberSaveable { mutableStateOf<String?>(null) }
@@ -445,6 +450,27 @@ fun RemoteScreen(
             store.launch {
                 try {
                     store.perform { startFreshChat(it) }
+                } finally {
+                    startingChat = false
+                }
+            }
+        }
+    }
+
+    // Artifacts → Make something new: the New chat button, and then the start of a sentence. The
+    // words wait for the new chat, or they would go into the one that was open.
+    val makeNew: (Make) -> Unit = { make ->
+        if (!busy && !startingChat) {
+            startingChat = true
+            tab = Tab.Chat
+            val before = snapshot.chatSession
+            if (before == null) store.anotherUnnamedChat()
+            store.launch {
+                try {
+                    if (store.perform { startFreshChat(it) } && make.words.isNotEmpty()) {
+                        if (newChatShows(before, store.state.map { it.snapshot })) beginWith = make.words
+                        else store.setNotice(Notice(Tone.Warning, "Couldn’t confirm the new chat. Tap New chat and try again."))
+                    }
                 } finally {
                     startingChat = false
                 }
@@ -878,6 +904,8 @@ fun RemoteScreen(
                                                                             onWorkflows = { openWorkflows(WorkflowPlace.All) }.takeIf { state.offersWorkflows == true },
                                                                             stagedDraft = stagedDraft,
                                                                             onStagedDraftUsed = { stagedDraft = null },
+                                                                            beginWith = beginWith,
+                                                                            onBeginWithUsed = { beginWith = null },
                                                                             top = top,
                                                                             topRoom = if (resultAbove) 0.dp else buttonsRoom,
                                                                             barRoom = { tabRoom.intValue },
@@ -952,6 +980,7 @@ fun RemoteScreen(
                                                         },
                                                         onRunProjectCommand = runProjectCommand,
                                                         onStageProjectDraft = stageProjectDraft,
+                                                        make = makeNew,
                                                     )
                                                 } else MorePanel(
                                                     onLibrary = { studioState.open(if (it == "projects") StudioMode.Projects else StudioMode.Artifacts) },
@@ -1227,4 +1256,22 @@ private fun DrawScope.dimAround(canvas: Color, bird: Rect?) {
     // The number on its corner stands out a little.
     val hole = Path().apply { addOval(bird.inflate(4.dp.toPx())) }
     clipPath(hole, ClipOp.Difference) { drawRect(dim) }
+}
+
+/** Whether [seen] shows an ordinary chat that nothing was said in yet, or at least another one than [before]. */
+internal fun isNewChat(before: String?, seen: ai.sovra.remote.protocol.InspectResult): Boolean =
+    seen.chatProject == null && (seen.chatSession != before || ai.sovra.remote.protocol.transcript(seen).messages.isEmpty())
+
+/**
+ * Waits until the phone shows the chat that **New chat** opened. The first look may be from before
+ * the press, so an empty chat that was open already counts only once no other came, and a new look did.
+ */
+internal suspend fun newChatShows(before: String?, looks: Flow<ai.sovra.remote.protocol.InspectResult?>): Boolean {
+    val old = looks.first()
+    if (before != null) {
+        val other = withTimeoutOrNull(1_500) { looks.first { it != null && it.chatProject == null && it.chatSession != null && it.chatSession != before } }
+        if (other != null) return true
+    }
+    withTimeoutOrNull(4_000) { looks.first { it != null && it !== old && isNewChat(before, it) } }?.let { return true }
+    return looks.first()?.let { isNewChat(before, it) } == true
 }

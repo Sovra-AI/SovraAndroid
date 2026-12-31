@@ -158,6 +158,9 @@ fun ChatPanel(
     /** Opens the phone's own list of workflows. Null when the computer does not offer them. */
     onWorkflows: (() -> Unit)? = null,
     stagedDraft: String? = null,
+    /** The start of a sentence for this chat, from **Make something new**. Treated as **Try it** is. */
+    beginWith: String? = null,
+    onBeginWithUsed: () -> Unit = {},
     onStagedDraftUsed: () -> Unit = {},
     /** What the buttons over the conversation need to know of it. Null where nothing floats over it and nobody asks. */
     top: ChatTopState? = null,
@@ -307,7 +310,15 @@ fun ChatPanel(
      */
     fun begin(text: String) {
         val next = NextDraft(text, keepsSkill = true)
-        if (draft.isBlank() || draft == begun) fill(next) else if (draft != text) replacing = next
+        when (beginning(draft, begun, text)) {
+            Beginning.Fill -> fill(next)
+            Beginning.Ask -> replacing = next
+            Beginning.Stays -> Unit
+        }
+    }
+    LaunchedEffect(beginWith) {
+        begin(beginWith ?: return@LaunchedEffect)
+        onBeginWithUsed()
     }
     LaunchedEffect(stagedDraft) {
         val staged = stagedDraft ?: return@LaunchedEffect
@@ -1300,4 +1311,13 @@ private fun ChatModelPicker(store: RemoteStore, models: ModelChoices, busy: Bool
             }
         }
     }
+}
+
+internal enum class Beginning { Fill, Ask, Stays }
+
+/** What the start of a sentence does to the message box. [begun] is the last one that was put there. */
+internal fun beginning(draft: String, begun: String?, words: String): Beginning = when {
+    draft.isBlank() || draft == begun -> Beginning.Fill
+    draft == words -> Beginning.Stays
+    else -> Beginning.Ask
 }

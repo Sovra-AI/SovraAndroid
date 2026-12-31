@@ -13,6 +13,8 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import java.time.format.TextStyle as JavaTextStyle
+import java.time.temporal.ChronoUnit
 import java.util.Locale
 
 /** Space between two tiles, in dp. */
@@ -59,7 +61,7 @@ internal enum class PreviewLook { Heading, Body, Done, ToDo, Step, Cells }
 /** One line on a tile. [value] is a table's second column. [number] is a step's place. */
 internal data class PreviewLine(val look: PreviewLook, val text: String, val value: String = "", val number: Int = 0)
 
-/** Lines kept for a tile. It shows as many as its height and the text size allow. */
+/** Lines kept for a tile. The last ones run off its lower edge. */
 internal const val PREVIEW_LINES = 5
 
 /** Enough text for [PREVIEW_LINES]. The rest of a long reply is not read. */
@@ -85,7 +87,7 @@ internal fun previewLines(kind: LibraryKind, detail: String, title: String, text
     return lines
         .map { it.copy(text = it.text.trimEnd().take(PREVIEW_LINE), value = it.value.trim().take(PREVIEW_LINE)) }
         .filter { it.text.isNotBlank() || it.value.isNotBlank() }
-        // The title is already under the tile.
+        // The title already stands at the top of the page.
         .let { if (it.firstOrNull()?.look == PreviewLook.Heading && it.first().text.trim().equals(title.trim(), true)) it.drop(1) else it }
         .take(PREVIEW_LINES)
 }
@@ -147,9 +149,72 @@ internal fun csvRows(text: String): List<List<String>> {
     return rows
 }
 
-/** How many preview lines fit a tile at this text size. */
-internal fun previewLinesShown(fontScale: Float): Int =
-    (PREVIEW_LINES / fontScale.coerceAtLeast(1f)).toInt().coerceIn(1, PREVIEW_LINES)
+/** Large text gets a second line for a name. */
+internal fun titleLines(fontScale: Float): Int = if (fontScale >= 1.3f) 2 else 1
+
+/** What is read as code lies on a dark page. */
+internal fun readsAsCode(kind: LibraryKind, detail: String): Boolean =
+    kind == LibraryKind.Saved && detail in setOf("Code", "Data", "Diagram")
+
+/**
+ * The line under a tile's name: "Edited 2 hours ago · Kitchen". The page over it shows the kind,
+ * and [artifactCaption] says it to a screen reader. A recording says where it plays, and what has
+ * no time of its own says what it is.
+ */
+internal fun tileCaption(
+    item: LibraryItem, projects: List<String>, now: Long, zone: ZoneId = ZoneId.systemDefault(), locale: Locale = Locale.getDefault(),
+): String {
+    val kind = item.detail.ifBlank { item.kind.label }
+    val first = when (item.kind) {
+        LibraryKind.Recording -> "Play on computer"
+        LibraryKind.Saved, LibraryKind.Meeting -> editedWords(item.updated, now, zone, locale) ?: kind
+        LibraryKind.Note, LibraryKind.File, LibraryKind.Folder -> kind
+    }
+    val place = projects.firstOrNull()?.let { if (projects.size > 1) "$it +${projects.size - 1}" else it }
+    return listOfNotNull(first, place).joinToString(" · ")
+}
+
+/** "Edited 2 hours ago", as the desktop says it. Null when the computer gave no time. */
+internal fun editedWords(then: Long, now: Long, zone: ZoneId = ZoneId.systemDefault(), locale: Locale = Locale.getDefault()): String? {
+    if (then <= 0) return null
+    val day = Instant.ofEpochMilli(then).atZone(zone).toLocalDate()
+    val days = ChronoUnit.DAYS.between(day, Instant.ofEpochMilli(now).atZone(zone).toLocalDate())
+    val minutes = (now - then) / 60_000
+    val ago = when {
+        minutes < 1 -> "just now"
+        days < 1 && minutes < 60 -> "$minutes min ago"
+        days < 1 && minutes < 120 -> "1 hour ago"
+        days < 1 -> "${minutes / 60} hours ago"
+        days == 1L -> "yesterday"
+        days < 7 -> day.dayOfWeek.getDisplayName(JavaTextStyle.FULL, locale)
+        else -> day.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale))
+    }
+    return "Edited $ago"
+}
+
+/** What **Make something new** offers, and the start of the sentence it puts in the message box. The same words as on the desktop. */
+internal enum class Make(val label: String, val says: String, val words: String) {
+    Document("Document", "Make a new document", "Write a document about "),
+    Checklist("Checklist", "Make a new checklist", "Make a checklist for "),
+    Table("Table", "Make a new table", "Make a table of "),
+    WebPage("Web page", "Make a new web page", "Make a web page for "),
+    Picture("Picture", "Make a new picture", "Draw a picture of "),
+    Diagram("Diagram", "Make a new diagram", "Draw a diagram of "),
+    Code("Code", "Make new code", "Write a program that "),
+    /** Only opens a chat. */
+    Other("Other", "Make something else", ""),
+}
+
+/** Only over the whole library: a search, a filter and an open item need the room, and a project has its own chats. */
+internal fun showsMakes(project: String?, scope: String?, filter: LibraryKind?, search: String, selected: Boolean): Boolean =
+    project == null && scope == null && filter == null && search.isBlank() && !selected
+
+/** The least width of one thing to make, so that its name fits at this text size. */
+internal fun makeWidth(fontScale: Float): Float = 84f * (fontScale / 1.1f).coerceAtLeast(1f)
+
+/** All of them side by side where there is room. Otherwise the row scrolls sideways. */
+internal fun makesFit(width: Float, fontScale: Float, gap: Float): Boolean =
+    width >= Make.entries.size * makeWidth(fontScale) + (Make.entries.size - 1) * gap
 
 /**
  * "Document · 2 h ago". The computer does not send who made an item, so this does not guess.

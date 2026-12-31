@@ -207,13 +207,17 @@ updating the project if it can move forward without a merge. Neither action push
     stage quick drafts (**Add a to-do**, **Write a quick note**) without
     auto-sending, or open project controls on your computer.
 - Open **More → Artifacts** for the whole library as a gallery. A tile shows an
-  item's first lines, or an icon for files, folders, recordings, pictures and web
-  pages. Search by name, or swipe the tabs under the search box to see one kind:
+  item's first page in a frame, or a sign for files, folders, recordings, pictures and web
+  pages. Its name, when it was edited and its project stand below. Search by name, or swipe the tabs under the search box to see one kind:
   **Saved work**, **Files**, **Notes**, **Folders**, **Meetings** or **Recordings**.
   Tap the folder button to show one project. “In Kitchen” then stays under the search
   box; tap the cross beside it to see all projects again. The list runs on under the search
   and the tabs. When the window is low or the text large, they go away as you scroll down and
   come back when you scroll up.
+- **Make something new** stands over the gallery: a document, checklist, table, web page,
+  picture, diagram or code. Swipe the row sideways to see them all. A tap opens a new chat with
+  the start of a sentence for you to finish; nothing is sent until you send it. **Other** only
+  opens the chat. The row makes way while you search, pick a kind or a project, or read an item.
 - Tap an item to read saved text, a note, a meeting, extracted file text or a
   folder listing. On wide screens the list becomes rows on the left and the item
   opens on the right. Use **Next part** for longer text.
