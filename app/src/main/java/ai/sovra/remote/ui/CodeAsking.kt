@@ -74,7 +74,10 @@ import androidx.compose.ui.unit.sp
  * person's own words for it, how far it was read, and how tall its parts are in full.
  */
 @Stable
-internal class AskingCard(private val step: CodeEntry.Step?, private val drafts: CodeDrafts, wordsNow: MutableState<String?>, val scroll: ScrollState) {
+internal class AskingCard(
+    /** What the step is called, whatever it asks, and what its answer is kept under. Both also over a new connection. */
+    val step: String?, val name: String?, private val drafts: CodeDrafts, wordsNow: MutableState<String?>, val scroll: ScrollState,
+) {
     private var kept by wordsNow
 
     /** The box for the person's own words is open. */
@@ -85,14 +88,14 @@ internal class AskingCard(private val step: CodeEntry.Step?, private val drafts:
 
     private fun keep(value: String?) {
         kept = value
-        if (step != null) drafts.answer(step, value)
+        if (name != null) drafts.answer(name, value)
     }
 
     fun write() = keep(words)
 
     /** Words that came back while this card was not on the page. */
     fun read() {
-        if (step != null) kept = drafts.answer(step)
+        if (name != null) kept = drafts.answer(name)
     }
 
     /**
@@ -116,7 +119,7 @@ internal class AskingCard(private val step: CodeEntry.Step?, private val drafts:
     fun end() = keep(null)
 
     /** They did not reach the computer: they are back in their box, under what was written there meanwhile. */
-    fun again(unsent: String) = keep(underDraft(step?.let(drafts::answer).orEmpty(), unsent))
+    fun again(unsent: String) = keep(underDraft(name?.let(drafts::answer).orEmpty(), unsent))
 
     /** What it takes to have the title, exactly what it asks for and all answers in sight at once. Null until that is known. */
     fun need(density: Density, short: Boolean, alone: Boolean = false): Dp? =
@@ -145,14 +148,18 @@ private val STEP_AIR = 12.dp
 private fun inset(short: Boolean) = if (short) 14.dp else 20.dp
 
 @Composable
-internal fun rememberAskingCard(step: CodeEntry.Step?, drafts: CodeDrafts): AskingCard {
-    val key = step?.let(drafts::keyOf)
-    val words = rememberSaveable(key) { mutableStateOf(step?.let(drafts::answer)) }
-    val scroll = rememberSaveable(key, saver = ScrollState.Saver) { ScrollState(0) }
-    return remember(words, scroll, drafts) {
-        // After Android put the app away only the page still has the words.
-        words.value?.let { if (step != null && drafts.answer(step) == null) drafts.answer(step, it) }
-        AskingCard(step, drafts, words, scroll)
+internal fun rememberAskingCard(step: CodeEntry.Step?, drafts: CodeDrafts, connection: Long): AskingCard {
+    // After Android put the app away only the page still has the words, and knows the step they are for.
+    var seen by rememberOwned(drafts.session) { drafts.seen }
+    if (drafts.seen == null) drafts.seen = seen
+    val whole = step?.let { drafts.stepOf(it, connection) }
+    val name = step?.let { drafts.nameOf(it, connection) }
+    SideEffect { seen = drafts.seen }
+    val words = rememberOwned(name) { name?.let(drafts::answer) }
+    val scroll = rememberSaveable(name, saver = ownedBy(name, { it.value }, ::ScrollState)) { ScrollState(0) }
+    return remember(words, scroll, drafts, whole) {
+        words.value?.let { if (name != null && drafts.answer(name) == null) drafts.answer(name, it) }
+        AskingCard(whole, name, drafts, words, scroll)
     }
 }
 

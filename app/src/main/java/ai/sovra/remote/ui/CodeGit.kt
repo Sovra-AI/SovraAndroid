@@ -19,8 +19,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -80,7 +78,7 @@ internal fun GitPart(
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.compact)) {
             val search = git.search
             if (search == null) Spacer(Modifier.weight(1f)) else {
-                var words by rememberSaveable(search.target) { mutableStateOf("") }
+                var words by rememberOwned(boxOf(place.session, search.label)) { "" }
                 SearchBox(
                     words, { words = it }, "Find a branch, folder, session or commit", Modifier.weight(1f), enabled = ready(search),
                     onSearch = {

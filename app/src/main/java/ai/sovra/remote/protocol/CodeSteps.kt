@@ -11,7 +11,11 @@ package ai.sovra.remote.protocol
 sealed interface CodeLine {
     data class One(val entry: CodeEntry) : CodeLine
 
-    data class Folded(val steps: List<CodeEntry.Step>, val says: String) : CodeLine
+    /**
+     * @property name what the page knows it by: its first step, and how many folds before it begin with the same one.
+     * The computer's own names change with every connection, and an open fold is to stay open.
+     */
+    data class Folded(val steps: List<CodeEntry.Step>, val says: String, val name: String) : CodeLine
 }
 
 /** How the last turn ended, when it changed files and nothing went wrong. */
@@ -46,7 +50,10 @@ fun codeLines(entries: List<CodeEntry>): List<CodeLine> {
     val lines = mutableListOf<CodeLine>()
     val row = mutableListOf<CodeEntry.Step>()
     fun close() {
-        if (row.size > 1) lines += CodeLine.Folded(row.toList(), foldedWords(row)) else row.mapTo(lines) { CodeLine.One(it) }
+        if (row.size > 1) {
+            val first = row.first().what
+            lines += CodeLine.Folded(row.toList(), foldedWords(row), "$first|${lines.count { it is CodeLine.Folded && it.steps.first().what == first }}")
+        } else row.mapTo(lines) { CodeLine.One(it) }
         row.clear()
     }
     for (entry in entries) {

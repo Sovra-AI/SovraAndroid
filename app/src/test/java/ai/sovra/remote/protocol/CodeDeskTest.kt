@@ -174,6 +174,38 @@ class CodeDeskTest {
         }
     }
 
+    /**
+     * A newer computer brings the session that a phone opens in front by itself. The conversation shows
+     * already then, and a press would only turn the page away from it. A small window keeps what covers it.
+     */
+    @Test
+    fun afterOpenNothingIsPressedWhereTheConversationShowsAlready() = runTest {
+        for (small in listOf(true, false)) for (page in Page.entries) for (session in listOf(WINDOW_SESSION, "session-8")) for (list in listOf(false, true)) {
+            val desk = CodeWindow(page, small, large = false, listOpen = list).apply { bringsOpened = true }
+            desk.opened(session)
+            val name = "small=$small $page $session list=$list"
+            assertNotNull(name, desk.screen().conversation)
+            assertEquals(name, "talk", says(Phone(desk).goes(CodeAsk.Opened(session))))
+            assertTrue("$name ${desk.pressed}", desk.fake.delivered.isEmpty())
+            assertEquals(name, Page.Session, desk.page)
+        }
+    }
+
+    /** The phone can look before the computer turned its page, also when that session was the open one all along. */
+    @Test
+    fun aPageThatTheComputerTurnsItselfMeanwhileEndsAtTheConversationToo() = runTest {
+        for (small in listOf(true, false)) for (page in listOf(Page.Git, Page.Sessions, Page.NewSession, Page.Start)) for (session in listOf(WINDOW_SESSION, "session-8")) for (late in 0 until 14) {
+            val desk = CodeWindow(page, small, large = false).apply { bringsOpened = true }
+            val phone = Phone(desk)
+            phone.line.before = { if (it == late) desk.opened(session) }
+            val result = phone.goes(CodeAsk.Opened(session))
+            val name = "small=$small $page $session late=$late ${says(result)} ${desk.pressed}"
+            assertEquals(name, "talk", says(result))
+            assertEquals(name, Page.Session, desk.page)
+            if (session != WINDOW_SESSION) assertTrue("Nothing is pressed for a session that is not named yet: $name", desk.pressed.isEmpty())
+        }
+    }
+
     @Test
     fun test8EveryPartFindsTheWay() = runTest {
         for ((at, cover) in COVERS.withIndex()) for (part in PARTS) for (list in listOf(false, true)) {
@@ -276,6 +308,49 @@ class CodeDeskTest {
         assertTrue(offersConnect(CodeWindow(Page.Session).apply { board = BOARD; draw() }.screen(), comes = false))
     }
 
+    private suspend fun choose(client: RemoteClient, desk: CodeWindow, name: String) =
+        chooseInCode(client, checkNotNull(desk.screen().whereRuns?.target).ref(), name)
+
+    @Test
+    fun aNameThatIsNotInTheListIsSaidAndLeavesNothingBehind() = runTest {
+        val desk = CodeWindow(Page.Session).apply { board = BOARD; draw() }
+        val client = desk.client()
+        openCodeConnect(client)
+        // An exact model is what the computer shows. Its list has only the kind.
+        val refused = choose(client, desk, "Raspberry Pi 5") as Outcome.Failed
+        assertEquals("Your computer has no choice with that name. Check the spelling, or choose it on your computer.", refused.message)
+        assertEquals("Nothing was chosen", BOARD, desk.board)
+        assertFalse("The list is closed again", desk.picking)
+        assertEquals("Once", 1, desk.fake.delivered.count { it.key == "escape" })
+        // The next try is not typed behind the first.
+        assertTrue(choose(client, desk, "Raspberry Pi") is Outcome.Ok)
+        assertEquals("Raspberry Pi", desk.board)
+    }
+
+    @Test
+    fun aChoiceTakesThePlaceOfWhatStandsInTheSearchBox() = runTest {
+        val desk = CodeWindow(Page.Session).apply { board = BOARD; draw() }
+        val client = desk.client()
+        openCodeConnect(client)
+        pressInCode(client, checkNotNull(desk.screen().whereRuns?.target).ref())
+        client.act(Intent.Click(desk.fake.elements.single { it.label == PICKER_SEARCH_LABEL }.ref()))
+        client.act(Intent.Type("Beagle"))
+        assertTrue(choose(client, desk, "Jetson") is Outcome.Ok)
+        assertEquals("NVIDIA Jetson", desk.board)
+    }
+
+    @Test
+    fun aListThatClosesLateIsNoFailure() = runTest {
+        val desk = CodeWindow(Page.Session).apply { board = BOARD; draw() }
+        val client = desk.client()
+        openCodeConnect(client)
+        pressInCode(client, checkNotNull(desk.screen().whereRuns?.target).ref())
+        desk.slow = 5
+        assertTrue(choose(client, desk, "Arduino") is Outcome.Ok)
+        assertEquals("Arduino", desk.board)
+        assertTrue("${desk.fake.delivered}", desk.fake.delivered.none { it.key == "escape" })
+    }
+
     @Test
     fun testS3AnotherBoardAndItsAddress() = runTest {
         val desk = CodeWindow(Page.Session).apply { board = BOARD; draw() }
@@ -284,8 +359,8 @@ class CodeDeskTest {
         val where = checkNotNull(desk.screen().whereRuns)
         assertTrue(setBoardAddress(client, checkNotNull(where.address).ref(), "pi@garden.local") is Outcome.Ok)
         assertEquals("Pi 5 · pi@garden.local", desk.board)
-        assertTrue(chooseInCode(client, checkNotNull(desk.screen().whereRuns?.target).ref(), "Pi Zero 2") is Outcome.Ok)
-        assertEquals("Pi Zero 2", desk.board)
+        assertTrue(chooseInCode(client, checkNotNull(desk.screen().whereRuns?.target).ref(), "arduino") is Outcome.Ok)
+        assertEquals("Arduino", desk.board)
         // Without a board the button that opened it is gone. It closes all the same.
         assertTrue(chooseInCode(client, checkNotNull(desk.screen().whereRuns?.target).ref(), "No board: just this computer") is Outcome.Ok)
         assertNull(desk.screen().bar.runsOn)
@@ -495,8 +570,9 @@ class CodeDeskTest {
     /** Also for the session that was open all along, with and without a project chosen for the request before. */
     @Test
     fun testH3OpenGoesOnWithARequestThatWaits() = runTest {
-        for (small in listOf(true, false)) for (session in listOf(WINDOW_SESSION, "session-8")) for (choose in listOf(true, false)) {
-            val desk = CodeWindow(Page.Start, small, request = "A shop", large = false)
+        // A newer computer keeps such a request in front as well.
+        for (brings in listOf(true, false)) for (small in listOf(true, false)) for (session in listOf(WINDOW_SESSION, "session-8")) for (choose in listOf(true, false)) {
+            val desk = CodeWindow(Page.Start, small, request = "A shop", large = false).apply { bringsOpened = brings }
             val phone = Phone(desk)
             if (choose) {
                 phone.visit = phone.visit.chose(CodeOpenProject("Garden"), WINDOW_SESSION)
@@ -506,7 +582,7 @@ class CodeDeskTest {
             desk.opened(session)
             phone.visit = phone.visit.opened(session, 0)
             val result = phone.goes(checkNotNull(phone.visit.due(0)))
-            val name = "small=$small session=$session chosen=$choose ${says(result)} ${desk.pressed}"
+            val name = "brings=$brings small=$small session=$session chosen=$choose ${says(result)} ${desk.pressed}"
             assertEquals(name, "talk", says(result))
             assertEquals(name, mapOf(session to "A shop"), desk.boxes.toMap())
             assertTrue(name, desk.sent.isEmpty() && phone.back.carried)
@@ -687,6 +763,7 @@ class CodeDeskTest {
         val desk = CodeWindow(Page.Start, request = "A shop").apply { asksToCreate = true }
         assertTrue(openCodeFolder(desk.client(), "/home/sam/bulbs") is Outcome.Ok)
         val asks = checkNotNull(desk.screen().start?.review)
+        assertNull("The question is no problem as well", desk.screen().problem)
         desk.press("git-btn")
         val said = (desk.client().act(Intent.Click(asks.create.ref(), asks)) as Outcome.Failed).message
         assertFalse(said, "request changed" in said)

@@ -918,11 +918,15 @@ class CodeTest {
                 desktop.replace(desktop.elements.first { it.target == "thinking" }, picker.copy(expanded = true))
                 desktop.elements += box("search", PICKER_SEARCH_LABEL, "TextInput", 926.0, 432.0, 313.0, 32.0)
             }
+            if (input.key == "enter") desktop.elements.removeAll { it.target == "search" }
         }
         val result = chooseInCode(desktop.client(), picker.ref(), " Think hard ")
         assertTrue(result.toString(), result is Outcome.Ok)
         assertEquals(
-            listOf(Input("click", "thinking"), Input("click", "search"), Input("type", text = "Think hard"), Input("key", key = "enter")),
+            listOf(
+                Input("click", "thinking"), Input("click", "search"), Input("key", key = "secondary-a"), Input("key", key = "backspace"),
+                Input("type", text = "Think hard"), Input("key", key = "enter"),
+            ),
             desktop.delivered,
         )
     }

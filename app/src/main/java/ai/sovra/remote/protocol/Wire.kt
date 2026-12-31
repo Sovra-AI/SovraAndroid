@@ -339,6 +339,11 @@ data class InspectResult(
     val activeWorkspacePlugin: String? = null,
     val chatProject: String? = null,
     val chatProjectName: String? = null,
+    /**
+     * Which connection this view came over: a number that goes up with every new session with a computer. The computer
+     * makes new targets for all its controls each time, so a target of one view says nothing in a view of another number.
+     */
+    val connection: Long = 0,
 )
 
 private fun bounds(value: JsonElement?): Bounds? {

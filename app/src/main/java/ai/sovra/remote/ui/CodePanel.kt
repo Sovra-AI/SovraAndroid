@@ -206,7 +206,7 @@ fun CodePanel(
     }
 
     val git by store.agents.git.state.collectAsState()
-    var otherGit by rememberSaveable(snapshot.codeSession) { mutableStateOf<String?>(null) }
+    var otherGit by rememberOwned<String?>(snapshot.codeSession) { null }
     val gitPage = codeGitPage(board, tooOld = agents.agentsTooOld || (board == null && agents.problem != null), open)
     fun known(folder: String?) = folder?.takeIf { board?.projects?.any { project -> project.folder == it } == true }
     val gitFolder = when (gitPage) {
@@ -382,7 +382,7 @@ fun CodePanel(
     // The computer's list of sessions can be the one of another project by now, and what waits for a project is of none yet.
     val line = agent.takeUnless { left != null || code.overview != null || code.start != null || project == null || now.waits != null }
     val rename = code.sessionHeading?.rename
-    var naming by rememberSaveable(snapshot.codeSession) { mutableStateOf(false) }
+    var naming by rememberOwned(snapshot.codeSession) { false }
     // While its box is open there, the computer shows neither the name nor its button.
     val onRename = if (rename != null || code.naming != null) ({ naming = true }) else null
     val canRename = !busy && rename?.disabled != true
@@ -405,7 +405,7 @@ fun CodePanel(
             ) { previews ->
                 if (closed) ComputerIsClosed(Modifier.padding(top = room, bottom = clearOf(end))) { store.launch { store.pullScreen() } }
                 else Talk(
-                    store, code, live, busy, snapshot.codeSession, previews, room, end, top, wide, press,
+                    store, code, live, busy, snapshot.codeSession, snapshot.connection, previews, room, end, top, wide, press,
                     back = CodeReturn(
                         instead = codeInstead(code, now, visits.goingTo(snapshot), visits.failed != null, openSession),
                         sessions = onProjectAgents?.let { show -> { show(open?.folder ?: left?.folder) } },
@@ -430,7 +430,7 @@ fun CodePanel(
         else PartHead(CodePart.Git.title, board?.projects?.firstOrNull { it.folder == gitFolder }?.name)
     } else partHead(pane, code, project, session ?: line)
     val partNow by rememberUpdatedState<@Composable (Dp, Dp, Boolean) -> Unit> { room, end, titled ->
-        val place = PartPlace(room, end, titled, head, back)
+        val place = PartPlace(room, end, titled, head, snapshot.codeSession, back)
         kept.SaveableStateProvider("$pane of ${currentAgent?.project?.ifBlank { null } ?: code.bar.project}") {
             val again: () -> Unit = { visits.again() }
             if (closed && (pane != CodePane.Git || gitFolder == null)) PartPage(place) { ComputerIsClosed(Modifier.padding(bottom = place.endRoom)) { store.launch { store.pullScreen() } } }
@@ -484,7 +484,7 @@ fun CodePanel(
                     }
                     // It says the session's name itself, and that is what renames it.
                     else CodeMoreSheet(
-                        store, PartPlace(room, end, titled = false, head, back), remember(snapshot) { codeMore(snapshot, group) },
+                        store, PartPlace(room, end, titled = false, head, snapshot.codeSession, back), remember(snapshot) { codeMore(snapshot, group) },
                         remember(snapshot) { codeModelChoices(snapshot.elements) }, code.composer,
                         session = snapshot.codeSession, fallbackName = agentTitle ?: code.bar.project,
                         busy = busy, press = press, inside = inMore, runsOn = runsOn, onRunsOn = onRunsOn, onClose = if (titled) back else null,

@@ -15,7 +15,8 @@ internal val codeRoot = placed("root", CODE_WORKSPACE, "Group", 0.0, 0.0, 1200.0
 /**
  * The Code page of a current computer, as Sovra's own window turns it (`code_view.rs`, `agents.rs`,
  * `files.rs`, `git_map.rs`, `live_output.rs`, `new_agent.rs` of SovraHarness 0.76): Git, the sessions
- * and New session are pages of their own. To open a session there does not turn the page. `Start something new` shows the Start
+ * and New session are pages of their own. A session that a phone opens comes in front of them only on a
+ * computer that [bringsOpened]. `Start something new` shows the Start
  * page, and pressed on that page it goes back to the open session, or to the sessions when that one
  * is not of the project in front. What waited on the Start page goes into the next conversation that
  * shows. In a small window the list of projects covers the page and closes with every press.
@@ -75,15 +76,25 @@ class CodeWindow(
     var private = false
     /** Another tab than Code shows there. */
     var away = false
-    /** A step waits for an OK in the open session. */
+    /** A step waits for an OK in the open session. [step] is its place there: the next one can ask the same. */
     var asks: String? = null
+    var step = "step"
+    /** SovraHarness 0.78.2 and later: a session that a phone opens comes in front. An older window keeps its page. */
+    var bringsOpened = false
     /** After a press the page stays as it was for this many looks. */
     var slow = 0
     private var due = 0
     /** A folder that is not there is made only after a question. */
     var asksToCreate = false
     private var missing: String? = null
-    private var typed = ""
+
+    /** What stands in each box there, which of them has the keyboard, and whether all its words are marked. */
+    private val written = mutableMapOf<String, String>()
+    private var field: String? = null
+    private var marked = false
+
+    /** How often the phone connected anew. The computer calls every control by another name after each time. */
+    private var connections = 0
 
     /** The files are open, the settings, the review or where it runs (by their button), and what has the middle. */
     var files = false
@@ -91,8 +102,9 @@ class CodeWindow(
         private set
     /** Where the open project runs, when that is a board: `Pi 5 · pi@kitchen.local`. */
     var board: String? = null
-    private var picking = false
-    private var field: String? = null
+    /** The list of boards is open. It shows only the names that contain what stands in its search box. */
+    var picking = false
+        private set
     /** A computer from before Review changes. */
     var knowsReview = true
     /** What the open session is called, over its conversation, and whether that is being typed there. */
@@ -129,10 +141,18 @@ class CodeWindow(
             null
         }
         fake.onDeliver = { input ->
-            if (input.action == "type") typed = input.text.orEmpty()
-            if (input.target != null && input.target !in dead) press(input.target, "phone")
+            val target = input.target?.let(::asDrawn)
+            if (target in BOXES) field = target.also { marked = false }
+            if (input.action == "type" || input.key == "backspace") field?.let {
+                written[it] = (if (marked) "" else written[it].orEmpty().dropLast(if (input.key == null) 0 else 1)) + input.text.orEmpty()
+            }
+            marked = input.key == "secondary-a"
+            if (target != null && target !in dead) press(target, "phone")
             if (input.key == "enter") enter()
-            if (input.key == "escape") picking = false
+            if (input.key == "escape" && picking) {
+                picking = false
+                draw()
+            }
         }
         fake.onInspect = {
             if (private) throw FakeDesktop.Refusal("invalid_request", "Leave the private session, terminal or approval view on the computer before using this window from your phone.")
@@ -212,11 +232,13 @@ class CodeWindow(
             "review-btn", "more-btn", "runs-on" -> strip = target.takeIf { it != strip }
             "more-review" -> strip = "review-btn"
             "review-close" -> strip = null
-            "device" -> picking = !picking
-            "choices", "address" -> field = target
+            "device" -> {
+                picking = !picking
+                written.remove("choices")
+            }
             "rename" -> naming = true
             "save-name" -> {
-                name = typed
+                name = written["name-box"]
                 naming = false
             }
             "cancel-name" -> naming = false
@@ -257,18 +279,29 @@ class CodeWindow(
     /** The keyboard is in the box that was pressed last. What is typed for a board counts only with Enter. */
     private fun enter() {
         val at = field
-        field = null
         when {
-            page == Page.Start -> return openFolder(typed)
+            page == Page.Start -> return openFolder(written["folder"].orEmpty())
             at == "choices" && picking -> {
+                // Without a name that fits there is nothing to take, and the list stays open.
+                val taken = BOARDS.firstOrNull { it.contains(written[at].orEmpty(), ignoreCase = true) } ?: return
                 picking = false
-                board = typed.takeUnless { it.startsWith("No board") }
+                board = taken.takeUnless { it == NO_BOARD }
             }
-            at == "address" -> board = "${board?.substringBefore(" · ")} · $typed"
+            at == "address" -> board = "${board?.substringBefore(" · ")} · ${written[at].orEmpty()}"
             else -> return
         }
+        field = null
         settle()
     }
+
+    /** The connection went, and the phone makes a new one with its next look. */
+    fun connectsAnew() {
+        fake.closeConnections()
+        connections += 1
+        draw()
+    }
+
+    private fun asDrawn(target: String) = target.substringAfterLast(':')
 
     private fun openFolder(folder: String) {
         if (asksToCreate) missing = folder else startIn(folder)
@@ -297,11 +330,15 @@ class CodeWindow(
         if (pane == Pane.Pins) pane = Pane.Chat
     }
 
-    /** The phone's Open: nobody at the computer chose it, and so no page turns. */
+    /**
+     * The phone's Open: nobody at the computer chose it, and so an older window turns no page. A newer
+     * one does, but not over its own terminal or a request that waits for its project. It leaves no other tab for it.
+     */
     fun opened(id: String) {
         changeTo(id)
         front = homes[id]
         closeList()
+        if (bringsOpened && !private && carried == null) page = Page.Session
         settle()
     }
 
@@ -376,6 +413,7 @@ class CodeWindow(
             if (!older) fake.elements += placed("new", "Start something new", "Button", 10.0, 80.0, 150.0, 30.0)
             if (small) fake.elements += placed("close", "Close", "Button", 170.0, 80.0, 60.0, 30.0)
         }
+        if (connections > 0) fake.elements.replaceAll { it.copy(target = "$connections:${it.target}") }
     }
 
     /** The page of a session from side to side. In a small window it has room for one of them. */
@@ -447,7 +485,7 @@ class CodeWindow(
             placed("more", "More for this project", "Group", x, 50.0, width, 200.0).takeIf { strip == "more-btn" },
             placed("more-review", REVIEW_BAR_LABEL, "Button", x + 130, 90.0, 120.0, 30.0).takeIf { strip == "more-btn" && tiny && knowsReview },
             placed("connect", "Where this project runs", "Group", x, 50.0, width, 200.0).takeIf { strip == "runs-on" },
-            placed("device", WHERE_RUNS_COMBO, "ComboBox", x + 10, 100.0, 180.0, 30.0).takeIf { strip == "runs-on" },
+            placed("device", WHERE_RUNS_COMBO, "ComboBox", x + 10, 100.0, 180.0, 30.0).copy(expanded = picking).takeIf { strip == "runs-on" },
             placed("address", WHERE_RUNS_ADDRESS, "TextInput", x + 200, 100.0, 180.0, 30.0).takeIf { strip == "runs-on" },
             placed("choices", PICKER_SEARCH_LABEL, "TextInput", x + 10, 135.0, 180.0, 30.0).takeIf { strip == "runs-on" && picking },
             placed("review", REVIEW_CHANGES, "Group", x, 50.0, width, 200.0).takeIf { strip == "review-btn" },
@@ -459,7 +497,7 @@ class CodeWindow(
             placed("box", CODE_BOX_LABEL, "MultilineTextInput", x + 20, 700.0, width - 60, 40.0),
         ) + asks?.let { what ->
             listOf(
-                placed("step", "$what · Waiting for you", "ListItem", x + 20, top + 70, width - 60, 40.0),
+                placed(step, "$what · Waiting for you", "ListItem", x + 20, top + 70, width - 60, 40.0),
                 placed("allow", "Allow: $what", "Button", x + 40, top + 150, 80.0, 36.0),
                 placed("decline", "Decline", "Button", x + 130, top + 150, 80.0, 36.0),
                 placed("instead", "Tell it what to do instead", "Button", x + 220, top + 150, 100.0, 36.0),
@@ -496,8 +534,8 @@ class CodeWindow(
 
     fun client() = fake.client()
     fun screen() = checkNotNull(codeScreen(fake.snapshot()))
-    val pressed get() = fake.delivered.map { it.target }
-    /** How often it was asked for something that does not turn the page. */
+    val pressed get() = fake.delivered.map { it.target?.let(::asDrawn) }
+    /** How often it was asked to do something for a session, such as to open it. */
     val asked get() = fake.requests.count { it == "agent" }
 
     companion object {
@@ -505,6 +543,14 @@ class CodeWindow(
         const val GARDEN = "Garden"
         const val NEW_SESSION = "session-new"
         const val SUGGESTED = "/home/sam/Projects/bulbs"
+        const val NO_BOARD = "No board: just this computer"
+
+        /** The list of boards, as the computer has it (`devices.rs`). A project shows its exact model, which is in no list. */
+        val BOARDS = listOf(
+            NO_BOARD, "Raspberry Pi", "Raspberry Pi Pico", "BeagleBone Black", "Other BeagleBoard (AI-64, BeaglePlay, BeagleY-AI)", "NVIDIA Jetson",
+            "Orange Pi, Radxa or Rock Pi", "ESP32 or ESP8266 (MicroPython)", "Arduino", "Another Linux computer",
+        )
+        private val BOXES = setOf("folder", "choices", "address", "name-box")
     }
 }
 

@@ -57,7 +57,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -79,7 +78,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
-private data class Sent(val text: String, /** `updatedAt` when sending finished. */ val doneAt: Long?)
+private data class Sent(val session: String?, val text: String, /** `updatedAt` when sending finished. */ val doneAt: Long?)
 
 /** Below this much height for the conversation, the pinned card and the box come first. */
 private val SHORT = 420.dp
@@ -105,6 +104,7 @@ private val ROWS_LEAST = Layout.control * 2
 private val WORDS_ROOM = 160.dp
 
 /**
+ * @param connection the one that [code] came over.
  * @param topRoom how much of the top is under the row that floats there.
  * @param bottomRoom how much of the end is under the tabs.
  * @param top told whether the first line is in sight, and moved by reading, so that the row can give way.
@@ -113,7 +113,7 @@ private val WORDS_ROOM = 160.dp
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun Talk(
-    store: RemoteStore, code: CodeScreen, live: Boolean, busy: Boolean, session: String?, previews: List<SavedOutput>,
+    store: RemoteStore, code: CodeScreen, live: Boolean, busy: Boolean, session: String?, connection: Long, previews: List<SavedOutput>,
     topRoom: Dp, bottomRoom: Dp, top: ChatTopState, wide: Boolean, press: (UiElement) -> Unit, back: CodeReturn, onPart: (CodePane) -> Unit,
 ) {
     // In a wide window the row on top has a place of its own.
@@ -122,17 +122,20 @@ internal fun Talk(
     val talk = code.conversation
     val composer = code.composer
     val drafts = remember(store, session) { CodeDrafts(store.drafts, session) }
-    var draft by rememberSaveable(session) { mutableStateOf(drafts.message) }
+    var draft by rememberOwned(session) { drafts.message }
     val write: (String) -> Unit = {
         draft = it
         drafts.message = it
     }
     // After Android put the app away only the page still has the words.
     LaunchedEffect(drafts) { if (drafts.message.isEmpty()) drafts.message = draft }
-    var sent by remember { mutableStateOf<Sent?>(null) }
-    LaunchedEffect(state.updatedAt, sent) {
-        val done = sent?.doneAt ?: return@LaunchedEffect
-        if (state.updatedAt > done) sent = null
+    var onItsWay by remember { mutableStateOf<Sent?>(null) }
+    // The computer can show another session before it has answered.
+    fun sentHere() = onItsWay?.takeIf { it.session == session }
+    val sent = sentHere()
+    LaunchedEffect(state.updatedAt, onItsWay) {
+        val done = onItsWay?.doneAt ?: return@LaunchedEffect
+        if (state.updatedAt > done) onItsWay = null
     }
     if (talk == null || back.instead != null) {
         SideEffect { top.empty = true }
@@ -147,12 +150,12 @@ internal fun Talk(
 
     fun send() {
         val text = draft.trim()
-        if (text.isEmpty() || busy || sent != null) return
-        sent = Sent(text, null)
+        if (text.isEmpty() || busy || sentHere() != null) return
+        onItsWay = Sent(session, text, null)
         write("")
         store.launch {
-            if (store.sendCode(text)) sent = Sent(text, System.currentTimeMillis()) else {
-                sent = null
+            if (store.sendCode(text)) onItsWay = Sent(session, text, System.currentTimeMillis()) else {
+                onItsWay = null
                 drafts.unsent(text)
                 draft = drafts.message
             }
@@ -161,10 +164,10 @@ internal fun Talk(
 
     val stop: () -> Unit = { store.launch { store.perform { stopCode(it) } } }
     val waiting = talk.waiting
-    val card = rememberAskingCard(waiting, drafts)
+    val card = rememberAskingCard(waiting, drafts, connection)
     // Something that could not be sent can come back while another page was open, and an answer can outlive its step.
     LaunchedEffect(state, card) {
-        drafts.settle(waiting)
+        drafts.settle(card.name)
         draft = drafts.message
         card.read()
     }
@@ -177,7 +180,7 @@ internal fun Talk(
     val typing = composerFocused && WindowInsets.isImeVisible
     // Without the room for a card beside the message box, it takes the place of the box when it is asked for,
     // and for all that this step asks. Whoever types in the card itself has asked for it.
-    var reviewing by rememberSaveable(waiting?.element?.ref()?.toString()) { mutableStateOf(false) }
+    var reviewing by rememberOwned(card.step) { false }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val height = maxHeight - bottomRoom - (topRoom - UNDER_ROW).coerceAtLeast(0.dp)
@@ -292,7 +295,7 @@ private fun Conversation(
     val list = rememberLazyListState()
     val follow = remember(list, session) { FollowEnd(list) }
     // Whoever read further up is still there after the window turned or another part was open.
-    var reading by rememberSaveable(session) { mutableStateOf(false) }
+    var reading by rememberOwned(session) { false }
     var placed by remember(follow) { mutableStateOf(!reading) }
     LaunchedEffect(follow) {
         if (!placed) {
@@ -362,7 +365,7 @@ private fun Conversation(
 }
 
 private fun lineKey(line: CodeLine) = when (line) {
-    is CodeLine.Folded -> "fold-${line.steps.first().id}"
+    is CodeLine.Folded -> "fold-${line.name}"
     is CodeLine.One -> line.entry.id
 }
 

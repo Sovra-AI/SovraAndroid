@@ -131,7 +131,7 @@ class CodeWaysTest {
             val behind = CodeWindow(page, small = true, listOpen = true)
             assertNotNull(showCodeConversation(behind.client()).screen.conversation)
             assertEquals(listOf("close", "projects", "new", "projects", "new"), behind.pressed)
-            // To open the session would not turn the page, so it is not asked for.
+            // To open the session would turn the page only on a newer computer, so it is not asked for.
             assertTrue(listOf(wide, small, beside, behind).all { it.asked == 0 })
         }
     }

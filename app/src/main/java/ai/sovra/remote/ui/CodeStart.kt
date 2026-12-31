@@ -44,9 +44,9 @@ internal fun Start(store: RemoteStore, start: CodeStart, busy: Boolean, topRoom:
 ) {
     // What was typed or chosen here stays with the request it is for, also after another page.
     val draft = remember(store, start.request) { CodeFolderDraft(store.drafts, start.request) }
-    var folder by rememberSaveable(start.request) { mutableStateOf(draft.folder.orEmpty()) }
+    var folder by rememberOwned(start.request) { draft.folder.orEmpty() }
     var browsing by rememberSaveable { mutableStateOf(false) }
-    var filled by rememberSaveable(start.request) { mutableStateOf<String?>(null) }
+    var filled by rememberOwned<String?>(start.request) { null }
     val choose: (String) -> Unit = {
         folder = it
         filled = null

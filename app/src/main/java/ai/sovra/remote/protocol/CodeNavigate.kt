@@ -500,10 +500,14 @@ suspend fun chooseCodeHelper(client: RemoteClient, picker: ElementRef, helper: A
 /** The search box Sovra shows inside a picker that is open. */
 const val PICKER_SEARCH_LABEL = "Search..."
 
+internal const val NO_SUCH_CHOICE = "Your computer has no choice with that name. Check the spelling, or choose it on your computer."
+
 /**
  * Choose from a picker that does not list its choices (language, how much the helper
  * thinks, or which board). Sovra reports that picker's search box
  * but not its choices, so the choice is typed there and Enter takes the match.
+ * It lists only names that contain what was typed. Without one Enter does nothing and the list
+ * stays open, which is how the phone knows. It is closed then, so that nothing is left in it.
  * The chat model and the Code project's model are named buttons: [chooseModel].
  */
 suspend fun chooseInCode(client: RemoteClient, picker: ElementRef, choice: String, session: String? = null): Outcome<Unit> {
@@ -519,10 +523,17 @@ suspend fun chooseInCode(client: RemoteClient, picker: ElementRef, choice: Strin
     if (session != null && session != view.codeSession) return gone()
     val search = view.elements.firstOrNull { it.visible && it.label == PICKER_SEARCH_LABEL }
         ?: return fail(ErrorCode.InvalidRequest, "The list of choices did not open on your computer.")
-    client.act(Intent.Click(search.ref())).orStop { return it }
-    for (step in planTyping(text)) client.act(step).orStop { return it }
+    fill(client, search, text).orStop { return it }
     client.act(Intent.Key("enter")).orStop { return it }
-    return ok(Unit)
+    // The computer can need a moment to close it.
+    repeat(LOOKS) { look ->
+        if (look > 0) delay(LOOK_MS)
+        view = client.inspect().orStop { return it }
+        if (view.elements.none { it.visible && it.label == PICKER_SEARCH_LABEL }) return ok(Unit)
+    }
+    // Without another look first: the less time between the last one and this, the less a list can close in it.
+    client.act(Intent.Key("escape")).orStop { return it }
+    return fail(ErrorCode.InvalidRequest, NO_SUCH_CHOICE)
 }
 
 /** Which model list `listName` is. The chat list is the one that is not the Code list. */

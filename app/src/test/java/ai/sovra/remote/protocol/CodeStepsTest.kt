@@ -53,10 +53,23 @@ class CodeStepsTest {
             val entries = entries(case.getValue("entries").jsonArray)
             val expected = case.getValue("expect").jsonArray.map { it.jsonObject }.map { line ->
                 line["entry"]?.let { CodeLine.One(entries[it.jsonPrimitive.int]) }
-                    ?: CodeLine.Folded(line.getValue("steps").jsonArray.map { entries[it.jsonPrimitive.int] as CodeEntry.Step }, line.text("says")!!)
+                    ?: CodeLine.Folded(line.getValue("steps").jsonArray.map { entries[it.jsonPrimitive.int] as CodeEntry.Step }, line.text("says")!!, name = "")
             }
-            assertEquals(case.text("name"), expected, codeLines(entries))
+            assertEquals(case.text("name"), expected, codeLines(entries).map { if (it is CodeLine.Folded) it.copy(name = "") else it })
         }
+    }
+
+    /** The computer's names change with every connection. An open fold is found again by what it begins with. */
+    @Test
+    fun aFoldKeepsItsNameOverANewConnection() {
+        fun names(connection: Int, vararg steps: String) = codeLines(steps.mapIndexed { at, what -> step(what, if (what == "Fix the login") "Didn't work" else "Done", id = connection * 100 + at) })
+            .filterIsInstance<CodeLine.Folded>().map { it.name }
+        val steps = arrayOf("Read a.kt", "Read b.kt", "Fix the login", "Read a.kt", "Edit a.kt", "Fix the login", "Edit a.kt", "Read a.kt")
+        val names = names(1, *steps)
+        assertEquals(3, names.size)
+        assertEquals("Two that begin alike have names of their own", names, names.distinct())
+        assertEquals(names, names(2, *steps))
+        assertEquals("What comes after does not change them", names, names(1, *steps, "Run: npm test", "Fix the login", "Read a.kt", "Read c.kt").take(3))
     }
 
     @Test

@@ -77,8 +77,9 @@ internal const val BACK_TO_TALK = "Back to the conversation"
  * @param topRoom how much of the top is under the row that floats there; what scrolls runs under it.
  * @param bottomRoom how much of the end is under the tabs.
  * @param titled the part says its own name: in a wide window, where no pill says it.
+ * @param session the one that is open. All sessions of a project share the place where a part keeps what was typed in it.
  */
-internal class PartPlace(val topRoom: Dp, val bottomRoom: Dp, val titled: Boolean, val head: PartHead, val onBack: () -> Unit) {
+internal class PartPlace(val topRoom: Dp, val bottomRoom: Dp, val titled: Boolean, val head: PartHead, val session: String?, val onBack: () -> Unit) {
     /** What everything leaves free at its end: the tabs, and how far the words fade beside them. */
     val endRoom get() = clearOf(bottomRoom)
 }

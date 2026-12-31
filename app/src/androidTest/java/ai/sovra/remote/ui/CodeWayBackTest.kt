@@ -207,6 +207,21 @@ class CodeWayBackTest {
         assertTrue(window.sent.isEmpty())
     }
 
+    /** As SovraHarness 0.78.2 does: the conversation shows by the time the phone looks, and so nothing is left to press. */
+    @Test
+    fun openPressesNothingWhereTheComputerBringsTheSessionInFront() {
+        val window = open(CodeWindow(Page.Git, small = true).apply { bringsOpened = true }, Tab.Chat)
+        look()
+        tap(hasContentDescription("Opens notifications, sessions and settings", substring = true))
+        tap(hasText("Sessions"))
+        opensASession()
+        wait("the conversation", hasText("The opening hours are on the page now."))
+        repeat(3) { look() }
+        assertEquals("It was asked to open the session", 1, window.asked)
+        assertTrue("${window.pressed}", window.pressed.isEmpty())
+        assertEquals(Page.Session, window.page)
+    }
+
     @Test
     fun testH4ANewProjectWithoutWordsStaysOnTheStartPage() {
         val window = open(CodeWindow(Page.Start, small = true, carried = CodeWindow.Carried("", board = true)))
@@ -279,6 +294,10 @@ class CodeWayBackTest {
         compose.onAllNodes(folder).onFirst().performTextReplacement("/home/sam/bulbs")
         tap(hasText("Start here"))
         wait("the question", hasText("Create the folder"))
+        val asks = SemanticsMatcher("asks whether to create it") { node ->
+            (node.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text } + node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty()).any { "exist. Create it?" in it }
+        }
+        assertEquals("It is asked once, and is no problem", 1, compose.onAllNodes(asks).fetchSemanticsNodes().size)
         tap(hasText("Cancel"))
         wait("the typed folder", hasText("/home/sam/bulbs"))
         assertEquals("A shop for bulbs", window.request)

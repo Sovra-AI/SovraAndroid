@@ -16,8 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -36,7 +34,7 @@ internal fun ReviewPart(
         }
         return@PartPage
     }
-    CompareBox(store, review, busy)
+    CompareBox(store, review, place.session, busy)
     PartList(place, 20.dp) {
         review.status?.let { item(key = "state") { SText(it, Modifier.padding(horizontal = Space.small), style = Type.caption, tone = TextTone.Secondary) } }
         if (review.files.isEmpty()) item { SText(NO_CHANGED_FILES, Modifier.padding(Space.small), tone = TextTone.Secondary) }
@@ -48,9 +46,9 @@ internal const val NO_CHANGED_FILES = "No changed files to review."
 
 /** What the files are compared with. Empty is the last commit. */
 @Composable
-private fun CompareBox(store: RemoteStore, review: CodeReviewPanel, busy: Boolean) {
+private fun CompareBox(store: RemoteStore, review: CodeReviewPanel, session: String?, busy: Boolean) {
     val input = review.compareInput ?: return
-    var base by rememberSaveable(input.target) { mutableStateOf("") }
+    var base by rememberOwned(boxOf(session, input.label)) { "" }
     // Also when it is empty: the computer's own box may still hold what was compared last.
     val compare = {
         val words = base

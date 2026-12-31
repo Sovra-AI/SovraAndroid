@@ -643,7 +643,11 @@ the harness into `app/src/sharedTest/resources/fixtures/code/`.
   (`showCodeConversation`, `showCodeFiles`, `showCodeProjects`), and leaves a projects list that only
   stands beside the conversation open.
 - **The way back.** On a current computer Git, the sessions and New session are pages of their own, with
-  no button that leads back. `open` opens a session there, but the window keeps the page it shows. So
+  no button that leads back. Since SovraHarness 0.78.2 the window brings a session that `open` opened in
+  front of these and of the Start page. A terminal page, an open session of another app, a question
+  about a session that is about to start and a request that waits for its project stay in front, and the
+  window does not come to Code from another tab. An older computer opens the session and keeps the page
+  it shows. Neither turns a page because Code was opened here, or because the person came back to it. So
   `CodeWayBack` (`protocol/CodeWays.kt`) goes over the computer's own buttons: **Projects**, then
   **Start something new**, which shows the Start page, and the same button once more, which goes back to
   the open session. It chooses nothing and sends nothing. Each step is decided from a fresh look, and
@@ -653,21 +657,36 @@ the harness into `app/src/sharedTest/resources/fixtures/code/`.
 - The phone goes that way only as an answer to the person, once each time (`protocol/CodeVisit.kt`,
   held by `data/CodeVisits.kt` in `RemoteStore`, so a visit to Settings forgets nothing of it): they
   opened the Code tab, came back to the conversation, opened a part or pressed **Open** on a
-  session. After **Open** it presses nothing until the computer names that session. It does not go
+  session. After **Open** it presses nothing until the computer names that session, and nothing at all
+  when the conversation shows by then, as on a computer that brought it in front. It does not go
   because the connection came back, a sheet closed or somebody turned a page of Code there. The one
   exception is older than this: when the computer leaves Code for another tab while Code is open
   here, the phone presses **Code** there.
 - A request that waits on the computer's Start page is not left there by accident. After a project was
   chosen, the session of the one before is held back for as long as `code_session` still names it.
 - What was typed and not sent is kept for its session and step in `store.drafts`
-  (`protocol/CodeDrafts.kt`), in memory only.
+  (`protocol/CodeDrafts.kt`), in memory only. The page saves it too, for when Android puts the app
+  away, together with whose it is (`rememberOwned`): sessions share one place on the page, and what
+  comes back there for another session, step or request is dropped.
+- **After a new connection** the computer calls all its controls anew, so a `target` never names
+  anything that is kept. Each view says which connection it came over (`InspectResult.connection`, a
+  number that goes up with every Hello). When the step that waits has another `target` over another
+  connection, and its label, heading, question and choices are the same, it is still the step the
+  person was answering: the words, the open box and the cursor stay. Within one connection an equal
+  step is the next one, and the words go to the message box, as they do when the step asks something
+  else. Pressing **Allow** or another answer still compares the exact target. The boxes in **More**,
+  **Review changes** and **Git** go by the session and their label, and an open fold by its first step
+  and how many folds before it begin with the same one.
 - The computer's own full terminal and other private pages are not shown to phones. Code then says that
   the page has to be left at the computer.
 - The project's settings scroll above the conversation, and Sovra reports each as tall as
   its content, so on paper they overlap and positions cannot say which is which.
   `settingsElements` takes the controls inside the settings that the conversation and the
   message box have not already been read as owning. An open picker reports its search box
-  but not its choices, so `chooseInCode` types the choice there and presses Enter.
+  but not its choices, so `chooseInCode` clears that box, types the choice there and presses Enter.
+  The list shows only names that contain what was typed, and stays open when there is none. So the
+  phone looks until the search box is gone. If it stays, the phone closes the list with Escape and says
+  that there is no such choice. What was typed is still in the box here.
 - A folder is opened by typing its path. Sovra's "Choose a folder…" opens a window on the
   computer that a phone cannot see, so the phone never presses it.
 - The phone follows the computer into Code: when Code appears while the Chat tab is open

@@ -131,7 +131,7 @@ internal fun CodeMoreSheet(
                 SText(it, Modifier.padding(horizontal = Space.small), style = Type.caption, tone = TextTone.Muted)
             }
         }
-        if (sheet.renaming.isNotEmpty()) Renaming(store, sheet.renaming, name, busy, press)
+        if (sheet.renaming.isNotEmpty()) Renaming(store, sheet.renaming, name, session, busy, press)
 
         if (sheet.how.isNotEmpty()) {
             Column(verticalArrangement = Arrangement.spacedBy(Space.snug)) {
@@ -139,7 +139,7 @@ internal fun CodeMoreSheet(
                 GroupedSection {
                     sheet.how.forEach { item ->
                         Item(
-                            store, item, busy, press,
+                            store, item, session, busy, press,
                             picking = picking, onPick = pick,
                             onCancelPick = closeChooser,
                             models = models,
@@ -173,7 +173,7 @@ internal fun CodeMoreSheet(
                     sheet.saving.forEach { item ->
                         val primary = item is MoreItem.Button && item.label == SAVE_CHECKPOINT
                         Item(
-                            store, item, busy, press, picking, pick, closeChooser,
+                            store, item, session, busy, press, picking, pick, closeChooser,
                             models, asking, composer, toggleAsking, { asking = false },
                             primary = primary,
                         )
@@ -210,7 +210,7 @@ internal fun CodeMoreSheet(
                 } else {
                     sheet.advanced.forEach { item ->
                         Item(
-                            store, item, busy, press, picking, pick, closeChooser,
+                            store, item, session, busy, press, picking, pick, closeChooser,
                             models, asking, composer, toggleAsking, { asking = false },
                         )
                     }
@@ -338,6 +338,7 @@ private fun AdvancedTitle(open: Boolean, busy: Boolean, onToggle: () -> Unit) {
 private fun Item(
     store: RemoteStore,
     item: MoreItem,
+    session: String?,
     busy: Boolean,
     press: (UiElement) -> Unit,
     picking: Picking?,
@@ -365,7 +366,7 @@ private fun Item(
                 }
                 val expanded = (modelList != null && modelList.open) ||
                     (modes != null && asking) ||
-                    (element != null && picking != null && picking.setting.element?.ref() == element.ref())
+                    (element != null && picking?.setting?.name == item.name)
                 val subtitle = listOfNotNull(
                     item.value ?: "Tap to choose",
                     STYLE_MEANING.takeIf { item.name == ROW_STYLE },
@@ -426,7 +427,7 @@ private fun Item(
             }
             is MoreItem.Field -> {
                 Box(Modifier.fillMaxWidth().padding(horizontal = Space.medium, vertical = Space.small)) {
-                    FieldRow(store, item, busy)
+                    FieldRow(store, item, session, busy)
                 }
             }
             is MoreItem.Note -> {
@@ -494,19 +495,17 @@ private fun TypeChoice(store: RemoteStore, setting: MoreItem.Setting, session: S
                 SButton("Cancel", onDone, variant = ButtonVariant.Ghost)
             }
         } else {
-            var words by rememberSaveable(element.target) { mutableStateOf("") }
+            var words by rememberOwned(boxOf(session, setting.name)) { "" }
             val choose: () -> Unit = {
                 val text = words
-                if (text.isNotBlank()) {
-                    words = ""
-                    onDone()
-                    store.launch { store.perform { chooseInCode(it, element.ref(), text) } }
-                }
+                // The box stays with what was typed when the computer does not know that name.
+                if (text.isNotBlank()) store.launch { if (store.perform { chooseInCode(it, element.ref(), text) }) onDone() }
             }
-            SText("Type the choice you want, or the start of it. The list of choices is open on your computer.", style = Type.caption, tone = TextTone.Secondary)
+            SText("Type the choice you want, or the start of it.", style = Type.caption, tone = TextTone.Secondary)
             SearchBox(words, { words = it }, "For example: ${setting.value ?: "the name"}", onSearch = choose)
             Row(horizontalArrangement = Arrangement.spacedBy(Space.small)) {
-                SButton("Cancel", onCancel, Modifier.weight(1f), variant = ButtonVariant.Ghost)
+                // Its Escape could come after the list has closed, and would close all of this on the computer.
+                SButton("Cancel", onCancel, Modifier.weight(1f), variant = ButtonVariant.Ghost, enabled = !busy)
                 SButton("Choose", choose, Modifier.weight(1f), variant = ButtonVariant.Primary, enabled = !busy && words.isNotBlank(), pill = true)
             }
         }
@@ -515,11 +514,11 @@ private fun TypeChoice(store: RemoteStore, setting: MoreItem.Setting, session: S
 
 /** The name box the computer shows after Rename, with its own Save name and Cancel. */
 @Composable
-private fun Renaming(store: RemoteStore, items: List<MoreItem>, name: String, busy: Boolean, press: (UiElement) -> Unit) {
+private fun Renaming(store: RemoteStore, items: List<MoreItem>, name: String, session: String?, busy: Boolean, press: (UiElement) -> Unit) {
     val field = items.filterIsInstance<MoreItem.Field>().firstOrNull()?.element
     val save = items.filterIsInstance<MoreItem.Button>().firstOrNull { it.label == SAVE_NAME }?.element
     val cancel = items.filterIsInstance<MoreItem.Button>().firstOrNull { it.label == "Cancel" }?.element
-    var words by rememberSaveable(field?.target) { mutableStateOf(name) }
+    var words by rememberOwned(boxOf(session, field?.label)) { name }
     OneGround {
         Column(Modifier.padding(Space.medium), verticalArrangement = Arrangement.spacedBy(Space.small)) {
             SText("Rename", Modifier.semantics { heading() }, style = Type.label)
@@ -541,11 +540,11 @@ private fun Renaming(store: RemoteStore, items: List<MoreItem>, name: String, bu
 
 /** Any other box in More (what changed, a name for a try, new worktree branch): typed here, then its button is pressed. */
 @Composable
-private fun FieldRow(store: RemoteStore, field: MoreItem.Field, busy: Boolean) {
+private fun FieldRow(store: RemoteStore, field: MoreItem.Field, session: String?, busy: Boolean) {
     val element = field.element
     val label = element.label?.trim().orEmpty()
     val submit = field.submit
-    var words by rememberSaveable(element.target) { mutableStateOf("") }
+    var words by rememberOwned(boxOf(session, label)) { "" }
     Column(verticalArrangement = Arrangement.spacedBy(Space.small)) {
         SText(label.ifEmpty { "Write here" }, style = Type.label)
         SearchBox(words, { words = it }, label.ifEmpty { "Write here" }, Modifier.fillMaxWidth(), icon = SovraIcons.Keyboard, clearLabel = "Clear")
