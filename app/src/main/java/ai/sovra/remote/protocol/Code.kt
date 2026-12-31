@@ -325,6 +325,12 @@ data class CodeConversation(
 ) {
     /** The step that is waiting for an answer, if any: it goes to the front of the screen. */
     val waiting get() = entries.filterIsInstance<CodeEntry.Step>().lastOrNull { it.waiting }
+
+    /** How many steps before the one that waits say the same as it does. Two that ask the same differ in this. */
+    val sameBefore: Int get() {
+        val step = waiting ?: return 0
+        return entries.takeWhile { it !== step }.count { it is CodeEntry.Step && it.what == step.what }
+    }
 }
 
 /** One of a few choices, with whether it is the chosen one. */

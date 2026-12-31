@@ -2,10 +2,12 @@ package ai.sovra.remote.ui
 
 import ai.sovra.remote.data.Appearance
 import ai.sovra.remote.protocol.CHECKPOINT_INPUT
+import ai.sovra.remote.protocol.CodeFixtures
 import ai.sovra.remote.protocol.CodeWindow
 import ai.sovra.remote.protocol.CodeWindow.Page
 import ai.sovra.remote.protocol.GIT_MAP_GROUP
 import ai.sovra.remote.protocol.GIT_SEARCH_LABEL
+import ai.sovra.remote.protocol.Input
 import ai.sovra.remote.protocol.MORE_SAVING
 import ai.sovra.remote.protocol.PICKER_SEARCH_LABEL
 import ai.sovra.remote.protocol.REVIEW_BASE_LABEL
@@ -32,7 +34,6 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
-import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextRange
@@ -93,6 +94,14 @@ class CodeWordsTest {
         val way = button("Review request")
         wait(button(INSTEAD) or answer or way)
         if (shows(way)) tap(way)
+    }
+
+    /** To the message box, where the card has its place. */
+    private fun CodeHost.toTheMessage() {
+        val later = says("Answer later")
+        wait(message or later)
+        if (shows(later)) tap(later)
+        wait(message)
     }
 
     private fun CodeHost.answers(words: String) {
@@ -265,6 +274,23 @@ class CodeWordsTest {
         assertFalse(code.shows(answer))
     }
 
+    /** The one before was answered at the computer while the phone was away, and the helper asks for the same again. */
+    @Test
+    fun anEqualStepAfterANewConnectionDoesNotGetTheAnswer() {
+        val window = CodeWindow(Page.Session).apply { asks = "Edit index.html"; done = 1; draw() }
+        val code = app(window)
+        code.answers("Keep the old hours too")
+        window.connectsAnew()
+        code.look()
+        assertTrue("It is still the same one", code.shows(answer and holds("Keep the old hours too")))
+        window.step = "step-2"
+        window.done = 2
+        window.connectsAnew()
+        code.look()
+        code.wait(message and holds("Keep the old hours too"))
+        assertFalse(code.shows(answer))
+    }
+
     /** Two steps in a row can ask for the same thing, and the second is a question of its own. */
     @Test
     fun anEqualStepWithinOneConnectionDoesNotGetTheAnswer() {
@@ -298,32 +324,90 @@ class CodeWordsTest {
         code.wait(answer and holds("Keep the old hours too"))
     }
 
-    /** Android put the app away. Then only the page still has the words, and the connection is a new one. */
+    /** Android closed the app. Then only what was saved is left, and the connection is a new one. */
+    private fun CodeHost.afterAndroidClosedIt(window: CodeWindow, meanwhile: () -> Unit = {}) {
+        meanwhile()
+        window.connectsAnew()
+        startsAfresh()
+    }
+
     @Test
     fun whatWasTypedIsThereAfterAndroidPutTheAppAway() {
         val window = CodeWindow(Page.Session).apply { asks = "Edit index.html"; draw() }
-        val code = CodeHost(compose, window).also { this.code = it }
-        val tester = StateRestorationTester(compose)
-        tester.setContent { Page(800.dp) }
-        code.look()
+        val code = app(window)
         code.answers("Keep the old hours too")
+        code.toTheMessage()
         code.write(message, "And make the logo larger")
-        window.connectsAnew()
-        code.startsAfresh()
-        tester.emulateSavedInstanceStateRestore()
-        code.look()
+        code.afterAndroidClosedIt(window)
+        code.toTheCard()
         code.wait(answer and holds("Keep the old hours too"))
+        code.toTheMessage()
         code.wait(message and holds("And make the logo larger"))
 
-        // Another session shows by the time the app is back.
-        window.openedHere(OTHER)
-        window.connectsAnew()
-        code.startsAfresh()
-        tester.emulateSavedInstanceStateRestore()
-        code.look()
+        // Another session shows by the time the app is back. These are not its words, and they are not gone.
+        code.afterAndroidClosedIt(window) { window.openedHere(OTHER) }
+        code.toTheMessage()
         code.wait(message and holds(""))
+        code.toTheCard()
+        code.wait(button(INSTEAD))
         assertFalse(code.shows(answer))
+        window.openedHere(WINDOW_SESSION)
+        code.look()
+        code.toTheMessage()
+        code.wait(message and holds("And make the logo larger"))
+        code.toTheCard()
+        code.wait(answer and holds("Keep the old hours too"))
         assertEquals(emptyList<String?>(), window.pressed.filterNotNull())
+    }
+
+    /** The answer has lost its question by then, and the person finds it where the next message is written. */
+    @Test
+    fun anAnswerIsNotGoneWhenItsStepIsAnsweredWhileTheAppIsClosed() {
+        val window = CodeWindow(Page.Session).apply { asks = "Edit index.html"; draw() }
+        val code = app(window)
+        code.answers("Keep the old hours too")
+        code.toTheMessage()
+        code.write(message, "And make the logo larger")
+        code.afterAndroidClosedIt(window) { window.asks = null }
+        code.wait(message and holds("And make the logo larger\nKeep the old hours too"))
+    }
+
+    @Test
+    fun aFolderIsThereForItsRequestAfterAndroidPutTheAppAway() {
+        val window = CodeWindow(Page.Start, request = "A shop for bulbs")
+        val code = app(window)
+        code.write(folder, "/home/sam/bulbs")
+        code.afterAndroidClosedIt(window) { window.carry("A game") }
+        code.wait(hasText("A game"))
+        code.wait(folder)
+        assertFalse("The folder of one request is there for another", code.shows(folder and holds("/home/sam/bulbs")))
+        window.carry("A shop for bulbs")
+        code.look()
+        code.wait(folder and holds("/home/sam/bulbs"))
+    }
+
+    /** Its words come back while Code is not on the page, and Android closes the app before the person looks. */
+    @Test
+    fun whatDidNotArriveIsNotGoneWhenAndroidClosesTheAppOnAnotherTab() {
+        val window = CodeWindow(Page.Session)
+        val code = app(window)
+        val answered = CompletableDeferred<Unit>()
+        // The computer refuses it, and forgets that then.
+        window.fake.atomicSendError = "busy"
+        window.fake.replyDelayMs = {
+            if (window.fake.atomicSendError == null) answered.await()
+            0
+        }
+        code.write(message, "And the menu")
+        code.tap(button("Send"))
+        compose.waitUntil("the request at the computer", 20_000) { window.fake.atomicSendError == null }
+        code.tab("Chats", waits = false)
+        code.waitGone(message)
+        answered.complete(Unit)
+        code.idle()
+        code.afterAndroidClosedIt(window)
+        code.tab("Code")
+        code.wait(message and holds("And the menu"))
     }
 
     private fun page() = SessionPage("Bakery").asked("Add our opening hours").box()
@@ -446,6 +530,67 @@ class CodeWordsTest {
         code.write(board, "Arduino")
         cannotBeCancelledWhileItIsChosen(code)
         assertEquals("Arduino", window.board)
+    }
+
+    /** The Search key of the keyboard cannot be greyed out. Pressed again before the computer has answered, it does nothing. */
+    private fun searchedTwiceIsAskedOnce(code: CodeHost, box: SemanticsMatcher, last: (Input) -> Boolean) {
+        val answered = CompletableDeferred<Unit>()
+        code.desktop.delivered.clear()
+        code.desktop.replyDelayMs = {
+            if (code.desktop.delivered.isNotEmpty()) answered.await()
+            0
+        }
+        code.search(box)
+        compose.waitUntil("the first press", 20_000) { code.desktop.delivered.isNotEmpty() }
+        code.search(box)
+        answered.complete(Unit)
+        compose.waitUntil("the end of it", 20_000) { code.desktop.delivered.any(last) }
+        code.look()
+        code.look()
+        assertEquals("${code.desktop.delivered}", 1, code.desktop.delivered.count(last))
+    }
+
+    @Test
+    fun aBoardIsChosenOnceHoweverOftenSearchIsPressed() {
+        val window = aBoard()
+        val code = app(window)
+        code.whereItRuns()
+        code.tap(does("Change where this project runs"))
+        code.write(board, "Arduino")
+        searchedTwiceIsAskedOnce(code, board) { it.key == "enter" }
+        assertEquals("Arduino", window.board)
+        assertFalse(code.shows(board))
+    }
+
+    @Test
+    fun aFolderIsOpenedOnceHoweverOftenSearchIsPressed() {
+        val window = CodeWindow(Page.Start, request = "A shop for bulbs")
+        val code = app(window)
+        code.write(folder, "/home/sam/bulbs")
+        searchedTwiceIsAskedOnce(code, folder) { it.key == "enter" }
+    }
+
+    @Test
+    fun aFileIsLookedForOnceHoweverOftenSearchIsPressed() {
+        val code = CodeHost(compose, CodeFixtures.observed("code-files")).also { this.code = it }
+        code.show(pane = CodePane.Files)
+        val box = typesInto("Find a file by name")
+        code.write(box, "menu")
+        searchedTwiceIsAskedOnce(code, box) { it.action == "type" }
+    }
+
+    @Test
+    fun aChoiceIsMadeOnceHoweverOftenSearchIsPressed() {
+        val code = CodeHost(compose, page().more(THINKS to "ComboBox").view()).also { this.code = it }
+        code.desktop.onDeliver = { input ->
+            if (input.target == THINKS) code.desktop.elements += placed("search", PICKER_SEARCH_LABEL, "TextInput", 830.0, 300.0, 200.0, 20.0)
+            if (input.key == "enter") code.desktop.elements.removeAll { it.target == "search" }
+        }
+        code.show(pane = CodePane.More)
+        code.tap(does("Change How much it thinks"))
+        val box = typesInto("For example: Think a little")
+        code.write(box, "Think hard")
+        searchedTwiceIsAskedOnce(code, box) { it.key == "enter" }
     }
 
     @Test

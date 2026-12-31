@@ -122,13 +122,11 @@ internal fun Talk(
     val talk = code.conversation
     val composer = code.composer
     val drafts = remember(store, session) { CodeDrafts(store.drafts, session) }
-    var draft by rememberOwned(session) { drafts.message }
+    var draft by remember(drafts) { mutableStateOf(drafts.message) }
     val write: (String) -> Unit = {
         draft = it
         drafts.message = it
     }
-    // After Android put the app away only the page still has the words.
-    LaunchedEffect(drafts) { if (drafts.message.isEmpty()) drafts.message = draft }
     var onItsWay by remember { mutableStateOf<Sent?>(null) }
     // The computer can show another session before it has answered.
     fun sentHere() = onItsWay?.takeIf { it.session == session }
@@ -164,7 +162,7 @@ internal fun Talk(
 
     val stop: () -> Unit = { store.launch { store.perform { stopCode(it) } } }
     val waiting = talk.waiting
-    val card = rememberAskingCard(waiting, drafts, connection)
+    val card = rememberAskingCard(talk, drafts, connection)
     // Something that could not be sent can come back while another page was open, and an answer can outlive its step.
     LaunchedEffect(state, card) {
         drafts.settle(card.name)

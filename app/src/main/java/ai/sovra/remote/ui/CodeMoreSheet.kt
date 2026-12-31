@@ -499,7 +499,7 @@ private fun TypeChoice(store: RemoteStore, setting: MoreItem.Setting, session: S
             val choose: () -> Unit = {
                 val text = words
                 // The box stays with what was typed when the computer does not know that name.
-                if (text.isNotBlank()) store.launch { if (store.perform { chooseInCode(it, element.ref(), text) }) onDone() }
+                if (text.isNotBlank() && store.isFree(busy)) store.launch { if (store.perform { chooseInCode(it, element.ref(), text) }) onDone() }
             }
             SText("Type the choice you want, or the start of it.", style = Type.caption, tone = TextTone.Secondary)
             SearchBox(words, { words = it }, "For example: ${setting.value ?: "the name"}", onSearch = choose)

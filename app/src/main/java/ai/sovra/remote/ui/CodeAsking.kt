@@ -7,6 +7,7 @@
 package ai.sovra.remote.ui
 
 import ai.sovra.remote.protocol.CodeAnswer
+import ai.sovra.remote.protocol.CodeConversation
 import ai.sovra.remote.protocol.CodeDrafts
 import ai.sovra.remote.protocol.CodeEntry
 import ai.sovra.remote.protocol.CodeQuestion
@@ -148,19 +149,14 @@ private val STEP_AIR = 12.dp
 private fun inset(short: Boolean) = if (short) 14.dp else 20.dp
 
 @Composable
-internal fun rememberAskingCard(step: CodeEntry.Step?, drafts: CodeDrafts, connection: Long): AskingCard {
-    // After Android put the app away only the page still has the words, and knows the step they are for.
-    var seen by rememberOwned(drafts.session) { drafts.seen }
-    if (drafts.seen == null) drafts.seen = seen
-    val whole = step?.let { drafts.stepOf(it, connection) }
-    val name = step?.let { drafts.nameOf(it, connection) }
-    SideEffect { seen = drafts.seen }
-    val words = rememberOwned(name) { name?.let(drafts::answer) }
+internal fun rememberAskingCard(talk: CodeConversation, drafts: CodeDrafts, connection: Long): AskingCard {
+    val step = talk.waiting
+    val before = talk.sameBefore
+    val whole = step?.let { drafts.stepOf(it, before, connection) }
+    val name = step?.let { drafts.nameOf(it, before, connection) }
+    val words = remember(drafts, name) { mutableStateOf(name?.let(drafts::answer)) }
     val scroll = rememberSaveable(name, saver = ownedBy(name, { it.value }, ::ScrollState)) { ScrollState(0) }
-    return remember(words, scroll, drafts, whole) {
-        words.value?.let { if (name != null && drafts.answer(name) == null) drafts.answer(name, it) }
-        AskingCard(whole, name, drafts, words, scroll)
-    }
+    return remember(words, scroll, whole) { AskingCard(whole, name, drafts, words, scroll) }
 }
 
 /**

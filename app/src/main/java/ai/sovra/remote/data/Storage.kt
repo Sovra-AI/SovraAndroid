@@ -131,7 +131,8 @@ data class Preferences(
 }
 
 class Storage(context: Context) {
-    // Unsent writing lives only for this app run and belongs to one paired device.
+    // Unsent writing belongs to one paired device and is not stored here. What was typed in Code outlives
+    // Android closing the app, as the screen saves that (`savedCodeWords`).
     internal val drafts = mutableMapOf<String, MutableMap<String, String>>()
     internal val moreFields = mutableMapOf<String, MutableMap<String, String>>()
     internal val agentWriting = mutableMapOf<String, AgentDrafts>()

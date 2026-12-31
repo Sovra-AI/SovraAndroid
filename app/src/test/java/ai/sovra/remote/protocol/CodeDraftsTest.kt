@@ -14,6 +14,10 @@ private fun step(target: String, vararg options: String, asks: String = "Which c
     changes = emptyList(), answers = emptyList(), question = CodeQuestion(null, asks, options.map { CodeAnswer(it, button("$target-$it", it)) }, skip = null),
 )
 
+/** Without an equal step before it. */
+private fun CodeDrafts.nameOf(step: CodeEntry.Step, connection: Long) = nameOf(step, 0, connection)
+private fun CodeDrafts.stepOf(step: CodeEntry.Step, connection: Long) = stepOf(step, 0, connection)
+
 class CodeDraftsTest {
     private val kept = mutableMapOf<String, String>()
 
@@ -48,8 +52,8 @@ class CodeDraftsTest {
     }
 
     /** What [CodeDrafts] does each time the page of a session was looked at. */
-    private fun CodeDrafts.look(waits: CodeEntry.Step?, connection: Long): String? {
-        val name = waits?.let { nameOf(it, connection) }
+    private fun CodeDrafts.look(waits: CodeEntry.Step?, connection: Long, before: Int = 0): String? {
+        val name = waits?.let { nameOf(it, before, connection) }
         settle(name)
         return name?.let(::answer)
     }
@@ -108,6 +112,73 @@ class CodeDraftsTest {
         assertNotEquals("Another step", name, drafts.stepOf(step("2:next", "Small", "Large", asks = "Which size?"), 2))
         // It asks something else after a new connection, so nobody knows that it is the same.
         assertNotEquals(name, with(CodeDrafts(mutableMapOf(), "one")) { stepOf(first, 1); stepOf(step("2:ask", "Small", "Large", asks = "Which size?"), 2) })
+    }
+
+    /** The one before was answered at the computer while there was no connection, and the helper asks for the same again. */
+    @Test
+    fun anEqualStepAfterANewConnectionDoesNotGetTheAnswer() {
+        val drafts = CodeDrafts(kept, "one")
+        drafts.look(step("1:ask", "Red", "Blue"), 1, before = 2)
+        drafts.answer(drafts.nameOf(step("1:ask", "Red", "Blue"), 2, 1), "Green")
+        assertEquals("Green", drafts.look(step("2:ask", "Red", "Blue"), 2, before = 2))
+        assertNull(drafts.look(step("3:next", "Red", "Blue"), 3, before = 3))
+        assertEquals("Green", drafts.message)
+        // The oldest ones were left out while the phone looked on. It is the same step, and the next look knows the new number.
+        drafts.message = ""
+        drafts.answer(drafts.nameOf(step("3:next", "Red", "Blue"), 3, 3), "Yellow")
+        assertEquals("Yellow", drafts.look(step("3:next", "Red", "Blue"), 3, before = 1))
+        assertEquals("Yellow", drafts.look(step("4:next", "Red", "Blue"), 4, before = 1))
+        // They were left out meanwhile. It could be either, and so the person sees the words in the message box.
+        assertNull(drafts.look(step("5:next", "Red", "Blue"), 5, before = 0))
+        assertEquals("Yellow", drafts.message)
+    }
+
+    @Test
+    fun stepsBeforeTheOneThatWaitsAreCountedWhenTheySayTheSame() {
+        fun waits(vararg before: Pair<String, String>, after: String? = null) = checkNotNull(
+            codeScreen(SessionPage().apply { before.forEach { (what, state) -> step(what, state) } }.step("Edit menu.html", "Waiting for you").apply { after?.let { step(it, "Done") } }.box().view())?.conversation,
+        ).also { assertEquals("Edit menu.html", it.waiting?.what) }.sameBefore
+        assertEquals(0, waits())
+        assertEquals(0, waits("Edit index.html" to "Done", "Read menu.html" to "Done"))
+        assertEquals(2, waits("Edit menu.html" to "Done", "Edit index.html" to "Done", "Edit menu.html" to "Declined"))
+        assertEquals("Only what came before it", 1, waits("Edit menu.html" to "Done", after = "Edit menu.html"))
+        assertEquals(0, checkNotNull(codeScreen(SessionPage().step("Edit menu.html", "Done").box().view())?.conversation).sameBefore)
+    }
+
+    /** Android closed the app, and what was typed in every session comes back into the new one. */
+    @Test
+    fun whatAndroidKeptIsPutBackUnderItsOwnName() {
+        val one = CodeDrafts(kept, "one")
+        one.message = "Make the logo larger"
+        one.answer(one.nameOf(step("1:ask", "Red", "Blue"), 1), "Green")
+        CodeDrafts(kept, "two").message = "Fix the login"
+        CodeFolderDraft(kept, "A shop").folder = "/new/shop"
+        kept["chat:one"] = "Of the chat"
+        val saved = savedCodeWords(kept)
+
+        val anew = mutableMapOf("code:two" to "Written since")
+        bringBackCodeWords(anew, saved)
+        assertEquals("What is there is newer", "Written since", CodeDrafts(anew, "two").message)
+        assertEquals("/new/shop", CodeFolderDraft(anew, "A shop").folder)
+        assertFalse("Chat keeps its own", "chat:one" in anew)
+        val back = CodeDrafts(anew, "one")
+        assertEquals("Make the logo larger", back.message)
+        assertEquals("Green", back.look(step("2:ask", "Red", "Blue"), 2))
+        // Its step was answered meanwhile.
+        val later = mutableMapOf<String, String>().also { bringBackCodeWords(it, saved) }
+        CodeDrafts(later, "one").look(null, 2)
+        assertEquals("Make the logo larger\nGreen", CodeDrafts(later, "one").message)
+    }
+
+    /** More than there is room for would end the app. */
+    @Test
+    fun onlyWhatHasRoomIsKeptByAndroid() {
+        CodeDrafts(kept, "one").message = "a".repeat(200_000)
+        CodeDrafts(kept, "two").message = "Fix the login"
+        CodeDrafts(kept, "three").message = "b".repeat(32_000)
+        val saved = savedCodeWords(kept)
+        assertTrue(saved.sumOf { it.length } <= 100_000)
+        assertEquals(setOf("code:two", "code:three"), mutableMapOf<String, String>().also { bringBackCodeWords(it, saved) }.keys)
     }
 
     /** The one before was answered while the phone still looked on, so this one is new. */

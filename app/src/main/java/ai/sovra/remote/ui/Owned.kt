@@ -1,5 +1,6 @@
 /*
- * What a page keeps that belongs to somebody: words for a session, an answer to a step, the folder of a request.
+ * What a page keeps that belongs to somebody: the boxes of a part for a session, how far a step was read. The
+ * message, the answers and the folders are in `store.drafts`, where those of another session stay too.
  */
 package ai.sovra.remote.ui
 

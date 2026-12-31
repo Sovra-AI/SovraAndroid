@@ -50,7 +50,7 @@ internal fun FilesPart(
     files.search?.let { box ->
         SearchBox(words, { words = it }, "Find a file by name", onSearch = {
             val text = words
-            store.launch { store.perform { fillCodeBox(it, box.ref(), text) } }
+            if (store.isFree(busy)) store.launch { store.perform { fillCodeBox(it, box.ref(), text) } }
         })
     }
     files.problem?.let { SText(it, Modifier.padding(horizontal = Space.small), style = Type.caption, tone = TextTone.Danger) }

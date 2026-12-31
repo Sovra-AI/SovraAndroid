@@ -18,11 +18,16 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
+import androidx.compose.runtime.saveable.SaveableStateRegistry
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.SoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -36,6 +41,7 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTextExactly
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
@@ -118,10 +124,39 @@ internal class CodeHost(private val compose: ComposeContentTestRule, val desktop
         return runBlocking(Dispatchers.Main) { RemoteStore(storage) { desktop.transport() }.also { it.startLive() } }
     }
 
-    /** Android ended the app and starts it again: only what the page itself saved is left. */
-    fun startsAfresh() = compose.runOnUiThread {
-        store.stopLive()
-        store = started()
+    /** What Android saves of the page. Null while there is no page. */
+    private var saved by mutableStateOf<SaveableStateRegistry?>(SaveableStateRegistry(null) { true })
+    private var keyboard: SoftwareKeyboardController? = null
+
+    /** The page as Android keeps it, which can only save what fits in a bundle. */
+    @Composable
+    private fun Kept(page: @Composable () -> Unit) {
+        val android = LocalSaveableStateRegistry.current
+        keyboard = LocalSoftwareKeyboardController.current
+        saved?.let { registry ->
+            val whole = remember(registry) { object : SaveableStateRegistry by registry { override fun canBeSaved(value: Any) = android?.canBeSaved(value) != false } }
+            CompositionLocalProvider(LocalSaveableStateRegistry provides whole, content = page)
+        }
+    }
+
+    /**
+     * Android ended the app and starts it again: only what was saved is left. The page is gone before the new
+     * app starts. Otherwise it would write its words into the new one, and nobody would see that they were lost.
+     */
+    fun startsAfresh() {
+        idle()
+        var left: Map<String, List<Any?>> = emptyMap()
+        compose.runOnUiThread {
+            left = checkNotNull(saved).performSave()
+            saved = null
+        }
+        compose.waitForIdle()
+        compose.runOnUiThread {
+            store.stopLive()
+            store = started()
+            saved = SaveableStateRegistry(left) { true }
+        }
+        look()
     }
 
     /** What the computer was asked to press, by the names of its buttons. */
@@ -145,7 +180,7 @@ internal class CodeHost(private val compose: ComposeContentTestRule, val desktop
      */
     fun show(look: Pair<DpSize, Float>? = null, pane: CodePane = CodePane.Talk, agent: String? = null, round: @Composable (@Composable () -> Unit) -> Unit = { it() }) {
         frame = look
-        compose.setContent {
+        compose.setContent { Kept {
             val (size, text) = frame ?: (null to LocalDensity.current.fontScale)
             // A page that is larger than this device is drawn smaller, so that all of it is there.
             val window = LocalWindowInfo.current.containerSize
@@ -161,13 +196,13 @@ internal class CodeHost(private val compose: ComposeContentTestRule, val desktop
                     }
                 }
             }
-        }
+        } }
         look()
     }
 
     /** The whole app with the tab Code. */
     fun showApp() {
-        compose.setContent { SovraTheme(Appearance.Light) { RemoteScreen(store, onSettings = {}, onUnpaired = {}, startTab = Tab.Code) } }
+        compose.setContent { Kept { SovraTheme(Appearance.Light) { RemoteScreen(store, onSettings = {}, onUnpaired = {}, startTab = Tab.Code) } } }
         look()
     }
 
@@ -229,8 +264,9 @@ internal class CodeHost(private val compose: ComposeContentTestRule, val desktop
         node.assertIsDisplayed()
     }
 
-    fun tap(matcher: SemanticsMatcher) {
-        idle()
+    /** @param waits first for what the phone still does. */
+    fun tap(matcher: SemanticsMatcher, waits: Boolean = true) {
+        if (waits) idle()
         val ready = matcher and SemanticsMatcher.keyNotDefined(SemanticsProperties.Disabled)
         wait(ready)
         compose.onAllNodes(ready).onFirst().performSemanticsAction(SemanticsActions.OnClick)
@@ -257,10 +293,17 @@ internal class CodeHost(private val compose: ComposeContentTestRule, val desktop
         compose.waitForIdle()
     }
 
-    fun tab(name: String) = tap(SemanticsMatcher("the tab $name") {
-        val said = it.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty() + it.config.getOrNull(SemanticsProperties.Text).orEmpty().map { text -> text.text }
-        it.config.getOrNull(SemanticsProperties.Role) == Role.Tab && said.any { words -> words.startsWith(name) }
-    })
+    /** The tabs give way to the keyboard, so that goes first. */
+    fun tab(name: String, waits: Boolean = true) {
+        compose.runOnUiThread { keyboard?.hide() }
+        tap(SemanticsMatcher("the tab $name") {
+            val said = it.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty() + it.config.getOrNull(SemanticsProperties.Text).orEmpty().map { text -> text.text }
+            it.config.getOrNull(SemanticsProperties.Role) == Role.Tab && said.any { words -> words.startsWith(name) }
+        }, waits)
+    }
+
+    /** The Search key of the keyboard, which is there whatever the page says. */
+    fun search(box: SemanticsMatcher) = compose.onNode(box).performImeAction()
 
     /** Opens a part of the project, from the sheet of a phone or from the row of parts. */
     fun part(title: String) {

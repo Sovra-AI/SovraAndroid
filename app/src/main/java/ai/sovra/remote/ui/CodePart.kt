@@ -1,6 +1,7 @@
 /* What every part of a project that opens over or beside the conversation has in common. */
 package ai.sovra.remote.ui
 
+import ai.sovra.remote.data.RemoteStore
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -83,6 +84,14 @@ internal class PartPlace(val topRoom: Dp, val bottomRoom: Dp, val titled: Boolea
     /** What everything leaves free at its end: the tabs, and how far the words fade beside them. */
     val endRoom get() = clearOf(bottomRoom)
 }
+
+/**
+ * Whether something can be asked of the computer now. The Search key of the keyboard is never off as a button is:
+ * pressed twice, it would ask twice, and the two would type over each other there.
+ *
+ * @param busy as the page shows it. The store can be at work before the page says so.
+ */
+internal fun RemoteStore.isFree(busy: Boolean) = !busy && !state.value.working
 
 /** The tabs or the message box over an end, and the distance over which the words beside that glass are soft. */
 internal fun clearOf(floats: Dp) = if (floats > 0.dp) floats + Layout.glassGap else 0.dp

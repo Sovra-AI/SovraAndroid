@@ -83,7 +83,7 @@ internal fun GitPart(
                     words, { words = it }, "Find a branch, folder, session or commit", Modifier.weight(1f), enabled = ready(search),
                     onSearch = {
                         val text = words
-                        store.launch { store.perform { fillCodeBox(it, search.ref(), text) } }
+                        if (store.isFree(busy)) store.launch { store.perform { fillCodeBox(it, search.ref(), text) } }
                     },
                 )
             }

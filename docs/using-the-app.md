@@ -32,8 +32,9 @@ Scan the code on the other computer. Tap the bird again, then **Switch**, and ch
 Even if the selected computer is offline, you can switch back.
 
 Only the selected computer opens. Each computer keeps its own chats and work.
-Unsent Chat, Code and session text stays separate while the app is running. Computers
-with the same name get a number, like **Work (2)**.
+Unsent Chat, Code and session text stays separate while the app is running. What you typed
+in Code for the selected computer is also there after Android has closed the app for a
+while. Computers with the same name get a number, like **Work (2)**.
 
 ### Disconnect
 

@@ -52,7 +52,7 @@ private fun CompareBox(store: RemoteStore, review: CodeReviewPanel, session: Str
     // Also when it is empty: the computer's own box may still hold what was compared last.
     val compare = {
         val words = base
-        store.launch { store.perform { compareInReview(it, input.ref(), review.compareButton?.ref(), words) } }
+        if (store.isFree(busy)) store.launch { store.perform { compareInReview(it, input.ref(), review.compareButton?.ref(), words) } }
         Unit
     }
     val box = @Composable { modifier: Modifier ->

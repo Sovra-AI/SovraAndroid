@@ -79,6 +79,8 @@ class CodeWindow(
     /** A step waits for an OK in the open session. [step] is its place there: the next one can ask the same. */
     var asks: String? = null
     var step = "step"
+    /** How many steps before it did the same and are done. */
+    var done = 0
     /** SovraHarness 0.78.2 and later: a session that a phone opens comes in front. An older window keeps its page. */
     var bringsOpened = false
     /** After a press the page stays as it was for this many looks. */
@@ -496,7 +498,7 @@ class CodeWindow(
             placed("note-see", if (named) "$SEE_IT_RUNNING: http://$runs/menu" else SEE_IT_RUNNING, "Button", x + width / 2 + 30, 655.0, 80.0, 30.0).takeIf { runs != null && live == Live.Closed },
             placed("box", CODE_BOX_LABEL, "MultilineTextInput", x + 20, 700.0, width - 60, 40.0),
         ) + asks?.let { what ->
-            listOf(
+            List(done) { placed("done-$it", "$what · Done", "ListItem", x + 20, top + 52 + it * 4, width - 60, 4.0) } + listOf(
                 placed(step, "$what · Waiting for you", "ListItem", x + 20, top + 70, width - 60, 40.0),
                 placed("allow", "Allow: $what", "Button", x + 40, top + 150, 80.0, 36.0),
                 placed("decline", "Decline", "Button", x + 130, top + 150, 80.0, 36.0),

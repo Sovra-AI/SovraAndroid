@@ -62,7 +62,7 @@ private fun WhichBoard(store: RemoteStore, picker: UiElement, value: String?, se
     val choose = {
         val name = words
         // The box stays with what was typed when the computer does not know that name.
-        if (name.isNotBlank()) store.launch { if (store.perform { chooseInCode(it, picker.ref(), name) }) picking = false }
+        if (name.isNotBlank() && store.isFree(busy)) store.launch { if (store.perform { chooseInCode(it, picker.ref(), name) }) picking = false }
     }
     Column(Modifier.padding(start = Space.medium, end = Space.medium, top = Space.small, bottom = Space.medium), verticalArrangement = Arrangement.spacedBy(Space.small)) {
         SearchBox(words, { words = it }, BOARD_NAME, icon = SovraIcons.Chip, clearLabel = "Clear", onSearch = choose)
@@ -80,7 +80,7 @@ private fun ItsAddress(store: RemoteStore, box: UiElement, forABoard: Boolean, s
     val ready = forABoard && !busy && box.disabled != true
     val set = {
         val words = address
-        if (words.isNotBlank()) store.launch { store.perform { setBoardAddress(it, box.ref(), words) } }
+        if (words.isNotBlank() && store.isFree(busy)) store.launch { store.perform { setBoardAddress(it, box.ref(), words) } }
     }
     SText(WHERE_RUNS_ADDRESS, style = Type.caption, tone = TextTone.Secondary)
     SearchBox(address, { address = it }, "pi@raspberrypi.local", icon = SovraIcons.Link, clearLabel = "Clear address", enabled = ready, onSearch = set)

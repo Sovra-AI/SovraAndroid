@@ -150,7 +150,8 @@ Settings and the computer menu select by desktop public key. A switch creates a 
 view, stops polling the old computer and prevents late requests from obtaining
 the new client. When the connection preference stays the same, the new client
 reuses the phone's transport endpoint while the old session closes.
-Chat and Code text drafts stay in memory by device and session.
+Chat and Code text drafts stay in memory by device and session. Those of Code for the
+selected computer also outlive Android closing the app ([Code](#code)).
 Switching keeps unsent session messages and new task text in memory for that
 computer. Project choices, pending requests and confirmations stay behind.
 Disconnect removes only the selected record and leaves the choice of another
@@ -665,18 +666,24 @@ the harness into `app/src/sharedTest/resources/fixtures/code/`.
 - A request that waits on the computer's Start page is not left there by accident. After a project was
   chosen, the session of the one before is held back for as long as `code_session` still names it.
 - What was typed and not sent is kept for its session and step in `store.drafts`
-  (`protocol/CodeDrafts.kt`), in memory only. The page saves it too, for when Android puts the app
-  away, together with whose it is (`rememberOwned`): sessions share one place on the page, and what
-  comes back there for another session, step or request is dropped.
+  (`protocol/CodeDrafts.kt`), and a folder for its request. For when Android closes the app,
+  `RemoteScreen` saves the words of all sessions together, with the computer they are for. They come
+  back under their own names, so a session that is not open then has them when it opens again. An
+  answer whose step was answered meanwhile goes to the message box of its session. Android has little
+  room for this: above 100,000 characters the longest are left out. The boxes and choices in the parts
+  of a project share one place on the page for all its sessions. They are saved with whose they are
+  (`rememberOwned`), and what comes back there for another session is dropped.
 - **After a new connection** the computer calls all its controls anew, so a `target` never names
   anything that is kept. Each view says which connection it came over (`InspectResult.connection`, a
   number that goes up with every Hello). When the step that waits has another `target` over another
-  connection, and its label, heading, question and choices are the same, it is still the step the
-  person was answering: the words, the open box and the cursor stay. Within one connection an equal
-  step is the next one, and the words go to the message box, as they do when the step asks something
-  else. Pressing **Allow** or another answer still compares the exact target. The boxes in **More**,
-  **Review changes** and **Git** go by the session and their label, and an open fold by its first step
-  and how many folds before it begin with the same one.
+  connection, its label, heading, question and choices are the same, and as many steps before it say
+  the same as did, it is still the step the person was answering: the words, the open box and the
+  cursor stay. With more of them the one before was answered at the computer, and with fewer the
+  computer has left out the oldest, so that nobody knows. Then the words go to the message box, as
+  they do when the step asks something else, and for an equal step within one connection. Pressing
+  **Allow** or another answer still compares the exact target. The boxes in **More**, **Review
+  changes** and **Git** go by the session and their label, and an open fold by its first step and how
+  many folds before it begin with the same one.
 - The computer's own full terminal and other private pages are not shown to phones. Code then says that
   the page has to be left at the computer.
 - The project's settings scroll above the conversation, and Sovra reports each as tall as
@@ -686,7 +693,9 @@ the harness into `app/src/sharedTest/resources/fixtures/code/`.
   but not its choices, so `chooseInCode` clears that box, types the choice there and presses Enter.
   The list shows only names that contain what was typed, and stays open when there is none. So the
   phone looks until the search box is gone. If it stays, the phone closes the list with Escape and says
-  that there is no such choice. What was typed is still in the box here.
+  that there is no such choice. What was typed is still in the box here. The Search key of the keyboard
+  is never off as a button is, so it asks for nothing while the store is at work (`isFree`): two at once
+  would type over each other there.
 - A folder is opened by typing its path. Sovra's "Choose a folder…" opens a window on the
   computer that a phone cannot see, so the phone never presses it.
 - The phone follows the computer into Code: when Code appears while the Chat tab is open

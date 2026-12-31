@@ -108,7 +108,7 @@ internal fun ProjectsPart(
             if (searches) SearchBox(words, { words = it }, FIND_PROJECT, onSearch = box?.let {
                 {
                     val text = words
-                    store.launch { store.perform { client -> fillCodeBox(client, it.ref(), text) } }
+                    if (store.isFree(busy)) store.launch { store.perform { client -> fillCodeBox(client, it.ref(), text) } }
                 }
             })
             if (filters.size == 2) Segmented(filters.map { it.label }, if (archived) 1 else 0, { index -> press(filters[index].element) })
