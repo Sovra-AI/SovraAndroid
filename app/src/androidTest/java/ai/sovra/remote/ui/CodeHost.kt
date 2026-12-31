@@ -78,7 +78,7 @@ internal fun isOpen(open: Boolean) = SemanticsMatcher.expectValue(SemanticsPrope
 
 internal val cannotBePressed = SemanticsMatcher.keyIsDefined(SemanticsProperties.Disabled)
 
-private fun FakeDesktop.turnTo(page: InspectResult) {
+internal fun FakeDesktop.turnTo(page: InspectResult) {
     show(page)
     codeSession = page.codeSession
     revision += 1
@@ -143,7 +143,14 @@ internal class CodeHost(private val compose: ComposeContentTestRule, val desktop
      * Android ended the app and starts it again: only what was saved is left. The page is gone before the new
      * app starts. Otherwise it would write its words into the new one, and nobody would see that they were lost.
      */
-    fun startsAfresh() {
+    fun startsAfresh() = isMadeAnew(ended = true)
+
+    /**
+     * Android took the page away and makes it again from what it saved.
+     *
+     * @param ended the whole app ended too. Otherwise it still ran and knows what happened [meanwhile].
+     */
+    fun isMadeAnew(ended: Boolean, meanwhile: () -> Unit = {}) {
         idle()
         var left: Map<String, List<Any?>> = emptyMap()
         compose.runOnUiThread {
@@ -152,8 +159,11 @@ internal class CodeHost(private val compose: ComposeContentTestRule, val desktop
         }
         compose.waitForIdle()
         compose.runOnUiThread {
-            store.stopLive()
-            store = started()
+            if (ended) {
+                store.stopLive()
+                store = started()
+            }
+            meanwhile()
             saved = SaveableStateRegistry(left) { true }
         }
         look()
@@ -200,9 +210,16 @@ internal class CodeHost(private val compose: ComposeContentTestRule, val desktop
         look()
     }
 
+    /** Another screen is in the place of the app's tabs, as Settings and adding a computer are. */
+    var elsewhere by mutableStateOf(false)
+
     /** The whole app with the tab Code, or [tab]. */
     fun showApp(tab: Tab = Tab.Code) {
-        compose.setContent { Kept { SovraTheme(Appearance.Light) { RemoteScreen(store, onSettings = {}, onUnpaired = {}, startTab = tab) } } }
+        compose.setContent { Kept { SovraTheme(Appearance.Light) {
+            // As in MainActivity.
+            KeepUnsentWords(store)
+            if (!elsewhere) RemoteScreen(store, onSettings = { elsewhere = true }, onUnpaired = {}, startTab = tab)
+        } } }
         look()
     }
 

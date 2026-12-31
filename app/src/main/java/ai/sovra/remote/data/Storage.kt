@@ -132,8 +132,10 @@ data class Preferences(
 
 class Storage(context: Context) {
     // Unsent writing belongs to one paired device and is not stored here. What was typed in Chat and Code outlives
-    // Android closing the app, as the screen saves that (`savedWords`).
+    // Android closing the app, as MainActivity has Android save that (`KeepUnsentWords`).
     internal val drafts = mutableMapOf<String, MutableMap<String, String>>()
+    /** Whether the app has shown its screens since it started. From then on [drafts] knows better than what Android saved. */
+    internal var hasShown = false
     internal val moreFields = mutableMapOf<String, MutableMap<String, String>>()
     internal val agentWriting = mutableMapOf<String, AgentDrafts>()
     private val prefs = context.getSharedPreferences("sovra", Context.MODE_PRIVATE)

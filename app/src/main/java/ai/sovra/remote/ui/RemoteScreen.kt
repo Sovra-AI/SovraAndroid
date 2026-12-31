@@ -51,7 +51,6 @@ import ai.sovra.remote.protocol.Rows
 import ai.sovra.remote.protocol.Skill
 import ai.sovra.remote.protocol.UiElement
 import ai.sovra.remote.protocol.WORKFLOWS_SKILL
-import ai.sovra.remote.protocol.bringBackWords
 import ai.sovra.remote.protocol.chatModelChoices
 import ai.sovra.remote.protocol.findComposer
 import ai.sovra.remote.protocol.moreChats
@@ -60,7 +59,6 @@ import ai.sovra.remote.protocol.openConversation
 import ai.sovra.remote.protocol.openSidebarPage
 import ai.sovra.remote.protocol.pressInCode
 import ai.sovra.remote.protocol.ref
-import ai.sovra.remote.protocol.savedWords
 import ai.sovra.remote.protocol.searchChats
 import ai.sovra.remote.protocol.showsCode
 import ai.sovra.remote.protocol.startFreshChat
@@ -233,12 +231,6 @@ fun RemoteScreen(
         save = { listOf(store.state.value.desktop?.address?.device.orEmpty(), it.unanswered()) },
         restore = { kept -> store.workflows.also { if (kept.first() == store.state.value.desktop?.address?.device) it.restoreUnanswered(kept.last()) } },
     )) { store.workflows }
-    // What was typed in Chat and Code and not sent, of every session. It is kept here because Android can close
-    // the app while another session or another tab is open, and then no page has it.
-    rememberSaveable(store, saver = listSaver<MutableMap<String, String>, String>(
-        save = { listOf(store.state.value.desktop?.address?.device.orEmpty()) + savedWords(it) },
-        restore = { kept -> store.drafts.also { if (kept.first() == store.state.value.desktop?.address?.device) bringBackWords(it, kept.drop(1)) } },
-    )) { store.drafts }
     val openWorkflows: (WorkflowPlace) -> Unit = { place ->
         workflowPlaces = placesAfter(listOf(WorkflowPlace.All), place)
         over = Over.Workflows

@@ -106,6 +106,39 @@ class RemoteStoreTest {
     private fun fixture(name: String) =
         Json.parseToJsonElement(checkNotNull(RemoteStoreTest::class.java.getResource("/fixtures/$name")).readText()).jsonObject
 
+    /** The app as it starts, with [device] as its computer. */
+    private fun started(device: String, storage: Storage = storage()): RemoteStore {
+        check(storage.saveDesktop(SavedDesktop(PeerAddress(device, null, emptyList()), "Home", 1)))
+        return RemoteStore(storage) { FakeDesktop().transport() }
+    }
+
+    @Test
+    fun wordsAndroidSavedComeBackOnceAndOnlyToTheirOwnComputer() = onMain {
+        val home = "aa".repeat(32)
+        val work = "bb".repeat(32)
+        val saved = started(home).apply {
+            drafts["chat:garden"] = "Plan the garden"
+            drafts["code:shop"] = "Make the logo larger"
+        }.wordsToSave()
+
+        val again = started(home)
+        again.shows(saved)
+        assertEquals(mapOf("chat:garden" to "Plan the garden", "code:shop" to "Make the logo larger"), again.drafts.toMap())
+        // It was sent, and then Android made only the page anew from the same.
+        again.drafts.remove("chat:garden")
+        again.shows(saved)
+        assertEquals(setOf("code:shop"), again.drafts.keys)
+
+        val other = started(work)
+        other.shows(saved)
+        assertEquals(emptyMap<String, String>(), other.drafts.toMap())
+        // An app that showed its screens without anything saved knows better too.
+        val shown = started(home)
+        shown.shows()
+        shown.shows(saved)
+        assertEquals(emptyMap<String, String>(), shown.drafts.toMap())
+    }
+
     @Test
     fun transportHostReusesWarmEndpointAcrossComputerSwitchesWithoutBlockingOnDeadComputer() = onMain {
         val storage = storage()

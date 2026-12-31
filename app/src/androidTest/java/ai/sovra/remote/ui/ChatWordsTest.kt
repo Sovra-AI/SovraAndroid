@@ -54,6 +54,28 @@ class ChatWordsTest {
         chat.wait(holds("Plan the garden"))
     }
 
+    /** Settings has the whole window, so no page with a message box is there when Android closes the app. */
+    @Test
+    fun aMessageIsThereAfterAndroidClosedTheAppInSettings() {
+        chat.write(hasSetTextAction(), "Plan the garden")
+        chat.elsewhere = true
+        chat.waitGone(hasSetTextAction())
+        chat.startsAfresh()
+        chat.elsewhere = false
+        chat.wait(holds("Plan the garden"))
+    }
+
+    /** Android takes only the page away. The app still runs, and a message on its way arrives. */
+    @Test
+    fun aMessageThatWentOutMeanwhileDoesNotComeBack() {
+        chat.write(hasSetTextAction(), "Plan the garden")
+        chat.isMadeAnew(ended = false) { chat.store.drafts.clear() }
+        chat.wait(holds(""))
+        chat.write(hasSetTextAction(), "Water it")
+        chat.isMadeAnew(ended = false)
+        chat.wait(holds("Water it"))
+    }
+
     @Test
     fun whatWasTakenOutAgainDoesNotComeBack() {
         chat.write(hasSetTextAction(), "Plan the garden")

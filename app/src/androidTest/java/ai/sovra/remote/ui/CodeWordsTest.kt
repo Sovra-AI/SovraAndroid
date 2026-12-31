@@ -43,6 +43,7 @@ import kotlinx.coroutines.CompletableDeferred
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -489,6 +490,8 @@ class CodeWordsTest {
         code.write(box, "hard")
         code.tap(button("Choose"))
         code.waitGone(box)
+        code.idle()
+        assertNull("that is put right", code.store.state.value.notice)
     }
 
     /** Cancel closes the list with Escape. Late, that would close what is under the list instead. */
