@@ -725,9 +725,14 @@ class RemoteClient(
     }
 
     /** Every page includes approvals, so the same read can recover clipped replies. */
-    suspend fun messages(chat: String, view: InspectResult? = null, held: ChatUpdate? = null): Outcome<ChatUpdate> {
+    suspend fun messages(
+        chat: String,
+        view: InspectResult? = null,
+        held: ChatUpdate? = null,
+        includeResearch: Boolean = false,
+    ): Outcome<ChatUpdate> {
         if (!isValidId(chat)) return fail(ErrorCode.InvalidRequest, "Pick a chat from the list first.")
-        val query = chatUpdateQuery(chat, view, held.takeIf { features?.contains(WORKFLOWS_FEATURE) == true })
+        val query = chatUpdateQuery(chat, view, held.takeIf { features?.contains(WORKFLOWS_FEATURE) == true }, includeResearch)
         val key = "messages:${query.before}:${query.limit}:$chat"
         return when (val result = readRecord(query.toJson(), Priority.Background, key)) {
             is Outcome.Failed -> result

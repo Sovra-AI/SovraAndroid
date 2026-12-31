@@ -28,6 +28,7 @@ import ai.sovra.remote.protocol.ElementKind
 import ai.sovra.remote.protocol.kind
 import ai.sovra.remote.protocol.Intent
 import ai.sovra.remote.protocol.ref
+import ai.sovra.remote.protocol.researchBoardId
 import ai.sovra.remote.protocol.Skill
 import ai.sovra.remote.protocol.UiElement
 import ai.sovra.remote.protocol.chatModelChoices
@@ -93,6 +94,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -111,6 +113,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 
 private data class Pending(val text: String, /** `updatedAt` when sending finished. */ val doneAt: Long?)
 
@@ -199,6 +202,29 @@ fun ChatPanel(
     var showExpired by remember(snapshot.chatSession) { mutableStateOf(false) }
     val expired = cards.count { it.id.startsWith("renew:") }
     val area = remember(snapshot) { conversationArea(snapshot) }
+    val research = remember(chat.messages) {
+        chat.messages.mapNotNull { entry ->
+            entry.activityCards.firstOrNull { it.phase != null }?.let { entry.id to it }
+        }.toMap()
+    }
+    val reports = remember(chat.messages) {
+        chat.messages.mapIndexedNotNull { index, entry ->
+            if (entry.fromYou || entry.text.isBlank()) null else entry.id.researchBoardId()?.let { it to index }
+        }.toMap()
+    }
+    var details by rememberSaveable(draftKey) { mutableStateOf<String?>(null) }
+    var sources by rememberSaveable(draftKey) { mutableStateOf(false) }
+    fun showResearch(id: String, showSources: Boolean) {
+        details = id
+        sources = showSources
+    }
+    details?.let { id ->
+        research[id]?.let { card -> ResearchDetails(card, sources) { details = null } }
+    }
+    val scope = rememberCoroutineScope()
+    fun readReport(index: Int) {
+        scope.launch { follow.readFrom(index + if (area != null && chat.earlier) 1 else 0) }
+    }
     val composer = remember(snapshot) { findComposer(snapshot) }
     val stop = remember(snapshot) { findStop(snapshot) }
     val notice = remember(snapshot) { skillNotice(snapshot) }
@@ -496,7 +522,7 @@ fun ChatPanel(
                         runCatching { focus.requestFocus() }
                     },
                 )
-                composer == null && projectChat == null && cards.isEmpty() -> Column(
+                composer == null && projectChat == null && cards.isEmpty() && research.isEmpty() && reports.isEmpty() -> Column(
                     Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.Center,
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -573,7 +599,11 @@ fun ChatPanel(
                                 val label = listOf(speaker.name, speaker.role).filter { it.isNotBlank() }.joinToString(" · ")
                                 SText(label, style = Type.caption, tone = TextTone.Secondary)
                             }
-                            entry.activityCards.forEach { activity -> ChatActivityCard(activity) }
+                            entry.activityCards.forEach { activity ->
+                                if (activity.phase == null) ChatActivityCard(activity)
+                                else ResearchCard(activity, { showResearch(entry.id, it) },
+                                    reports[entry.id]?.let { index -> { readReport(index) } })
+                            }
                             if (entry.places.isNotEmpty()) {
                                 PlacesMapCard(
                                     places = entry.places,
@@ -582,7 +612,17 @@ fun ChatPanel(
                                 )
                             }
                             if (entry.text.isNotBlank()) {
+                                val boardId = entry.id.researchBoardId()
+                                if (boardId != null) SText("Research report", Modifier.semantics { heading() }, style = Type.sectionTitle)
                                 AssistantReply(entry.text, entry.speaker?.name ?: "Sovra")
+                                if (boardId != null) {
+                                    reports[boardId]?.let { index ->
+                                        SButton("Start of report", { readReport(index) }, Modifier.fillMaxWidth())
+                                    }
+                                    if (research[boardId]?.sources?.isNotEmpty() == true) {
+                                        SButton("Sources", { showResearch(boardId, true) }, Modifier.fillMaxWidth())
+                                    }
+                                }
                             }
                             entry.plans?.let { plans ->
                                 PlanCards(store, state.chatUpdateOf, plans, live, windowClosed = false, onOpenWorkflow, quiet = state.quiet != null && state.quiet == state.chatUpdateOf, onSay = { say: String -> runCommand(say, state.chatUpdateOf) }.takeIf { canRunCommand }, onChange = {
