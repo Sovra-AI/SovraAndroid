@@ -8,6 +8,8 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ## [Unreleased]
 
+- **Settings** now has a search field. Type “dark”, “Wi-Fi” or a computer name to find a setting. Search reveals matching advanced options and clearing it restores your previous view. Longer labels and explanations wrap at large text sizes.
+
 - **Multiple Project Boards** (`SovraHarness #173`, `9687f058`): added `project_boards` and `project_board_mutate` wire protocol models/validation/parsers (`create_board`, `rename_board`, `delete_board`, `add_card`, `edit_card`, `move_card`, `move_card_to_board`, `archive_card`), copied all 12 golden wire fixtures byte-for-byte, added the **Boards** tab inside **Projects** with colour-coded board selector strip, New/Rename/two-step Delete dialogs, completion progress bar, responsive 3-lane kanban view, card editing/reminders/column moves/cross-board moves/archiving, stale-revision refresh banner, and added target-board selection ("Add cards to:") plus board labels on extracted meeting actions in **Meetings**.
 - Follow deep research in Chat, expand steps and open sources on your phone. See which pages Sovra read, review progress if work stops and jump to the start of a long report.
 
