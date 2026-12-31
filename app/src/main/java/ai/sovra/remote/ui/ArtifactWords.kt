@@ -214,9 +214,9 @@ internal enum class Make(val label: String, val says: String, val words: String)
     Other("Other", "Make something else", ""),
 }
 
-/** Only over the whole library: a search, a filter and an open item need the room, and a project has its own chats. */
+/** Over everything and over saved work, which is what is made here: a search, another filter and an open item need the room, and a project has its own chats. */
 internal fun showsMakes(project: String?, scope: String?, filter: LibraryKind?, search: String, selected: Boolean): Boolean =
-    project == null && scope == null && filter == null && search.isBlank() && !selected
+    project == null && scope == null && (filter == null || filter == LibraryKind.Saved) && search.isBlank() && !selected
 
 /** The least width of one thing to make, so that its name fits at this text size. */
 internal fun makeWidth(fontScale: Float): Float = 84f * (fontScale / 1.1f).coerceAtLeast(1f)

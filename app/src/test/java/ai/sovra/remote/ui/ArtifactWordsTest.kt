@@ -88,6 +88,7 @@ class ArtifactWordsTest {
         assertFalse(showsMakes("kitchen", null, null, "", selected = false))
         assertFalse(showsMakes(null, "kitchen", null, "", selected = false))
         assertFalse(showsMakes(null, null, LibraryKind.Note, "", selected = false))
+        assertTrue("what is made is saved work", showsMakes(null, null, LibraryKind.Saved, "", selected = false))
         assertFalse(showsMakes(null, null, null, "tax", selected = false))
         assertFalse(showsMakes(null, null, null, "", selected = true))
     }

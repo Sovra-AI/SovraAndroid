@@ -565,7 +565,7 @@ including each element's label, role, state and bounds.
     page in it, on `Palette.paper`, or on `Palette.darkPage` for code, data and what has only a
     sign. The page runs off the lower edge. `tileCaption` is the line that is seen;
     `artifactCaption`, with the kind, is what a screen reader says and what rows show.
-  - **Make something new (`MakeRow`):** over the whole, unfiltered library only (`showsMakes`). A
+  - **Make something new (`MakeRow`):** over **All** and **Saved** only, with no search or project chosen (`showsMakes`). A
     press goes to Chat and gives `ChatPanel` the words of `Make` through `beginWith`, the same way
     **Try it** begins a message. It stays in the open chat. The
     computer names a project only while its message box is in view, so without a box
