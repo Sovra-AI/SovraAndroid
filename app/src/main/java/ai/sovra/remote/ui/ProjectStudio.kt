@@ -130,7 +130,7 @@ internal fun ProjectStudio(
     computer: (StudioMode) -> Unit,
     onRunProjectCommand: (LibraryProject, String) -> Unit,
     onStageProjectDraft: (LibraryProject, String) -> Unit,
-    /** Opens an ordinary new chat with the start of a sentence. */
+    /** Goes to Chat with the start of a sentence, in an ordinary chat. */
     make: (Make) -> Unit,
 ) {
     val p = LocalPalette.current
@@ -161,7 +161,8 @@ internal fun ProjectStudio(
         state.projectTab == ProjectTab.Meetings && notebook.draft != null
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val split = maxWidth >= 560.dp
+        // The gallery has the whole width until an item stands beside it.
+        val split = maxWidth >= 560.dp && (mode == StudioMode.Projects || selectedWork != null)
         val expanded = maxWidth >= 840.dp
         val gutterHalf = if (expanded) 10.dp else 8.dp
         val leftFraction = if (expanded) 0.42f else 0.40f
@@ -309,13 +310,7 @@ internal fun ProjectStudio(
                                 )
                             }
                         } else {
-                            if (selectedWork == null) {
-                                Box(Modifier.fillMaxSize().padding(Space.medium), contentAlignment = Alignment.Center) {
-                                    Card(subtle = true) {
-                                        SText("Select an artifact to read it here.", tone = TextTone.Secondary)
-                                    }
-                                }
-                            } else {
+                            if (selectedWork != null) {
                                 WorkReader(
                                     store = store,
                                     selected = selectedWork,

@@ -217,11 +217,11 @@ updating the project if it can move forward without a merge. Neither action push
 - **Make something new** stands over the gallery: a document, checklist, table, web page,
   picture, diagram or code. Swipe the row sideways to see them all. A tap opens Chat with
   the start of a sentence for you to finish; nothing is sent until you send it. You stay in the
-  chat that is open, or get a new ordinary one if that is a project's. **Other** only
+  chat that is open on your computer, or get a new ordinary one if that is a project's. **Other** only
   opens Chat. The row makes way while you search, pick a kind or a project, or read an item.
 - Tap an item to read saved text, a note, a meeting, extracted file text or a
   folder listing. On wide screens the list becomes rows on the left and the item
-  opens on the right. Use **Next part** for longer text.
+  opens on the right; close it with the cross to get the whole gallery back. Use **Next part** for longer text.
   Recording details are visible here. Play recordings on the computer.
 - To reuse saved work, open it and tap **Projects** (the folder button on wide screens). Choose
   a project and confirm the change. **Remove link** keeps the saved work.

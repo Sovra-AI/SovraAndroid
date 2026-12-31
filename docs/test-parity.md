@@ -219,7 +219,7 @@ glass and untouched where it rests, that scrolling composes nothing, that a tap 
 and that the last message stands clear of the message box and the tabs at 100% and 200% text, in a low
 window, from right to left and while the draft grows. `ArtifactWordsTest` checks what a tile
 says and when, that words on every page and sign read at 4.5:1 in both themes, what **Make something
-new** puts in the message box, that it leaves only a project's chat, where that row stands, and that typed words are not replaced without
+new** puts in the message box, that it leaves only a project's chat, also when the computer shows another page and does not name the project, where that row stands, and that typed words are not replaced without
 asking. On a device, `MakeRowTest` checks that every one of its names can be reached and is whole at
 200% text on a 320 dp window. `ArtifactBarsTest` checks when a bar over
 Artifacts floats or goes with the words. On a device, `ArtifactBarsLayoutTest` checks that no line stays

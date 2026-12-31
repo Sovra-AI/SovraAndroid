@@ -628,7 +628,7 @@ private fun richInline(
 }
 
 @Composable
-private fun CodeBlock(text: String, language: String?) {
+private fun CodeBlock(text: String, language: String?, selectable: Boolean) {
     val p = LocalPalette.current
     @Suppress("DEPRECATION")
     val clipboard = LocalClipboardManager.current
@@ -684,7 +684,7 @@ private fun CodeBlock(text: String, language: String?) {
                     }
                 }
             }
-            SelectionContainer {
+            Selectable(selectable) {
                 Box(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
                     androidx.compose.material3.Text(
                         text,
@@ -720,14 +720,23 @@ private fun TaskCheckGlyph(checked: Boolean) {
     }
 }
 
-/** Sovra's replies (a safe Markdown subset) in the app's type roles. */
+/** Its words can be selected, unless something around it [selects] already: the inner container would win. */
 @Composable
-fun Markdown(text: String) {
+private fun Selectable(selects: Boolean, content: @Composable () -> Unit) = if (selects) SelectionContainer(content = content) else content()
+
+/**
+ * Sovra's replies (a safe Markdown subset) in the app's type roles.
+ *
+ * @param selectable each block selects on its own. False inside a `SelectionContainer`, where a
+ *   selection runs from one block into the next.
+ */
+@Composable
+fun Markdown(text: String, selectable: Boolean = true) {
     val p = LocalPalette.current
     val blocks = remember(text) { parseRichBlocks(text) }
     Column(verticalArrangement = Arrangement.spacedBy(Space.small)) {
         for (block in blocks) when (block) {
-            is RichBlock.Heading -> SelectionContainer {
+            is RichBlock.Heading -> Selectable(selectable) {
                 androidx.compose.material3.Text(
                     richInline(block.text),
                     Modifier.semantics { heading() },
@@ -739,10 +748,10 @@ fun Markdown(text: String) {
                     },
                 )
             }
-            is RichBlock.Paragraph -> SelectionContainer {
+            is RichBlock.Paragraph -> Selectable(selectable) {
                 androidx.compose.material3.Text(richInline(block.text), color = p.text, style = Type.body)
             }
-            is RichBlock.ListBlock -> SelectionContainer {
+            is RichBlock.ListBlock -> Selectable(selectable) {
                 Column(verticalArrangement = Arrangement.spacedBy(Space.compact)) {
                     block.items.forEach { item ->
                         val indent = (item.depth * 18).dp.coerceAtMost(72.dp)
@@ -773,7 +782,7 @@ fun Markdown(text: String) {
                     }
                 }
             }
-            is RichBlock.Quote -> SelectionContainer {
+            is RichBlock.Quote -> Selectable(selectable) {
                 Row(
                     Modifier
                         .fillMaxWidth()
@@ -803,8 +812,8 @@ fun Markdown(text: String) {
                 thickness = 1.dp,
                 color = p.border,
             )
-            is RichBlock.Code -> CodeBlock(block.text, block.language)
-            is RichBlock.Table -> SelectionContainer {
+            is RichBlock.Code -> CodeBlock(block.text, block.language, selectable)
+            is RichBlock.Table -> Selectable(selectable) {
                 val columnCount = maxOf(block.header.size, block.rows.maxOfOrNull { it.size } ?: 0).coerceAtLeast(1)
                 BoxWithConstraints(Modifier.fillMaxWidth()) {
                     val evenWidth = maxWidth / columnCount

@@ -53,7 +53,8 @@ internal class ReadPart(val item: LibraryItem, val project: String?, val offset:
 
 /**
  * First lines of items for their tiles, read with the same request that opens one. Two at a time.
- * An item that could not be read keeps its icon until the person refreshes the list.
+ * An item that could not be read keeps its icon until the person refreshes the list. While the
+ * computer is out of reach nothing is asked, and no item counts as failed for it.
  */
 @Stable
 internal class PreviewLoader {
@@ -66,6 +67,10 @@ internal class PreviewLoader {
     /** Set once the computer cannot be reached, so that the other tiles do not each wait to find out. */
     private var stopped = false
 
+    /** Goes up when reading may go on, so that the tiles on screen ask again. */
+    var round by mutableIntStateOf(0)
+        private set
+
     fun lines(item: LibraryItem): List<PreviewLine> = known[Key(item.key, item.updated)].orEmpty()
 
     suspend fun load(item: LibraryItem, read: suspend () -> Outcome<LibraryText>) {
@@ -77,18 +82,19 @@ internal class PreviewLoader {
             // finish: its answer is on the way, and the rest of the app uses the same connection.
             when (val reply = withContext(NonCancellable) { read() }) {
                 is Outcome.Ok -> known[key] = previewLines(item.kind, item.detail, item.title, reply.value.text)
-                is Outcome.Failed -> {
+                is Outcome.Failed -> if (reply.code in UNREACHABLE) stopped = true else {
                     failed += key
                     known[key] = emptyList()
-                    if (reply.code in UNREACHABLE) stopped = true
                 }
             }
         }
     }
 
-    /** The computer answered for the list, so it is there again. */
-    fun listWasRead() {
+    /** The computer is there again: it answered for the list, or the phone is connected once more. */
+    fun reachable() {
+        if (!stopped) return
         stopped = false
+        round++
     }
 
     /** The person pressed refresh: what failed may be read once more. */
@@ -96,6 +102,7 @@ internal class PreviewLoader {
         failed.forEach(known::remove)
         failed.clear()
         stopped = false
+        round++
     }
 
     private companion object {
@@ -105,6 +112,8 @@ internal class PreviewLoader {
 
 internal class ArtifactMemory {
     val previews = PreviewLoader()
+
+    /** Where the list was left: 0 at its top, otherwise one more than the place of its first item. See [listPlace]. */
     var firstItem = 0
     var firstOffset = 0
     var tabsScrolled = 0

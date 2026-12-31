@@ -84,7 +84,7 @@ internal fun ArtifactTile(item: LibraryItem, caption: String, spoken: String, li
     ) {
         PageInFrame(item, lines)
         Column(Modifier.padding(start = Space.compact, end = Space.compact, top = Space.small, bottom = Space.small)) {
-            SText(item.title.ifBlank { item.kind.label }, style = Type.label, maxLines = titleLines(LocalDensity.current.fontScale))
+            SText(item.title.ifBlank { item.kind.label }, style = Type.label, maxLines = titleLines(LocalDensity.current.fontScale, hasPage = lines.isNotEmpty()))
             // A second line only where the project's name would be cut off.
             SText(caption, Modifier.clearAndSetSemantics { text = AnnotatedString(spoken) }, style = Type.caption, tone = TextTone.Secondary, maxLines = 2)
         }

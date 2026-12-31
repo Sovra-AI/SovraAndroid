@@ -1,5 +1,8 @@
 package ai.sovra.remote.protocol
 
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
@@ -105,5 +108,26 @@ class LibraryTest {
         assertTrue((client.chats() as Outcome.Ok).value.chats.isEmpty())
         assertTrue(client.projectChats("q") is Outcome.Failed)
         assertEquals("one", (client.projectChats("p") as Outcome.Ok).value.chats.single().id)
+    }
+
+    /** A glimpse for a tile waits behind what the person opened, though it was asked for first. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test fun aGlimpseWaitsBehindWhatThePersonOpened() = runTest {
+        val asked = mutableListOf<String>()
+        val desktop = FakeDesktop().apply {
+            onRead = { query -> asked += query.getValue("id").jsonPrimitive.content; Json.parseToJsonElement("""{"text":"x","next_offset":null}""").jsonObject }
+            replyDelayMs = { 100 }
+        }
+        val client = desktop.client()
+        fun note(id: String) = LibraryItem(id, id, LibraryKind.Note, 1, listOf("p"), "p", "Note")
+        client.libraryItem(note("first"), 0)
+        asked.clear()
+        val held = launch { client.libraryItem(note("held"), 0) }
+        runCurrent()
+        val glimpse = launch { client.libraryItem(note("glimpse"), 0, priority = Priority.Background) }
+        runCurrent()
+        val opened = launch { client.libraryItem(note("opened"), 0) }
+        listOf(held, glimpse, opened).forEach { it.join() }
+        assertEquals(listOf("held", "opened", "glimpse"), asked)
     }
 }

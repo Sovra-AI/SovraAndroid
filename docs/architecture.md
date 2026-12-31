@@ -551,11 +551,13 @@ including each element's label, role, state and bounds.
     filters, selected work and reader part offsets. On wide panes (`>= 560 dp`), Projects
     splits into a searchable project list and a 4-tab workspace (**Chats**, **Artifacts**,
     **Meetings**, **Tools**) using a wrapping `FlowRow` `ProjectToolBar`; Artifacts splits
-    into the paginated browser and an inline `WorkReader`. Compact panes use single-pane
+    into the paginated browser and an inline `WorkReader` once an item is open, and is the gallery
+    in full width until then. Compact panes use single-pane
     navigation with Back handling. `WorkReader` shows a `Part N` indicator and a **Copy**
     action (hidden for recordings, empty text, and any text containing
     `sovra://remote-control`). Its actions sit in a bottom bar on a full page and in a bar
-    with Back at the top beside the list.
+    with Close at the top beside the list. All of a laid-out text is one selection
+    (`Markdown(selectable = false)` in one `SelectionContainer`).
   - **Artifacts gallery (`LibraryBrowser`):** measures its own pane. `ArtifactWords.kt` holds
     the pure decisions: `galleryColumns` from width and text size, an even number so a fold falls
     between two, `showsRows` when a reader is beside the list or the pane is under 270 dp,
@@ -565,9 +567,11 @@ including each element's label, role, state and bounds.
     `artifactCaption`, with the kind, is what a screen reader says and what rows show.
   - **Make something new (`MakeRow`):** over the whole, unfiltered library only (`showsMakes`). A
     press goes to Chat and gives `ChatPanel` the words of `Make` through `beginWith`, the same way
-    **Try it** begins a message. It stays in the open chat and asks the computer for nothing, unless
-    that chat is a project's (`chatToMakeIn`): then it presses **New chat** (`startFreshChat`) and the
-    words wait until an ordinary chat shows (`ordinaryChatShows`). In both, `beginning` never replaces typed words without asking, and nothing is sent.
+    **Try it** begins a message. It stays in the open chat. The
+    computer names a project only while its message box is in view, so without a box
+    `goToOrdinaryChat` first brings up the Chat page and looks again. A project's chat is left with
+    **New chat** (`startFreshChat`). The words are offered only once a message box without a project
+    shows, and are dropped if the person leaves Chat first. `beginning` never replaces typed words without asking, and nothing is sent.
   - **Bars over the Artifacts pages (`ArtifactBars.kt`):** `PageUnderBar` lays one glass bar over
     the gallery (search, project, tabs) or an open item (its actions). The bar is measured first and
     its height is the page's padding at that end, so the last lines scroll clear. A bar taller than
@@ -578,10 +582,14 @@ including each element's label, role, state and bounds.
   - **Tile previews (`PreviewLoader`):** read the first part of visible saved text, notes and
     meetings with the ordinary `library_item` request, at most two at a time, after the list has
     loaded. Only up to five short lines are kept, in memory, per item and `updated_at_ms`. A tile
-    that leaves the screen drops a read still waiting its turn; one already sent finishes. A failed
-    read shows the icon until the person refreshes the list, and text containing
+    that leaves the screen drops a read still waiting its turn; one already sent finishes. They
+    wait behind everything the person does (`Priority.Background`). A failed
+    read shows the icon until the person refreshes the list. One that found the computer out of
+    reach stops the others, and they go on when the phone is connected again. Text containing
     `sovra://remote-control` is never shown. `ArtifactMemory` also hands the loaded list, scroll
-    place and open text from one layout to the next when the phone folds.
+    place and open text from one layout to the next when the phone folds. The place leaves out the
+    lines over the items (`listPlace`), so a list at its top shows **Make something new** again when
+    the item beside it is closed.
   - **Side-by-side Project Chat:** while viewing a project chat on a wide window that fits
     `historyWidth + conversationMinimum`, `RemoteScreen` shows `ProjectChatSidePane` with
     the same 4 tabs and an **All chats** toggle to inspect regular history. Compact screens

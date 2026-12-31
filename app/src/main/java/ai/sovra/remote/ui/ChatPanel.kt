@@ -296,7 +296,7 @@ fun ChatPanel(
 
     var replacing by remember { mutableStateOf<NextDraft?>(null) }
     // The last beginning that was put in the box. While it is still untouched another may take its place.
-    var begun by remember(draftKey) { mutableStateOf<String?>(null) }
+    var begun by rememberSaveable(draftKey) { mutableStateOf<String?>(null) }
     fun fill(next: NextDraft) {
         draft = next.text
         begun = next.text

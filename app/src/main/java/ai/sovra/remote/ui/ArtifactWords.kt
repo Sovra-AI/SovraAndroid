@@ -149,8 +149,17 @@ internal fun csvRows(text: String): List<List<String>> {
     return rows
 }
 
-/** Large text gets a second line for a name. */
-internal fun titleLines(fontScale: Float): Int = if (fontScale >= 1.3f) 2 else 1
+/** Large text gets a second line for a name, and so does an item whose page does not say more of it. */
+internal fun titleLines(fontScale: Float, hasPage: Boolean): Int = if (fontScale >= 1.3f || !hasPage) 2 else 1
+
+/**
+ * The place in the list to keep when the page gives way to another: 0 at the top, otherwise one more
+ * than the number of the first item in view. [over] lines stand above the first item.
+ */
+internal fun listPlace(line: Int, offset: Int, over: Int): Int = if (line < over || line == over && offset == 0) 0 else line - over + 1
+
+/** The line to begin at for a [place] kept by [listPlace], with [over] lines above the first item. The top shows them all. */
+internal fun firstLine(place: Int, over: Int): Int = if (place == 0) 0 else over + place - 1
 
 /** What is read as code lies on a dark page. */
 internal fun readsAsCode(kind: LibraryKind, detail: String): Boolean =

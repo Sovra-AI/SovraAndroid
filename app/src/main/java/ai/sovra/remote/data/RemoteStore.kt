@@ -892,8 +892,8 @@ class RemoteStore internal constructor(
     private fun offlineLibrary() = fail(ErrorCode.Unreachable, "Reconnect to your computer and try again.")
     internal suspend fun library(query: LibraryQuery) =
         runCatching { ensureClient() }.getOrNull()?.library(query) ?: offlineLibrary()
-    internal suspend fun libraryItem(item: LibraryItem, offset: Long, scope: String? = null) =
-        runCatching { ensureClient() }.getOrNull()?.libraryItem(item, offset, scope) ?: offlineLibrary()
+    internal suspend fun libraryItem(item: LibraryItem, offset: Long, scope: String? = null, priority: Priority = Priority.User) =
+        runCatching { ensureClient() }.getOrNull()?.libraryItem(item, offset, scope, priority) ?: offlineLibrary()
     internal suspend fun projectChats(project: String) =
         runCatching { ensureClient() }.getOrNull()?.projectChats(project) ?: offlineLibrary()
 

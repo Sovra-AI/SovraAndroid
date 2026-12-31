@@ -457,26 +457,28 @@ fun RemoteScreen(
         }
     }
 
-    // Artifacts → Make something new: Chat, and the start of a sentence. From a project's chat it
-    // goes to a new ordinary one, and the words wait for that, or they would go into the project's.
+    // Artifacts → Make something new: Chat, and the start of a sentence for the chat that is open.
+    // A project's chat is left for a new ordinary one. The words are for the visit that asked for them.
+    LaunchedEffect(tab, over) { if (tab != Tab.Chat || over != null) beginWith = null }
     val makeNew: (Make) -> Unit = { make ->
         if (!busy && !startingChat) {
             tab = Tab.Chat
-            val words = make.words.ifEmpty { null }
-            when (chatToMakeIn(snapshot.chatProject)) {
-                MakeIn.OpenChat -> beginWith = words
-                MakeIn.NewChat -> {
-                    startingChat = true
-                    store.launch {
-                        try {
-                            if (store.perform { startFreshChat(it) } && words != null) {
-                                if (ordinaryChatShows(store.state.map { it.snapshot })) beginWith = words
-                                else store.setNotice(Notice(Tone.Warning, "Couldn’t confirm the new chat. Tap New chat and try again."))
-                            }
-                        } finally {
-                            startingChat = false
-                        }
+            startingChat = true
+            store.launch {
+                try {
+                    val there = goToOrdinaryChat(
+                        store.state.map { it.snapshot },
+                        stillWanted = { tab == Tab.Chat && over == null },
+                        showChat = { store.perform { openChatPage(it) } },
+                        newChat = { store.perform { startFreshChat(it) } },
+                    )
+                    if (tab == Tab.Chat && over == null) when (there) {
+                        true -> beginWith = make.words.ifEmpty { null }
+                        false -> store.setNotice(Notice(Tone.Warning, "Couldn’t confirm which chat is open. Tap New chat and try again."))
+                        null -> Unit
                     }
+                } finally {
+                    startingChat = false
                 }
             }
         }
@@ -908,7 +910,7 @@ fun RemoteScreen(
                                                                             onWorkflows = { openWorkflows(WorkflowPlace.All) }.takeIf { state.offersWorkflows == true },
                                                                             stagedDraft = stagedDraft,
                                                                             onStagedDraftUsed = { stagedDraft = null },
-                                                                            beginWith = beginWith,
+                                                                            beginWith = beginWith.takeIf { chatToMakeIn(snapshot) == MakeIn.OpenChat },
                                                                             onBeginWithUsed = { beginWith = null },
                                                                             top = top,
                                                                             topRoom = if (resultAbove) 0.dp else buttonsRoom,
@@ -1262,11 +1264,32 @@ private fun DrawScope.dimAround(canvas: Color, bird: Rect?) {
     clipPath(hole, ClipOp.Difference) { drawRect(dim) }
 }
 
-internal enum class MakeIn { OpenChat, NewChat }
+/** Where something new is made. [Unknown]: the computer shows another page, and says of no chat whether it is a project's. */
+internal enum class MakeIn { OpenChat, NewChat, Unknown }
 
-/** Something new is made in the open chat, as on the desktop. A project's chat is left for an ordinary one. */
-internal fun chatToMakeIn(openProject: String?): MakeIn = if (openProject == null) MakeIn.OpenChat else MakeIn.NewChat
+/** The computer names a project only while the message box is in view, so without one its silence means nothing. */
+internal fun chatToMakeIn(seen: ai.sovra.remote.protocol.InspectResult): MakeIn = when {
+    seen.chatProject != null -> MakeIn.NewChat
+    findComposer(seen) != null -> MakeIn.OpenChat
+    else -> MakeIn.Unknown
+}
 
-/** Waits until the phone shows that the project's chat was left. False when it did not in good time. */
-internal suspend fun ordinaryChatShows(looks: Flow<ai.sovra.remote.protocol.InspectResult?>): Boolean =
-    withTimeoutOrNull(4_000) { looks.first { it != null && it.chatProject == null } } != null
+/**
+ * Brings up the chat something new is made in: the open one, as on the desktop, or a new one in
+ * place of a project's. True once the phone shows it, false when it did not come in good time, and
+ * null when a request failed, which was said already, or when the person went on to something else.
+ */
+internal suspend fun goToOrdinaryChat(
+    looks: Flow<ai.sovra.remote.protocol.InspectResult?>, stillWanted: () -> Boolean, showChat: suspend () -> Boolean, newChat: suspend () -> Boolean,
+): Boolean? {
+    suspend fun shows(wanted: (MakeIn) -> Boolean): MakeIn? =
+        withTimeoutOrNull(4_000) { looks.map { seen -> seen?.let(::chatToMakeIn) }.first { it != null && wanted(it) } }
+    var place = looks.first()?.let(::chatToMakeIn) ?: MakeIn.Unknown
+    if (place == MakeIn.Unknown) {
+        if (!showChat()) return null
+        place = shows { it != MakeIn.Unknown } ?: return false
+    }
+    if (place == MakeIn.OpenChat) return true
+    if (!stillWanted() || !newChat()) return null
+    return shows { it == MakeIn.OpenChat } != null
+}

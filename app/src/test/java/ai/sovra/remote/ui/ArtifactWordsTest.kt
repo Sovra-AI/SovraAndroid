@@ -1,16 +1,19 @@
 package ai.sovra.remote.ui
 
+import ai.sovra.remote.protocol.Bounds
 import ai.sovra.remote.protocol.InspectResult
 import ai.sovra.remote.protocol.LibraryItem
 import ai.sovra.remote.protocol.LibraryKind
+import ai.sovra.remote.protocol.UiElement
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import java.time.Instant
 import java.time.ZoneOffset
 import java.util.Locale
-import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
@@ -106,21 +109,55 @@ class ArtifactWordsTest {
         assertEquals(Beginning.Stays, beginning(words, null, words))
     }
 
-    @Test fun somethingNewStaysInTheOpenChatUnlessItIsAProjects() {
-        assertEquals(MakeIn.OpenChat, chatToMakeIn(openProject = null))
-        assertEquals(MakeIn.NewChat, chatToMakeIn(openProject = "kitchen"))
+    private val otherPage = InspectResult(emptyList(), 0, false, "dark", 100, "r1").copy(chatSession = "s1", activeTab = "Artifacts")
+    private val ordinary = otherPage.copy(
+        activeTab = "Chat",
+        elements = listOf(UiElement("composer", "Message Sovra", "MultilineTextInput", true, null, null, null, null, Bounds(300.0, 700.0, 600.0, 56.0))),
+    )
+    private val projects = ordinary.copy(chatProject = "kitchen")
+
+    @Test fun aChatIsOrdinaryOnlyWhenItsMessageBoxIsSeen() {
+        assertEquals(MakeIn.OpenChat, chatToMakeIn(ordinary))
+        assertEquals(MakeIn.NewChat, chatToMakeIn(projects))
+        // The session is a project's, and the computer does not say so while it shows another page.
+        assertEquals(MakeIn.Unknown, chatToMakeIn(otherPage))
     }
 
-    @Test fun theWordsWaitUntilTheProjectsChatIsLeft() = runTest {
-        val project = InspectResult(emptyList(), 0, false, "dark", 100, "r1").copy(chatSession = "old", chatProject = "kitchen")
-        val looks = MutableStateFlow<InspectResult?>(project)
-        val shows = async { ordinaryChatShows(looks) }
-        advanceTimeBy(1_000)
-        assertFalse(shows.isCompleted)
-        looks.value = project.copy(chatSession = "new", chatProject = null)
-        assertTrue(shows.await())
-        assertEquals("sent on by the look, not by a wait", 1_000L, currentTime)
-        assertFalse("it never came", ordinaryChatShows(MutableStateFlow(project)))
+    private suspend fun TestScope.goes(from: InspectResult, chatPage: InspectResult? = null, newChat: InspectResult? = null, wanted: Boolean = true): Pair<Boolean?, List<String>> {
+        val looks = MutableStateFlow<InspectResult?>(from)
+        val asked = mutableListOf<String>()
+        // The look comes a moment after the request was answered, as it does in the app.
+        fun then(look: InspectResult?) { backgroundScope.launch { delay(300); if (look != null) looks.value = look } }
+        return goToOrdinaryChat(looks, { wanted }, { asked += "page"; then(chatPage); true }, { asked += "new"; then(newChat); true }) to asked
+    }
+
+    @Test fun somethingNewIsMadeInTheOrdinaryChatThatIsOpen() = runTest {
+        assertEquals(true to emptyList<String>(), goes(ordinary))
+        assertEquals("nothing to wait for", 0L, currentTime)
+        assertEquals(true to listOf("page"), goes(otherPage, chatPage = ordinary))
+    }
+
+    @Test fun aProjectsChatIsLeftAlsoWhenItWasHiddenBehindAnotherPage() = runTest {
+        assertEquals(true to listOf("new"), goes(projects, newChat = ordinary))
+        assertEquals(true to listOf("page", "new"), goes(otherPage, chatPage = projects, newChat = ordinary))
+    }
+
+    @Test fun noWordsWithoutAnOrdinaryChatInView() = runTest {
+        assertEquals("the page never came", false to listOf("page"), goes(otherPage))
+        assertEquals("the new chat never came", false to listOf("new"), goes(projects))
+        assertEquals("the person went on", null to listOf("page"), goes(otherPage, chatPage = projects, wanted = false))
+        assertNull("the request failed", goToOrdinaryChat(MutableStateFlow(otherPage), { true }, { false }, { true }))
+        assertNull(goToOrdinaryChat(MutableStateFlow(projects), { true }, { true }, { false }))
+    }
+
+    @Test fun theListKeepsItsPlaceWhateverStandsOverIt() {
+        // At the top, or within the row that makes something new: the top again, with that row.
+        for ((line, offset) in listOf(0 to 0, 0 to 90, 1 to 0)) assertEquals(0, listPlace(line, offset, over = 1))
+        assertEquals("the top of the rows beside a reader", 0, listPlace(0, 0, over = 0))
+        assertEquals(0, firstLine(0, over = 1))
+        // Otherwise the same item, with one line more or less above it.
+        for (over in 0..2) for (then in 0..2) assertEquals(then + 7, firstLine(listPlace(over + 7, 12, over), then))
+        assertEquals("a first item that is partly gone", 1, firstLine(listPlace(0, 12, over = 0), over = 1))
     }
 
     @Test fun previewsShowPlainFirstLines() {
@@ -166,10 +203,11 @@ class ArtifactWordsTest {
         assertFalse(previewMayLoad(visible = true, listLoading = false, disabled = true))
     }
 
-    @Test fun aNameGetsASecondLineAtLargeText() {
-        assertEquals(1, titleLines(1f))
-        assertEquals(1, titleLines(1.15f))
-        assertEquals(2, titleLines(2f))
+    @Test fun aNameGetsASecondLineAtLargeTextAndWithoutAPage() {
+        assertEquals(1, titleLines(1f, hasPage = true))
+        assertEquals(1, titleLines(1.15f, hasPage = true))
+        assertEquals(2, titleLines(2f, hasPage = true))
+        assertEquals("no page says the name", 2, titleLines(1f, hasPage = false))
     }
 
     @Test fun aTileSaysWhenAndWhere() {

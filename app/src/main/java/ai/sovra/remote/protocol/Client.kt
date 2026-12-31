@@ -530,9 +530,10 @@ class RemoteClient(
         }
     }
 
-    internal suspend fun libraryItem(item: LibraryItem, offset: Long, scope: String? = null): Outcome<LibraryText> {
+    /** [Priority.Background] for a glimpse nobody asked for: it waits for everything the person does. */
+    internal suspend fun libraryItem(item: LibraryItem, offset: Long, scope: String? = null, priority: Priority = Priority.User): Outcome<LibraryText> {
         val query = item.reader(offset, scope) ?: return fail(ErrorCode.InvalidRequest, "Open this item on your computer.")
-        return when (val result = readRecord(query)) {
+        return when (val result = readRecord(query, priority)) {
             is Outcome.Ok -> libraryText(result.value, offset)?.let(::ok) ?: unreadableLibrary()
             is Outcome.Failed -> result
         }
