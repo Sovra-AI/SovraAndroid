@@ -1,7 +1,9 @@
 package ai.sovra.remote.protocol
 
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -45,7 +47,9 @@ class ScreensTest {
         desktop.element("composer", "Message Sovra", "MultilineTextInput", 700.0)
         desktop.onDeliver = { if (it.action == "type" && it.text == "/") desktop.openMenu() }
         val result = loadSkills(desktop.client())
-        assertEquals(listOf("files", "web-search", "table"), (result as Outcome.Ok).value.map { it.name })
+        val list = (result as Outcome.Ok).value
+        assertEquals(listOf("files", "web-search", "table"), list.skills.map { it.name })
+        assertFalse("a menu does not prove that a skill it lacks is off", list.complete)
         assertEquals(
             listOf(
                 Input("click", "composer"), Input("key", key = "secondary-a"), Input("key", key = "backspace"),
@@ -53,6 +57,17 @@ class ScreensTest {
             ),
             desktop.delivered,
         )
+    }
+
+    @Test
+    fun loadsSkillsFromTheRecordsWithoutTouchingTheChatBox() = runTest {
+        val desktop = FakeDesktop()
+        desktop.element("composer", "Message Sovra", "MultilineTextInput", 700.0)
+        desktop.records = mapOf("skills" to Json.parseToJsonElement("""{"skills":[{"name":"table","title":"Table","description":"","argument_hint":""}]}"""))
+        val list = (loadSkills(desktop.client()) as Outcome.Ok).value
+        assertEquals(listOf("table"), list.skills.map { it.name })
+        assertTrue("one that is missing is off", list.complete)
+        assertTrue(desktop.delivered.isEmpty())
     }
 
     @Test

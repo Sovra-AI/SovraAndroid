@@ -79,8 +79,10 @@ class NeedsYouTest {
     private lateinit var notifier: PhoneNotifier
 
     private fun agent(id: String, needs: Boolean) = """{"id":"$id","title":"Shop $id","project":"shop","helper":"Claude","state":"${if (needs) "needs_you" else "working"}","label":"${if (needs) "Needs you" else "Working"}","since_ms":1,"doing":"Working on it","asks":[${if (needs) """{"kind":"step","call":"c-$id","summary":"Edit $id.md"}""" else ""}]}"""
-    private fun notice(id: String) = """{"key":"agent:$id","kind":"agent","priority":"high","title":"Shop $id needs your OK","body":"Edit $id.md","at_ms":5,"read":false,"count":1,"action":{"label":"Open","detail":{"type":"open_agent","session_id":"$id"}}}"""
+    private fun notice(id: String) = """{"key":"agent:$id","kind":"agent","priority":"high","title":"Shop $id needs your OK","body":"Edit $id.md","at_ms":$toldAt,"read":false,"count":1,"action":{"label":"Open","detail":{"type":"open_agent","session_id":"$id"}}}"""
 
+    /** When the computer told of those that wait. The same session's next question comes later, under the same key. */
+    @Volatile private var toldAt = 5
     private var readyHelpers = """[{"id":null,"name":"Sovra"}]"""
     private val desktop = FakeDesktop().apply {
         paired = true
@@ -147,6 +149,15 @@ class NeedsYouTest {
     }
 
     private fun shown(text: String) = compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+
+    /** Notifications, Sessions and the rest that is not about a page: one tap on the bird, and one on the row. */
+    private fun behindTheBird(place: String) {
+        compose.onNodeWithContentDescription("Opens notifications, sessions and settings", substring = true).performClick()
+        appears(place)
+        compose.onNodeWithText(place).performClick()
+        // The sheet has slid away again.
+        compose.waitUntil(15_000) { compose.onAllNodesWithText("Add a computer").fetchSemanticsNodes().isEmpty() }
+    }
     private fun appears(text: String) = compose.waitUntil(15_000) { shown(text) }
 
     /** The real Chat page, with setup and its progress supplied only by the test computer. */
@@ -225,7 +236,7 @@ class NeedsYouTest {
         field.assertTextEquals("invite")
         assertTrue(desktop.delivered.isEmpty())
         compose.onNodeWithContentDescription("Send").performClick()
-        compose.waitUntil(15_000) { desktop.delivered.any { it.key == "enter" } }
+        compose.waitUntil(15_000) { desktop.delivered.any { it.action == "send_chat" } }
         assertEquals(listOf("/groups invite"), desktop.delivered.mapNotNull { it.text })
     }
 
@@ -283,7 +294,7 @@ class NeedsYouTest {
         field.performTextInput("What day is it?")
         field.assertTextEquals("What day is it?")
         send.performSemanticsAction(SemanticsActions.OnClick)
-        compose.waitUntil(15_000) { desktop.delivered.any { it.key == "enter" } }
+        compose.waitUntil(15_000) { desktop.delivered.any { it.action == "send_chat" } }
         assertEquals(listOf("What day is it?"), desktop.delivered.mapNotNull { it.text })
     }
 
@@ -305,6 +316,58 @@ class NeedsYouTest {
         compose.onNodeWithContentDescription("Back").performClick()
         compose.waitForIdle()
         assertFalse(shown("Shop a needs your OK"))
+    }
+
+    /** What waits comes before any hint, and Later puts it off for this chat only. */
+    @Test
+    fun theEmptyChatSaysWhatWaitsFirst() {
+        waiting += "a"
+        desktop.chatSession = "new"
+        desktop.element("composer", "Message Sovra", "MultilineTextInput", 600.0)
+        open(Tab.Chat)
+        appears("Shop a needs your OK to go on.")
+        assertFalse(shown("Something else"))
+        compose.onNodeWithText("Later").performClick()
+        appears("Something else")
+        assertFalse(shown("Shop a needs your OK to go on."))
+        assertTrue(desktop.delivered.isEmpty() && asked.isEmpty())
+    }
+
+    /** Settings are another screen: this one is gone meanwhile. */
+    @Test
+    fun laterIsStillPutOffOnTheWayBackFromSettingsButNotForTheNextQuestion() {
+        waiting += "a"
+        desktop.chatSession = "new"
+        desktop.element("composer", "Message Sovra", "MultilineTextInput", 600.0)
+        open(Tab.Chat)
+        appears("Shop a needs your OK to go on.")
+        compose.onNodeWithText("Later").performClick()
+        appears("Something else")
+        compose.runOnUiThread { compose.activity.setContent { SovraTheme(look) { SettingsScreen(store, storage, onDone = {}, onForgotten = {}, onTour = {}, notifier = notifier) } } }
+        compose.waitUntil(15_000) { !shown("Something else") }
+        compose.runOnUiThread { compose.activity.setContent { SovraTheme(look) { RemoteScreen(store, onSettings = {}, onUnpaired = {}, startTab = Tab.Chat, notifier = notifier) } } }
+        appears("Something else")
+        assertFalse(shown("Shop a needs your OK to go on."))
+        toldAt = 6
+        appears("Shop a needs your OK to go on.")
+        assertTrue(desktop.delivered.isEmpty() && asked.isEmpty())
+    }
+
+    /** Chat has room for a few words about it only. All of them, and the way to it, are one tap away. */
+    @Test
+    fun behindTheBirdInChatIsAllOfWhatWaits() {
+        waiting += "a"
+        desktop.chatSession = "new"
+        desktop.element("composer", "Message Sovra", "MultilineTextInput", 600.0)
+        open(Tab.Chat)
+        appears("Shop a needs your OK to go on.")
+        assertFalse(shown("Edit a.md"))
+        compose.onNodeWithContentDescription("1 needs you", substring = true).performClick()
+        appears("Edit a.md")
+        compose.onNodeWithText("Shop a needs your OK").assertIsDisplayed()
+        compose.onNodeWithText("Open").performClick()
+        appears("Allow")
+        assertTrue(desktop.delivered.isEmpty() && asked.isEmpty())
     }
 
     @Test
@@ -366,7 +429,7 @@ class NeedsYouTest {
         open()
         // What needs the person shows without any permission.
         appears("Shop a needs your OK")
-        compose.onNodeWithContentDescription("Notifications", substring = true).performClick()
+        behindTheBird("Notifications")
         appears("Turn on notifications")
         picture("offer")
         assertFalse(store.state.value.preferences.keepConnected)
@@ -386,7 +449,7 @@ class NeedsYouTest {
     fun startsAnAgentWithAntigravityById() {
         readyHelpers = """[{"id":null,"name":"Sovra"},{"id":"antigravity","name":"Antigravity"}]"""
         open()
-        compose.onNodeWithContentDescription("Sessions").performClick()
+        behindTheBird("Sessions")
         appears("New session")
         compose.onNodeWithText("New session").performClick()
         compose.onNodeWithContentDescription("What should the helper do?").performTextInput("Add a search box")
@@ -574,7 +637,7 @@ class NeedsYouTest {
     @Test
     fun aSentMessageKeepsItsLineAfterLeavingThePage() {
         open()
-        compose.onNodeWithContentDescription("Sessions").performClick()
+        behindTheBird("Sessions")
         appears("Working · 6")
         compose.onAllNodesWithText("Message")[0].performClick()
         compose.onNodeWithContentDescription("Message to Shop busy0").performTextInput("also add tests")
@@ -588,7 +651,7 @@ class NeedsYouTest {
         compose.onNodeWithContentDescription("Back").performClick()
         compose.waitForIdle()
         assertFalse(shown(line))
-        compose.onNodeWithContentDescription("Sessions").performClick()
+        behindTheBird("Sessions")
         appears(line)
         assertTrue(shown("and the"))
     }
@@ -597,7 +660,7 @@ class NeedsYouTest {
     fun aStartThatFailsLaterBringsEverythingBack() {
         startFails = true
         open()
-        compose.onNodeWithContentDescription("Sessions").performClick()
+        behindTheBird("Sessions")
         appears("Working · 6")
         appears("New session")
         compose.onNodeWithText("New session").performClick()
@@ -621,7 +684,7 @@ class NeedsYouTest {
         assertFalse(shown("Working · 6"))
         compose.onNodeWithContentDescription("Back").performClick()
         compose.waitUntil(15_000) { store.agents.drafts.value.failed.isNotEmpty() }
-        compose.onNodeWithContentDescription("Sessions").performClick()
+        behindTheBird("Sessions")
         appears("Try again")
         picture("start-failed")
         assertTrue(shown("Add a search box couldn’t start"))
@@ -638,14 +701,14 @@ class NeedsYouTest {
     @Test
     fun whatIsWrittenForANewAgentIsKeptAfterLeavingThePage() {
         open()
-        compose.onNodeWithContentDescription("Sessions").performClick()
+        behindTheBird("Sessions")
         appears("New session")
         compose.onNodeWithText("New session").performClick()
         compose.onNodeWithContentDescription("What should the helper do?").performTextInput("Add a search box")
         compose.onNodeWithContentDescription("Back to sessions").performClick()
         compose.onNodeWithContentDescription("Back").performClick()
         compose.waitForIdle()
-        compose.onNodeWithContentDescription("Sessions").performClick()
+        behindTheBird("Sessions")
         appears("New session")
         compose.onNodeWithText("New session").performClick()
         appears("Add a search box")

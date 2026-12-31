@@ -58,7 +58,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.runtime.Composable
@@ -183,19 +182,51 @@ fun AgentsScreen(
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
         if (!browsing) {
             BoxWithConstraints(Modifier.fillMaxWidth()) {
-                val stackedHeader = maxWidth < 380.dp || density.fontScale >= 1.3f
+                // The bird takes its place in this row as well, where this page carries it.
+                val birdRoom = if (LocalBird.current != null) Layout.control + Space.compact else 0.dp
+                val stackedHeader = maxWidth < 380.dp + birdRoom || density.fontScale >= 1.3f
                 Column(verticalArrangement = Arrangement.spacedBy(Space.compact)) {
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(Space.compact),
+                    PageHeading(
+                        back = {
+                            IconAction(
+                                SovraIcons.Back,
+                                if (starting) "Back to sessions" else "Back",
+                                { if (starting) starting = false else onBack() },
+                            )
+                        },
+                        buttons = {
+                            if (!starting && board != null) {
+                                IconAction(
+                                    SovraIcons.Refresh,
+                                    "Refresh sessions",
+                                    {
+                                        if (!refreshing) {
+                                            refreshing = true
+                                            store.launch {
+                                                try {
+                                                    store.pullScreen()
+                                                } finally {
+                                                    refreshing = false
+                                                }
+                                            }
+                                        }
+                                    },
+                                    enabled = live && !refreshing,
+                                )
+                                if (!stackedHeader) {
+                                    SButton(
+                                        "New session",
+                                        { starting = true },
+                                        variant = ButtonVariant.Primary,
+                                        compact = true,
+                                        enabled = live,
+                                        pill = true,
+                                    )
+                                }
+                            }
+                        },
                     ) {
-                        IconAction(
-                            SovraIcons.Back,
-                            if (starting) "Back to sessions" else "Back",
-                            { if (starting) starting = false else onBack() },
-                        )
-                        Column(Modifier.weight(1f)) {
+                        Column {
                             SText(
                                 if (starting) "New session" else "Sessions",
                                 Modifier.semantics { heading() },
@@ -210,35 +241,6 @@ fun AgentsScreen(
                                 tone = TextTone.Secondary,
                                 maxLines = 1,
                             )
-                        }
-                        if (!starting && board != null) {
-                            IconAction(
-                                SovraIcons.Refresh,
-                                "Refresh sessions",
-                                {
-                                    if (!refreshing) {
-                                        refreshing = true
-                                        store.launch {
-                                            try {
-                                                store.pullScreen()
-                                            } finally {
-                                                refreshing = false
-                                            }
-                                        }
-                                    }
-                                },
-                                enabled = live && !refreshing,
-                            )
-                            if (!stackedHeader) {
-                                SButton(
-                                    "New session",
-                                    { starting = true },
-                                    variant = ButtonVariant.Primary,
-                                    compact = true,
-                                    enabled = live,
-                                    pill = true,
-                                )
-                            }
                         }
                     }
                     if (!starting && board != null && stackedHeader) {
@@ -327,7 +329,7 @@ private fun ProjectSwitcher(
             val p = LocalPalette.current
             val shape = RoundedCornerShape(Radius.control)
             Row(
-                Modifier.heightIn(min = Layout.control).clip(shape).background(p.surfaceContainerLow).border(0.5.dp, p.hairline, shape)
+                Modifier.heightIn(min = Layout.control).clip(shape).background(p.surfaceContainerLow)
                     .clickable(role = Role.Button) { choosing = true }
                     .semantics { contentDescription = "Switch project, $label" }
                     .padding(horizontal = 14.dp, vertical = Space.compact),
@@ -349,6 +351,7 @@ private fun ProjectSwitcher(
     }
     if (choosing) AlertDialog(
         onDismissRequest = { choosing = false },
+        containerColor = LocalPalette.current.surface,
         title = { SText("Switch project", style = Type.sectionTitle) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.small)) {
@@ -374,7 +377,7 @@ internal fun ProjectOption(label: String, detail: String, current: Boolean, choo
     val p = LocalPalette.current
     Row(
         Modifier.fillMaxWidth().heightIn(min = Layout.control).clip(RoundedCornerShape(Radius.control))
-            .background(if (current) p.selection else p.surfaceContainerLow)
+            .background(if (current) p.selection else p.buttonGround)
             .clickable(role = Role.RadioButton, onClick = choose).semantics { selected = current }
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -396,7 +399,6 @@ private fun FilterPill(label: String, active: Boolean, onClick: () -> Unit) {
             .heightIn(min = Layout.control)
             .clip(shape)
             .background(if (active) p.selection else p.surfaceContainerLow)
-            .border(0.5.dp, if (active) p.ring.copy(alpha = 0.55f) else p.hairline, shape)
             .clickable(role = Role.Tab, onClickLabel = label, onClick = onClick)
             .semantics { selected = active; contentDescription = label }
             .padding(horizontal = 14.dp, vertical = Space.small),
@@ -751,6 +753,7 @@ private fun Agent(store: RemoteStore, agent: AgentCard, kept: String?, sent: Str
     // A slip beside Open and Message must not end a running agent: Stop asks first, as on iPhone.
     if (stopping) AlertDialog(
         onDismissRequest = { stopping = false },
+        containerColor = p.surface,
         title = { SText(stopQuestion(agent), style = Type.sectionTitle) },
         // A long name at a large text size is taller than the dialog: it scrolls.
         text = { Column(Modifier.verticalScroll(rememberScrollState())) { SText("“${agent.title}” stops where it is. What it has done so far stays, and you can message it to carry on.") } },
@@ -759,6 +762,7 @@ private fun Agent(store: RemoteStore, agent: AgentCard, kept: String?, sent: Str
     )
     if (bringing && copy.bringIn) AlertDialog(
         onDismissRequest = { bringing = false },
+        containerColor = p.surface,
         title = { SText("Bring these changes into the project?", style = Type.sectionTitle) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.small)) {
@@ -778,6 +782,7 @@ private fun Agent(store: RemoteStore, agent: AgentCard, kept: String?, sent: Str
     val question = blocked?.question
     if (saving && copy.save && question != null) AlertDialog(
         onDismissRequest = { saving = false },
+        containerColor = p.surface,
         title = { SText(SAVE_QUESTION_TITLE, style = Type.sectionTitle) },
         text = { Column(Modifier.verticalScroll(rememberScrollState())) { SText(question) } },
         confirmButton = {
@@ -847,7 +852,7 @@ private fun Agent(store: RemoteStore, agent: AgentCard, kept: String?, sent: Str
         agent.next?.let { next ->
             val box = RoundedCornerShape(Radius.control)
             val about = if (next.held) "$HELD_FOR_YOU to $who" else "$NEXT_MESSAGE to $who"
-            val bg = if (next.held) p.warning.copy(alpha = if (p.dark) 0.14f else 0.09f) else p.surfaceContainerHigh
+            val bg = if (next.held) p.warningGround else p.surfaceContainerHigh
             Column(
                 Modifier.fillMaxWidth().clip(box).background(bg).padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(Space.small),
@@ -870,7 +875,6 @@ private fun Agent(store: RemoteStore, agent: AgentCard, kept: String?, sent: Str
             }
         }
         for (waiting in agent.asks) {
-            HorizontalDivider(thickness = 0.5.dp, color = p.hairline)
             when (waiting) {
                 is AgentAsk.Step -> Column(verticalArrangement = Arrangement.spacedBy(Space.small)) {
                     SText(waiting.summary)
@@ -885,7 +889,6 @@ private fun Agent(store: RemoteStore, agent: AgentCard, kept: String?, sent: Str
             }
         }
         if (writing) {
-            HorizontalDivider(thickness = 0.5.dp, color = p.hairline)
             WordsBox(draft, { draft = it; store.agents.message(agent.id, it) }, "Message to ${agent.title}")
             Row(horizontalArrangement = Arrangement.spacedBy(Space.small)) {
                 SButton(
@@ -925,7 +928,6 @@ private fun Agent(store: RemoteStore, agent: AgentCard, kept: String?, sent: Str
                 SText(note, Modifier.weight(1f), style = Type.caption, tone = TextTone.Secondary)
             }
         }
-        HorizontalDivider(thickness = 0.5.dp, color = p.hairline)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.small), verticalArrangement = Arrangement.spacedBy(Space.small)) {
             // Open shows the agent in Sovra's window. While that is closed the button stays in its
             // place and says why it waits; everything else here does not need the window.
@@ -1046,7 +1048,7 @@ private fun Questions(ask: AgentAsk.Question, enabled: Boolean, who: String, onA
                         .clip(groupShape)
                         .background(p.surfaceContainerHigh),
                 ) {
-                    question.options.forEachIndexed { optionIndex, option ->
+                    question.options.forEach { option ->
                         val on = option.label in chosen[index]
                         Column(
                             Modifier
@@ -1075,13 +1077,6 @@ private fun Questions(ask: AgentAsk.Question, enabled: Boolean, who: String, onA
                                 if (on) SIcon(SovraIcons.Check, null, tint = p.link, size = 16.dp)
                             }
                         }
-                        if (optionIndex < question.options.lastIndex) {
-                            HorizontalDivider(
-                                Modifier.padding(start = 12.dp),
-                                thickness = 0.5.dp,
-                                color = p.hairline,
-                            )
-                        }
                     }
                 }
             }
@@ -1104,9 +1099,7 @@ internal fun WordsBox(value: String, onChange: (String) -> Unit, placeholder: St
         Modifier
             .fillMaxWidth()
             .heightIn(min = minHeight)
-            .clip(shape)
-            .background(p.surfaceContainerHigh)
-            .border(0.5.dp, p.hairline, shape)
+            .typingBox(p, shape)
             .padding(horizontal = 12.dp, vertical = 10.dp),
     ) {
         if (value.isEmpty()) SText(placeholder, tone = TextTone.Muted, maxLines = 2)
@@ -1258,7 +1251,6 @@ private fun Choice(title: String, options: List<Pair<String, String>>, chosen: S
                         .heightIn(min = Layout.control)
                         .clip(shape)
                         .background(if (on) p.selection else p.surfaceContainerLow)
-                        .border(0.5.dp, if (on) p.ring.copy(alpha = 0.55f) else p.hairline, shape)
                         .clickable(role = Role.RadioButton, onClickLabel = "Choose $label") { onChoose(id) }
                         .semantics { selected = on }
                         .padding(horizontal = 14.dp, vertical = 10.dp),
@@ -1274,25 +1266,3 @@ private fun Choice(title: String, options: List<Pair<String, String>>, chosen: S
 }
 
 private const val PICKED = NewAgentForm.PICKED
-
-/** The shortcut to sessions, with how many wait for the person. */
-@Composable
-fun AgentsButton(needsYou: Long, onClick: () -> Unit) {
-    val p = LocalPalette.current
-    val shape = RoundedCornerShape(Radius.control)
-    Row(
-        Modifier
-            .heightIn(min = Layout.control)
-            .clip(shape)
-            .background(p.surfaceContainerLow)
-            .border(0.5.dp, p.hairline, shape)
-            .clickable(role = Role.Button, onClickLabel = "See every session", onClick = onClick)
-            .semantics(mergeDescendants = true) { contentDescription = if (needsYou > 0) "Sessions, ${needing(needsYou)}" else "Sessions" }
-            .padding(horizontal = 12.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.snug),
-    ) {
-        SIcon(SovraIcons.Sessions, null, tint = p.link, size = 20.dp)
-        SText("Sessions", style = Type.label, maxLines = 1)
-        if (needsYou > 0) CountBadge(needsYou)
-    }
-}

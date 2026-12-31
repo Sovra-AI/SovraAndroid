@@ -62,7 +62,6 @@ import ai.sovra.remote.protocol.showCodeConversation
 import ai.sovra.remote.protocol.showCodeFiles
 import ai.sovra.remote.protocol.showCodeProjects
 import ai.sovra.remote.protocol.stopCode
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -97,7 +96,6 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -115,7 +113,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -135,6 +132,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.rememberTextMeasurer
 
 /** Which part of Code the phone is showing. The conversation is home. */
 enum class CodePane { Talk, Projects, Files, File, Review, Git, Terminal, Live, More }
@@ -149,6 +147,7 @@ private val SHORT = 420.dp
 /** What the message box needs under a pinned card when height is short. */
 private val BOX_ROOM = 76.dp
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CodePanel(
     store: RemoteStore,
@@ -186,11 +185,14 @@ fun CodePanel(
         store.perform { openCodePage(it) }
     }
     if (code == null) {
-        PullToUpdate(onUpdate = { store.pullScreen() }, Modifier.fillMaxSize()) {
-            Waiting(
-                if (opened && !state.working) "Code did not open on your computer. Make sure Sovra’s main window is open there." else "Opening Code on your computer…",
-                spinning = !opened || state.working,
-            )
+        Column(Modifier.fillMaxSize()) {
+            PageBird()
+            PullToUpdate(onUpdate = { store.pullScreen() }, Modifier.weight(1f).fillMaxWidth()) {
+                Waiting(
+                    if (opened && !state.working) "Code did not open on your computer. Make sure Sovra’s main window is open there." else "Opening Code on your computer…",
+                    spinning = !opened || state.working,
+                )
+            }
         }
         return
     }
@@ -218,7 +220,19 @@ fun CodePanel(
     BoxWithConstraints(Modifier.fillMaxSize().imePadding()) {
         val multiPane = maxWidth >= CODE_SPLIT_WIDTH
         val showHeader = maxHeight >= Layout.control * 4.5f
+        // In a low window one row is left for the parts, as nothing else would carry the bird there.
+        // Typing has the whole height: the row is back when the keyboard closes.
+        val showParts = showHeader || (LocalBird.current != null && !WindowInsets.isImeVisible)
         val showSidePane = multiPane && pane != CodePane.Talk
+        // The bird goes beside the project's name while that keeps room to be read, and otherwise beside the parts.
+        val showProject = showHeader && (pane == CodePane.Talk || multiPane)
+        val board = code.bar.runsOn?.let { boardName(it) }
+        val measurer = rememberTextMeasurer()
+        val scale = LocalDensity.current
+        val boardRoom = remember(board, scale) {
+            if (board == null) 0.dp else with(scale) { measurer.measure(board, Type.caption).size.width.toDp() } + 48.dp
+        }
+        val birdByProject = showProject && maxWidth - boardRoom - Layout.control * 2 >= PROJECT_ROOM
 
         val sideContent: @Composable () -> Unit = {
             when (pane) {
@@ -320,8 +334,9 @@ fun CodePanel(
         }
 
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
-            if (showHeader && (pane == CodePane.Talk || multiPane)) {
+            if (showProject) {
                 ProjectBar(
+                    withBird = birdByProject,
                     project = currentAgent?.project?.ifBlank { null } ?: code.bar.project,
                     runsOn = code.bar.runsOn,
                     canSet = code.bar.more != null,
@@ -331,8 +346,9 @@ fun CodePanel(
                     onMore = { pane = CodePane.More },
                 )
             }
-            if (showHeader) {
+            if (showParts) {
                 PaneChipsBar(
+                    withBird = !birdByProject,
                     selected = if (pane == CodePane.File) CodePane.Files else pane,
                     code = code,
                     onSelect = { next ->
@@ -374,7 +390,6 @@ fun CodePanel(
                                 modifier = Modifier.fillMaxSize(),
                                 shape = RoundedCornerShape(Radius.card),
                                 color = p.canvas,
-                                border = BorderStroke(0.5.dp, p.hairline),
                             ) {
                                 Box(Modifier.fillMaxSize().padding(12.dp)) {
                                     sideContent()
@@ -419,6 +434,7 @@ private fun Elsewhere(what: String, busy: Boolean, action: String, onReturn: () 
 /** Streamlined single tonal header: open project picker, optional board indicator, and settings. */
 @Composable
 private fun ProjectBar(
+    withBird: Boolean,
     project: String?,
     runsOn: CodeAnswer?,
     canSet: Boolean,
@@ -428,15 +444,14 @@ private fun ProjectBar(
     onMore: () -> Unit,
 ) {
     val p = LocalPalette.current
-    val shape = RoundedCornerShape(Radius.card)
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.snug)) {
+        if (withBird) PageBird()
         Row(
             Modifier
                 .weight(1f)
                 .heightIn(min = Layout.control)
-                .clip(shape)
+                .clip(RoundedCornerShape(Radius.field))
                 .background(p.surfaceContainerLow)
-                .border(0.5.dp, p.hairline, shape)
                 .clickable(enabled = !disabled, role = Role.Button, onClickLabel = "Choose a project", onClick = onProjects)
                 .semantics(mergeDescendants = true) {
                     contentDescription = if (project != null) "Project $project. Choose another project" else "Choose a project"
@@ -450,26 +465,30 @@ private fun ProjectBar(
             SIcon(SovraIcons.Chevron, null, tint = p.mutedText, size = 16.dp)
         }
         if (runsOn != null) {
-            val shortTarget = runsOn.label.removePrefix("Runs on ").removeSuffix(". Change where it runs").trim()
             Box(
                 Modifier
                     .heightIn(min = Layout.control)
                     .clip(RoundedCornerShape(Radius.pill))
                     .background(p.surfaceContainerHigh)
-                    .border(0.5.dp, p.hairline, RoundedCornerShape(Radius.pill))
                     .clickable(enabled = !disabled && runsOn.element.disabled != true, role = Role.Button, onClickLabel = runsOn.label, onClick = onRunsOn)
                     .padding(horizontal = 12.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.compact)) {
                     SIcon(SovraIcons.Chip, null, tint = p.link, size = 15.dp)
-                    SText(shortTarget.ifEmpty { "Board" }, style = Type.caption.copy(fontWeight = FontWeight.SemiBold), maxLines = 1)
+                    SText(boardName(runsOn), style = Type.caption.copy(fontWeight = FontWeight.SemiBold), maxLines = 1)
                 }
             }
         }
         if (canSet) IconAction(SovraIcons.Settings, "More: name, model, how much it thinks and asks, and saving your work", onMore, enabled = !disabled)
     }
 }
+
+/** Where the project runs, without the words round its name. */
+private fun boardName(runsOn: CodeAnswer) = runsOn.label.removePrefix("Runs on ").removeSuffix(". Change where it runs").trim().ifEmpty { "Board" }
+
+/** What the project's name needs, with its picture and its arrow, to be worth reading. */
+private val PROJECT_ROOM = 172.dp
 
 private data class PaneChipItem(
     val pane: CodePane,
@@ -479,7 +498,7 @@ private data class PaneChipItem(
 
 /** Scrollable pane chips keeping Talk, Projects, Files, Review, Git, Terminal, Live and More one tap away. */
 @Composable
-private fun PaneChipsBar(selected: CodePane, code: CodeScreen, onSelect: (CodePane) -> Unit) {
+private fun PaneChipsBar(withBird: Boolean, selected: CodePane, code: CodeScreen, onSelect: (CodePane) -> Unit) {
     val p = LocalPalette.current
     val items = listOf(
         PaneChipItem(CodePane.Talk, "Talk"),
@@ -491,33 +510,35 @@ private fun PaneChipsBar(selected: CodePane, code: CodeScreen, onSelect: (CodePa
         PaneChipItem(CodePane.Live, "Live", badge = code.liveOutput != null),
         PaneChipItem(CodePane.More, "More"),
     )
-    Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(Space.snug),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        items.forEach { item ->
-            val chosen = item.pane == selected
-            val shape = RoundedCornerShape(Radius.pill)
-            Row(
-                Modifier
-                    .heightIn(min = Layout.control)
-                    .clip(shape)
-                    .background(if (chosen) p.selection else p.surfaceContainerLow)
-                    .border(0.5.dp, if (chosen) p.ring.copy(alpha = 0.5f) else p.hairline, shape)
-                    .clickable(role = Role.Tab, onClickLabel = item.label) { onSelect(item.pane) }
-                    .semantics { this.selected = chosen }
-                    .padding(horizontal = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(Space.compact),
-            ) {
-                if (item.badge && !chosen) StatusDot(p.link)
-                SText(
-                    item.label,
-                    style = Type.caption.copy(fontWeight = if (chosen) FontWeight.SemiBold else FontWeight.Medium),
-                    tone = if (chosen) TextTone.Link else TextTone.Secondary,
-                    maxLines = 1,
-                )
+    Row(horizontalArrangement = Arrangement.spacedBy(Space.snug), verticalAlignment = Alignment.CenterVertically) {
+        if (withBird) PageBird()
+        Row(
+            Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(Space.snug),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            items.forEach { item ->
+                val chosen = item.pane == selected
+                val shape = RoundedCornerShape(Radius.pill)
+                Row(
+                    Modifier
+                        .heightIn(min = Layout.control)
+                        .clip(shape)
+                        .background(if (chosen) p.selection else p.surfaceContainerLow)
+                        .clickable(role = Role.Tab, onClickLabel = item.label) { onSelect(item.pane) }
+                        .semantics { this.selected = chosen }
+                        .padding(horizontal = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(Space.compact),
+                ) {
+                    if (item.badge && !chosen) StatusDot(p.link)
+                    SText(
+                        item.label,
+                        style = Type.caption.copy(fontWeight = if (chosen) FontWeight.SemiBold else FontWeight.Medium),
+                        tone = if (chosen) TextTone.Link else TextTone.Secondary,
+                        maxLines = 1,
+                    )
+                }
             }
         }
     }
@@ -740,11 +761,11 @@ private fun QueuedMessagesStrip(queued: List<CodeQueuedMessage>, enabled: Boolea
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(Radius.card),
-        color = p.surfaceContainerHigh,
-        border = BorderStroke(0.5.dp, p.hairline),
+        // Not raised: the small coloured words on their tints would be too faint there.
+        color = p.surfaceContainerLow,
     ) {
         Column(Modifier.fillMaxWidth()) {
-            queued.forEachIndexed { index, message ->
+            queued.forEach { message ->
                 val (badgeLabel, badgeTint) = when (message.delivery) {
                     QueuedDelivery.NextStep -> "Next step" to p.link
                     QueuedDelivery.WhenDone -> "When done" to p.secondaryText
@@ -796,9 +817,6 @@ private fun QueuedMessagesStrip(queued: List<CodeQueuedMessage>, enabled: Boolea
                         }
                     }
                 }
-                if (index < queued.lastIndex) {
-                    HorizontalDivider(Modifier.padding(start = 12.dp), thickness = 0.5.dp, color = p.hairline)
-                }
             }
         }
     }
@@ -818,7 +836,6 @@ private fun GoalCard(goal: CodeGoal, enabled: Boolean, press: (UiElement) -> Uni
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(Radius.control),
         color = p.surfaceContainerLow,
-        border = BorderStroke(0.5.dp, p.hairline),
     ) {
         Column(
             Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
@@ -956,8 +973,7 @@ private fun StepRow(step: CodeEntry.Step, busy: Boolean, press: (UiElement) -> U
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = shape,
-        color = if (step.waiting) p.warning.copy(alpha = if (p.dark) 0.10f else 0.06f) else p.surfaceContainerLow,
-        border = BorderStroke(0.5.dp, if (step.waiting) p.warning.copy(alpha = 0.45f) else p.hairline),
+        color = if (step.waiting) p.warning.copy(alpha = if (p.dark) 0.14f else 0.10f) else p.surfaceContainerLow,
     ) {
         Column(Modifier.fillMaxWidth()) {
             Row(
@@ -997,7 +1013,6 @@ private fun ChangeView(change: CodeChange, tall: Boolean = false) {
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(Radius.control),
         color = p.codeBackground,
-        border = BorderStroke(0.5.dp, p.hairline),
     ) {
         Column(Modifier.fillMaxWidth()) {
             Row(
@@ -1011,7 +1026,6 @@ private fun ChangeView(change: CodeChange, tall: Boolean = false) {
                 SText("+${change.added}", style = Mono.copy(color = p.addedText))
                 SText("−${change.removed}", style = Mono.copy(color = p.removedText))
             }
-            HorizontalDivider(thickness = 0.5.dp, color = p.hairline)
             val lines = @Composable {
                 SelectionContainer {
                     Column(Modifier.horizontalScroll(rememberScrollState()).width(IntrinsicSize.Max).padding(vertical = Space.compact)) {
@@ -1047,7 +1061,6 @@ private fun Output(text: String) {
         modifier = Modifier.fillMaxWidth().heightIn(max = 200.dp),
         shape = RoundedCornerShape(Radius.control),
         color = p.codeBackground,
-        border = BorderStroke(0.5.dp, p.hairline),
     ) {
         SelectionContainer {
             Box(Modifier.verticalScroll(rememberEndScroll()).horizontalScroll(rememberScrollState())) {
@@ -1133,8 +1146,7 @@ private fun Asking(step: CodeEntry.Step, busy: Boolean, limit: Dp, press: (UiEle
             .heightIn(max = limit)
             .then(if (collapsed) Modifier.clearAndSetSemantics {} else Modifier),
         shape = shape,
-        color = p.warning.copy(alpha = if (p.dark) 0.12f else 0.08f),
-        border = BorderStroke(1.dp, p.warning.copy(alpha = 0.5f)),
+        color = p.warning.copy(alpha = if (p.dark) 0.14f else 0.10f),
     ) {
         Column(
             Modifier.then(if (cramped) Modifier.verticalScroll(cardScroll) else Modifier).padding(inset),
@@ -1329,20 +1341,13 @@ private fun MessageBox(
         deploy?.let { Pill(SovraIcons.Chip, "Deploy", it.label, !busy && it.element.disabled != true) { press(it.element) } }
     }
 
-    val shape = RoundedCornerShape(Radius.card)
+    // The same message box as in Chat.
     Row(
         Modifier
             .fillMaxWidth()
-            .shadow(
-                elevation = if (p.dark) 0.dp else 2.dp,
-                shape = shape,
-                ambientColor = p.shadowColor,
-                spotColor = p.shadowColor,
-            )
-            .clip(shape)
+            .clip(RoundedCornerShape(Radius.bubble))
             .background(p.composerBackground)
-            .border(if (focused) 1.dp else 0.5.dp, if (focused) p.composerFocusBorder else p.hairline, shape)
-            .padding(Space.compact),
+            .padding(Space.snug),
         verticalAlignment = Alignment.Bottom,
         horizontalArrangement = Arrangement.spacedBy(Space.compact),
     ) {
@@ -1391,7 +1396,6 @@ private fun Pill(icon: ImageVector, label: String, hint: String, enabled: Boolea
             .padding(vertical = 4.dp)
             .clip(shape)
             .background(p.surfaceContainerHigh)
-            .border(0.5.dp, p.hairline, shape)
             .alpha(if (enabled) 1f else 0.45f)
             .clickable(enabled = enabled, role = Role.Button, onClickLabel = hint, onClick = onClick)
             .semantics(mergeDescendants = true) { contentDescription = hint }
@@ -1483,7 +1487,6 @@ private fun ReviewPane(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(Radius.card),
                     color = p.surfaceContainerLow,
-                    border = BorderStroke(0.5.dp, p.hairline),
                 ) {
                     Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(Space.small)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.small)) {
@@ -1576,12 +1579,11 @@ private fun LiveOutputPane(
                     footer = "These actions open windows or browsers on your computer and cannot be started directly from the phone.",
                 ) {
                     val names = (liveOutput.computerOnlyButtons.map { it.label } + listOfNotNull(seeRunning?.label)).distinct()
-                    names.forEachIndexed { index, label ->
+                    names.forEach { label ->
                         GroupedRow(
                             title = label,
                             icon = SovraIcons.Computer,
                             enabled = false,
-                            showDivider = index < names.lastIndex,
                         )
                     }
                 }
@@ -1625,7 +1627,6 @@ private fun TerminalPane(
                             .heightIn(min = Layout.control)
                             .clip(shape)
                             .background(if (tab.showing) p.selection else p.surfaceContainerHigh)
-                            .border(0.5.dp, if (tab.showing) p.ring.copy(alpha = 0.45f) else p.hairline, shape)
                             .clickable(enabled = !busy && !tab.showing, role = Role.Tab, onClickLabel = "Show terminal ${tab.number}") {
                                 press(tab.element)
                             }
@@ -1651,7 +1652,6 @@ private fun TerminalPane(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(Radius.control),
                 color = p.warning.copy(alpha = if (p.dark) 0.14f else 0.09f),
-                border = BorderStroke(0.5.dp, p.warning.copy(alpha = 0.35f)),
             ) {
                 Row(
                     Modifier.padding(horizontal = 12.dp, vertical = Space.small),
@@ -1680,7 +1680,6 @@ private fun TerminalPane(
             modifier = Modifier.weight(1f).fillMaxWidth(),
             shape = RoundedCornerShape(Radius.card),
             color = p.codeBackground,
-            border = BorderStroke(0.5.dp, p.hairline),
         ) {
             SelectionContainer {
                 val scroll = rememberEndScroll()
@@ -1786,7 +1785,6 @@ private fun GitPane(
                                 .heightIn(min = Layout.control)
                                 .clip(shape)
                                 .background(if (filter.chosen) p.selection else p.surfaceContainerHigh)
-                                .border(0.5.dp, if (filter.chosen) p.ring.copy(alpha = 0.45f) else p.hairline, shape)
                                 .clickable(enabled = !busy && filter.element.disabled != true, role = Role.Tab, onClickLabel = filter.label) {
                                     press(filter.element)
                                 }
@@ -1816,16 +1814,14 @@ private fun GitPane(
                             icon = SovraIcons.Refresh,
                             chevron = true,
                             enabled = !busy && pull.disabled != true,
-                            showDivider = gitMap.reviewMerges.isNotEmpty(),
                         ) { press(pull) }
                     }
-                    gitMap.reviewMerges.forEachIndexed { index, merge ->
+                    gitMap.reviewMerges.forEach { merge ->
                         GroupedRow(
                             title = merge.label,
                             icon = SovraIcons.Link,
                             chevron = true,
                             enabled = !busy && merge.element.disabled != true,
-                            showDivider = index < gitMap.reviewMerges.lastIndex,
                         ) { press(merge.element) }
                     }
                 }
@@ -2024,7 +2020,6 @@ private fun Projects(
                         selected = entry.showing,
                         enabled = !busy,
                         position = groupPosition(index, visibleEntries.size),
-                        showDivider = index < visibleEntries.lastIndex,
                         trailing = entry.remove?.let {
                             {
                                 IconAction(
@@ -2081,7 +2076,6 @@ private fun Projects(
                             enabled = !busy,
                             chevron = true,
                             position = groupPosition(index, filtered.size),
-                            showDivider = index < filtered.lastIndex,
                         ) { onOpen(row.title) }
                     }
                 }
@@ -2119,7 +2113,6 @@ private fun Projects(
                     selected = row.open,
                     chevron = true,
                     position = groupPosition(index, projects.rows.size),
-                    showDivider = index < projects.rows.lastIndex,
                     hint = if (row.archived) "Restore ${row.title}" else "Open ${row.title}",
                 ) { onOpen(row.title) }
             }
@@ -2168,13 +2161,12 @@ private fun Files(
                         enabled = !busy,
                         icon = SovraIcons.Compose,
                         position = GroupPosition.Single,
-                        showDivider = false,
                     ) { press(changed.element) }
                 }
                 items(files.changes, key = { "change-${it.element.target}" }) { change ->
                     FileRow(change.label, SovraIcons.Compose, 1, p.warning, !busy, "See the change to ${change.label}") { onOpen(change.element) }
                 }
-                item(key = "changed-end") { HorizontalDivider(Modifier.padding(vertical = Space.small), thickness = 0.5.dp, color = p.hairline) }
+                item(key = "changed-end") { VSpace(Space.medium) }
             }
             if (files.rows.isEmpty()) item { SText("Nothing here yet.", Modifier.padding(Space.small), tone = TextTone.Secondary) }
             items(files.rows, key = { it.element.target }) { row ->
@@ -2249,7 +2241,6 @@ private fun Document(document: CodeDocument) {
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(Radius.control),
                 color = p.codeBackground,
-                border = BorderStroke(0.5.dp, p.hairline),
             ) {
                 Box(Modifier.horizontalScroll(rememberScrollState())) {
                     androidx.compose.material3.Text(document.text, Modifier.padding(12.dp), color = p.text, style = Mono, softWrap = false)

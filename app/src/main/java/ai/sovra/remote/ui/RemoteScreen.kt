@@ -2,61 +2,77 @@
  * The remote screen: five tabs — Chat, Code, Chats, Skills and More — over Sovra on the paired
  * computer, as a bottom bar on phones and a side rail on tablets and in landscape. Every
  * tap becomes a real, revision-guarded action there.
+ *
+ * There is no bar across the top. What is about the computer and not about the page (how it is
+ * connected, notifications, sessions, the AI model, other computers, Settings) is behind the
+ * bird: over the conversation in Chat (`ChatTop.kt`), in the heading row of every other page
+ * (`PageBird`), and at the top of the rail in a wide window.
  */
 package ai.sovra.remote.ui
 
 import ai.sovra.remote.data.ConnectionAction
-import ai.sovra.remote.data.ConnectionProgress
-import ai.sovra.remote.data.Phase
+import ai.sovra.remote.data.ConnectionMood
 import ai.sovra.remote.data.Notice
+import ai.sovra.remote.data.Phase
+import ai.sovra.remote.data.RemoteState
 import ai.sovra.remote.data.RemoteStore
 import ai.sovra.remote.data.Tone
 import ai.sovra.remote.data.WINDOW_CLOSED
 import ai.sovra.remote.data.WINDOW_CLOSED_HELP
 import ai.sovra.remote.data.WorkflowCenter
 import ai.sovra.remote.data.WorkflowPlace
+import ai.sovra.remote.data.actionLabel
 import ai.sovra.remote.data.agentsAwayNote
+import ai.sovra.remote.data.birdSays
 import ai.sovra.remote.data.connectionHasThePage
 import ai.sovra.remote.data.connectionView
+import ai.sovra.remote.data.developerLog
+import ai.sovra.remote.data.forYou
+import ai.sovra.remote.data.linkOf
+import ai.sovra.remote.data.lostAloud
 import ai.sovra.remote.data.offersAgents
 import ai.sovra.remote.data.offersBell
 import ai.sovra.remote.data.reachesAgents
-import ai.sovra.remote.data.developerLog
-import ai.sovra.remote.data.routeLabel
+import ai.sovra.remote.data.sessionsNote
 import ai.sovra.remote.data.showConnectionCard
+import ai.sovra.remote.data.thingsForYou
+import ai.sovra.remote.data.thingsThatWait
 import ai.sovra.remote.data.workflowsAwayNote
 import ai.sovra.remote.notify.Alerts
 import ai.sovra.remote.notify.KeepConnectedService
 import ai.sovra.remote.notify.NoticeLink
 import ai.sovra.remote.notify.PhoneNotifier
 import ai.sovra.remote.notify.waitingForYou
-import ai.sovra.remote.protocol.WORKFLOWS_SKILL
 import ai.sovra.remote.protocol.AgentBoard
 import ai.sovra.remote.protocol.Intent
-import ai.sovra.remote.protocol.Rows
 import ai.sovra.remote.protocol.LibraryProject
+import ai.sovra.remote.protocol.Rows
 import ai.sovra.remote.protocol.Skill
 import ai.sovra.remote.protocol.UiElement
+import ai.sovra.remote.protocol.WORKFLOWS_SKILL
 import ai.sovra.remote.protocol.chatModelChoices
 import ai.sovra.remote.protocol.findComposer
 import ai.sovra.remote.protocol.moreChats
 import ai.sovra.remote.protocol.openChatPage
-import ai.sovra.remote.protocol.openSidebarPage
 import ai.sovra.remote.protocol.openConversation
+import ai.sovra.remote.protocol.openSidebarPage
+import ai.sovra.remote.protocol.pressInCode
 import ai.sovra.remote.protocol.ref
 import ai.sovra.remote.protocol.searchChats
 import ai.sovra.remote.protocol.showsCode
 import ai.sovra.remote.protocol.startFreshChat
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -65,62 +81,71 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.neverEqualPolicy
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.ClipOp
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.traversalIndex
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.delay
-
-private data class Status(val label: String, val color: @Composable () -> androidx.compose.ui.graphics.Color)
-
-private fun status(phase: Phase): Status = when (phase) {
-    Phase.Loading -> Status("Starting") { LocalPalette.current.mutedText }
-    Phase.Unpaired -> Status("Not paired") { LocalPalette.current.mutedText }
-    Phase.Connecting -> Status("Connecting…") { LocalPalette.current.link }
-    Phase.Connected -> Status("Connected") { LocalPalette.current.success }
-    // Nothing is wrong: the agents carry on. Not a warning. The colour the iPhone app uses.
-    Phase.WindowClosed -> Status("Sovra’s window is closed") { LocalPalette.current.link }
-    Phase.Unreachable -> Status("Can’t reach your computer") { LocalPalette.current.warning }
-    Phase.Disabled -> Status("Phone control is off") { LocalPalette.current.warning }
-    Phase.Busy -> Status("Busy") { LocalPalette.current.warning }
-    Phase.Revoked -> Status("Forgotten") { LocalPalette.current.danger }
-    Phase.Incompatible -> Status("Update needed") { LocalPalette.current.danger }
-}
 
 enum class Tab(val label: String, val icon: ImageVector) {
     Chat("Chat", SovraIcons.Chat),
@@ -134,6 +159,12 @@ enum class Tab(val label: String, val icon: ImageVector) {
 enum class Over { Agents, Bell, Workflows, Groups }
 
 private const val QUIET_NOTICE_MS = 5000L
+
+/** A window too low for the bird, New chat and five tabs one under the other. */
+private val LOW_WINDOW = 480.dp
+
+/** How far the person reads on before the buttons over the conversation go, and back before they return. */
+private val READING_ON = 12.dp
 
 /** What the agents page keeps of itself (New session open, a folder being chosen) while the connection page has taken its place. */
 private const val AGENTS_PAGE = "agents"
@@ -394,12 +425,23 @@ fun RemoteScreen(
             else if (picturePickerShown) tab = Tab.Chat
         } else picturePickerShown = false
     }
+    // Another chat, or the way back to this one, starts with the buttons in view.
+    val density = LocalDensity.current
+    val top = remember(snapshot?.chatSession, tab == Tab.Chat, over == null) { ChatTopState(with(density) { READING_ON.toPx() }) }
+    var birdOpen by rememberSaveable { mutableStateOf(false) }
+    val assisted = rememberAssisted()
+    // What the person put off in this chat while it was empty. Something new is still said.
+    val putOff by store.putOff.collectAsState()
+    val unnamedChat by store.unnamedChat.collectAsState()
+    val thisChat = snapshot?.chatSession ?: unnamedChat
+
     val busy = !live || state.working
     val scroll: (UiElement, Int) -> Unit = { element, lines -> store.launch { store.act(Intent.Scroll(element.ref(), lines)) } }
     val newChat: () -> Unit = {
         if (!busy && !startingChat) {
             startingChat = true
             tab = Tab.Chat
+            if (snapshot?.chatSession == null) store.anotherUnnamedChat()
             store.launch {
                 try {
                     store.perform { startFreshChat(it) }
@@ -429,6 +471,17 @@ fun RemoteScreen(
         }
     }
     val close: () -> Unit = { over = null; focus = null; forgetAgents() }
+    val openWaiting: () -> Unit = {
+        val one = waiting.singleOrNull()
+        val question = one?.question
+        focus = if (one == null) null else one.agent ?: one.key
+        // The agents page answers them on the spot; the bell also lists what is about no agent.
+        if (question != null) openWorkflows(WorkflowPlace.Question(question))
+        else if (waiting.all { it.agent != null }) showAgents() else over = Over.Bell
+    }
+    val hideWaiting: () -> Unit = { agents.inbox?.let { notifier?.dismiss(waiting, it) } }
+    val asks = if (agents.inbox == null) null else forYou(waiting, agents.board)
+    val asksNow = asks?.unlessPutOff(putOff.inChat(thisChat), top.begun)
     // The skill that turns a task into a plan, in the message box and ready for the task itself.
     val describeTask: () -> Unit = {
         store.launch {
@@ -475,6 +528,13 @@ fun RemoteScreen(
             }
         }
     }
+    val projectName = snapshot?.chatProjectName ?: "Project"
+    val openProjectPart: (ProjectTab) -> Unit = { part ->
+        snapshot?.chatProject?.let { id ->
+            studioState.open(StudioMode.Projects, LibraryProject(id, projectName, 1L), part)
+            tab = Tab.More
+        }
+    }
     val stageProjectDraft: (LibraryProject, String) -> Unit = { project, text ->
         if (!runningProjectCommand && live) {
             runningProjectCommand = true
@@ -497,12 +557,18 @@ fun RemoteScreen(
     // Measure the usable pane after cutouts and system bars, including when the
     // connection page hides navigation. Keep the content at the same composition
     // position across rail changes so an unfinished message survives resizing.
-    BoxWithConstraints(Modifier.fillMaxSize().background(p.canvas).safeDrawingPadding()) {
+    val safe = WindowInsets.safeDrawing
+    BoxWithConstraints(Modifier.fillMaxSize().background(p.canvas).windowInsetsPadding(safe.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))) {
+        // The conversation runs up behind the status bar; every other page starts under it.
+        val inset = safe.asPaddingValues().calculateTopPadding()
+        val usableHeight = maxHeight - inset
         val wide = maxWidth >= Layout.WIDE.dp
+        val lowWindow = usableHeight < LOW_WINDOW
         val outerPadding = if (maxWidth < 360.dp) 12.dp else Space.medium
-        val navRailWidth = if (wide && !blocked) Layout.navigationRail + 0.5.dp else 0.dp
+        val railWidth = if (lowWindow) Layout.shortNavigationRail else Layout.navigationRail
+        val navRailWidth = if (wide && !blocked) railWidth else 0.dp
         val innerWidth = (maxWidth - navRailWidth - outerPadding * 2).coerceAtLeast(0.dp)
-        val tightKeyboard = keyboard && maxHeight < Layout.control * 5
+        val tightKeyboard = keyboard && usableHeight < Layout.control * 5
         val fontScale = LocalDensity.current.fontScale
         val mediumFoldable = maxWidth in Layout.WIDE.dp..840.dp
         val splitGutter = if (mediumFoldable) 18.dp else Space.medium
@@ -512,7 +578,7 @@ fun RemoteScreen(
         val conversationMinimum = 420.dp * fontScale.coerceIn(1f, 1.2f)
         // Standard Material 3 Expanded (840 dp): inner ~719.5 dp fits 280 dp pane + 18 dp gutter + 421.5 dp chat.
         val fitsSidePane = innerWidth >= historyWidth + splitGutter + conversationMinimum &&
-            maxHeight >= Layout.control * 5
+            usableHeight >= Layout.control * 5
         val showHistory = tab == Tab.Chat && snapshot != null &&
             (!isProjectChat || studioState.chatSidebarShowingAllChats) && !blocked && fitsSidePane
         val showProjectPane = tab == Tab.Chat && isProjectChat && !studioState.chatSidebarShowingAllChats && !blocked && fitsSidePane
@@ -536,48 +602,94 @@ fun RemoteScreen(
                 delay(if (store.state.value.route == ai.sovra.remote.protocol.Route.Relay) 20_000L else 10_000L)
             }
         }
+        // The computer's pages, or the agents and the bell over them. Not the connection page.
+        val pages = windowClosed || (snapshot != null && !blocked)
+        val models = remember(snapshot) { snapshot?.let { chatModelChoices(it.elements) } }
+        val chatShown = pages && !windowClosed && over == null && tab == Tab.Chat
+        // On a phone the buttons are over the conversation. The list of models is a page of its own.
+        val floats = !wide && chatShown && models?.open != true
+        val knows = offersBell(state, agents) || offersAgents(state, agents)
+        val count = if (knows) thingsForYou(agents.inbox, agents.board) else 0
+        // Most of what the number counts may be only news.
+        val waits = if (knows) thingsThatWait(waiting, agents.board) else 0
+        val meetings by store.meetings.state.collectAsState()
+        // These have no heading row that carries the bird (yet): it gets a row of its own above them.
+        val birdAbove = if (wide) !pages else !pages || (windowClosed && over == null) ||
+            (over == null && tab == Tab.More && (studioState.active != null || (meetings.open && !moreSplit)))
+        val bird: @Composable (Modifier, Color, Boolean) -> Unit = { where, ground, over ->
+            BirdButton(birdSays(state, count, waits), linkOf(state), count, state.working, where, ground, over) { birdOpen = true }
+        }
+        // Where the bird stands on a page that is dimmed because it waits: it still works, so it stays bright.
+        // The same object each time it moves, so every report counts as a change.
+        var birdAt by remember { mutableStateOf<LayoutCoordinates?>(null, neverEqualPolicy()) }
+        // In Chat a few words say what waits. All of it is here; the other pages have it at the top.
+        val shown = if (chatShown && agents.inbox != null) waiting else emptyList()
+        if (birdOpen) BirdSheet(
+            state,
+            BirdPlaces(
+                unread = if (offersBell(state, agents)) agents.inbox?.unread ?: 0 else null,
+                sessionsNeedYou = if (offersAgents(state, agents)) agents.board?.needsYou ?: 0 else null,
+                sessionsNote = sessionsNote(agents.board, shown),
+                model = if (live && models?.opener != null && !models.open) models.current ?: "Choose one" else null,
+                waiting = shown,
+                goal = goalOf(agents.board, waiting.singleOrNull()?.agent),
+            ),
+            remember { store.computers }, wide, onSwitch = store::selectComputer,
+            onOpen = { place ->
+                when (place) {
+                    BirdPlace.Waiting -> openWaiting()
+                    BirdPlace.Notifications -> { focus = null; over = Over.Bell; forgetAgents() }
+                    BirdPlace.Sessions -> { focus = null; showAgents() }
+                    // The names are listed in Chat, in place of the conversation. An unfinished message stays.
+                    BirdPlace.Model -> models?.opener?.let { opener ->
+                        close()
+                        tab = Tab.Chat
+                        store.launch { store.perform { pressInCode(it, opener.ref()) } }
+                    }
+                    BirdPlace.AddComputer -> onAdd()
+                    BirdPlace.Settings -> onSettings()
+                }
+            },
+            onHide = hideWaiting, onTryNow = store::retryNow,
+            onClose = { birdOpen = false },
+        )
+        val edge = if (tightKeyboard) Space.compact else Space.small
+        var chatRoom by remember { mutableStateOf(inset + Space.small + Layout.control + Layout.glassGap) }
+        // A keyboard in a very low window leaves no room for the two buttons. What somebody must
+        // know, such as a lost connection or a message that did not go out, is said there too.
+        val noRoomForButtons = tightKeyboard && !assisted
+        val buttonsRoom = if (!floats) 0.dp else maxOf(inset, chatRoom)
+        // The keyboard covers the tab bar anyway; keep the chat box right above it.
+        val tabsShown = !wide && !keyboard && !blocked
+        // How much of the conversation's end the tabs stand over.
+        val tabRoom = remember { mutableIntStateOf(0) }
+        // The conversation goes on behind the system's own bar. Everything else ends above it.
+        val underBars = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        val chatRunsOn = if (tabsShown && !floats) 0.dp else edge + if (keyboard) 0.dp else underBars
+        var resultAbove by remember(floats) { mutableStateOf(false) }
+        var outputs by remember { mutableStateOf<LayoutCoordinates?>(null) }
         Row(Modifier.fillMaxSize()) {
-            if (wide && !blocked) NavRail(shownTab, select)
-            Column(
+            if (wide && !blocked) NavRail(
+                shownTab, select, railWidth, lowWindow, inset,
+                bird = { bird(Modifier, p.side, false) },
+                newChat = { NewChatButton(!busy && !startingChat) { close(); newChat() } },
+            )
+            WithTabs(
+                over = floats, room = tabRoom,
                 Modifier
                     .weight(1f)
                     .fillMaxHeight()
                     .imePadding(),
+                tabs = { if (tabsShown) BottomBar(shownTab, if (fontScale >= 1.5f) Space.compact else outerPadding, select) },
             ) {
-                Readable(Modifier.weight(1f), maxWidth = readableMax) {
+                Readable(maxWidth = readableMax) {
                     Column(
-                        Modifier.fillMaxSize().padding(horizontal = outerPadding, vertical = if (tightKeyboard) Space.compact else Space.small),
+                        Modifier.fillMaxSize().padding(start = outerPadding, end = outerPadding, top = if (floats) 0.dp else inset + edge, bottom = edge),
                         verticalArrangement = Arrangement.spacedBy(if (tightKeyboard) Space.compact else 12.dp),
                     ) {
-                        TopBar(
-                            store = store,
-                            name = state.desktop?.name ?: "Your computer",
-                            current = when {
-                                state.phase == Phase.Connected -> status(Phase.Connected).copy(label = routeLabel(state.route))
-                                state.progress?.let { it.step != ConnectionProgress.Step.Waiting } == true &&
-                                    (state.phase == Phase.Connecting || state.phase == Phase.Unreachable) -> status(Phase.Connecting)
-                                else -> status(state.phase)
-                            },
-                            working = state.working,
-                            onNewChat = if (live && over == null && (tab == Tab.Chat || tab == Tab.Chats)) newChat else null,
-                            newChatEnabled = !busy && !startingChat,
-                            onSettings = onSettings,
-                            onAdd = onAdd,
-                            // Agents are a tap away from every page, not only from Code.
-                            // Not on the connection page: nothing there could be read or asked.
-                            agentsNeedYou = if (over == null && offersAgents(state, agents)) agents.board?.needsYou ?: 0 else null,
-                            onAgents = { focus = null; showAgents() },
-                            unread = agents.inbox?.unread ?: 0,
-                            // Only where it opens something: not before the computer has answered about
-                            // its notifications, and not on the connection page, where the bell would
-                            // open behind it and show up later, unasked.
-                            onBell = if (offersBell(state, agents)) {
-                                { focus = null; over = if (over == Over.Bell) null else Over.Bell; forgetAgents() }
-                            } else null,
-                            compact = tightKeyboard,
-                        )
-
-                        state.notice?.let { NoticeBanner(it.tone, it.text) { store.setNotice(null) } }
+                        if (birdAbove && !noRoomForButtons) bird(Modifier, p.canvas, false)
+                        val notice: @Composable () -> Unit = { state.notice?.let { NoticeBanner(it.tone, it.text) { store.setNotice(null) } } }
+                        if (!floats) notice()
 
                         val act: (ConnectionAction) -> Unit = { action ->
                             when (action) {
@@ -587,23 +699,8 @@ fun RemoteScreen(
                         }
                         val computer = state.desktop?.name ?: "your computer"
                         val needsYou: @Composable () -> Unit = {
-                            val inbox = agents.inbox
-                            if (waiting.isNotEmpty() && inbox != null) NeedsYouCard(
-                                waiting,
-                                onOpen = {
-                                    val one = waiting.singleOrNull()
-                                    val question = one?.question
-                                    focus = if (one == null) null else one.agent ?: one.key
-                                    // The agents page answers them on the spot; the bell also lists what is about no agent.
-                                    if (question != null) openWorkflows(WorkflowPlace.Question(question))
-                                    else if (waiting.all { it.agent != null }) showAgents() else over = Over.Bell
-                                },
-                                onDismiss = { notifier?.dismiss(waiting, inbox) },
-                                goal = goalOf(agents.board, waiting.singleOrNull()?.agent),
-                            )
+                            if (waiting.isNotEmpty() && agents.inbox != null) NeedsYouCard(waiting, openWaiting, hideWaiting, goalOf(agents.board, waiting.singleOrNull()?.agent))
                         }
-                        // The computer's pages, or the agents and the bell over them. Not the connection page.
-                        val pages = windowClosed || (snapshot != null && !blocked)
                         if (!pages) {
                             PullToUpdate({ store.pullConnection() }, Modifier.weight(1f).fillMaxWidth()) {
                                 val view = connectionView(state, rememberNow())
@@ -614,396 +711,369 @@ fun RemoteScreen(
                                 }
                             }
                         } else {
+                            // Quiet for the first moment, so a quick return from another app shows nothing at all.
+                            val gone = if (live || windowClosed) null else rememberNow().let { now ->
+                                state.progress?.takeIf { showConnectionCard(it, now) }?.let { connectionView(state, now) }
+                            }
+                            CallOutLoss(gone != null, state)
+                            val developer: @Composable () -> Unit = {
+                                if (state.preferences.developer) DeveloperPanel(state.phase.name.lowercase(), state.route?.name?.lowercase(), ::developerLog)
+                            }
                             if (windowClosed) {
                                 needsYou()
                                 // Said once on every page: as the page itself, or above the agents and the bell.
                                 if (over != null && !tightKeyboard) NoticeBanner(Tone.Info, WINDOW_CLOSED)
                             } else {
-                                if (!live) {
-                                    // Quiet for the first moment, so a quick return from another app shows nothing at all.
-                                    val now = rememberNow()
-                                    val progress = state.progress
-                                    val view = if (progress != null && showConnectionCard(progress, now)) connectionView(state, now) else null
-                                    if (view != null) ConnectionBanner(view, computer, act)
-                                }
-                                needsYou()
-                                if (state.preferences.developer) {
-                                    DeveloperPanel(state.phase.name.lowercase(), state.route?.name?.lowercase(), ::developerLog)
-                                }
+                                if (!floats) gone?.let { ConnectionBanner(it, computer, act) }
+                                // In a wide window's chat the bird says it while the chat is empty, until the person puts it off there.
+                                if (!floats && (!chatShown || (top.empty == false && asksNow != null))) needsYou()
+                                if (!floats) developer()
                             }
                             // One place for the agents and one for the bell, whatever the computer's window does:
                             // the window closing or opening while one is in use must not start it afresh and lose
                             // an open New session form, a folder being chosen or an answer being picked.
                             // The agents page says in words why its buttons wait, so it is not dimmed as well.
-                            Box(Modifier.weight(1f).alpha(if (live || windowClosed || over == Over.Agents || over == Over.Workflows || over == Over.Groups) 1f else 0.5f)) {
-                                when {
-                                    over == Over.Groups -> GroupsScreen(
-                                        book = store.groups,
-                                        connected = live || windowClosed,
-                                        onClose = close,
-                                        onScanInvite = onScanInvite,
-                                    )
-                                    over == Over.Agents -> agentsPage.SaveableStateProvider(AGENTS_PAGE) {
-                                        // A reconnect is not mentioned in its first moment, as on the tabs.
-                                        val awayNow = if (state.reachesAgents) 0L else rememberNow()
-                                        AgentsScreen(
-                                            store, live || windowClosed, focus,
-                                            // Back returns to the page the person came from.
-                                            onBack = close,
-                                            // With the window closed there is nothing to show an opened agent in: Open waits.
-                                            onOpened = { if (!windowClosed) { close(); tab = Tab.Code } },
-                                            alerts = { notifications?.let { NotificationOffer(it) } },
-                                            windowClosed = windowClosed,
-                                            // The computer does not answer just now: said in words, not only with grey buttons.
-                                            away = if (windowClosed) null else agentsAwayNote(state, now = awayNow),
-                                            awayEmpty = if (windowClosed) null else agentsAwayNote(state, held = false, now = awayNow),
-                                        )
-                                    }
-                                    over == Over.Bell -> NotificationsScreen(
-                                        agents, focus, notifications,
-                                        onBack = close,
-                                        onAgent = { focus = it; showAgents() },
-                                        onQuestion = { openWorkflows(WorkflowPlace.Question(it)) },
-                                        onRefresh = { store.pullScreen() },
-                                    )
-                                    // One place whatever the computer's window does, as for the agents: what was typed
-                                    // into an answer stays while the window opens or closes and through a reconnect.
-                                    over == Over.Workflows -> agentsPage.SaveableStateProvider(WORKFLOWS_PAGE) {
-                                        val awayNow = if (state.reachesAgents) 0L else rememberNow()
-                                        WorkflowsScreen(
-                                            store, workflowPlaces, { workflowPlaces = it }, live = live || windowClosed,
-                                            away = if (windowClosed) null else workflowsAwayNote(state, awayNow),
-                                            onDescribe = if (windowClosed) null else describeTask, onBack = close,
-                                        )
-                                    }
-                                    // The last view, if one is held, is not shown: it is not what the computer shows now.
-                                    // Pulling down looks at the computer now, ahead of the usual wait.
-                                    windowClosed || snapshot == null -> PullToUpdate({ store.pullConnection() }, Modifier.fillMaxSize()) {
-                                        WindowClosedPage(agents.board, showAgents, showGroups, onWorkflows = { openWorkflows(WorkflowPlace.All) }.takeIf { state.offersWorkflows == true }) {
-                                            // No chat shows now, but a plan that waits in it can still be read and put aside.
-                                            val waitingPlans = state.chatUpdate.plans.values.flatMap { it.plans.items }.filter { it.canAnswer || it.approved }
-                                            if (tab == Tab.Chat && waitingPlans.isNotEmpty()) {
-                                                PlanCards(store, state.chatUpdateOf, Rows(waitingPlans), windowClosed, windowClosed = true, onOpenWorkflow = { openWorkflows(WorkflowPlace.One(it)) })
+                            // Nor is an empty chat that says what to do about the lost connection.
+                            val dimmed = !(live || windowClosed || over == Over.Agents || over == Over.Workflows || over == Over.Groups ||
+                                (chatShown && top.empty == true && gone != null))
+                            val pageBird: @Composable () -> Unit = { bird(Modifier.onGloballyPositioned { birdAt = it }, p.canvas, false) }
+                            Box(Modifier.weight(1f)) {
+                                var page by remember { mutableStateOf<LayoutCoordinates?>(null) }
+                                CompositionLocalProvider(LocalBird provides if (wide || floats || birdAbove) null else pageBird) {
+                                    Box(
+                                        Modifier.fillMaxSize().onGloballyPositioned { page = it }.drawWithContent {
+                                            drawContent()
+                                            if (dimmed) dimAround(p.canvas, birdAt.takeIf { !wide && !floats }?.within(page))
+                                        },
+                                    ) {
+                                        when {
+                                            over == Over.Groups -> GroupsScreen(
+                                                book = store.groups,
+                                                connected = live || windowClosed,
+                                                onClose = close,
+                                                onScanInvite = onScanInvite,
+                                            )
+                                            over == Over.Agents -> agentsPage.SaveableStateProvider(AGENTS_PAGE) {
+                                                // A reconnect is not mentioned in its first moment, as on the tabs.
+                                                val awayNow = if (state.reachesAgents) 0L else rememberNow()
+                                                AgentsScreen(
+                                                    store, live || windowClosed, focus,
+                                                    // Back returns to the page the person came from.
+                                                    onBack = close,
+                                                    // With the window closed there is nothing to show an opened agent in: Open waits.
+                                                    onOpened = { if (!windowClosed) { close(); tab = Tab.Code } },
+                                                    alerts = { notifications?.let { NotificationOffer(it) } },
+                                                    windowClosed = windowClosed,
+                                                    // The computer does not answer just now: said in words, not only with grey buttons.
+                                                    away = if (windowClosed) null else agentsAwayNote(state, now = awayNow),
+                                                    awayEmpty = if (windowClosed) null else agentsAwayNote(state, held = false, now = awayNow),
+                                                )
                                             }
-                                        }
-                                    }
-                                    else -> when (tab) {
-                                        Tab.Chat -> Row(Modifier.fillMaxSize()) {
-                                            if (showProjectPane && snapshot.chatProject != null) {
-                                                val projectId = checkNotNull(snapshot.chatProject)
-                                                val projectName = snapshot.chatProjectName ?: "Project"
-                                                ProjectChatSidePane(
-                                                    store = store,
-                                                    project = LibraryProject(projectId, projectName, 1L),
-                                                    state = studioState,
-                                                    currentChatId = snapshot.chatSession,
-                                                    disabled = busy || runningProjectCommand,
-                                                    chat = { tab = Tab.Chat },
-                                                    computer = { mode ->
-                                                        val page = if (mode == StudioMode.Projects) "Projects" else "Artifacts"
-                                                        store.launch {
-                                                            if (store.perform { openSidebarPage(it, page) }) {
-                                                                pageTitle = page
-                                                                moreBrowsingDirectory = false
-                                                                studioState.reset()
-                                                                tab = Tab.More
+                                            over == Over.Bell -> NotificationsScreen(
+                                                agents, focus, notifications,
+                                                onBack = close,
+                                                onAgent = { focus = it; showAgents() },
+                                                onQuestion = { openWorkflows(WorkflowPlace.Question(it)) },
+                                                onRefresh = { store.pullScreen() },
+                                            )
+                                            // One place whatever the computer's window does, as for the agents: what was typed
+                                            // into an answer stays while the window opens or closes and through a reconnect.
+                                            over == Over.Workflows -> agentsPage.SaveableStateProvider(WORKFLOWS_PAGE) {
+                                                val awayNow = if (state.reachesAgents) 0L else rememberNow()
+                                                WorkflowsScreen(
+                                                    store, workflowPlaces, { workflowPlaces = it }, live = live || windowClosed,
+                                                    away = if (windowClosed) null else workflowsAwayNote(state, awayNow),
+                                                    onDescribe = if (windowClosed) null else describeTask, onBack = close,
+                                                )
+                                            }
+                                            // The last view, if one is held, is not shown: it is not what the computer shows now.
+                                            // Pulling down looks at the computer now, ahead of the usual wait.
+                                            windowClosed || snapshot == null -> PullToUpdate({ store.pullConnection() }, Modifier.fillMaxSize()) {
+                                                WindowClosedPage(agents.board, showAgents, showGroups, onWorkflows = { openWorkflows(WorkflowPlace.All) }.takeIf { state.offersWorkflows == true }) {
+                                                    // No chat shows now, but a plan that waits in it can still be read and put aside.
+                                                    val waitingPlans = state.chatUpdate.plans.values.flatMap { it.plans.items }.filter { it.canAnswer || it.approved }
+                                                    if (tab == Tab.Chat && waitingPlans.isNotEmpty()) {
+                                                        PlanCards(store, state.chatUpdateOf, Rows(waitingPlans), windowClosed, windowClosed = true, onOpenWorkflow = { openWorkflows(WorkflowPlace.One(it)) })
+                                                    }
+                                                }
+                                            }
+                                            else -> when (tab) {
+                                                Tab.Chat -> Row(Modifier.fillMaxSize()) {
+                                                    if (showProjectPane && snapshot.chatProject != null) {
+                                                        val projectId = checkNotNull(snapshot.chatProject)
+                                                        ProjectChatSidePane(
+                                                            store = store,
+                                                            project = LibraryProject(projectId, projectName, 1L),
+                                                            state = studioState,
+                                                            currentChatId = snapshot.chatSession,
+                                                            disabled = busy || runningProjectCommand,
+                                                            chat = { tab = Tab.Chat },
+                                                            computer = { mode ->
+                                                                val page = if (mode == StudioMode.Projects) "Projects" else "Artifacts"
+                                                                store.launch {
+                                                                    if (store.perform { openSidebarPage(it, page) }) {
+                                                                        pageTitle = page
+                                                                        moreBrowsingDirectory = false
+                                                                        studioState.reset()
+                                                                        tab = Tab.More
+                                                                    }
+                                                                }
+                                                            },
+                                                            onRunProjectCommand = runProjectCommand,
+                                                            onStageProjectDraft = stageProjectDraft,
+                                                            modifier = Modifier.width(historyWidth).fillMaxHeight(),
+                                                        )
+                                                        Box(Modifier.width(splitGutter))
+                                                    } else if (showHistory) {
+                                                        Column(Modifier.width(historyWidth).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
+                                                            if (isProjectChat && studioState.chatSidebarShowingAllChats) {
+                                                                SButton(
+                                                                    "Back to ${snapshot.chatProjectName ?: "project"}",
+                                                                    { studioState.chatSidebarShowingAllChats = false },
+                                                                    compact = true,
+                                                                    variant = ButtonVariant.Ghost,
+                                                                )
+                                                            }
+                                                            SText("Your chats", style = Type.sectionTitle)
+                                                            ChatsView(snapshot, busy, openSavedChat,
+                                                                onSearch = { query -> store.launch { store.perform { searchChats(it, query) } } },
+                                                                onMore = { store.launch { store.perform { moreChats(it) } } },
+                                                                onRefresh = store::pullChats, records = state.chats, loading = !state.hasReadChats, problem = state.chatsError,
+                                                                onReload = { store.launch { store.fetchChats() } })
+                                                        }
+                                                        Box(Modifier.width(splitGutter))
+                                                    }
+                                                    // The composer remains at the same call site as the history pane yields.
+                                                    Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
+                                                        // On a phone it floats over the conversation, with the two buttons.
+                                                        if (snapshot.chatProject != null && !showProjectPane && !floats) ProjectChatBar(projectName, openProjectPart)
+                                                        chatState.SaveableStateProvider(snapshot.chatSession ?: "chat") {
+                                                            val messages = ai.sovra.remote.protocol.transcript(snapshot).messages
+                                                            val file = messages.lastOrNull { it.fromYou }?.attachments?.firstOrNull()
+                                                            // A saved result stands above the conversation and does not scroll with it: both start under the buttons then.
+                                                            Box(Modifier.fillMaxSize().padding(top = if (resultAbove) buttonsRoom else 0.dp).onGloballyPositioned { outputs = it }) {
+                                                                ProjectOutputs(store, snapshot.chatSession, live && ai.sovra.remote.protocol.findStop(snapshot) == null,
+                                                                    31 * messages.size + file?.id.hashCode()) {
+                                                                    Box(Modifier.onGloballyPositioned { resultAbove = floats && (outputs?.takeIf { o -> o.isAttached }?.localPositionOf(it)?.y ?: 0f) > 1f }) {
+                                                                        ChatPanel(
+                                                                            store = store,
+                                                                            snapshot = snapshot,
+                                                                            live = live,
+                                                                            chosen = chosen,
+                                                                            onChosenUsed = { chosen = null },
+                                                                            onBrowseSkills = { tab = Tab.Skills },
+                                                                            onOpenGroups = showGroups,
+                                                                            onSkillSent = { skillSentAt = System.currentTimeMillis() },
+                                                                            onOpenedPage = { title ->
+                                                                                // A `/` command (like /help) opened one of Sovra's pages: show it.
+                                                                                studioState.reset()
+                                                                                pageTitle = title
+                                                                                moreBrowsingDirectory = false
+                                                                                moreActiveField = null
+                                                                                skillSentAt = 0
+                                                                                tab = Tab.More
+                                                                            },
+                                                                            onScroll = scroll,
+                                                                            onOpenWorkflow = { openWorkflows(WorkflowPlace.One(it)) },
+                                                                            onWorkflows = { openWorkflows(WorkflowPlace.All) }.takeIf { state.offersWorkflows == true },
+                                                                            stagedDraft = stagedDraft,
+                                                                            onStagedDraftUsed = { stagedDraft = null },
+                                                                            top = top,
+                                                                            topRoom = if (resultAbove) 0.dp else buttonsRoom,
+                                                                            barRoom = { tabRoom.intValue },
+                                                                            runsOn = chatRunsOn,
+                                                                            low = !wide,
+                                                                            forYou = asksNow,
+                                                                            onAnswer = openWaiting,
+                                                                            onLater = { asksNow?.let { store.putOff.value = putOff.adding(it, thisChat) } },
+                                                                        )
+                                                                    }
+                                                                }
                                                             }
                                                         }
+                                                    }
+                                                }
+                                                Tab.Code -> CodePanel(
+                                                    store = store, snapshot = snapshot, live = live, onScroll = scroll,
+                                                    agent = openAgentLine(agents.board, snapshot.codeSession),
+                                                    agentTitle = agents.board?.agents?.firstOrNull { it.id == snapshot.codeSession }?.title,
+                                                    onProjectAgents = { folder ->
+                                                        store.agents.showProject(folder)
+                                                        focus = null
+                                                        showAgents()
                                                     },
-                                                    onRunProjectCommand = runProjectCommand,
-                                                    onStageProjectDraft = stageProjectDraft,
-                                                    modifier = Modifier.width(historyWidth).fillMaxHeight(),
                                                 )
-                                                Box(Modifier.width(splitGutter).fillMaxHeight(), contentAlignment = Alignment.Center) {
-                                                    Box(Modifier.width(0.5.dp).fillMaxHeight().background(p.hairline))
-                                                }
-                                            } else if (showHistory) {
-                                                Column(Modifier.width(historyWidth).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
-                                                    if (isProjectChat && studioState.chatSidebarShowingAllChats) {
-                                                        SButton(
-                                                            "Back to ${snapshot.chatProjectName ?: "project"}",
-                                                            { studioState.chatSidebarShowingAllChats = false },
-                                                            compact = true,
-                                                            variant = ButtonVariant.Ghost,
-                                                        )
-                                                    }
-                                                    SText("Your chats", style = Type.sectionTitle)
-                                                    ChatsView(snapshot, busy, openSavedChat,
-                                                        onSearch = { query -> store.launch { store.perform { searchChats(it, query) } } },
-                                                        onMore = { store.launch { store.perform { moreChats(it) } } },
-                                                        onRefresh = store::pullChats, records = state.chats, loading = !state.hasReadChats, problem = state.chatsError,
-                                                        onReload = { store.launch { store.fetchChats() } })
-                                                }
-                                                Box(Modifier.width(splitGutter).fillMaxHeight(), contentAlignment = Alignment.Center) {
-                                                    Box(Modifier.width(0.5.dp).fillMaxHeight().background(p.hairline))
-                                                }
-                                            }
-                                            // The composer remains at the same call site as the history pane yields.
-                                            Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
-                                                if (snapshot.chatProject != null && !showProjectPane) {
-                                                    val id = checkNotNull(snapshot.chatProject)
-                                                    val name = snapshot.chatProjectName ?: "Project"
-                                                    val barShape = RoundedCornerShape(Radius.card)
-                                                    Row(
-                                                        Modifier
-                                                            .fillMaxWidth()
-                                                            .clip(barShape)
-                                                            .background(p.surfaceContainerLow)
-                                                            .border(0.5.dp, p.hairline, barShape)
-                                                            .padding(start = Space.small, end = Space.compact, top = Space.compact, bottom = Space.compact),
-                                                        verticalAlignment = Alignment.CenterVertically,
-                                                        horizontalArrangement = Arrangement.spacedBy(Space.compact),
-                                                    ) {
-                                                        Row(
-                                                            Modifier
-                                                                .weight(1f)
-                                                                .heightIn(min = Layout.control)
-                                                                .clip(RoundedCornerShape(Radius.button))
-                                                                .clickable(role = Role.Button, onClickLabel = "Chats in $name") {
-                                                                    studioState.open(StudioMode.Projects, LibraryProject(id, name, 1L), ProjectTab.Chats)
-                                                                    tab = Tab.More
+                                                Tab.Chats -> ChatsView(
+                                                    snapshot = snapshot,
+                                                    disabled = busy,
+                                                    onOpen = openSavedChat,
+                                                    onSearch = { query -> store.launch { store.perform { searchChats(it, query) } } },
+                                                    onMore = { store.launch { store.perform { moreChats(it) } } },
+                                                    onRefresh = store::pullChats, records = state.chats,
+                                                    loading = !state.hasReadChats,
+                                                    problem = state.chatsError,
+                                                    onReload = { store.launch { store.fetchChats() } },
+                                                    newChat = if (wide) null else {
+                                                        { NewChatButton(!busy && !startingChat, onClick = newChat) }
+                                                    },
+                                                )
+                                                Tab.Skills -> SkillsView(
+                                                    skills = state.skills, onRefresh = store::pullSkills,
+                                                    disabled = busy,
+                                                    onHelp = { chosen = it; tab = Tab.Chat },
+                                                    onUse = {
+                                                        if (it.workspace != null) workspaceSkill = it
+                                                        else { chosen = it; tab = Tab.Chat }
+                                                    },
+                                                    onReload = { store.launch { store.fetchSkills(force = true) } },
+                                                )
+                                                Tab.More -> if (studioState.active != null) {
+                                                    ProjectStudio(
+                                                        store = store,
+                                                        state = studioState,
+                                                        disabled = busy || runningProjectCommand,
+                                                        back = {
+                                                            studioState.reset()
+                                                            moreBrowsingDirectory = true
+                                                        },
+                                                        chat = {
+                                                            studioState.reset()
+                                                            tab = Tab.Chat
+                                                        },
+                                                        computer = { mode ->
+                                                            val page = if (mode == StudioMode.Projects) "Projects" else "Artifacts"
+                                                            store.launch {
+                                                                if (store.perform { openSidebarPage(it, page) }) {
+                                                                    pageTitle = page
+                                                                    moreBrowsingDirectory = false
+                                                                    studioState.reset()
                                                                 }
-                                                                .padding(horizontal = Space.compact),
-                                                            verticalAlignment = Alignment.CenterVertically,
-                                                            horizontalArrangement = Arrangement.spacedBy(Space.small),
-                                                        ) {
-                                                            SIcon(SovraIcons.Folder, null, tint = p.link, size = 18.dp)
-                                                            SText(name, Modifier.weight(1f), style = Type.label, maxLines = 1)
-                                                        }
-                                                        IconAction(SovraIcons.Document, "Artifacts in $name", {
-                                                            studioState.open(StudioMode.Projects, LibraryProject(id, name, 1L), ProjectTab.Artifacts)
-                                                            tab = Tab.More
-                                                        })
-                                                        IconAction(SovraIcons.Calendar, "Meetings in $name", {
-                                                            studioState.open(StudioMode.Projects, LibraryProject(id, name, 1L), ProjectTab.Meetings)
-                                                            tab = Tab.More
-                                                        })
-                                                        IconAction(SovraIcons.Settings, "Tools in $name", {
-                                                            studioState.open(StudioMode.Projects, LibraryProject(id, name, 1L), ProjectTab.Tools)
-                                                            tab = Tab.More
-                                                        })
-                                                    }
-                                                }
-                                                chatState.SaveableStateProvider(snapshot.chatSession ?: "chat") {
-                                                    val messages = ai.sovra.remote.protocol.transcript(snapshot).messages
-                                                    val file = messages.lastOrNull { it.fromYou }?.attachments?.firstOrNull()
-                                                    ProjectOutputs(store, snapshot.chatSession, live && ai.sovra.remote.protocol.findStop(snapshot) == null,
-                                                        31 * messages.size + file?.id.hashCode()) {
-                                                        ChatPanel(
-                                                            store = store,
-                                                            snapshot = snapshot,
-                                                            live = live,
-                                                            chosen = chosen,
-                                                            onChosenUsed = { chosen = null },
-                                                            onBrowseSkills = { tab = Tab.Skills },
-                                                            onOpenGroups = showGroups,
-                                                            onSkillSent = { skillSentAt = System.currentTimeMillis() },
-                                                            onOpenedPage = { title ->
-                                                                // A `/` command (like /help) opened one of Sovra's pages: show it.
-                                                                studioState.reset()
-                                                                pageTitle = title
-                                                                moreBrowsingDirectory = false
-                                                                moreActiveField = null
-                                                                skillSentAt = 0
-                                                                tab = Tab.More
-                                                            },
-                                                            onScroll = scroll,
-                                                            onOpenWorkflow = { openWorkflows(WorkflowPlace.One(it)) },
-                                                            onWorkflows = { openWorkflows(WorkflowPlace.All) }.takeIf { state.offersWorkflows == true },
-                                                            stagedDraft = stagedDraft,
-                                                            onStagedDraftUsed = { stagedDraft = null },
+                                                            }
+                                                        },
+                                                        onRunProjectCommand = runProjectCommand,
+                                                        onStageProjectDraft = stageProjectDraft,
+                                                    )
+                                                } else MorePanel(
+                                                    onLibrary = { studioState.open(if (it == "projects") StudioMode.Projects else StudioMode.Artifacts) },
+                                                    store = store,
+                                                    snapshot = snapshot,
+                                                    disabled = busy,
+                                                    onChat = { tab = Tab.Chat },
+                                                    onScroll = scroll,
+                                                    title = pageTitle,
+                                                    onOpened = { pageTitle = it },
+                                                    onCode = { tab = Tab.Code },
+                                                    onOpenWorkspace = { pluginId ->
+                                                        workspaceSkill = state.skills?.firstOrNull { it.workspace == pluginId } ?: Skill(
+                                                            name = pluginId.substringAfterLast('.'),
+                                                            title = pluginId.substringAfterLast('.').replace('-', ' ').replaceFirstChar { it.uppercase() },
+                                                            description = "",
+                                                            hint = "",
+                                                            workspace = pluginId,
                                                         )
-                                                    }
-                                                }
+                                                    },
+                                                    onOpenWorkflows = { openWorkflows(WorkflowPlace.All) },
+                                                    browsingDirectory = moreBrowsingDirectory,
+                                                    onBrowsingDirectoryChange = { moreBrowsingDirectory = it },
+                                                    activeFieldTarget = moreActiveField,
+                                                    onActiveFieldChange = { moreActiveField = it },
+                                                    twoPane = moreSplit,
+                                                    directoryWidth = directoryWidth,
+                                                    tightKeyboard = tightKeyboard,
+                                                    onOpenGroups = showGroups,
+                                                )
                                             }
                                         }
-                                        Tab.Code -> CodePanel(
-                                            store = store, snapshot = snapshot, live = live, onScroll = scroll,
-                                            agent = openAgentLine(agents.board, snapshot.codeSession),
-                                            agentTitle = agents.board?.agents?.firstOrNull { it.id == snapshot.codeSession }?.title,
-                                            onProjectAgents = { folder ->
-                                                store.agents.showProject(folder)
-                                                focus = null
-                                                showAgents()
-                                            },
-                                        )
-                                        Tab.Chats -> ChatsView(
-                                            snapshot = snapshot,
-                                            disabled = busy,
-                                            onOpen = openSavedChat,
-                                            onSearch = { query -> store.launch { store.perform { searchChats(it, query) } } },
-                                            onMore = { store.launch { store.perform { moreChats(it) } } },
-                                            onRefresh = store::pullChats, records = state.chats,
-                                            loading = !state.hasReadChats,
-                                            problem = state.chatsError,
-                                            onReload = { store.launch { store.fetchChats() } },
-                                        )
-                                        Tab.Skills -> SkillsView(
-                                            skills = state.skills, onRefresh = store::pullSkills,
-                                            disabled = busy,
-                                            onHelp = { chosen = it; tab = Tab.Chat },
-                                            onUse = {
-                                                if (it.workspace != null) workspaceSkill = it
-                                                else { chosen = it; tab = Tab.Chat }
-                                            },
-                                            onReload = { store.launch { store.fetchSkills(force = true) } },
-                                        )
-                                        Tab.More -> if (studioState.active != null) {
-                                            ProjectStudio(
-                                                store = store,
-                                                state = studioState,
-                                                disabled = busy || runningProjectCommand,
-                                                back = {
-                                                    studioState.reset()
-                                                    moreBrowsingDirectory = true
-                                                },
-                                                chat = {
-                                                    studioState.reset()
-                                                    tab = Tab.Chat
-                                                },
-                                                computer = { mode ->
-                                                    val page = if (mode == StudioMode.Projects) "Projects" else "Artifacts"
-                                                    store.launch {
-                                                        if (store.perform { openSidebarPage(it, page) }) {
-                                                            pageTitle = page
-                                                            moreBrowsingDirectory = false
-                                                            studioState.reset()
-                                                        }
-                                                    }
-                                                },
-                                                onRunProjectCommand = runProjectCommand,
-                                                onStageProjectDraft = stageProjectDraft,
-                                            )
-                                        } else MorePanel(
-                                            onLibrary = { studioState.open(if (it == "projects") StudioMode.Projects else StudioMode.Artifacts) },
-                                            store = store,
-                                            snapshot = snapshot,
-                                            disabled = busy,
-                                            onChat = { tab = Tab.Chat },
-                                            onScroll = scroll,
-                                            title = pageTitle,
-                                            onOpened = { pageTitle = it },
-                                            onCode = { tab = Tab.Code },
-                                            onOpenWorkspace = { pluginId ->
-                                                workspaceSkill = state.skills?.firstOrNull { it.workspace == pluginId } ?: Skill(
-                                                    name = pluginId.substringAfterLast('.'),
-                                                    title = pluginId.substringAfterLast('.').replace('-', ' ').replaceFirstChar { it.uppercase() },
-                                                    description = "",
-                                                    hint = "",
-                                                    workspace = pluginId,
-                                                )
-                                            },
-                                            onOpenWorkflows = { openWorkflows(WorkflowPlace.All) },
-                                            browsingDirectory = moreBrowsingDirectory,
-                                            onBrowsingDirectoryChange = { moreBrowsingDirectory = it },
-                                            activeFieldTarget = moreActiveField,
-                                            onActiveFieldChange = { moreActiveField = it },
-                                            twoPane = moreSplit,
-                                            directoryWidth = directoryWidth,
-                                            tightKeyboard = tightKeyboard,
-                                            onOpenGroups = showGroups,
-                                        )
                                     }
+                                }
+                                if (floats) ChatTop(
+                                    top,
+                                    // What the person may need now does not go away while they read.
+                                    stay = assisted || resultAbove || waits > 0 || gone != null || asksNow != null || state.notice != null || state.preferences.developer,
+                                    buttons = !noRoomForButtons, inset = inset, onRoom = { chatRoom = it },
+                                    bird = { bird(Modifier, p.canvas, true) },
+                                    newChat = { there -> NewChatButton(there && !busy && !startingChat, floats = true, onClick = newChat) },
+                                    pill = when {
+                                        gone != null -> {
+                                            {
+                                                // These two take turns with every try. `CallOutLoss` has said it once.
+                                                if (gone.mood == ConnectionMood.Trying) TopPill("Reconnecting…", null, {}, busy = true, aloud = false)
+                                                else TopPill("Can’t reach $computer", gone.primary?.let(::actionLabel), { gone.primary?.let(act) }, aloud = false)
+                                            }
+                                        }
+                                        // The empty chat says it itself, in full.
+                                        asksNow != null && top.empty == false -> {
+                                            { TopPill(asksNow.short, asksNow.action, openWaiting, onHide = hideWaiting) }
+                                        }
+                                        else -> null
+                                    },
+                                ) {
+                                    if (snapshot?.chatProject != null) ProjectChatBar(projectName, openProjectPart)
+                                    notice()
+                                    developer()
                                 }
                             }
                         }
                     }
                 }
-                // The keyboard covers the tab bar anyway; keep the chat box right above it.
-                if (!wide && !keyboard && !blocked) BottomBar(shownTab, select)
             }
         }
     }
 }
 
-/** Compact icon + badge shortcut to sessions on narrow top bars (< 380 dp). */
+/**
+ * Tells a screen reader once that the connection is lost, on whatever page. Not again on each
+ * try, on turning the phone or on another page: only after the computer has answered in between.
+ */
 @Composable
-private fun CompactAgentsButton(needsYou: Long, onClick: () -> Unit) {
-    val p = LocalPalette.current
-    val spoken = if (needsYou > 0) "Sessions, $needsYou need you" else "Sessions"
-    Box {
-        IconAction(
-            icon = SovraIcons.Sessions,
-            label = spoken,
-            onClick = onClick,
-            tint = p.link,
-        )
-        if (needsYou > 0) Box(Modifier.align(Alignment.TopEnd)) { CountBadge(needsYou) }
+private fun CallOutLoss(lost: Boolean, state: RemoteState) {
+    val view = LocalView.current
+    val answers = state.reachesAgents
+    var called by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(lost, answers) {
+        if (answers) called = false
+        else if (lost && !called) {
+            called = true
+            // A live region would speak at every change under it, and these words are not on the screen.
+            @Suppress("DEPRECATION")
+            view.announceForAccessibility(lostAloud(state))
+        }
     }
 }
 
-/** The computer's name and how it is connected, with New chat and Settings. */
+/** Above a project's chat: the project, one tap from its chats, its saved work, its meetings and its tools. */
 @Composable
-private fun TopBar(
-    store: RemoteStore,
-    name: String, current: Status, working: Boolean, onNewChat: (() -> Unit)?, newChatEnabled: Boolean, onSettings: () -> Unit,
-    /** How many agents wait for the person; null where the way to them is not offered. */
-    agentsNeedYou: Long?, onAgents: () -> Unit, unread: Long, onAdd: () -> Unit,
-    /** Null where the bell has nothing to open. */
-    onBell: (() -> Unit)?, compact: Boolean = false,
-) {
+private fun ProjectChatBar(name: String, onOpen: (ProjectTab) -> Unit) {
     val p = LocalPalette.current
-    Column(Modifier.fillMaxWidth()) {
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val narrow = maxWidth < 380.dp
-            Row(
-                Modifier.fillMaxWidth().padding(bottom = if (compact) 0.dp else Space.compact),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(if (narrow) 0.dp else Space.hair),
-            ) {
-                var choosing by remember { mutableStateOf(false) }
-                val computers = remember(store) { store.computers }
-                Box(Modifier.weight(1f)) {
-                    if (compact) {
-                        SText(
-                            "$name ▾ · ${current.label}",
-                            Modifier.fillMaxWidth().heightIn(min = Layout.control).clickable(onClickLabel = "Switch computers") { choosing = true },
-                            style = Type.label,
-                            maxLines = 1,
-                        )
-                    } else Column(
-                        Modifier.fillMaxWidth().heightIn(min = Layout.control)
-                            .clickable(role = Role.Button, onClickLabel = "Switch computers") { choosing = true }
-                            .semantics(mergeDescendants = true) { contentDescription = "$name. Status: ${current.label}" },
-                        verticalArrangement = Arrangement.Center,
-                    ) {
-                        SText("$name ▾", style = Type.sectionTitle, maxLines = 1)
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.snug)) {
-                            StatusDot(current.color())
-                            SText(current.label, style = Type.caption, tone = TextTone.Secondary, maxLines = 1)
-                            if (working) CircularProgressIndicator(Modifier.padding(start = 2.dp).size(12.dp), color = p.ring, strokeWidth = 2.dp)
-                        }
-                    }
-                    androidx.compose.material3.DropdownMenu(expanded = choosing, onDismissRequest = { choosing = false }, containerColor = p.surfaceContainerHigh) {
-                        SText("Selected · $name", Modifier.padding(Space.medium), style = Type.sectionTitle)
-                        computers.filter { it.address.device != store.state.value.desktop?.address?.device }.forEach { other ->
-                            androidx.compose.material3.DropdownMenuItem(
-                                text = { SText("Switch to ${other.name}") },
-                                onClick = { choosing = false; store.selectComputer(other.address.device) },
-                            )
-                        }
-                        androidx.compose.material3.DropdownMenuItem(
-                            text = { SText("Add a computer") },
-                            onClick = { choosing = false; onAdd() },
-                        )
-                        androidx.compose.material3.DropdownMenuItem(
-                            text = { SText("Manage computers") },
-                            onClick = { choosing = false; onSettings() },
-                        )
-                    }
-                }
-                if (onNewChat != null) IconAction(SovraIcons.Compose, "New chat", onNewChat, enabled = newChatEnabled)
-                if (agentsNeedYou != null) {
-                    if (narrow) CompactAgentsButton(agentsNeedYou, onAgents)
-                    else AgentsButton(agentsNeedYou, onAgents)
-                }
-                if (onBell != null) BellButton(unread, onBell)
-                IconAction(SovraIcons.Settings, "Settings", onSettings)
-            }
+    Row(
+        Modifier.fillMaxWidth().glass(RoundedCornerShape(Radius.field + Space.compact)).padding(Space.compact),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            Modifier
+                .weight(1f)
+                .heightIn(min = Layout.control)
+                .clip(RoundedCornerShape(Radius.field))
+                .clickable(role = Role.Button, onClickLabel = "Chats in $name") { onOpen(ProjectTab.Chats) }
+                .padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Space.small),
+        ) {
+            SIcon(SovraIcons.Folder, null, tint = p.glassLink, size = 18.dp)
+            SText(name, Modifier.weight(1f), style = Type.label, maxLines = 1)
         }
-        HorizontalDivider(thickness = 0.5.dp, color = p.hairline)
+        IconAction(SovraIcons.Document, "Artifacts in $name", { onOpen(ProjectTab.Artifacts) })
+        IconAction(SovraIcons.Calendar, "Meetings in $name", { onOpen(ProjectTab.Meetings) })
+        IconAction(SovraIcons.Settings, "Tools in $name", { onOpen(ProjectTab.Tools) })
     }
 }
+
+/** New chat on its circle, the other of the two round buttons. Of glass where it [floats] over the conversation. */
+@Composable
+private fun NewChatButton(enabled: Boolean, floats: Boolean = false, onClick: () -> Unit) = IconAction(
+    SovraIcons.Compose, "New chat", onClick, if (floats) Modifier.glass(CircleShape) else Modifier,
+    enabled = enabled, background = if (floats) Color.Transparent else LocalPalette.current.surface,
+)
 
 /**
  * In place of a page that shows the computer's screen while Sovra's window is closed there:
@@ -1041,61 +1111,120 @@ private fun Waiting(name: String) {
 }
 
 @Composable
-private fun TabButton(tab: Tab, chosen: Boolean, onSelect: (Tab) -> Unit, modifier: Modifier = Modifier) {
+private fun TabButton(tab: Tab, chosen: Boolean, onSelect: (Tab) -> Unit, modifier: Modifier = Modifier, low: Boolean = false, onGlass: Boolean = false, words: TextUnit = Type.navigation.fontSize) {
     val p = LocalPalette.current
+    val quiet = if (onGlass) p.glassQuiet else p.secondaryText
     Column(
         modifier
-            .heightIn(min = 56.dp)
-            .clip(RoundedCornerShape(Radius.card))
+            .heightIn(min = if (low) Layout.control else 56.dp)
+            .clip(RoundedCornerShape(Radius.field))
             .clickable(role = Role.Tab, onClickLabel = tab.label) { onSelect(tab) }
             .semantics { selected = chosen }
-            .padding(vertical = Space.snug),
+            .padding(vertical = if (low) Space.hair else Space.snug),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(Space.hair, Alignment.CenterVertically),
+        verticalArrangement = Arrangement.spacedBy(if (low) 0.dp else Space.hair, Alignment.CenterVertically),
     ) {
         Box(
-            Modifier.width(56.dp).height(30.dp).clip(RoundedCornerShape(999.dp)).background(if (chosen) p.selection else androidx.compose.ui.graphics.Color.Transparent),
+            Modifier.width(56.dp).height(if (low) 26.dp else 30.dp).clip(RoundedCornerShape(Radius.pill)).background(if (chosen) p.selection else Color.Transparent),
             contentAlignment = Alignment.Center,
-        ) { SIcon(tab.icon, null, tint = if (chosen) p.link else p.secondaryText, size = 22.dp) }
-        SText(tab.label, style = Type.navigation.copy(fontWeight = if (chosen) androidx.compose.ui.text.font.FontWeight.SemiBold else null), tone = if (chosen) TextTone.Primary else TextTone.Secondary, maxLines = 1)
+        ) { SIcon(tab.icon, null, tint = if (!chosen) quiet else if (onGlass) p.glassLink else p.link, size = 22.dp) }
+        SText(tab.label, style = Type.navigation.copy(fontSize = words, color = if (chosen) p.text else quiet, fontWeight = if (chosen) FontWeight.SemiBold else null), maxLines = 1)
     }
 }
 
-/** Phones: the tabs along the bottom, within thumb reach. */
+/**
+ * The page and under it the tabs. Where the page runs on under them ([over]) it has the whole
+ * height, and [room] says in the same frame how much of its end they stand over. The page stays
+ * the same one through all of this, with what is typed and how far it is scrolled.
+ */
 @Composable
-private fun BottomBar(tab: Tab?, onSelect: (Tab) -> Unit) {
-    val p = LocalPalette.current
-    Column(Modifier.fillMaxWidth().background(p.surfaceContainerLow)) {
-        HorizontalDivider(thickness = 0.5.dp, color = p.hairline)
-        Row(
-            Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars).padding(vertical = Space.compact),
-        ) {
-            Tab.entries.forEach { TabButton(it, it == tab, onSelect, Modifier.weight(1f)) }
+private fun WithTabs(over: Boolean, room: MutableIntState, modifier: Modifier, tabs: @Composable () -> Unit, page: @Composable () -> Unit) =
+    Layout(contents = listOf(page, tabs), modifier = modifier) { (pages, bars), bounds ->
+        val bar = bars.map { it.measure(bounds.copy(minHeight = 0)) }
+        val tall = bar.sumOf { it.height }
+        room.intValue = if (over) tall else 0
+        val height = (bounds.maxHeight - if (over) 0 else tall).coerceAtLeast(0)
+        val shown = pages.map { it.measure(Constraints.fixed(bounds.maxWidth, height)) }
+        layout(bounds.maxWidth, bounds.maxHeight) {
+            shown.forEach { it.place(0, 0) }
+            bar.forEach { it.place(0, bounds.maxHeight - tall) }
         }
     }
+
+/** Phones: the tabs along the bottom, within thumb reach, on one rounded bar. In Chat the conversation runs on under it. */
+@Composable
+private fun BottomBar(tab: Tab?, side: Dp, onSelect: (Tab) -> Unit) {
+    BoxWithConstraints(
+        Modifier
+            .fillMaxWidth()
+            .semantics { isTraversalGroup = true; traversalIndex = 2f }
+            .padding(start = side, end = side, bottom = Space.compact)
+            .glass(RoundedCornerShape(Radius.bubble))
+            .padding(Space.compact),
+    ) {
+        val words = tabWords(maxWidth / Tab.entries.size - Space.snug)
+        Row { Tab.entries.forEach { TabButton(it, it == tab, onSelect, Modifier.weight(1f), onGlass = true, words = words) } }
+    }
 }
 
-/** Tablets, foldables and landscape: the tabs down the side. */
+/** How large the names of the tabs are in this [width] each. At the largest text on a narrow phone all of them give way a little, together, so that none is cut and none touches the next. */
 @Composable
-private fun NavRail(tab: Tab?, onSelect: (Tab) -> Unit, modifier: Modifier = Modifier) {
+private fun tabWords(width: Dp): TextUnit {
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    return remember(width, density, measurer) {
+        val widest = Tab.entries.maxOf { measurer.measure(it.label, Type.navigation.copy(fontWeight = FontWeight.SemiBold), maxLines = 1).size.width }
+        Type.navigation.fontSize * (with(density) { width.toPx() } / widest).coerceAtMost(1f)
+    }
+}
+
+/**
+ * Tablets, foldables and landscape: the bird, New chat and the tabs down the side.
+ *
+ * @param low five tabs barely fit a phone on its side: the bird and New chat stand side by
+ *   side there, and the rail scrolls rather than cut a tab off.
+ */
+@Composable
+private fun NavRail(tab: Tab?, onSelect: (Tab) -> Unit, width: Dp, low: Boolean, inset: Dp, bird: @Composable () -> Unit, newChat: @Composable () -> Unit) {
     val p = LocalPalette.current
-    BoxWithConstraints(modifier.fillMaxHeight().background(p.surfaceContainerLow)) {
-        val roomy = maxHeight >= 480.dp
-        Row(Modifier.fillMaxHeight()) {
-            // Five tabs do not fit a phone on its side: the logo steps aside there, and the
-            // rail scrolls rather than cut a tab off.
-            Column(
-                Modifier.fillMaxHeight().width(Layout.navigationRail).verticalScroll(rememberScrollState()).padding(vertical = if (roomy) Space.medium else Space.compact),
-                verticalArrangement = Arrangement.spacedBy(if (roomy) Space.small else Space.hair),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                if (roomy) {
-                    Logo(40.dp)
-                    Box(Modifier.height(Space.small))
-                }
-                Tab.entries.forEach { TabButton(it, it == tab, onSelect, Modifier.width(80.dp)) }
+    val safe = WindowInsets.safeDrawing.asPaddingValues()
+    val before = safe.calculateStartPadding(LocalLayoutDirection.current)
+    val under = safe.calculateBottomPadding()
+    Column(
+        Modifier
+            .fillMaxHeight()
+            .width(width)
+            // Its tone reaches the edges of the window, behind a camera cut-out and the system's own bar.
+            .drawBehind {
+                val more = before.toPx()
+                drawRect(p.side, Offset(if (layoutDirection == LayoutDirection.Ltr) -more else 0f, 0f), Size(size.width + more, size.height + under.toPx()))
             }
-            Box(Modifier.fillMaxHeight().width(0.5.dp).background(p.hairline))
+            .verticalScroll(rememberScrollState())
+            .padding(top = inset + if (low) Space.compact else Space.medium, bottom = if (low) Space.compact else Space.medium),
+        verticalArrangement = Arrangement.spacedBy(if (low) Space.hair else Space.small),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        if (low) Row {
+            bird()
+            newChat()
+        } else {
+            bird()
+            newChat()
+            Box(Modifier.height(Space.small))
         }
+        Tab.entries.forEach { TabButton(it, it == tab, onSelect, Modifier.width(80.dp), low) }
     }
+}
+
+/** Where this is inside [page], or null when either is not on screen. */
+private fun LayoutCoordinates.within(page: LayoutCoordinates?): Rect? =
+    if (isAttached && page?.isAttached == true) page.localBoundingBoxOf(this, clipBounds = false) else null
+
+/** What waits is dimmed: half of the page's own colour over all of it but the bird, which still works. */
+private fun DrawScope.dimAround(canvas: Color, bird: Rect?) {
+    val dim = canvas.copy(alpha = 0.5f)
+    if (bird == null) return drawRect(dim)
+    // The number on its corner stands out a little.
+    val hole = Path().apply { addOval(bird.inflate(4.dp.toPx())) }
+    clipPath(hole, ClipOp.Difference) { drawRect(dim) }
 }

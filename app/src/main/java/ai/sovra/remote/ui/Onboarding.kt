@@ -22,9 +22,7 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -36,35 +34,46 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 
-private data class TourPage(val icon: ImageVector, val title: String, val body: String)
+/** @param icon null for the bird itself. */
+private data class TourPage(val icon: ImageVector?, val title: String, val body: String)
 
 private val TOUR = listOf(
     TourPage(
-        SovraIcons.Phone, "Sovra, in your pocket",
+        null, "Sovra, in your pocket",
         "Ask Sovra for anything from your phone. Your computer does the work, and the answer shows up here.",
     ),
     TourPage(
         SovraIcons.Scan, "Connect your computers",
         "In Sovra’s Settings on your computer, give it a name and choose “Save name”. " +
             "Choose “Use Sovra from your phone” to get a code to scan. " +
-            "On your phone, tap the computer name to add another computer or switch between them.",
+            "On your phone, tap the bird to add another computer or switch between them.",
     ),
     TourPage(
         SovraIcons.Skills, "Just ask",
-        "Type a message and send it. Tap the sparkle to use a skill, like searching the web or making a table. Your chats and the rest of Sovra are in the tabs below.",
+        "Type a message and send it. Tap + to add a photo or use a skill, like searching the web or making a table. Your chats and the rest of Sovra are in the tabs.",
     ),
     TourPage(
         SovraIcons.Sessions, "Watch your coding sessions",
-        "Tap Sessions at the top of any page to see what’s happening on your computer. You can answer questions, approve steps, send a message or start a new session.",
+        "Tap the bird, then Sessions, to see what’s happening on your computer. A number on the bird means something is new or needs you. You can answer questions, approve steps, send a message or start a new session.",
     ),
     TourPage(
         SovraIcons.Lock, "Private by design",
         "Everything is encrypted between your phone and your computer. It works on Wi-Fi or mobile data while your computer is awake and Sovra is running.",
     ),
 )
+
+/** The page's picture on a circle. */
+@Composable
+private fun TourPicture(icon: ImageVector?, size: Dp) {
+    val p = LocalPalette.current
+    Box(Modifier.size(size).clip(CircleShape).background(p.surface), contentAlignment = Alignment.Center) {
+        if (icon == null) Bird(size * 0.62f) else SIcon(icon, null, tint = p.link, size = size * 0.42f)
+    }
+}
 
 @Composable
 fun OnboardingScreen(onDone: () -> Unit) {
@@ -96,15 +105,7 @@ fun OnboardingScreen(onDone: () -> Unit) {
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             if (showIllustration) {
-                                Box(
-                                    Modifier.size(116.dp).clip(RoundedCornerShape(Radius.sheet + 8.dp)).background(p.surfaceContainerLow),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Box(
-                                        Modifier.size(88.dp).clip(RoundedCornerShape(Radius.sheet)).background(p.primaryGradient),
-                                        contentAlignment = Alignment.Center,
-                                    ) { SIcon(page.icon, null, tint = p.primaryForeground, size = 44.dp) }
-                                }
+                                TourPicture(page.icon, 116.dp)
                             }
                             Column(
                                 Modifier.weight(1f).verticalScroll(rememberScrollState()),
@@ -127,15 +128,7 @@ fun OnboardingScreen(onDone: () -> Unit) {
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
                             if (roomy) {
-                                Box(
-                                    Modifier.size(136.dp).clip(RoundedCornerShape(Radius.sheet + 14.dp)).background(p.surfaceContainerLow),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Box(
-                                        Modifier.size(104.dp).clip(RoundedCornerShape(Radius.sheet + 4.dp)).background(p.primaryGradient),
-                                        contentAlignment = Alignment.Center,
-                                    ) { SIcon(page.icon, null, tint = p.primaryForeground, size = 52.dp) }
-                                }
+                                TourPicture(page.icon, 136.dp)
                             }
                             SText(page.title, Modifier.semantics { heading() }, style = Type.pageTitle.copy(textAlign = TextAlign.Center))
                             SText(page.body, style = Type.body.copy(textAlign = TextAlign.Center), tone = TextTone.Secondary)
@@ -144,8 +137,7 @@ fun OnboardingScreen(onDone: () -> Unit) {
                 }
             }
         }
-        HorizontalDivider(thickness = 0.5.dp, color = p.hairline)
-        Readable(Modifier.background(p.surfaceContainerLow)) {
+        Readable {
             Column(
                 Modifier.padding(horizontal = Space.large, vertical = Space.medium),
                 verticalArrangement = Arrangement.spacedBy(Space.medium),

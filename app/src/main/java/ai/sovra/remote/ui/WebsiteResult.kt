@@ -2,14 +2,12 @@ package ai.sovra.remote.ui
 
 import android.content.Intent
 import android.net.Uri
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
@@ -122,7 +120,6 @@ internal fun WebsiteThumbnail(html: String, modifier: Modifier, bundled: Boolean
         modifier = modifier,
         shape = RoundedCornerShape(Radius.control),
         color = p.surfaceContainerLowest,
-        border = BorderStroke(0.5.dp, p.hairline),
     ) {
         key(html) {
             val files = remember(html, bundled) { websiteFiles(html, bundled).orEmpty() }

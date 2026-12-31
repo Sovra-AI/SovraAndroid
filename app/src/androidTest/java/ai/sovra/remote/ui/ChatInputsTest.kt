@@ -75,7 +75,7 @@ class ChatInputsTest {
                             ChatInputs(enabled = true, chat = "original-chat",
                                 onPhoto = { chat, jpeg -> photos.add(chat to jpeg) }, onPreparing = {},
                                 onWords = { words.add(it) }, onNotice = { errors.add(it) },
-                                onSkills = {}, onOptions = {})
+                                onSkills = {}, onOptions = {}, words = {})
                         }
                     }
                 }

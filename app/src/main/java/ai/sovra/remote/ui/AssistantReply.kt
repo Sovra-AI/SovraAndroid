@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -36,7 +35,7 @@ internal fun AssistantReply(text: String, speaker: String) {
     GroupedSection(header = "Document references") {
         SelectionContainer {
             Column(Modifier.fillMaxWidth()) {
-                answer.references.forEachIndexed { index, reference ->
+                answer.references.forEach { reference ->
                     Row(
                         Modifier
                             .fillMaxWidth()
@@ -52,9 +51,6 @@ internal fun AssistantReply(text: String, speaker: String) {
                             SText(reference.lines, style = Type.caption, tone = TextTone.Secondary)
                         }
                     }
-                    if (index < answer.references.lastIndex || answer.note != null) {
-                        HorizontalDivider(Modifier.padding(start = Space.medium), thickness = 0.5.dp, color = p.hairline)
-                    }
                 }
                 answer.note?.let { note ->
                     SText(
@@ -67,7 +63,6 @@ internal fun AssistantReply(text: String, speaker: String) {
             }
         }
         if (!text.contains("sovra://remote-control?", ignoreCase = true)) {
-            HorizontalDivider(thickness = 0.5.dp, color = p.hairline)
             Box(Modifier.padding(horizontal = Space.small, vertical = Space.compact)) {
                 CopyDocumentAnswer(text)
             }

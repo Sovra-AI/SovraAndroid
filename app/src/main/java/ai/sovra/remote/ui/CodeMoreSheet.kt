@@ -37,7 +37,6 @@ import ai.sovra.remote.protocol.codeHelpers
 import ai.sovra.remote.protocol.fillInCode
 import ai.sovra.remote.protocol.ref
 import ai.sovra.remote.protocol.tidyLabel
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -55,7 +54,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -144,7 +142,7 @@ internal fun CodeMoreSheet(
                 Column(verticalArrangement = Arrangement.spacedBy(Space.snug)) {
                     SectionTitle(MORE_HOW, "code-more-how")
                     GroupedSection {
-                        sheet.how.forEachIndexed { index, item ->
+                        sheet.how.forEach { item ->
                             Item(
                                 store, item, busy, press,
                                 picking = picking, onPick = pick,
@@ -152,7 +150,6 @@ internal fun CodeMoreSheet(
                                 models = models,
                                 asking = asking, composer = composer, onAsk = toggleAsking,
                                 onChose = { asking = false },
-                                showDivider = index < sheet.how.lastIndex,
                             )
                         }
                     }
@@ -174,18 +171,16 @@ internal fun CodeMoreSheet(
                                 icon = SovraIcons.Stack,
                                 chevron = files != null,
                                 enabled = files == null || !busy,
-                                showDivider = sheet.saving.isNotEmpty(),
                                 hint = if (files != null) "Show which files" else null,
                                 onClick = if (files != null) ({ press(files) }) else null,
                             )
                         }
-                        sheet.saving.forEachIndexed { index, item ->
+                        sheet.saving.forEach { item ->
                             val primary = item is MoreItem.Button && item.label == SAVE_CHECKPOINT
                             Item(
                                 store, item, busy, press, picking, pick, closeChooser,
                                 models, asking, composer, toggleAsking, { asking = false },
                                 primary = primary,
-                                showDivider = index < sheet.saving.lastIndex,
                             )
                         }
                     }
@@ -208,7 +203,6 @@ internal fun CodeMoreSheet(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(Radius.card),
                         color = p.surfaceContainerLow,
-                        border = BorderStroke(0.5.dp, p.hairline),
                     ) {
                         Column(Modifier.fillMaxWidth()) {
                             AdvancedTitle(advancedOpen, busy) {
@@ -223,12 +217,10 @@ internal fun CodeMoreSheet(
                                     tone = TextTone.Muted,
                                 )
                             } else if (sheet.advanced.isNotEmpty()) {
-                                HorizontalDivider(thickness = 0.5.dp, color = p.hairline)
-                                sheet.advanced.forEachIndexed { index, item ->
+                                sheet.advanced.forEach { item ->
                                     Item(
                                         store, item, busy, press, picking, pick, closeChooser,
                                         models, asking, composer, toggleAsking, { asking = false },
-                                        showDivider = index < sheet.advanced.lastIndex,
                                     )
                                 }
                             }
@@ -297,11 +289,10 @@ private fun GoalSection(goal: CodeGoal, enabled: Boolean, press: (UiElement) -> 
 @Composable
 private fun ServicesSection(services: CodeServices, busy: Boolean, press: (UiElement) -> Unit) {
     GroupedSection(header = SERVICES_GROUP) {
-        services.services.forEachIndexed { index, service ->
+        services.services.forEach { service ->
             GroupedRow(
                 title = service.name,
                 icon = SovraIcons.Plugins,
-                showDivider = index < services.services.lastIndex,
                 trailing = {
                     SButton(
                         "Add",
@@ -343,7 +334,6 @@ private fun WhereRunsSection(
                 icon = SovraIcons.Chip,
                 chevron = true,
                 enabled = !busy && target.disabled != true,
-                showDivider = where.address != null,
                 hint = "Change where this project runs",
                 onClick = { onPick(settingItem) },
             )
@@ -351,7 +341,6 @@ private fun WhereRunsSection(
                 Box(Modifier.padding(horizontal = Space.medium, vertical = Space.small)) {
                     TypeChoice(store, settingItem, picking.session, busy, onDone = { onPick(null) }, onCancel = onCancelPick)
                 }
-                if (where.address != null) HorizontalDivider(thickness = 0.5.dp, color = p.hairline)
             }
         }
         where.address?.let { addr ->
@@ -468,7 +457,6 @@ private fun Item(
     onAsk: () -> Unit,
     onChose: () -> Unit,
     primary: Boolean = false,
-    showDivider: Boolean = false,
 ) {
     val p = LocalPalette.current
     Column(Modifier.fillMaxWidth()) {
@@ -497,7 +485,6 @@ private fun Item(
                     subtitleMaxLines = 4,
                     chevron = tap != null,
                     enabled = !busy && (tap != null),
-                    showDivider = !expanded && showDivider,
                     hint = if (tap != null) "Change ${item.name}" else null,
                     onClick = if (busy) null else tap,
                 )
@@ -509,7 +496,6 @@ private fun Item(
                             element != null -> TypeChoice(store, item, picking?.session, busy, onDone = { onPick(null) }, onCancel = onCancelPick)
                         }
                     }
-                    if (showDivider) HorizontalDivider(thickness = 0.5.dp, color = p.hairline)
                 }
             }
             is MoreItem.Button -> {
@@ -524,7 +510,6 @@ private fun Item(
                         whyNot = NOT_NOW,
                     )
                 }
-                if (showDivider) HorizontalDivider(Modifier.padding(start = Space.medium), thickness = 0.5.dp, color = p.hairline)
             }
             is MoreItem.Toggle -> {
                 val label = item.element.label?.trim().orEmpty()
@@ -545,13 +530,11 @@ private fun Item(
                         colors = SwitchDefaults.colors(checkedTrackColor = p.primary, uncheckedTrackColor = p.surfaceContainerHighest),
                     )
                 }
-                if (showDivider) HorizontalDivider(Modifier.padding(start = Space.medium), thickness = 0.5.dp, color = p.hairline)
             }
             is MoreItem.Field -> {
                 Box(Modifier.fillMaxWidth().padding(horizontal = Space.medium, vertical = Space.small)) {
                     FieldRow(store, item, busy)
                 }
-                if (showDivider) HorizontalDivider(Modifier.padding(start = Space.medium), thickness = 0.5.dp, color = p.hairline)
             }
             is MoreItem.Note -> {
                 SText(
@@ -560,7 +543,6 @@ private fun Item(
                     style = Type.caption,
                     tone = TextTone.Secondary,
                 )
-                if (showDivider) HorizontalDivider(Modifier.padding(start = Space.medium), thickness = 0.5.dp, color = p.hairline)
             }
         }
     }
@@ -574,7 +556,6 @@ private fun AskChoices(composer: CodeComposer, busy: Boolean, press: (UiElement)
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(Radius.control),
         color = p.surfaceContainerHigh,
-        border = BorderStroke(0.5.dp, p.hairline),
     ) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(Space.compact)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -623,7 +604,6 @@ private fun TypeChoice(store: RemoteStore, setting: MoreItem.Setting, session: S
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(Radius.control),
         color = p.surfaceContainerHigh,
-        border = BorderStroke(0.5.dp, p.hairline),
     ) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(Space.small)) {
             if (setting.name == ROW_WHO) {
@@ -717,7 +697,6 @@ private fun FieldRow(store: RemoteStore, field: MoreItem.Field, busy: Boolean) {
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(Radius.control),
         color = p.surfaceContainerHigh,
-        border = BorderStroke(0.5.dp, p.hairline),
     ) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(Space.small)) {
             SText(label.ifEmpty { "Write here" }, style = Type.label)
