@@ -3,6 +3,7 @@ webkit = "1.18.0"
 agp = "9.5.3"
 kotlin = "2.5.0"
 composeBom = "2026.12.00"
+window = "1.5.0"
 activity = "1.13.0"
 lifecycle = "2.11.0"
 camerax = "1.7.0"
@@ -22,6 +23,7 @@ compose-foundation = { module = "androidx.compose.foundation:foundation" }
 compose-material3 = { module = "androidx.compose.material3:material3" }
 compose-ui-tooling-preview = { module = "androidx.compose.ui:ui-tooling-preview" }
 compose-ui-tooling = { module = "androidx.compose.ui:ui-tooling" }
+window = { module = "androidx.window:window", version.ref = "window" }
 activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activity" }
 lifecycle-viewmodel-compose = { module = "androidx.lifecycle:lifecycle-viewmodel-compose", version.ref = "lifecycle" }
 lifecycle-runtime-compose = { module = "androidx.lifecycle:lifecycle-runtime-compose", version.ref = "lifecycle" }
