@@ -43,13 +43,14 @@ Read before writing code:
   is pure Kotlin that takes a `PhoneTransport`, so JUnit can test it.
 - **The desktop contract is canonical.** A wire change starts in SovraHarness;
   copy its fixtures into `app/src/test/resources/fixtures/` and keep
-  `ProtocolTest` byte-equal. Make the same change in
-  [SovraiOS](https://github.com/Sovra-AI/SovraiOS).
+  `ProtocolTest` byte-equal. Mirror app behavior in
+  [SovraiOSNative](https://github.com/Sovra-AI/SovraiOSNative); change the shared Rust
+  transport crate in [SovraiOS](https://github.com/Sovra-AI/SovraiOS).
 - **Bug fix ⇒ regression test first.**
 - **Dependencies:** declare versions in `gradle/libs.versions.toml`. Keep `iroh`
   pinned to the desktop's version.
-- **UI:** colours only from `ui/Theme.kt`, 44 dp touch targets, and a label on
-  every control.
+- **UI:** colours only from `ui/Theme.kt`, 48 dp touch targets (`Layout.touch`), and a
+  label on every control.
 - **Never commit secrets or pairing links**, and never log, store, or route the
   pairing link; see [SECURITY.md](SECURITY.md).
 

@@ -49,7 +49,8 @@ and credentials out of PR notes.
 How a coding assistant (Claude Code, Codex and others) inspects and operates Sovra on an
 Android phone or emulator, the way the desktop's
 [Development mode](https://github.com/Sovra-AI/SovraHarness/blob/main/docs/development-mcp.md)
-does for the computer. The iPhone and iPad app has the same tools.
+does for the computer. The native iPhone and iPad app
+([SovraiOSNative](https://github.com/Sovra-AI/SovraiOSNative)) has the same tools.
 
 There are two parts:
 

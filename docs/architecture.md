@@ -3,8 +3,9 @@
 The desktop owns the contract: [SovraHarness `docs/remote-control.md`](https://github.com/Sovra-AI/SovraHarness/blob/main/docs/remote-control.md),
 `crates/sovra-core/src/remote_control/` and the reference client
 `crates/sovra-runtime/src/remote_reference.rs`. This app implements its phone side, and keeps
-the same behavior as [SovraiOS](https://github.com/Sovra-AI/SovraiOS): a change to its
-`src/remote/` belongs here too, and the other way round.
+the same behavior as [SovraiOSNative](https://github.com/Sovra-AI/SovraiOSNative) on iPhone
+and iPad. Its shared Rust transport crate (`modules/sovra-remote/rust`) lives in
+[SovraiOS](https://github.com/Sovra-AI/SovraiOS).
 
 ```mermaid
 flowchart LR
@@ -730,6 +731,13 @@ including each element's label, role, state and bounds.
     through `store.send` once without retries. **Add** opens the task editor for a task and stages
     a note into `ChatPanel` (asking before replacing a non-empty draft). On a computer without
     boards a task is staged the same way.
+  - **Groups, Media, and Places Maps:** `data/GroupBook.kt` / `protocol/Groups.kt` /
+    `ui/GroupsScreen.kt` back native **Groups** (`More → Groups`, invites, circles, and
+    **Share with Group…**). `protocol/ChatMedia.kt` / `data/MediaCache.kt` (`cacheDir/chat-media/`)
+    / `data/PhoneAudioPlayer.kt` / `ui/ChatMediaCard.kt` stream and play chat media locally
+    on the phone. `protocol/ChatPlaces.kt` / `protocol/MapViewport.kt` /
+    `data/MapTileCache.kt` (`cacheDir/map-tiles`) / `ui/PlacesMapCard.kt` render OpenStreetMap
+    places cards with a 7-day disk tile cache.
   For other pages, from 560 dp of usable window width, the directory stays beside the open page.
   After navigation and padding, More reserves 320 dp for the page and fits the directory
   into the remaining space. A narrow directory keeps names and badges, with badges below
@@ -804,10 +812,14 @@ the harness into `app/src/sharedTest/resources/fixtures/code/`.
   (a request to build something does that), the Code tab opens. Nothing on the Code page
   counts as the chat box.
 
-Phones get a bottom tab bar (Chat, Code, Chats, Skills, More) that steps aside while typing. Wider
-windows get a side rail with the bird and **New chat** above the tabs, and content keeps a readable width of at most 640 dp. A
-five-page tour runs on first launch, once more after pairing from a link on a fresh install,
-and again from Settings or the Pair screen.
+Phones get a bottom tab bar (Chat, Code, Chats, Skills, More) that steps aside while typing.
+Wider windows (`>= 600 dp`) get a side rail with the bird and **New chat** above the tabs.
+Ordinary single-column pages keep a readable width of `640 dp` (`Layout.readable`), while
+**Code**, **Sessions**, and wide **ProjectStudio** views expand up to `1280 dp` (`Code`
+splits at `>= 660 dp`, **Sessions** uses two columns at `>= 620 dp`, and **More** splits
+when `innerWidth >= 528 dp`). Standard touch targets are `48 dp` (`Layout.touch` in
+`ui/Theme.kt`). A five-page tour runs on first launch, once more after pairing from a link
+on a fresh install, and again from Settings or the Pair screen.
 
 ## Tests
 

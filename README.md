@@ -23,10 +23,6 @@
 </table>
 <p align="center"><a href="#build-from-source">Build the app from source</a> · <a href="CHANGELOG.md">What changed</a></p>
 <p align="center">
-  <img src="assets/store/play-phone-pair.png" alt="The app's pairing page: Use Sovra from your phone, numbered steps and a Scan the code button" width="300">
-</p>
-
-<p align="center">
   <sub>Scan a code from Sovra on your computer. Works on Wi-Fi or mobile data.</sub>
 </p>
 
@@ -65,8 +61,11 @@
 
 ## Chat from your phone
 
-Read and write chats as you would on your computer. Add a photo, dictate a message,
-switch models or type `/` to pick a skill. Manage workflows from **More → Workflows**.
+Read and write chats as you would on your computer, with frosted-glass controls, a
+floating bird button and no top bar. Add a photo, dictate a message, switch models
+or type `/` to pick a skill. Empty chats suggest what Sovra can do, and messages
+can show inline media cards, phone-local audio playback and interactive
+OpenStreetMap places cards. Manage workflows from **More → Workflows**.
 
 - **Deep research** in Chat shows progress while the computer works. Choose it in Skills, or send `/deep-research` with a question. Tap **View research steps** to expand any step, or **Sources** to see web pages across all steps. **Read** means Sovra opened the page. **Search result** means the page appeared in a search. Tap a page to open it on your phone. **Partial report** means some steps could not finish. Use **Read report** or **Start of report** to jump to the beginning of a long answer. These controls need a compatible version of Sovra on the computer.
 
@@ -101,7 +100,7 @@ artifacts on one page. Tap a board to add tasks and tick them off. Or type strai
 @Kitchen add a task to call Malik tomorrow at 9am
 ```
 
-[Projects, artifacts and meetings →](docs/using-the-app.md#projects-artifacts-and-meetings)
+[Projects, boards, artifacts and meetings →](docs/using-the-app.md#projects-boards-artifacts-and-meetings)
 
 Open **More → Knowledge** to find anything Sovra knows about you, your files and people, and to
 add, correct or remove a detail. [Knowledge →](docs/using-the-app.md#knowledge)
@@ -128,15 +127,15 @@ The pairing code works once. The app never logs or stores it.
     <td width="33%" valign="top"><b>Many computers</b><br><a href="docs/using-the-app.md#more-than-one-computer">Add a computer</a> and switch between Work and Personal.</td>
   </tr>
   <tr>
-    <td width="33%" valign="top"><b>More</b><br>Schedules, Models, Settings and other pages, rebuilt for a phone.</td>
+    <td width="33%" valign="top"><b>Workflows & Groups</b><br>Run <a href="docs/using-the-app.md#workflows">workflows</a>, review questions and share notes in <a href="docs/using-the-app.md#groups">Sovra groups</a>.</td>
     <td width="33%" valign="top"><b>Documents</b><br><a href="docs/using-the-app.md#check-a-project-document">Ask about linked files</a> and see the references.</td>
-    <td width="33%" valign="top"><b>Phones and tablets</b><br>A tab bar on phones, a side rail on tablets.</td>
+    <td width="33%" valign="top"><b>Phones, foldables and tablets</b><br>A Material 3 Expressive layout with a tab bar on phones and a side rail on wider windows.</td>
   </tr>
 </table>
 
 ## Start in three steps
 
-1. In Sovra on your computer, open **Settings → This computer**, name the computer and choose **Use Sovra from your phone**.
+1. In Sovra on your computer, open **Settings → This computer**, name the computer, choose **Save name** and choose **Use Sovra from your phone**.
 2. On your phone, tap **Scan the code**. The code works once and expires after five minutes.
 3. Next time, just open the app. It connects by itself.
 
@@ -158,13 +157,14 @@ The pairing code works once. The app never logs or stores it.
 
 <br>
 
-SovraAndroid is a native Kotlin and Jetpack Compose app. Its Rust transport is
-shared with [SovraiOS](https://github.com/Sovra-AI/SovraiOS) and connects to
-[SovraHarness](https://github.com/Sovra-AI/SovraHarness) on your computer.
+SovraAndroid is a native Kotlin and Jetpack Compose app matching
+[SovraiOSNative](https://github.com/Sovra-AI/SovraiOSNative) on iPhone and iPad. Its
+shared Rust transport lives in [SovraiOS](https://github.com/Sovra-AI/SovraiOS) and
+connects to [SovraHarness](https://github.com/Sovra-AI/SovraHarness) on your computer.
 
 You need JDK 17+, the Android SDK (compileSdk 37) and NDK, Rust through rustup, and
-`cargo-ndk`. The Rust transport lives in SovraiOS (`modules/sovra-remote/rust`), one
-crate for both apps, so clone it alongside (or set `RUST_CRATE` to that folder):
+`cargo-ndk`. The Rust transport crate (`modules/sovra-remote/rust`) is shared from
+`SovraiOS`, so clone it alongside (or set `RUST_CRATE` to that folder):
 
 ```sh
 git clone https://github.com/Sovra-AI/SovraAndroid.git
