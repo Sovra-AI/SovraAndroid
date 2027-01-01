@@ -141,10 +141,15 @@ fun SText(
     style: TextStyle = Type.body,
     tone: TextTone = TextTone.Primary,
     maxLines: Int = Int.MAX_VALUE,
+    /** For words that are cut, and can be shown in full. */
+    onCut: (() -> Unit)? = null,
 ) {
     // A colour set on the style (buttons) wins over the tone.
     val color = if (style.color != Color.Unspecified) style.color else toneColor(tone)
-    androidx.compose.material3.Text(text, modifier, color = color, style = style, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
+    androidx.compose.material3.Text(
+        text, modifier, color = color, style = style, maxLines = maxLines, overflow = TextOverflow.Ellipsis,
+        onTextLayout = onCut?.let { cut -> { if (it.hasVisualOverflow) cut() } },
+    )
 }
 
 enum class ButtonVariant { Primary, Secondary, Ghost, Danger }
@@ -453,6 +458,8 @@ fun SearchBox(
     icon: ImageVector = SovraIcons.Search,
     clearLabel: String = "Clear search",
     enabled: Boolean = true,
+    /** Read aloud instead of [placeholder], where a few more words help. */
+    says: String = placeholder,
 ) {
     val p = LocalPalette.current
     Row(
@@ -468,7 +475,7 @@ fun SearchBox(
             if (value.isEmpty()) SText(placeholder, tone = TextTone.Muted, maxLines = 1)
             BasicTextField(
                 value, onChange,
-                Modifier.fillMaxWidth().semantics { contentDescription = placeholder },
+                Modifier.fillMaxWidth().semantics { contentDescription = says },
                 enabled = enabled,
                 singleLine = true,
                 textStyle = Type.body.copy(color = p.text),

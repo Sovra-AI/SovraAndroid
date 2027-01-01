@@ -293,10 +293,16 @@ fun RemoteScreen(
     // With the store it also outlives this screen: Settings, and Android making the screen anew.
     val studioState = remember(store) { studioState(store) }
     DisposableEffect(studioState) { onDispose { studioState.letGo() } }
+    val knowledge = remember(store) { knowledgePlaces(store) }
+    DisposableEffect(knowledge) { onDispose { knowledge.letGo() } }
+    val forgetWay: () -> Unit = {
+        studioState.forgetWay()
+        knowledge.forgetWay()
+    }
     // An app that is opened afresh starts at the chat, and Back leaves it from there.
     var wayKept by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) {
-        if (!wayKept) studioState.forgetWay()
+        if (!wayKept) forgetWay()
         wayKept = true
     }
     var stagedDraft by remember { mutableStateOf<String?>(null) }
@@ -454,7 +460,7 @@ fun RemoteScreen(
     val newChat: () -> Unit = {
         if (!busy && !startingChat) {
             startingChat = true
-            studioState.forgetWay()
+            forgetWay()
             tab = Tab.Chat
             if (snapshot?.chatSession == null) store.anotherUnnamedChat()
             store.launch {
@@ -472,7 +478,7 @@ fun RemoteScreen(
     LaunchedEffect(tab, over) { if (tab != Tab.Chat || over != null) beginWith = null }
     val makeNew: (Make) -> Unit = { make ->
         if (!busy && !startingChat) {
-            studioState.forgetWay()
+            forgetWay()
             tab = Tab.Chat
             startingChat = true
             store.launch {
@@ -504,11 +510,12 @@ fun RemoteScreen(
         forgetAgents()
         // From a chat that a project's page opened, More still is that page.
         if (destination == Tab.More && tab == Tab.Chat) studioState.backToPage()
-        studioState.forgetWay()
+        forgetWay()
         when {
             destination == Tab.Chat && live -> newChat()
             destination == Tab.More && tab == Tab.More -> {
                 studioState.reset()
+                knowledge.leave()
                 moreBrowsingDirectory = true
                 moreActiveField = null
             }
@@ -516,6 +523,14 @@ fun RemoteScreen(
         }
     }
     val close: () -> Unit = { over = null; focus = null; forgetAgents() }
+    // It answers also while Sovra's window is closed, so it can be opened from there too.
+    val openKnowledge: () -> Unit = {
+        close()
+        forgetWay()
+        store.knowledge.search("")
+        knowledge.start()
+        tab = Tab.More
+    }
     val openWaiting: () -> Unit = {
         val one = waiting.singleOrNull()
         val question = one?.question
@@ -549,7 +564,7 @@ fun RemoteScreen(
     val openSavedChat: (String) -> Unit = { title ->
         store.launch {
             if (store.perform { openConversation(it, title) }) {
-                studioState.forgetWay()
+                forgetWay()
                 tab = Tab.Chat
                 store.fetchChats()
             }
@@ -579,6 +594,7 @@ fun RemoteScreen(
     val projectName = snapshot?.chatProjectName ?: "Project"
     val openProjectPart: (ProjectTab) -> Unit = { part ->
         snapshot?.chatProject?.let { id ->
+            knowledge.leave()
             studioState.openFromChat(LibraryProject(id, projectName, 1L), part)
             tab = Tab.More
         }
@@ -634,8 +650,9 @@ fun RemoteScreen(
         val showProjectPane = tab == Tab.Chat && isProjectChat && !studioState.chatSidebarShowingAllChats && !blocked && fitsSidePane
         val directoryWidth = (260.dp * fontScale.coerceIn(1f, 1.15f)).coerceAtMost(296.dp)
         // Inner width after subtracting NavRail (88 dp) + horizontal padding, so landscape/600 dp never crushes the directory.
-        val moreSplit = tab == Tab.More && studioState.active == null && snapshot != null && !blocked && innerWidth >= 528.dp
-        val studioWide = tab == Tab.More && studioState.active != null && innerWidth >= 528.dp
+        val knowledgeShown = over == null && tab == Tab.More && knowledge.open
+        val moreSplit = tab == Tab.More && studioState.active == null && !knowledge.open && snapshot != null && !blocked && innerWidth >= 528.dp
+        val studioWide = tab == Tab.More && (studioState.active != null || knowledge.open) && innerWidth >= 528.dp
         val readableMax = when {
             over == Over.Workflows -> Layout.readable + WORKFLOW_LIST_WIDTH + Space.medium
             over == Over.Agents -> 1280.dp
@@ -663,7 +680,7 @@ fun RemoteScreen(
         // Most of what the number counts may be only news.
         val waits = if (knows) thingsThatWait(waiting, agents.board) else 0
         // These have no heading row that carries the bird: it gets a row of its own above them.
-        val birdAbove = !pages || (!wide && windowClosed && over == null)
+        val birdAbove = !pages || (!wide && windowClosed && over == null && !knowledgeShown)
         val bird: @Composable (Modifier, Color, Boolean) -> Unit = { where, ground, over ->
             BirdButton(birdSays(state, count, waits), linkOf(state), count, state.working, where, ground, over) { birdOpen = true }
         }
@@ -839,10 +856,58 @@ fun RemoteScreen(
                                                     onDescribe = if (windowClosed) null else describeTask, onBack = close,
                                                 )
                                             }
+                                            // It asks the computer itself, so it is one place whatever the computer's window does.
+                                            knowledgeShown -> {
+                                                // What only the computer's own pages do waits for Sovra's window there, and says so.
+                                                val inWindow: (suspend () -> Unit) -> Unit = { act ->
+                                                    when {
+                                                        windowClosed -> store.setNotice(Notice(Tone.Warning, WINDOW_NEEDED))
+                                                        store.state.value.working -> store.setNotice(Notice(Tone.Warning, STILL_BUSY))
+                                                        else -> store.launch { act() }
+                                                    }
+                                                }
+                                                KnowledgePages(
+                                                    store,
+                                                    KnowledgeUse(
+                                                        store.knowledge, knowledge, connected = live || windowClosed,
+                                                        back = {
+                                                            knowledge.leave()
+                                                            moreBrowsingDirectory = true
+                                                        },
+                                                        computer = {
+                                                            inWindow {
+                                                                if (store.perform { openSidebarPage(it, "Knowledge") }) {
+                                                                    pageTitle = "Knowledge"
+                                                                    moreBrowsingDirectory = false
+                                                                    moreActiveField = null
+                                                                    studioState.reset()
+                                                                    knowledge.leave()
+                                                                }
+                                                            }
+                                                        },
+                                                        chat = { title ->
+                                                            inWindow {
+                                                                if (store.perform { openConversation(it, title) }) {
+                                                                    forgetWay()
+                                                                    knowledge.toChat()
+                                                                    tab = Tab.Chat
+                                                                    store.fetchChats()
+                                                                }
+                                                            }
+                                                        },
+                                                        project = { project ->
+                                                            inWindow {
+                                                                knowledge.leave()
+                                                                studioState.openFromKnowledge(project)
+                                                            }
+                                                        },
+                                                    ),
+                                                )
+                                            }
                                             // The last view, if one is held, is not shown: it is not what the computer shows now.
                                             // Pulling down looks at the computer now, ahead of the usual wait.
                                             windowClosed || snapshot == null -> PullToUpdate({ store.pullConnection() }, Modifier.fillMaxSize()) {
-                                                WindowClosedPage(agents.board, showAgents, showGroups, onWorkflows = { openWorkflows(WorkflowPlace.All) }.takeIf { state.offersWorkflows == true }) {
+                                                WindowClosedPage(agents.board, showAgents, showGroups, openKnowledge, onWorkflows = { openWorkflows(WorkflowPlace.All) }.takeIf { state.offersWorkflows == true }) {
                                                     // No chat shows now, but a plan that waits in it can still be read and put aside.
                                                     val waitingPlans = state.chatUpdate.plans.values.flatMap { it.plans.items }.filter { it.canAnswer || it.approved }
                                                     if (tab == Tab.Chat && waitingPlans.isNotEmpty()) {
@@ -852,8 +917,9 @@ fun RemoteScreen(
                                             }
                                             else -> when (tab) {
                                                 Tab.Chat -> Row(Modifier.fillMaxSize()) {
-                                                    BackHandler(enabled = studioState.chatFrom != null) {
-                                                        studioState.backToPage()
+                                                    BackHandler(enabled = studioState.chatFrom != null || knowledge.inChat) {
+                                                        // Knowledge is still open in More, as it was left.
+                                                        if (knowledge.inChat) knowledge.forgetWay() else studioState.backToPage()
                                                         tab = Tab.More
                                                     }
                                                     if (showProjectPane && snapshot.chatProject != null) {
@@ -872,6 +938,7 @@ fun RemoteScreen(
                                                                         pageTitle = page
                                                                         moreBrowsingDirectory = false
                                                                         studioState.reset()
+                                                                        knowledge.leave()
                                                                         tab = Tab.More
                                                                     }
                                                                 }
@@ -930,6 +997,7 @@ fun RemoteScreen(
                                                                             onOpenedPage = { title ->
                                                                                 // A `/` command (like /help) opened one of Sovra's pages: show it.
                                                                                 studioState.reset()
+                                                                                knowledge.leave()
                                                                                 pageTitle = title
                                                                                 moreBrowsingDirectory = false
                                                                                 moreActiveField = null
@@ -1009,6 +1077,10 @@ fun RemoteScreen(
                                                             studioState.backToChat()
                                                             tab = Tab.Chat
                                                         },
+                                                        backToKnowledge = {
+                                                            studioState.reset()
+                                                            knowledge.comeBack()
+                                                        },
                                                         computer = { mode ->
                                                             val page = if (mode == StudioMode.Projects) "Projects" else "Artifacts"
                                                             store.launch {
@@ -1024,7 +1096,13 @@ fun RemoteScreen(
                                                         make = makeNew,
                                                     )
                                                 } else MorePanel(
-                                                    onLibrary = { studioState.open(if (it == "projects") StudioMode.Projects else StudioMode.Artifacts) },
+                                                    onLibrary = {
+                                                        when (it) {
+                                                            "knowledge" -> openKnowledge()
+                                                            "projects" -> studioState.open(StudioMode.Projects)
+                                                            else -> studioState.open(StudioMode.Artifacts)
+                                                        }
+                                                    },
                                                     store = store,
                                                     snapshot = snapshot,
                                                     disabled = busy,
@@ -1150,7 +1228,9 @@ private fun NewChatButton(enabled: Boolean, floats: Boolean = false, onClick: ()
  * what is going on, what still works, and the way to it.
  */
 @Composable
-private fun WindowClosedPage(board: AgentBoard?, onAgents: () -> Unit, onGroups: () -> Unit, onWorkflows: (() -> Unit)? = null, plans: @Composable () -> Unit = {}) {
+private fun WindowClosedPage(
+    board: AgentBoard?, onAgents: () -> Unit, onGroups: () -> Unit, onKnowledge: () -> Unit, onWorkflows: (() -> Unit)? = null, plans: @Composable () -> Unit = {},
+) {
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Space.large),
         verticalArrangement = Arrangement.spacedBy(Space.medium, Alignment.CenterVertically),
@@ -1162,6 +1242,7 @@ private fun WindowClosedPage(board: AgentBoard?, onAgents: () -> Unit, onGroups:
         board?.let { SText(agentsSummary(it), style = Type.caption.copy(textAlign = TextAlign.Center), tone = TextTone.Secondary) }
         SButton("See your sessions", onAgents, variant = ButtonVariant.Primary, hint = "Answer questions, send messages, stop or start sessions")
         if (onWorkflows != null) SButton("See your workflows", onWorkflows, Modifier.heightIn(min = Layout.touch), hint = "Run, stop and answer them")
+        SButton("Open Knowledge", onKnowledge, hint = "Find, add and correct what Sovra knows")
         SButton("Open Groups", onGroups, variant = ButtonVariant.Secondary, hint = "View and manage your Sovra groups")
         plans()
     }

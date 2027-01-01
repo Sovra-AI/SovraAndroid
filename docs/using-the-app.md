@@ -333,12 +333,50 @@ phone, the questions Sovra asks before building arrive as a message you can answ
 own words, and a saved screen opens as a short description of what it shows. Open it in
 Sovra on your computer to use it.
 
+## Knowledge
+
+Open **More → Knowledge** for what Sovra knows. It also works while Sovra's window on your
+computer is closed: tap **Open Knowledge** on the page that says so.
+
+- **Find anything…** looks through your saved details, files, people, projects and saved work
+  while you type. The best match stands first. The tabs under the box show one kind. Clear the
+  box to get the page back. “No match” means that nothing fits these words, not that nothing is
+  saved.
+- Tap a result to open it. Of a file you see the wording that fits, and **Show the folder**; the
+  file itself opens on your computer. Saved work opens with **Read it here**, and a project with
+  **Open this project**. Back leads to the results again.
+- **Waiting for you** is there only when Sovra noticed something and wants your yes or no. Tap
+  **Have a look**. **Yes, save it** saves the sentence, **No** leaves it out. Your files and chats stay
+  as they are.
+- **About you** shows the newest details. **See all** opens all of them, the box **Tell Sovra
+  something, or correct it**, and the switch **Remember things from my chats**. Turning it off
+  keeps what is saved. To see what was corrected or removed too, tap the three dots, then
+  **Also show what was corrected or removed**.
+- Tap a detail to see where it comes from and what it said before. **Correct** changes its
+  words and keeps the earlier ones. **Remove** asks first; the chat it came from stays.
+- What you are writing stays when you go back, turn the phone or close the app, and stands at the
+  top of Knowledge as **Not saved yet**. **Cancel** asks before it drops your words. Words with a
+  pairing link in them are kept only while the app is open.
+- A change is sent once. If your computer does not answer, the phone looks whether your words
+  arrived. If they did not, it asks: **Send it again**, **Change it first** or **Cancel**. If the
+  detail changed on your computer meanwhile, tap **Read it again**; your words stay.
+- **Folders** shows what Sovra reads and how far it is. Open one to see what could not be read,
+  and to **Read again** or **Stop reading**.
+- **People** shows who Sovra knows and how you reach them. **Map** opens the links between
+  people, places and things as a list.
+- Adding or removing a folder, choosing a search helper, writing to somebody, joining two entries
+  of one person and the drawn map are on your computer. **Open on your computer** opens that page
+  there and here; it needs Sovra's window.
+- With room for two panes, what you open stands beside the list. Close it with the cross.
+- **Update Sovra on your computer to see Knowledge here.** means that the Sovra there is older.
+  **Open on your computer** still shows its page.
+
 ## More, layout and refreshing
 
 - **More:** every other part of Sovra (Projects, Schedules, Models, Settings…) and the pages a
   `/` command opens, such as `/help`, rebuilt as phone screens: text, buttons as rows,
   switches as switches, and a typing bar for text boxes. No pictures of the computer.
-  From 560 dp wide, the list stays beside mirrored pages. Projects and Artifacts use the full pane. On smaller screens, tap
+  From 560 dp wide, the list stays beside mirrored pages. Projects, Artifacts and Knowledge use the full pane. On smaller screens, tap
   **Options** to return to the list.
 - Pull down on Chat, Code, Chats, Skills, More, or the connection page to ask the computer
   for a new view. Settings, the tour, pairing, and an open workspace do not, because a pull

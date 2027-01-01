@@ -463,6 +463,29 @@ Project messages use `send_chat` with that chat ID. They cannot fall back
 to typing into a different chat. Older computers retain their mirrored pages
 through the computer icon.
 
+**Knowledge.** `protocol/Knowledge.kt` has the five questions (`knowledge`, `knowledge_list`,
+`knowledge_item`, `knowledge_search`, `knowledge_change`) and reads the answers strictly; a part of
+the home page that cannot be read never takes the others with it. They go over `data`, so they
+work while the computer's window is closed. `RemoteClient.changeKnowledge` sends a change once.
+`KnowledgeBook`, one for each `RemoteStore`, holds what was read, what is being written and what is
+on its way:
+
+- A search is asked 300 ms after the last letter, one question at a time (`AskingTurn`). An answer to
+  older words is dropped. What was found stays in sight until the next answer.
+- `UnsavedWords` holds one piece of writing and how far it has come (`Sent`, `Standing`). After a lost
+  answer to `remember` or `correct` the book reads the details and looks for the words. It never sends
+  them again: `NotThere` asks the person, `Unsure` offers another look. `stale_observation` keeps the
+  words and asks for a new reading (`readBefore`).
+- Every other change may be done twice without harm. After a lost answer the person is told and what
+  is shown is read again.
+- Unsaved words are written through `KnowledgeShelf` to `Storage` like a meeting draft: sealed, one
+  record for each computer, a second after typing stops and before they are sent. A piece with a
+  pairing link stays in memory. Words that were on their way when the app ended come back as `Unsure`.
+
+Adding a folder, search helpers, training marks, joining people and writing to somebody have no
+message. The page says so and opens the computer's own page with `openSidebarPage`. A computer that
+answers `invalid_request` to `knowledge` is too old (`KnowledgeState.tooOld`).
+
 **Meeting notes.** `MeetingNotebook` holds one draft for the current paired computer.
 While it is unsaved, or a save has no answer yet, `KeptMeeting` (draft, project name, saved
 version, whether a save is unconfirmed) is written through `MeetingShelf` to `Storage`, one
@@ -589,7 +612,7 @@ including each element's label, role, state and bounds.
 - **Chats** and **Skills** list Sovra's sidebar chats and its `/` skills.
 - **More** opens a directory of every non-Chat desktop page (`nav_tabs` from `Inspect`,
   including badges and active state, falling back to `pages` for older desktops) plus native
-  **Meetings**, **Projects** and **Artifacts**. Its title and the bird stand above the list and
+  **Meetings**, **Projects**, **Artifacts** and **Knowledge**. Its title and the bird stand above the list and
   move with it only in a low window. Beside an open page the names lose their pictures where the
   longest word would not be whole at this text size.
   - **Projects and Artifacts (`ProjectStudio.kt`):** `studioState(store)` gives each store one
@@ -603,6 +626,13 @@ including each element's label, role, state and bounds.
     text containing `sovra://remote-control`). Its actions sit in a bottom bar on a full page
     and in a bar with **Close** at the top beside the list. All of a laid-out text is one selection
     (`Markdown(selectable = false)` in one `SelectionContainer`).
+  - **Knowledge (`KnowledgePage.kt`, `KnowledgeDetail.kt`):** `knowledgePlaces(store)` keeps where
+    the person is, as `studioState` does for Projects. The page is chosen before the one that says
+    that the computer's window is closed. `KnowledgeWords.kt` decides without drawing: the lines of the
+    home page and of the results, what Back leads to, and every sentence that the iPhone app shares.
+    Every page is a `KnowledgeFrame`: a heading, a `LazyColumn`, and over it the search and what was
+    just done (`PageUnderBar`). The home page and the results share one search box, so the keyboard
+    stays. What is open stands over the list, or beside it from 560 dp (`ProjectPanes`).
   - **One project (`ProjectPage.kt`):** a single `LazyColumn` of fixed sections, with full
     lists, the reader and a meeting over it, or beside it from 560 dp. The gap between the
     panes is empty and falls on the middle of a foldable's window (`projectListWidth`).

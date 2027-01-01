@@ -48,6 +48,7 @@ private const val ATOMIC_SEND_UNSUPPORTED = "Update Sovra on your computer to se
 // The legacy transport replies before admitting an unknown action to its session.
 // Other invalid_request replies include deliberate refusals from a current computer.
 private const val LEGACY_DECODE_ERROR = "Malformed remote request."
+private const val KNOWLEDGE_UNCONFIRMED = "Your computer did not confirm this change."
 
 enum class Priority { User, Background }
 
@@ -435,7 +436,7 @@ class RemoteClient(
         key: String? = null,
     ): Outcome<JsonElement> = withClientLock(priority, key) {
         val kind = query.textField("kind")
-        sendLocked(kind != "approval" && kind != "install_connector" && kind != "group_mutate" && kind != "project_board_mutate") {
+        sendLocked(kind != "approval" && kind != "install_connector" && kind != "group_mutate" && kind != "project_board_mutate" && kind != "knowledge_change") {
             RemoteOperation.Data(it.generation, it.nonce, it.next, query)
         }
     }
@@ -647,6 +648,70 @@ class RemoteClient(
             } else result
             is Outcome.Ok -> parseProjectBoards(result.value, project)?.let(::ok)
                 ?: fail(ErrorCode.OutcomeUnknown, "Couldn’t confirm this change. Refresh to check before trying again.")
+        }
+    }
+
+    private fun unreadableKnowledge() =
+        fail(ErrorCode.InvalidRequest, "Couldn’t read what your computer sent. Try again, or update Sovra on your computer.")
+
+    /**
+     * One look at what Sovra knows. It changes nothing, so it may be asked again at any time.
+     *
+     * @param known whether only a computer that does not know the question refuses it.
+     */
+    private suspend fun <T : Any> knowledgeRead(
+        query: JsonObject, priority: Priority, known: Boolean = false, parse: (JsonElement) -> T?,
+    ): Outcome<T> = withClientLock(priority, if (priority == Priority.Background) "knowledge:$query" else null) {
+        when (val result = readRecord(query, priority)) {
+            is Outcome.Ok -> withContext(Dispatchers.Default) { parse(result.value) }?.let(::ok) ?: unreadableKnowledge()
+            is Outcome.Failed -> {
+                val undecoded = result.code == ErrorCode.InvalidRequest && result.message == LEGACY_DECODE_ERROR
+                // A version that cannot decode this query hasn't consumed its sequence.
+                if (undecoded) disconnect()
+                if (undecoded || known && result.code == ErrorCode.InvalidRequest) fail(result.code, KNOWLEDGE_UNSUPPORTED) else result
+            }
+        }
+    }
+
+    /** The home page of Knowledge. There is nothing in the question to refuse, but to an older computer. */
+    internal suspend fun knowledge(priority: Priority = Priority.User): Outcome<KnowledgeHome> =
+        knowledgeRead(knowledgeQuery(), priority, known = true, ::parseKnowledgeHome)
+
+    internal suspend fun knowledgeList(query: KnowledgeListQuery, priority: Priority = Priority.User): Outcome<KnowledgePage> =
+        knowledgeRead(query.json(), priority) { parseKnowledgePage(it, query) }
+
+    internal suspend fun knowledgeItem(ref: KnowledgeRef, priority: Priority = Priority.User): Outcome<KnowledgeItem> =
+        if (!ref.part.opens || !knowledgeId(ref.id)) unreadableKnowledge()
+        else knowledgeRead(knowledgeItemQuery(ref), priority) { parseKnowledgeItem(it, ref) }
+
+    /** @param words as [knowledgeWords] leaves them. */
+    internal suspend fun knowledgeSearch(words: String): Outcome<KnowledgeFound> =
+        if (words.isEmpty()) unreadableKnowledge() else knowledgeRead(knowledgeSearchQuery(words), Priority.User) { parseKnowledgeFound(it, words) }
+
+    /**
+     * Change one thing Sovra knows. It is sent once and never replayed, like every input. It names
+     * what it is about and not a place on screen, so a fresh connection may be made first: until
+     * the computer says Hello, nothing of it has left the phone.
+     */
+    internal suspend fun changeKnowledge(change: KnowledgeChange): Outcome<KnowledgeChanged> = withClientLock(Priority.User) {
+        change.problem()?.let { return@withClientLock fail(ErrorCode.InvalidRequest, it) }
+        if (session?.let { it.next > MAX_SESSION_REQUESTS || it.connection.isClosed() } == true) disconnect()
+        if (session == null) {
+            val hello = hello()
+            if (hello is Outcome.Failed) return@withClientLock hello
+        }
+        when (val result = readRecord(knowledgeChangeQuery(change))) {
+            is Outcome.Ok -> parseKnowledgeChanged(result.value)?.let(::ok) ?: fail(ErrorCode.OutcomeUnknown, KNOWLEDGE_UNCONFIRMED)
+            is Outcome.Failed -> when {
+                result.code == ErrorCode.OutcomeUnknown -> fail(result.code, KNOWLEDGE_UNCONFIRMED)
+                // A version that cannot decode this has done nothing, and hasn't consumed its sequence.
+                result.code == ErrorCode.InvalidRequest && result.message == LEGACY_DECODE_ERROR -> {
+                    disconnect()
+                    fail(result.code, KNOWLEDGE_UNSUPPORTED)
+                }
+                result.code == ErrorCode.StaleSession -> fail(result.code, "The phone had to connect again first, so nothing was changed. Try again.")
+                else -> result
+            }
         }
     }
 

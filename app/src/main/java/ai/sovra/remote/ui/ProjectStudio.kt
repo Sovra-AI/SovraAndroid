@@ -68,6 +68,9 @@ internal class StudioState(notebook: MeetingNotebook? = null) {
     /** This page was opened by the bar over a chat, so Back leads to that chat. */
     var fromChat by mutableStateOf(false)
         private set
+    /** This page was opened by a result in Knowledge, so Back leads to that result. */
+    var fromKnowledge by mutableStateOf(false)
+        private set
 
     // Artifacts of all projects. A project's own page keeps its own search, type and open item.
     var artifactSearch by mutableStateOf("")
@@ -122,6 +125,7 @@ internal class StudioState(notebook: MeetingNotebook? = null) {
     fun forgetWay() {
         chatFrom = null
         fromChat = false
+        fromKnowledge = false
     }
 
     /** From the page of [project] to a chat. Back returns to the page as it is now. */
@@ -146,6 +150,13 @@ internal class StudioState(notebook: MeetingNotebook? = null) {
         fromChat = true
     }
 
+    /** From a result in Knowledge to the project's page. */
+    fun openFromKnowledge(project: LibraryProject) {
+        open(StudioMode.Projects)
+        selectedProject = project
+        fromKnowledge = true
+    }
+
     /** Back from there to the chat. */
     fun backToChat() {
         val from = chatFrom
@@ -163,6 +174,7 @@ internal class StudioState(notebook: MeetingNotebook? = null) {
     fun open(mode: StudioMode, project: LibraryProject? = null, tab: ProjectTab = ProjectTab.Boards) {
         active = mode
         fromChat = false
+        fromKnowledge = false
         selectWork(null)
         if (mode == StudioMode.Artifacts && project == null) artifactScope = null
         selectedProject = project
@@ -177,13 +189,17 @@ internal class StudioState(notebook: MeetingNotebook? = null) {
     fun toProjects() {
         selectedProject = null
         fromChat = false
+        fromKnowledge = false
     }
 
     /** To the unsaved meeting in the notebook, in the project it belongs to. */
     fun toDraft(book: NotebookState) {
         val draft = book.draft ?: return
         active = StudioMode.Projects
-        if (selectedProject?.id != draft.project) fromChat = false
+        if (selectedProject?.id != draft.project) {
+            fromChat = false
+            fromKnowledge = false
+        }
         selectedProject = selectedProject?.takeIf { it.id == draft.project }
             ?: projects?.firstOrNull { it.id == draft.project }
             ?: LibraryProject(draft.project, book.shownProject, 1L)
@@ -226,6 +242,7 @@ internal fun besideProjects(projects: List<LibraryProject>?, search: String): Be
 /**
  * @param chat a chat of the project was opened from its page.
  * @param backToChat to the chat whose bar opened the page.
+ * @param backToKnowledge to the result that opened the page.
  */
 @Composable
 internal fun ProjectStudio(
@@ -235,6 +252,7 @@ internal fun ProjectStudio(
     back: () -> Unit,
     chat: (LibraryProject) -> Unit,
     backToChat: () -> Unit,
+    backToKnowledge: () -> Unit,
     computer: (StudioMode) -> Unit,
     onRunProjectCommand: (LibraryProject, String) -> Unit,
     onStageProjectDraft: (LibraryProject, String) -> Unit,
@@ -282,8 +300,16 @@ internal fun ProjectStudio(
                     listWidth = listWidth,
                     currentChatId = currentChatId,
                     disabled = disabled,
-                    back = if (state.fromChat) backToChat else state::toProjects,
-                    backLabel = if (state.fromChat) "Back to chat" else "Back to projects",
+                    back = when {
+                        state.fromChat -> backToChat
+                        state.fromKnowledge -> backToKnowledge
+                        else -> state::toProjects
+                    },
+                    backLabel = when {
+                        state.fromChat -> "Back to chat"
+                        state.fromKnowledge -> "Back to Knowledge"
+                        else -> "Back to projects"
+                    },
                     allChats = null,
                     chat = { chat(project) },
                     computer = { computer(StudioMode.Projects) },

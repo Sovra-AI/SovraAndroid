@@ -1,0 +1,23 @@
+{
+  "id": "person-1",
+  "initials": "MI",
+  "maybe_same": [
+    {
+      "id": "person-2",
+      "initials": "MI",
+      "name": "Mia I.",
+      "ways": []
+    }
+  ],
+  "name": "Mia Ito",
+  "ways": [
+    {
+      "kind": "whatsapp",
+      "label": "+44 20 7946 0000"
+    },
+    {
+      "kind": "email",
+      "label": "mia@example.org"
+    }
+  ]
+}

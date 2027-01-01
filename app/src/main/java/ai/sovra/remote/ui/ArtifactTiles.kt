@@ -246,23 +246,34 @@ private val TABS = listOf(
 )
 
 @Composable
-internal fun ArtifactTabs(chosen: LibraryKind?, scroll: ScrollState, choose: (LibraryKind?) -> Unit) {
+internal fun ArtifactTabs(chosen: LibraryKind?, scroll: ScrollState, choose: (LibraryKind?) -> Unit) =
+    BarTabs(TABS, chosen, scroll, { it?.label ?: "All" }, { it?.label ?: "All types" }, choose)
+
+/**
+ * What a floating bar narrows its page to: one of [tabs], in a row that scrolls sideways.
+ *
+ * @param says read aloud instead of [label].
+ */
+@Composable
+internal fun <T> BarTabs(
+    tabs: List<T>, chosen: T, scroll: ScrollState, label: (T) -> String, says: (T) -> String = label, choose: (T) -> Unit,
+) {
     val p = LocalPalette.current
     Row(Modifier.fillMaxWidth().horizontalScroll(scroll).selectableGroup()) {
-        TABS.forEach { kind ->
-            val selected = kind == chosen
+        tabs.forEach { tab ->
+            val selected = tab == chosen
             Box(
                 Modifier
                     .heightIn(min = Layout.control)
                     .widthIn(min = Layout.control)
                     .clip(RoundedCornerShape(Radius.field))
                     .background(if (selected) p.selection else Color.Transparent)
-                    .selectable(selected, role = Role.Tab) { choose(kind) }
-                    .semantics { contentDescription = kind?.label ?: "All types" }
+                    .selectable(selected, role = Role.Tab) { choose(tab) }
+                    .semantics { contentDescription = says(tab) }
                     .padding(horizontal = 14.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                SText(kind?.label ?: "All", style = Type.label.copy(color = if (selected) p.text else p.glassQuiet), maxLines = 1)
+                SText(label(tab), style = Type.label.copy(color = if (selected) p.text else p.glassQuiet), maxLines = 1)
             }
         }
     }

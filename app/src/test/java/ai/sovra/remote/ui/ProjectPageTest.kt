@@ -438,6 +438,22 @@ class ProjectPageTest {
         assertEquals(kitchen, state.selectedProject)
     }
 
+    @Test fun aProjectOpenedFromKnowledgeLeadsBackThereAndStartsAtItsTop() {
+        val state = StudioState()
+        state.openFromKnowledge(garden)
+        assertTrue(state.fromKnowledge)
+        assertEquals(garden, state.selectedProject)
+        assertNull(state.studioPage("garden").jump)
+        state.toProjects()
+        assertFalse(state.fromKnowledge)
+        state.openFromKnowledge(garden)
+        state.openFromChat(kitchen, ProjectTab.Boards)
+        assertFalse("the last way counts", state.fromKnowledge)
+        state.openFromKnowledge(garden)
+        state.reset()
+        assertFalse(state.fromKnowledge)
+    }
+
     @Test fun whoeverGoesSomewhereThemselvesIsNotLedBack() {
         val state = StudioState()
         state.open(StudioMode.Projects, kitchen)

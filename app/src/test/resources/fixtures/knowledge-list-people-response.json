@@ -1,0 +1,28 @@
+{
+  "items": [
+    {
+      "id": "person-1",
+      "initials": "MI",
+      "name": "Mia Ito",
+      "ways": [
+        {
+          "kind": "whatsapp",
+          "label": "+44 20 7946 0000"
+        },
+        {
+          "kind": "email",
+          "label": "mia@example.org"
+        }
+      ]
+    },
+    {
+      "id": "person-2",
+      "initials": "MI",
+      "name": "Mia I.",
+      "ways": []
+    }
+  ],
+  "next": null,
+  "part": "people",
+  "total": null
+}

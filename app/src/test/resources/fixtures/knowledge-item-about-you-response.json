@@ -1,0 +1,25 @@
+{
+  "can_change": true,
+  "chat": {
+    "id": "chat-1",
+    "title": "Dinner on Friday"
+  },
+  "current": true,
+  "earlier": [
+    {
+      "current": false,
+      "from": "About a chat",
+      "id": "detail-0",
+      "saved_ms": 1790000000000,
+      "text": "Mia works at the library"
+    }
+  ],
+  "from": "About a chat",
+  "id": "detail-1",
+  "saved_ms": 1798700000000,
+  "source": {
+    "saved_ms": 1798700000000,
+    "words": "Mia started at The Print Room last week."
+  },
+  "text": "Mia works at The Print Room"
+}

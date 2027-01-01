@@ -179,26 +179,28 @@ private fun Modifier.atMostHalfWide(): Modifier = layout { measurable, room ->
 }
 
 /**
- * A row of a full list, with no outline, divider or fill: an icon as quiet as in the gallery of
- * Artifacts, a name, and one quieter line.
- * Only the open one is tinted.
+ * A row of a full list, with no outline, divider or fill: a small sign, a name, and one quieter
+ * line. Only the open one is tinted.
+ *
+ * @param sign as wide as an icon's tile, so that the names stand under each other.
  */
 @Composable
 internal fun ProjectRow(
     title: String,
     subtitle: String?,
-    icon: ImageVector,
     selected: Boolean = false,
     enabled: Boolean = true,
     hint: String? = null,
     subtitleTone: TextTone = TextTone.Secondary,
     nameLines: Int = 1,
+    subtitleLines: Int = 1,
     onClick: () -> Unit,
+    sign: @Composable () -> Unit,
 ) {
     val p = LocalPalette.current
     // Very large text gets more lines instead of a name cut to a word.
     val large = LocalDensity.current.fontScale >= 1.5f
-    val lines = if (large) 3 else 1
+    val lines = if (large) subtitleLines + 2 else subtitleLines
     Row(
         Modifier
             .fillMaxWidth()
@@ -212,15 +214,33 @@ internal fun ProjectRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Box(
-            Modifier.size(Layout.compactControl).clip(RoundedCornerShape(Radius.button)).background(p.artifactGround),
-            contentAlignment = Alignment.Center,
-        ) { SIcon(icon, null, tint = p.artifactSign, size = 19.dp) }
+        sign()
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.hair)) {
             SText(title, style = Type.body.copy(fontWeight = FontWeight.Medium), maxLines = if (large) nameLines + 2 else nameLines)
             if (!subtitle.isNullOrBlank()) SText(subtitle, style = Type.caption, tone = subtitleTone, maxLines = lines)
         }
     }
+}
+
+/** The same with an icon in front, as quiet as in the gallery of Artifacts. */
+@Composable
+internal fun ProjectRow(
+    title: String,
+    subtitle: String?,
+    icon: ImageVector,
+    selected: Boolean = false,
+    enabled: Boolean = true,
+    hint: String? = null,
+    subtitleTone: TextTone = TextTone.Secondary,
+    nameLines: Int = 1,
+    subtitleLines: Int = 1,
+    onClick: () -> Unit,
+) = ProjectRow(title, subtitle, selected, enabled, hint, subtitleTone, nameLines, subtitleLines, onClick) {
+    val p = LocalPalette.current
+    Box(
+        Modifier.size(Layout.compactControl).clip(RoundedCornerShape(Radius.button)).background(p.artifactGround),
+        contentAlignment = Alignment.Center,
+    ) { SIcon(icon, null, tint = p.artifactSign, size = 19.dp) }
 }
 
 /** A section's heading, with the way to all of it at the end of the line, or under it when both do not fit. */

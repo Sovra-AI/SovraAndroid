@@ -176,6 +176,14 @@ class RemoteStore internal constructor(
     }, tasksAdded = { project -> taskBooks[project]?.refresh() }) { if (retired) null else client }
     internal val groups = GroupBook(scope) { if (retired) null else client }
 
+    /** What Sovra knows. It is read and changed without Sovra's window, so it finds its own way to the computer. */
+    internal val knowledge = KnowledgeBook(scope, object : KnowledgeShelf {
+        override fun read() = storage.loadDesktop()?.let { storage.loadKnowledge(it.address.device) }.orEmpty()
+        override fun write(unsaved: Writing) {
+            _state.value.desktop?.let { storage.saveKnowledge(it.address.device, unsaved) }
+        }
+    }) { runCatching { ensureClient() }.getOrNull() }
+
     /** The paired computer was forgotten or replaced: drop what was shown of it. */
     var onComputerGone: (() -> Unit)? = null
     private var retired = false
@@ -219,6 +227,7 @@ class RemoteStore internal constructor(
         agents.reset()
         workflows.reset()
         meetings.leave()
+        knowledge.leave()
         closeTasks()
         groups.reset()
         onComputerGone?.invoke()
@@ -700,6 +709,7 @@ class RemoteStore internal constructor(
 
     fun stopLive() {
         meetings.keep()
+        knowledge.keep()
         if (!foreground && kept) return
         foreground = false
         if (!kept) return shut(releaseHost = true)
@@ -1206,6 +1216,7 @@ class RemoteStore internal constructor(
         agents.reset()
         workflows.reset()
         meetings.reset()
+        knowledge.reset()
         closeTasks()
         groups.reset()
         onComputerGone?.invoke()

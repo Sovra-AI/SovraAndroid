@@ -1,0 +1,14 @@
+{
+  "items": [
+    {
+      "from": "Mia",
+      "id": "link-1",
+      "to": "The Print Room",
+      "where": "contacts.md",
+      "words": "works at"
+    }
+  ],
+  "next": "page-2",
+  "part": "links",
+  "total": 41
+}

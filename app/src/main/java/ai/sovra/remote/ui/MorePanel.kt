@@ -211,7 +211,7 @@ fun MorePanel(
             onActiveFieldChange(null)
             val idLower = entry.id.trim().lowercase()
             when {
-                onLibrary != null && idLower in setOf("projects", "artifacts") -> onLibrary(idLower)
+                onLibrary != null && idLower in setOf("projects", "artifacts", "knowledge") -> onLibrary(idLower)
                 idLower == "chat" -> onChat()
                 idLower == "code" -> onCode()
                 idLower == "workflows" -> onOpenWorkflows()

@@ -284,7 +284,7 @@ private fun directorySubtitle(key: String): String? = when (key.trim().lowercase
     "training" -> "Review training runs and fine-tuned models."
     // Only an older computer lists this page; its content is now the top of Models.
     "my ai's", "my ais" -> "Configure question sorting, tiers and thinking."
-    "knowledge" -> "Manage indexed folders, documents and memories."
+    "knowledge" -> "Find anything Sovra knows about you, your files and people."
     "connections" -> "Connect email, calendars, online AIs and apps."
     "settings" -> "Appearance, language, privacy and desktop options."
     else -> null

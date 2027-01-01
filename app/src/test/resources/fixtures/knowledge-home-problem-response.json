@@ -1,0 +1,22 @@
+{
+  "about_you": {
+    "items": [],
+    "total": null
+  },
+  "folders": {
+    "problem": "Sovra could not open the list of folders."
+  },
+  "links": {
+    "total": null
+  },
+  "people": {
+    "items": [],
+    "total": 0
+  },
+  "remembering": {
+    "can_change": false,
+    "on": false,
+    "words": "Choose an AI model first."
+  },
+  "waiting": 0
+}

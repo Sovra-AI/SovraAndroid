@@ -356,7 +356,7 @@ class ProjectPageLayoutTest {
             CompositionLocalProvider(LocalDensity provides Density(1f)) {
                 Box(Modifier.size(900.dp, 700.dp)) {
                     ProjectStudio(
-                        store, state, disabled = false, back = {}, chat = {}, backToChat = {}, computer = {},
+                        store, state, disabled = false, back = {}, chat = {}, backToChat = {}, backToKnowledge = {}, computer = {},
                         onRunProjectCommand = { _, _ -> }, onStageProjectDraft = { _, _ -> }, make = { made += it },
                     )
                 }

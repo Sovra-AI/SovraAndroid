@@ -1,0 +1,14 @@
+{
+  "files_read": 63,
+  "id": "folder-2",
+  "keeps_up": false,
+  "last_read_ms": null,
+  "name": "Receipts",
+  "needs_you": false,
+  "place": "/home/me/Receipts",
+  "problems": [
+    "scan-4.pdf has no words in it."
+  ],
+  "state": "reading",
+  "words": "63 of 180 files read"
+}

@@ -1,6 +1,6 @@
 /*
- * On-device persistence. The phone's private key and a meeting that is not saved yet are
- * encrypted with a key held in the Android Keystore and never leave this device (backup is off
+ * On-device persistence. The phone's private key, a meeting that is not saved yet and words
+ * written for Knowledge are encrypted with a key held in the Android Keystore and never leave this device (backup is off
  * in the manifest). Only public routing hints for the paired computer are saved; the pairing
  * invitation itself is never written anywhere.
  */
@@ -183,6 +183,7 @@ class Storage internal constructor(context: Context, private val seal: Seal) {
     internal val unsavedTasks = mutableMapOf<String, MutableMap<String, UnsavedTasks>>()
     // The same, and written down as well: a meeting is a page of words, not a line.
     private val meetings = mutableMapOf<String, KeptMeeting>()
+    private val knowledge = mutableMapOf<String, Writing>()
     private val prefs = context.getSharedPreferences("sovra", Context.MODE_PRIVATE)
 
     /** What reading the phone's key found. "Not there" and "cannot be read right now" are different. */
@@ -198,31 +199,40 @@ class Storage internal constructor(context: Context, private val seal: Seal) {
     }
 
     /** The meeting of [device] that is not saved, null without one or when it cannot be read. */
-    internal fun loadMeeting(device: String): KeptMeeting? {
-        meetings[device]?.let { return it }
-        val sealed = prefs.getString(MEETING + device, null) ?: return null
-        // The Keystore may fail just now and not the next time: the words stay for that.
-        val text = runCatching { seal.open(sealed) }.getOrNull() ?: return null
-        return KeptMeeting.decode(text).also { if (it == null) prefs.edit().remove(MEETING + device).apply() }
-    }
+    internal fun loadMeeting(device: String): KeptMeeting? = meetings[device] ?: opened(MEETING + device, KeptMeeting::decode)
 
     /** Keeps the one meeting of [device] that is not saved; null forgets it. */
     internal fun saveMeeting(device: String, kept: KeptMeeting?) {
-        if (kept == null) {
-            meetings.remove(device)
-            prefs.edit().remove(MEETING + device).apply()
-            return
-        }
-        meetings[device] = kept
-        val text = kept.encode()
+        if (kept == null) meetings.remove(device) else meetings[device] = kept
+        writeClosed(MEETING + device, kept?.encode())
+    }
+
+    /** What was written for Knowledge on [device] and is not saved. */
+    internal fun loadKnowledge(device: String): Writing = knowledge[device] ?: opened(KNOWLEDGE + device, ::decodeWriting).orEmpty()
+
+    internal fun saveKnowledge(device: String, unsaved: Writing) {
+        if (unsaved.isEmpty()) knowledge.remove(device) else knowledge[device] = unsaved
+        // One piece with a pairing link in it must not cost the others.
+        val kept = unsaved.filterValues { !holdsPairingLink(it.text) && !holdsPairingLink(it.of?.text.orEmpty()) }
+        writeClosed(KNOWLEDGE + device, kept.takeIf { it.isNotEmpty() }?.let(::encodeWriting))
+    }
+
+    private fun <T : Any> opened(key: String, decode: (String) -> T?): T? {
+        val sealed = prefs.getString(key, null) ?: return null
+        // The Keystore may fail just now and not the next time: the words stay for that.
+        val text = runCatching { seal.open(sealed) }.getOrNull() ?: return null
+        return decode(text).also { if (it == null) prefs.edit().remove(key).apply() }
+    }
+
+    private fun writeClosed(key: String, text: String?) {
         // A pairing link is never written anywhere, closed or not. Nor does the version before it come back.
-        if (holdsPairingLink(text)) {
-            prefs.edit().remove(MEETING + device).apply()
+        if (text == null || holdsPairingLink(text)) {
+            prefs.edit().remove(key).apply()
             return
         }
         // Without the Keystore it is there until the app is closed, and never lies open on the phone.
         val sealed = runCatching { seal.close(text) }.getOrNull() ?: return
-        prefs.edit().putString(MEETING + device, sealed).apply()
+        prefs.edit().putString(key, sealed).apply()
     }
 
     // One atomic record keeps the selected computer and its address together.
@@ -271,6 +281,7 @@ class Storage internal constructor(context: Context, private val seal: Seal) {
             agentWriting.remove(it)
             unsavedTasks.remove(it)
             saveMeeting(it, null)
+            saveKnowledge(it, emptyMap())
         }
         return removed
     }
@@ -315,6 +326,7 @@ class Storage internal constructor(context: Context, private val seal: Seal) {
         const val DESKTOP = "sovra.desktop.v1"
         /** The computer it belongs to follows. */
         const val MEETING = "sovra.meeting.v1."
+        const val KNOWLEDGE = "sovra.knowledge.v1."
         const val APPEARANCE = "sovra.appearance"
         const val LOCAL_ONLY = "sovra.local-only"
         const val RELAY_ONLY = "sovra.relay-only"

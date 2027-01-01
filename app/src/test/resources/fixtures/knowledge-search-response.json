@@ -1,0 +1,62 @@
+{
+  "items": [
+    {
+      "group": "about_you",
+      "open": {
+        "id": "detail-1",
+        "part": "about_you"
+      },
+      "title": "Mia works at The Print Room",
+      "where": "About you",
+      "words": "Mia works at The Print Room"
+    },
+    {
+      "group": "files",
+      "open": {
+        "id": "folder-1",
+        "part": "folders"
+      },
+      "title": "contacts.md",
+      "where": "Recipes",
+      "words": "Mia started at The Print Room last week."
+    },
+    {
+      "group": "people",
+      "open": {
+        "id": "person-1",
+        "part": "people"
+      },
+      "title": "Mia Ito",
+      "where": "People",
+      "words": "+44 20 7946 0000"
+    },
+    {
+      "group": "projects",
+      "open": {
+        "project": "kitchen"
+      },
+      "title": "Kitchen",
+      "where": "Project",
+      "words": "Ask The Print Room for a sign"
+    },
+    {
+      "group": "saved_work",
+      "open": {
+        "saved_work": "work-1",
+        "updated_at_ms": 1798000000000
+      },
+      "title": "Opening hours",
+      "where": "Saved work",
+      "words": "The Print Room opens at nine"
+    },
+    {
+      "group": "files",
+      "open": null,
+      "title": "old.txt",
+      "where": "A folder that is no longer read",
+      "words": "the print room"
+    }
+  ],
+  "note": "Some files are still being read.",
+  "query": "print room"
+}

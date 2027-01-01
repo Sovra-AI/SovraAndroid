@@ -31,17 +31,17 @@ import org.junit.Rule
 import org.junit.Test
 
 /** Readable in a test, and still not the words themselves. */
-private object Backwards : Seal {
+internal object Backwards : Seal {
     override fun close(text: String) = text.reversed()
     override fun open(sealed: String) = sealed.reversed()
 }
 
-private object Broken : Seal {
+internal object Broken : Seal {
     override fun close(text: String) = error("no Keystore")
     override fun open(sealed: String) = error("no Keystore")
 }
 
-private fun storage(prefs: SharedPreferences, seal: Seal = Backwards) = Storage(object : ContextWrapper(null) {
+internal fun storage(prefs: SharedPreferences, seal: Seal = Backwards) = Storage(object : ContextWrapper(null) {
     override fun getSharedPreferences(name: String?, mode: Int) = prefs
 }, seal)
 

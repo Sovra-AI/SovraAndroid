@@ -1,0 +1,79 @@
+{
+  "about_you": {
+    "items": [
+      {
+        "current": true,
+        "from": "About a chat",
+        "id": "detail-1",
+        "saved_ms": 1798700000000,
+        "text": "Mia works at The Print Room"
+      },
+      {
+        "current": true,
+        "from": null,
+        "id": "detail-2",
+        "saved_ms": 1798600000000,
+        "text": "Drinks tea without milk"
+      }
+    ],
+    "total": 14
+  },
+  "folders": {
+    "items": [
+      {
+        "id": "folder-2",
+        "keeps_up": false,
+        "name": "Receipts",
+        "needs_you": false,
+        "place": "/home/me/Receipts",
+        "state": "reading",
+        "words": "63 of 180 files read"
+      },
+      {
+        "id": "folder-1",
+        "keeps_up": true,
+        "name": "Recipes",
+        "needs_you": false,
+        "place": "/home/me/Recipes",
+        "state": "read",
+        "words": "128 files read"
+      }
+    ],
+    "total": 5
+  },
+  "links": {
+    "total": 41
+  },
+  "people": {
+    "items": [
+      {
+        "id": "person-1",
+        "initials": "MI",
+        "name": "Mia Ito",
+        "ways": [
+          {
+            "kind": "whatsapp",
+            "label": "+44 20 7946 0000"
+          },
+          {
+            "kind": "email",
+            "label": "mia@example.org"
+          }
+        ]
+      },
+      {
+        "id": "person-2",
+        "initials": "MI",
+        "name": "Mia I.",
+        "ways": []
+      }
+    ],
+    "total": 38
+  },
+  "remembering": {
+    "can_change": true,
+    "on": true,
+    "words": "Ready to remember useful details."
+  },
+  "waiting": 2
+}

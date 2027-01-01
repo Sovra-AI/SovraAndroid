@@ -103,6 +103,9 @@ artifacts on one page. Tap a board to add tasks and tick them off. Or type strai
 
 [Projects, artifacts and meetings →](docs/using-the-app.md#projects-artifacts-and-meetings)
 
+Open **More → Knowledge** to find anything Sovra knows about you, your files and people, and to
+add, correct or remove a detail. [Knowledge →](docs/using-the-app.md#knowledge)
+
 <p align="center">
   <img src="docs/assets/readme/icon-private.svg" alt="Private by design" width="48">
 </p>
