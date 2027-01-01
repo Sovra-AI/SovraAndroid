@@ -226,7 +226,8 @@ through them with Development MCP, see [Native development](development.md).
 
 `KnowledgeTest` keeps every message equal to the files `knowledge-*.json`, and checks that an answer
 with a wrong part in it is refused, that one part of the home page that cannot be read leaves the
-others, and that a change goes out once. `KnowledgeBookTest` checks the waiting for the last letter,
+others, that something the person only said opens from a result and cannot be changed, and that a
+change goes out once. `KnowledgeBookTest` checks the waiting for the last letter,
 late answers to older words, paging without a row twice, what becomes of written words after a
 refusal, a lost answer, a change on the computer and the end of the app, that they move to the version
 that stands now and never take the place of others, that a list that moved is read from its start

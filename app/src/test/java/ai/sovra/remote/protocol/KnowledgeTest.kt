@@ -153,30 +153,26 @@ class KnowledgeTest {
         assertNull(parseKnowledgeItem(fixture("item-folder-response"), KnowledgeRef(KnowledgePart.Folders, "root-1")))
     }
 
-    /** Written by hand until the computer's own example is here. */
+    private val corrected = fixture("item-corrected-response")
+    private val before = KnowledgeRef(KnowledgePart.AboutYou, "fact:b")
+
     @Test fun theChatOfADetailNamesItsProject() {
-        val asked = KnowledgeRef(KnowledgePart.AboutYou, "fact:c")
-        val chat = JsonObject(mapOf("id" to JsonPrimitive("chat-7"), "title" to JsonPrimitive("New tiles")))
-        fun read(chat: JsonObject) = parseKnowledgeItem(fixture("item-about-you-response").with("chat", chat), asked) as OpenDetail?
-        assertEquals(DetailChat("chat-7", "New tiles", "kitchen"), read(chat.with("project", JsonPrimitive("kitchen")))?.chat)
+        fun read(chat: JsonObject) = parseKnowledgeItem(corrected.with("chat", chat), before) as OpenDetail?
+        val chat = corrected["chat"]!!.jsonObject
+        assertEquals(DetailChat("chat-2", "Garden party", "garden"), read(chat)?.chat)
         // An ordinary chat, and a computer that does not say it.
-        for (none in listOf(JsonNull, null)) assertEquals(DetailChat("chat-7", "New tiles"), read(chat.with("project", none))?.chat)
-        for (torn in listOf(JsonPrimitive(7), JsonPrimitive(""), JsonPrimitive("../kitchen"))) assertNull(read(chat.with("project", torn)))
+        for (none in listOf(JsonNull, null)) assertEquals(DetailChat("chat-2", "Garden party"), read(chat.with("project", none))?.chat)
+        for (torn in listOf(JsonPrimitive(7), JsonPrimitive(""), JsonPrimitive("../garden"))) assertNull(read(chat.with("project", torn)))
     }
 
-    /** Until the computer's own example is here, this is what it answers to the id from before a correction. */
-    private val corrected = fixture("item-about-you-response")
-        .with("id", JsonPrimitive("fact:b")).with("text", JsonPrimitive("Mia's birthday is 3 May")).with("current", JsonPrimitive(false))
-        .with("can_change", JsonPrimitive(false)).with("earlier", JsonArray(emptyList())).with("now", JsonPrimitive("fact:c"))
-
     @Test fun anOldVersionSaysWhatStandsInItsPlace() {
-        val asked = KnowledgeRef(KnowledgePart.AboutYou, "fact:b")
-        val old = parseKnowledgeItem(corrected, asked) as OpenDetail
+        val old = parseKnowledgeItem(corrected, before) as OpenDetail
         assertEquals("fact:b" to "fact:c", old.row.id to old.now)
+        assertEquals("Mia's birthday is 3 May", old.row.text)
         assertFalse(old.row.current || old.canChange)
         // It was removed, or the computer does not say.
-        for (none in listOf(JsonNull, null)) assertNull((parseKnowledgeItem(corrected.with("now", none), asked) as OpenDetail).now)
-        for (torn in listOf(JsonPrimitive(7), JsonPrimitive(""))) assertNull(parseKnowledgeItem(corrected.with("now", torn), asked))
+        for (none in listOf(JsonNull, null)) assertNull((parseKnowledgeItem(corrected.with("now", none), before) as OpenDetail).now)
+        for (torn in listOf(JsonPrimitive(7), JsonPrimitive(""))) assertNull(parseKnowledgeItem(corrected.with("now", torn), before))
     }
 
     @Test fun resultsKeepTheirOrderAndSayWhereTheyLead() {
@@ -234,6 +230,21 @@ class KnowledgeTest {
     @Test fun aRefusalOfOneThingIsTheComputersOwn() = runTest {
         val reply = client.knowledgeItem(KnowledgeRef(KnowledgePart.Folders, "gone")) as Outcome.Failed
         assertEquals("That folder is no longer here.", reply.message)
+    }
+
+    /** The result of the computer's own example leads to something that was said and never saved. */
+    @Test fun whatWasOnlySaidOpensFromAResultAndCannotBeChanged() = runTest {
+        computer.said += KnowledgeComputer.Detail("said:episode:9", "Mia turns 30 on 4 May.", 1_799_999_000_000)
+        desktop.onRead = { if (it.textField("kind") == "knowledge_search") fixture("search-response") else computer.answer(it) }
+        val hit = (client.knowledgeSearch("Mia birthday") as Outcome.Ok).value.items.last()
+        val ref = hit.open as KnowledgeRef
+        assertEquals(KnowledgeRef(KnowledgePart.AboutYou, "said:episode:9"), ref)
+        val opened = (client.knowledgeItem(ref) as Outcome.Ok).value as OpenDetail
+        assertEquals("said:episode:9", computer.asked.last().textField("id"))
+        assertEquals(ref.id to hit.words, opened.row.id to opened.row.text)
+        assertTrue(opened.row.current)
+        assertFalse(opened.canChange)
+        assertNull(opened.now)
     }
 
     @Test fun aLookIsAskedAgainAfterALostAnswerAndAChangeNever() = runTest {

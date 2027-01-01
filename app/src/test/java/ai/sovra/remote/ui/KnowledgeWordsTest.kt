@@ -260,6 +260,23 @@ class KnowledgeWordsTest {
         assertNull(sourceOf(open.copy(source = null)))
     }
 
+    @Test fun whatWasOnlySaidOpensAsAPageThatSaysWhyItStays() {
+        val said = KnowledgeRef(KnowledgePart.AboutYou, "said:episode:9")
+        val hit = KnowledgeHit(HitGroup.AboutYou, "You said", "About you", "Mia turns 30 on 4 May.", said)
+        assertEquals(KnowledgeOpen.Item(said), opens(hit))
+        val open = OpenDetail(detail(said.id, hit.words), DetailSource(hit.words, NOW), emptyList(), null, canChange = false)
+        assertEquals("You said this in a chat. It is not a saved detail, so there is nothing to correct or remove here.", fixedFor(open))
+        assertNull("its own words are not shown twice", sourceOf(open))
+        assertEquals("You said", openedTitle(said))
+        assertEquals("Saved detail", openedTitle(said.copy(id = "fact:b")))
+    }
+
+    @Test fun whatCameOfSomethingSaidMayBeGoneWhileASavedDetailSaysSoOfItself() {
+        fun gone(id: String) = fixedFor(OpenDetail(detail(id).copy(current = false), null, emptyList(), null, canChange = false))
+        assertEquals("You said this in a chat. What Sovra learned from it was corrected or removed since.", gone("said:episode:9"))
+        assertEquals("This was corrected or removed. It is kept so that you can see what it said.", gone("fact:b"))
+    }
+
     // ---- What became of written words ----
 
     @Test fun everythingThatCanHappenToWordsHasItsSentenceAndItsWayOut() {

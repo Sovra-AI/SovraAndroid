@@ -243,6 +243,10 @@ internal fun knowledgeChangeQuery(change: KnowledgeChange) = buildJsonObject {
 /** An id is the computer's own business. It only has to be one that can be sent back. */
 internal fun knowledgeId(id: String) = id.isNotEmpty() && utf8Length(id) <= MAX_KNOWLEDGE_ID_BYTES && id.none(Char::isISOControl)
 
+/** The person said it, and no saved detail stands for it. Only the computer's results lead there. */
+internal val SavedDetail.onlySaid get() = onlySaid(id)
+internal fun onlySaid(id: String) = id.startsWith("said:")
+
 private fun JsonObject.knownId() = textField("id")?.takeIf(::knowledgeId)
 private fun JsonObject.sentence(key: String) = textField(key)?.takeIf(String::isNotBlank)
 private fun JsonObject.isNull(key: String) = get(key).let { it == null || it == JsonNull }

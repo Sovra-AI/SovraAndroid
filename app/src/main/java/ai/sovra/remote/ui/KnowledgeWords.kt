@@ -31,6 +31,7 @@ import ai.sovra.remote.protocol.OpenDetail
 import ai.sovra.remote.protocol.SavedDetail
 import ai.sovra.remote.protocol.Way
 import ai.sovra.remote.protocol.detailProblem
+import ai.sovra.remote.protocol.onlySaid
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -115,11 +116,19 @@ internal fun wayWord(kind: String): String = when (kind) {
     else -> kind.replace('_', ' ')
 }
 
+/** What the page of an opened thing is called, until its own name is read. */
+internal fun openedTitle(ref: KnowledgeRef): String = when {
+    ref.part != KnowledgePart.AboutYou -> ref.part.title
+    onlySaid(ref.id) -> "You said"
+    else -> "Saved detail"
+}
+
 /** Why there is nothing to correct or remove. Null where there is. */
 internal fun fixedFor(item: OpenDetail): String? = when {
     item.now != null -> "This was corrected since. It is kept so that you can see what it said."
     item.canChange -> null
     item.row.current -> "You said this in a chat. It is not a saved detail, so there is nothing to correct or remove here."
+    item.row.onlySaid -> "You said this in a chat. What Sovra learned from it was corrected or removed since."
     else -> "This was corrected or removed. It is kept so that you can see what it said."
 }
 

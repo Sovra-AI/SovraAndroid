@@ -23,6 +23,8 @@ class KnowledgeComputer(private val rows: Int = 40) {
 
     /** Oldest first. A correction adds one and keeps the one before it. */
     val details = mutableListOf<Detail>()
+    /** What the person said and no saved detail came from. It is opened from a result only. */
+    val said = mutableListOf<Detail>()
     val folders = mutableListOf<Folder>()
     val people = mutableListOf<Person>()
     val links = mutableListOf<Link>()
@@ -134,14 +136,14 @@ class KnowledgeComputer(private val rows: Int = 40) {
         val id = checkNotNull(query.textField("id"))
         return when (query.textField("part")) {
             "about_you" -> {
-                val it = details.firstOrNull { it.id == id } ?: refuse("That detail is no longer here.")
+                val it = (details + said).firstOrNull { it.id == id } ?: refuse("That detail is no longer here.")
                 JsonObject(detail(it) + buildJsonObject {
                     put("source", buildJsonObject { put("words", "You said: ${it.text}"); put("saved_ms", it.saved) })
                     put("earlier", JsonArray(generateSequence(it) { now -> details.firstOrNull { old -> old.id == now.before } }.drop(1).map(::detail).toList()))
                     put("chat", if (it.from == null) JsonNull else buildJsonObject {
                         put("id", "chat-1"); put("title", "Dinner on Friday"); put("project", chatProject?.let(::JsonPrimitive) ?: JsonNull)
                     })
-                    put("can_change", it.current)
+                    put("can_change", it.current && it !in said)
                     if (namesNow) put("now", generateSequence(it) { old -> details.firstOrNull { next -> next.before == old.id } }.last()
                         .takeIf { last -> last.current && last !== it }?.let { last -> JsonPrimitive(last.id) } ?: JsonNull)
                 })

@@ -2,6 +2,7 @@
   "can_change": true,
   "chat": {
     "id": "chat-1",
+    "project": null,
     "title": "Birthday plans"
   },
   "current": true,

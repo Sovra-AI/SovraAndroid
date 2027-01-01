@@ -97,7 +97,7 @@ private fun KnowledgeThing(
                 when (row) {
                     is KnownFolder -> row.name
                     is KnownPerson -> row.name
-                    else -> if (ref.part == KnowledgePart.AboutYou) "Saved detail" else ref.part.title
+                    else -> openedTitle(ref)
                 },
             )
         },
