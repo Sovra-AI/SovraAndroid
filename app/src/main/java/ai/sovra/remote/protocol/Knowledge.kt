@@ -134,7 +134,8 @@ internal enum class HitGroup(val wire: String) {
 
 /** Where a result leads. */
 internal sealed interface HitTarget {
-    data class Project(val id: String) : HitTarget
+    /** @property name null when the computer does not say it. The result may be a task or a meeting in the project. */
+    data class Project(val id: String, val name: String? = null) : HitTarget
     data class SavedWork(val id: String, val updated: Long) : HitTarget
 }
 
@@ -382,7 +383,9 @@ private fun target(value: JsonElement?): Pair<Boolean, HitTarget?> {
             val id = row.knownId()
             if (part == null || id == null) null else KnowledgeRef(part, id)
         }
-        "project" in row -> row.textField("project")?.takeIf(::validProjectId)?.let(HitTarget::Project)
+        "project" in row -> row.textField("project")?.takeIf(::validProjectId)?.let { id ->
+            HitTarget.Project(id, row.textField("project_name")?.trim()?.takeIf(String::isNotEmpty))
+        }
         "saved_work" in row -> row.textField("saved_work")?.takeIf(::isValidId)?.let { id ->
             row.numberField("updated_at_ms")?.let { HitTarget.SavedWork(id, it) }
         }

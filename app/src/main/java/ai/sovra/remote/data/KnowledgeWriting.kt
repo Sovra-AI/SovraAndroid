@@ -61,6 +61,9 @@ internal data class UnsavedWords(
 
     val canSave get() = !still && standing != Standing.Changed && unsaved && detailProblem(text) == null
 
+    /** As they are put away. Whoever takes them up again was not there when the answer came. */
+    fun atRest() = copy(sent = if (still) Sent.Unsure else sent, reading = false)
+
     /** A detail that is gone has nothing to correct. The words can still become a new one. */
     fun change(): KnowledgeChange =
         if (of == null || standing == Standing.Gone) KnowledgeChange.Remember(text) else KnowledgeChange.Correct(of.id, text)
@@ -90,7 +93,6 @@ internal fun encodeWriting(unsaved: Writing): String = buildJsonObject {
                 it.from?.let { from -> put("from", from) }
             }
             put("text", words.text)
-            // Whoever reads this was not there when the answer came.
             put("unsure", words.still)
             put("standing", words.standing.name)
             put("compared", words.compared)

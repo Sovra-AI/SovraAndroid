@@ -88,7 +88,26 @@ internal data class KnowledgeList(
     val empty get() = asked == words && items.isEmpty() && !reading && problem == null
 }
 
-internal data class OpenedItem(val item: KnowledgeItem? = null, val reading: Boolean = false, val problem: String? = null)
+internal data class OpenedItem(val item: KnowledgeItem? = null, val reading: Boolean = false, val problem: String? = null) {
+    /** A folder that is being read on the computer. One that could not be looked at is not waited for. */
+    val moves get() = problem == null && (item as? OpenFolder)?.row?.beingRead == true
+}
+
+/** The first few of this part on the home page. Null for a part that stands there as a number. */
+internal fun KnowledgeHome.peek(part: KnowledgePart): KnowledgePeek<*>? = when (part) {
+    KnowledgePart.AboutYou -> aboutYou
+    KnowledgePart.Folders -> folders
+    KnowledgePart.People -> people
+    KnowledgePart.Links, KnowledgePart.Waiting -> null
+}
+
+/**
+ * Words for a detail that was gone were saved as something new.
+ *
+ * @property of the detail that was gone. Whoever still has it open goes on to the new one.
+ * @property id the new detail. Null from a computer that does not say it.
+ */
+internal data class SavedAsNew(val of: String, val id: String?)
 
 /**
  * @property found the last answer. It stays in sight while newer words are looked for, so that the
@@ -114,7 +133,8 @@ internal data class KnowledgeSearch(
  * @property doing what a change is on its way for, by [KnowledgeChange.about].
  * @property switching where the switch is being put.
  * @property newer which version took the place of a detail that was corrected.
- * @property removed what was removed here. Nothing shows it any more.
+ * @property removed what was removed here. Only the list of what is no longer used shows it still.
+ * @property asNew what was saved as something new, until the page has gone there.
  */
 internal data class KnowledgeState(
     val home: KnowledgeHome? = null,
@@ -129,6 +149,7 @@ internal data class KnowledgeState(
     val switching: Boolean? = null,
     val newer: Map<String, String> = emptyMap(),
     val removed: Set<String> = emptySet(),
+    val asNew: SavedAsNew? = null,
     val notice: KnowledgeNotice? = null,
 ) {
     fun list(part: KnowledgePart) = lists[part] ?: KnowledgeList()
@@ -148,9 +169,12 @@ internal data class KnowledgeState(
     /** Words that wait to be saved, the new ones first. */
     val unsaved get() = writing.entries.filter { it.value.unsaved }.sortedBy { it.key != NEW }
 
-    /** Something is being read on the computer or is about to be, so what is shown changes by itself. */
+    /**
+     * Something is being read on the computer or is about to be, so what is shown changes by itself.
+     * A folder that was opened from a result may stand in no list here.
+     */
     val foldersMove get() = (home?.folders?.items.orEmpty() + lists[KnowledgePart.Folders]?.items.orEmpty())
-        .any { it is KnownFolder && it.beingRead }
+        .any { it is KnownFolder && it.beingRead } || opened.values.any { it.moves }
 }
 
 /** What a change is about: only one at a time is on its way for each. */
@@ -256,7 +280,7 @@ internal class KnowledgeBook(
     /** Writes down what is not saved, now: the app is leaving the screen. */
     fun keep() {
         if (left) return
-        val unsaved = now.writing.filterValues { it.unsaved }
+        val unsaved = now.writing.filterValues { it.unsaved }.mapValues { it.value.atRest() }
         if (unsaved == shelved) return
         shelf?.write(unsaved)
         shelved = unsaved
@@ -278,51 +302,57 @@ internal class KnowledgeBook(
 
     // ---- The home page ----
 
-    private var quiet = false
-    private val homeTurn = AskingTurn(::launch) {
-        val priority = if (quiet) Priority.Background else Priority.User
-        quiet = true
-        when (val reply = ask { it.knowledge(priority) }) {
-            is Outcome.Ok -> {
-                now = now.copy(home = reply.value, reading = false, problem = null, tooOld = false)
+    private val homeTurn = AskingTurn(::launch) { readHome() }
+
+    /**
+     * Somebody waits for it while [KnowledgeState.reading]. Nobody asked for any other look: when
+     * that fails it says nothing, and what is shown is still what was read last.
+     */
+    private suspend fun readHome() {
+        val waited = now.reading
+        val reply = ask { it.knowledge(urgency(waited)) }
+        when {
+            reply is Outcome.Ok -> {
+                now = now.copy(home = reply.value, reading = now.reading && !waited, problem = null, tooOld = false)
                 followFolders(reply.value.folders.items)
             }
-            is Outcome.Failed ->
-                if (reply.message == KNOWLEDGE_UNSUPPORTED) now = now.copy(home = null, reading = false, problem = null, tooOld = true)
-                // Nobody asked for a quiet look, and what is shown is still what was read last.
-                else if (now.reading) now = now.copy(reading = false, problem = reply.message)
+            reply is Outcome.Failed && reply.message == KNOWLEDGE_UNSUPPORTED ->
+                now = now.copy(home = null, reading = false, problem = null, tooOld = true)
+            reply is Outcome.Failed && waited -> now = now.copy(reading = false, problem = reply.message)
         }
     }
 
+    private fun urgency(waited: Boolean) = if (waited) Priority.User else Priority.Background
+
     fun refresh() {
-        quiet = false
         now = now.copy(reading = true)
         homeTurn.atOnce()
     }
 
-    /** Reads what was never read, and what failed while the computer was away. */
-    fun arrive() {
+    /**
+     * The person comes to the page or back to the app, or the computer is there again. What was never
+     * read and what failed is read. What they see is read again without a word about it, as it may
+     * have changed meanwhile. What they are writing stays as it is.
+     *
+     * @param part the list that is open.
+     * @param item what is open over it or beside it.
+     */
+    fun arrive(part: KnowledgePart? = null, item: KnowledgeRef? = null) {
         val seen = now
         if (seen.home == null || seen.problem != null) {
             now = now.copy(problem = null)
             refresh()
-        }
-        for ((part, list) in seen.lists) if (list.problem != null) readAgain(part)
-        for ((ref, item) in seen.opened) if (item.problem != null) open(ref)
-        if (seen.search.problem != null) searchAgain()
+        } else glance()
+        for ((which, list) in seen.lists) if (list.problem != null) readAgain(which) else if (which == part) quietly(which)
+        for ((ref, opened) in seen.opened) if (opened.problem != null) open(ref) else if (ref == item) quietly(ref)
+        if (seen.search.problem != null) searchAgain() else searchQuietly()
     }
 
     /** What moves by itself, without a word about it. */
     fun glance() {
-        if (!now.reading) {
-            quiet = true
-            homeTurn.atOnce()
-        }
-        val folders = now.lists[KnowledgePart.Folders] ?: return
-        if (folders.read && !folders.reading) launch {
-            val reply = ask { it.knowledgeList(KnowledgeListQuery(KnowledgePart.Folders), Priority.Background) }
-            if (reply is Outcome.Ok) followFolders(reply.value.items.filterIsInstance<KnownFolder>())
-        }
+        if (!now.reading) homeTurn.atOnce()
+        quietly(KnowledgePart.Folders)
+        now.opened.filterValues { it.moves }.keys.forEach(::quietly)
     }
 
     /** Wherever one of them is shown, it says the same. */
@@ -354,23 +384,38 @@ internal class KnowledgeBook(
         now = now.copy(lists = now.lists + (part to change(now.list(part))))
     }
 
-    private fun turn(part: KnowledgePart) = listTurns.getOrPut(part) {
-        AskingTurn(::launch) {
-            val wanted = now.list(part)
-            val reply = ask { it.knowledgeList(KnowledgeListQuery(part, wanted.words, past = wanted.past)) }
-            val then = now.list(part)
-            // What was asked for meanwhile is asked next.
-            if (then.words != wanted.words || then.past != wanted.past) return@AskingTurn
-            put(part) {
-                when (reply) {
-                    is Outcome.Ok -> it.copy(
+    private fun turn(part: KnowledgePart) = listTurns.getOrPut(part) { AskingTurn(::launch) { read(part) } }
+
+    /** Somebody waits for it while [KnowledgeList.reading]. Any other look says nothing when it fails. */
+    private suspend fun read(part: KnowledgePart) {
+        val wanted = now.list(part)
+        val waited = wanted.reading
+        val query = KnowledgeListQuery(part, wanted.words, past = wanted.past)
+        // What nobody asked for must not make the list shorter under the person's hand.
+        val reply = if (waited) ask { it.knowledgeList(query) } else fromStart(query, wanted.items.size - 1, Priority.Background)
+        val then = now.list(part)
+        // What was asked for meanwhile is asked next.
+        if (then.words != wanted.words || then.past != wanted.past) return
+        // The person reads on in it.
+        if (!waited && (then.readingMore || then.next != wanted.next)) return
+        when (reply) {
+            is Outcome.Ok -> {
+                put(part) {
+                    it.copy(
                         items = reply.value.items, asked = wanted.words, total = reply.value.total, next = reply.value.next,
-                        reading = false, readingMore = false, problem = null, moreProblem = null,
+                        reading = it.reading && !waited, readingMore = false, problem = null, moreProblem = null,
                     )
-                    is Outcome.Failed -> it.copy(reading = false, problem = reply.message)
                 }
+                if (part == KnowledgePart.Folders) followFolders(reply.value.items.filterIsInstance<KnownFolder>())
             }
+            is Outcome.Failed -> if (waited) put(part) { it.copy(reading = false, problem = reply.message) }
         }
+    }
+
+    /** Reads a list that is there already again, as far as it was read, without a word about it. */
+    private fun quietly(part: KnowledgePart) {
+        val list = now.lists[part] ?: return
+        if (list.asked == list.words && !list.reading && !list.readingMore) turn(part).atOnce()
     }
 
     /** The person goes to this list: all of it. What was read of it before is there until the answer comes. */
@@ -431,14 +476,14 @@ internal class KnowledgeBook(
     }
 
     /**
-     * The list moved on the computer, so there is no place in it to go on from. It is read from its
-     * start, as far as it was read and a page more, and comes as one: nobody loses their place.
+     * The list may have moved on the computer, so there is no place in it to go on from. It is read
+     * from its start until there are more than [rows], and comes as one: nobody loses their place.
      */
-    private suspend fun fromStart(query: KnowledgeListQuery, rows: Int): Outcome<KnowledgePage> {
+    private suspend fun fromStart(query: KnowledgeListQuery, rows: Int, priority: Priority = Priority.User): Outcome<KnowledgePage> {
         var items = emptyList<KnowledgeRow>()
         var after: String? = null
         var movedAgain = false
-        while (true) when (val reply = ask { it.knowledgeList(query.copy(after = after)) }) {
+        while (true) when (val reply = ask { it.knowledgeList(query.copy(after = after), priority) }) {
             is Outcome.Failed -> {
                 // Once more at most: a list that never stands still cannot be gone through.
                 if (reply.code != ErrorCode.StaleObservation || after == null || movedAgain) return reply
@@ -469,12 +514,24 @@ internal class KnowledgeBook(
         launch { read(ref) }
     }
 
-    private suspend fun read(ref: KnowledgeRef) {
-        when (val reply = ask { it.knowledgeItem(ref) }) {
-            is Outcome.Failed -> put(ref) { it.copy(reading = false, problem = reply.message) }
+    /** Reads what was opened again, without a word about it unless it is gone. */
+    private fun quietly(ref: KnowledgeRef) {
+        if (now.opened[ref]?.reading == false) launch { read(ref, waited = false) }
+    }
+
+    private suspend fun read(ref: KnowledgeRef, waited: Boolean = true) {
+        when (val reply = ask { it.knowledgeItem(ref, urgency(waited)) }) {
+            is Outcome.Failed -> {
+                // The computer looked and has no such thing.
+                val gone = reply.code == ErrorCode.InvalidRequest
+                if (waited || gone) put(ref) { it.copy(reading = false, problem = reply.message) }
+                if (gone) noLongerStands(ref)
+            }
             is Outcome.Ok -> {
                 val item = reply.value
                 put(ref) { OpenedItem(item) }
+                if (item is OpenFolder) followFolders(listOf(item.row))
+                if (item is OpenDetail && (!item.row.current || item.row.id != ref.id)) noLongerStands(ref)
                 if (item.row.id != ref.id) {
                     // The computer leads on by itself: to the version that stands now.
                     now = now.copy(newer = now.newer + (ref.id to item.row.id))
@@ -487,6 +544,15 @@ internal class KnowledgeBook(
                 }
             }
         }
+    }
+
+    /** Something else, or nothing, stands for [ref] on the computer. What was read before that is read again, without a word. */
+    private fun noLongerStands(ref: KnowledgeRef) {
+        // It was chosen among what is no longer used: that is no news.
+        if (now.list(ref.part).items.any { it is SavedDetail && it.id == ref.id && !it.current }) return
+        quietly(ref.part)
+        glance()
+        searchQuietly()
     }
 
     /** What became of the version [id], which somebody corrects, after the answer about it. */
@@ -513,18 +579,25 @@ internal class KnowledgeBook(
 
     // ---- Search ----
 
-    private val searchTurn = AskingTurn(::launch) {
+    private val searchTurn = AskingTurn(::launch) { readResults() }
+
+    /** Somebody waits for it while [KnowledgeSearch.looking]. Any other look says nothing when it fails. */
+    private suspend fun readResults() {
         val words = now.search.words
-        if (words.isEmpty()) return@AskingTurn
-        val reply = ask { it.knowledgeSearch(words) }
+        if (words.isEmpty()) return
+        val waited = now.search.looking
+        val reply = ask { it.knowledgeSearch(words, urgency(waited)) }
         // A late answer to words that were typed before is none.
-        if (now.search.words != words) return@AskingTurn
-        now = now.copy(
-            search = when (reply) {
-                is Outcome.Ok -> now.search.copy(found = reply.value, looking = false, problem = null)
-                is Outcome.Failed -> now.search.copy(found = null, looking = false, problem = reply.message)
-            },
-        )
+        if (now.search.words != words) return
+        when (reply) {
+            is Outcome.Ok -> now = now.copy(search = now.search.copy(found = reply.value, looking = now.search.looking && !waited, problem = null))
+            is Outcome.Failed -> if (waited) now = now.copy(search = now.search.copy(found = null, looking = false, problem = reply.message))
+        }
+    }
+
+    /** What was found may read otherwise now. It stays in sight until the answer is there. */
+    private fun searchQuietly() {
+        if (now.search.open && now.search.answered && !now.search.looking) searchTurn.atOnce()
     }
 
     fun search(typed: String) {
@@ -622,14 +695,15 @@ internal class KnowledgeBook(
         put(key, words.copy(sent = Sent.Looking, problem = null))
         val unsure = words.copy(sent = Sent.Unsure, problem = null)
         val of = words.of?.takeIf { words.standing != Standing.Gone }
-        val newest = when (val reply = ask { it.knowledgeList(KnowledgeListQuery(KnowledgePart.AboutYou)) }) {
-            is Outcome.Failed -> return put(key, unsure)
-            is Outcome.Ok -> reply.value.items.filterIsInstance<SavedDetail>()
+        if (of == null) {
+            val newest = when (val reply = ask { it.knowledgeList(KnowledgeListQuery(KnowledgePart.AboutYou)) }) {
+                is Outcome.Failed -> return put(key, unsure)
+                is Outcome.Ok -> reply.value.items.filterIsInstance<SavedDetail>()
+            }
+            val new = newest.firstOrNull { sameWords(it.text, words.text) }
+            return if (new == null) put(key, words.copy(sent = Sent.NotThere, problem = null)) else saved(key, words, KnowledgeChanged("Saved.", new.id))
         }
-        newest.firstOrNull { sameWords(it.text, words.text) && it.id != of?.id }?.let {
-            return saved(key, words, KnowledgeChanged("Saved.", it.id))
-        }
-        if (of == null) return put(key, words.copy(sent = Sent.NotThere, problem = null))
+        // Another detail may say the same. Only what took the place of this one says how its correction ended.
         when (val reply = newest(of.id)) {
             is Outcome.Failed ->
                 // The computer looked and has no such detail. Anything else says nothing about it.
@@ -647,14 +721,24 @@ internal class KnowledgeBook(
 
     private fun saved(key: String, words: UnsavedWords, reply: KnowledgeChanged) {
         put(key, null)
-        val of = words.of?.takeIf { words.standing != Standing.Gone }
-        now = now.copy(notice = KnowledgeNotice(reply.message, good = true))
+        val gone = words.standing == Standing.Gone
+        val of = words.of?.takeIf { !gone }
+        now = now.copy(
+            notice = KnowledgeNotice(reply.message, good = true),
+            asNew = words.of?.takeIf { gone }?.let { SavedAsNew(it.id, reply.id) } ?: now.asNew,
+        )
         if (of != null) {
             val detail = of.copy(id = reply.id ?: of.id, text = words.text.trim(), saved = clock(), current = true)
             becomes(of, detail)
             open(KnowledgeRef(KnowledgePart.AboutYou, detail.id))
         } else if (now.lists[KnowledgePart.AboutYou]?.read == true) readAgain(KnowledgePart.AboutYou)
         glance()
+        searchQuietly()
+    }
+
+    /** The page has gone to what was saved as something new. */
+    fun wentToNew() {
+        now = now.copy(asNew = null)
     }
 
     /** Everywhere the old version was shown, the new one is. What was behind it stays behind it. */
@@ -710,7 +794,7 @@ internal class KnowledgeBook(
                     newer = if (row.id == of.id) now.newer else now.newer + (of.id to row.id),
                     writing = now.writing - key + (row.id to moved),
                 )
-                if (row.id != of.id) glance()
+                if (row.id != of.id) noLongerStands(KnowledgeRef(KnowledgePart.AboutYou, of.id))
             }
             // It is being corrected again at this moment. The next look finds the end of it.
             !row.current && item.now != null -> put(key, words.copy(standing = Standing.Changed))
@@ -787,16 +871,24 @@ internal class KnowledgeBook(
                     removed = now.removed + change.id,
                     opened = now.opened - KnowledgeRef(KnowledgePart.AboutYou, change.id),
                     home = now.home?.let { it.copy(aboutYou = it.aboutYou.without(change.id)) },
-                    lists = without(KnowledgePart.AboutYou, change.id),
+                    // Nothing is deleted there: among what was corrected and removed it still stands.
+                    lists = if (!now.list(KnowledgePart.AboutYou).past) without(KnowledgePart.AboutYou, change.id) else now.lists.mapValues { (_, list) ->
+                        list.copy(items = list.items.map { if (it is SavedDetail && it.id == change.id) it.copy(current = false) else it })
+                    },
                     search = now.search.copy(found = now.search.found?.let { found ->
                         found.copy(items = found.items.filterNot { it.open == KnowledgeRef(KnowledgePart.AboutYou, change.id) })
                     }),
                 )
             }
-            is KnowledgeChange.Decide -> now = now.copy(
-                home = now.home?.let { it.copy(waiting = it.waiting?.minus(1)?.coerceAtLeast(0)) },
-                lists = without(KnowledgePart.Waiting, change.id),
-            )
+            is KnowledgeChange.Decide -> {
+                val part = KnowledgePart.Waiting
+                now = now.copy(
+                    home = now.home?.let { it.copy(waiting = it.waiting?.minus(1)?.coerceAtLeast(0)) },
+                    // The computer hands out a few at a time. Nobody is told that nothing waits before it was asked for the next ones.
+                    lists = without(part, change.id).mapValues { (key, list) -> if (key == part && list.items.isEmpty()) list.copy(reading = true) else list },
+                )
+                if (part in now.lists) turn(part).atOnce()
+            }
             is KnowledgeChange.ReadAgain, is KnowledgeChange.StopReading -> lookAgain(change)
             is KnowledgeChange.Remember, is KnowledgeChange.Correct -> Unit
         }

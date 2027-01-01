@@ -685,8 +685,8 @@ class RemoteClient(
         else knowledgeRead(knowledgeItemQuery(ref), priority) { parseKnowledgeItem(it, ref) }
 
     /** @param words as [knowledgeWords] leaves them. */
-    internal suspend fun knowledgeSearch(words: String): Outcome<KnowledgeFound> =
-        if (words.isEmpty()) unreadableKnowledge() else knowledgeRead(knowledgeSearchQuery(words), Priority.User) { parseKnowledgeFound(it, words) }
+    internal suspend fun knowledgeSearch(words: String, priority: Priority = Priority.User): Outcome<KnowledgeFound> =
+        if (words.isEmpty()) unreadableKnowledge() else knowledgeRead(knowledgeSearchQuery(words), priority) { parseKnowledgeFound(it, words) }
 
     /**
      * Change one thing Sovra knows. It is sent once and never replayed, like every input. It names

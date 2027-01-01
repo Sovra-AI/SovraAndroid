@@ -10,6 +10,7 @@ import ai.sovra.remote.protocol.FakeDesktop
 import ai.sovra.remote.protocol.KNOWLEDGE_UNSUPPORTED
 import ai.sovra.remote.protocol.KnowledgeComputer
 import ai.sovra.remote.protocol.desktopAddress
+import ai.sovra.remote.protocol.flag
 import ai.sovra.remote.protocol.textField
 import android.content.Context
 import android.content.ContextWrapper
@@ -25,7 +26,6 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToNodeAction
@@ -35,12 +35,14 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
@@ -81,14 +83,16 @@ class KnowledgeLayoutTest {
     }
 
     /** A tablet's width on a phone too: only the places of things are looked at, not their looks. */
-    private fun show(store: RemoteStore, width: Dp = 360.dp, height: Dp = 640.dp, text: Float = 1f, look: Appearance = Appearance.Light) {
+    private fun show(
+        store: RemoteStore, width: Dp = 360.dp, height: Dp = 640.dp, text: Float = 1f, look: Appearance = Appearance.Light, whyNot: String? = null,
+    ) {
         compose.runOnUiThread {
             compose.activity.setContent {
                 val own = LocalDensity.current.density
                 CompositionLocalProvider(LocalDensity provides Density(if (width >= PROJECT_SPLIT_WIDTH) 1f else own, text)) {
                     SovraTheme(look) {
                         Box(Modifier.size(width, height)) {
-                            KnowledgePages(store, KnowledgeUse(store.knowledge, places, true, { left++ }, { opened++ }, { chats += it }, {}))
+                            KnowledgePages(store, KnowledgeUse(store.knowledge, places, true, whyNot, { left++ }, { opened++ }, { chats += it }, {}))
                         }
                     }
                 }
@@ -123,7 +127,7 @@ class KnowledgeLayoutTest {
         compose.onNode(hasText("How things connect") and hasClickAction()).assertHeightIsAtLeast(Layout.control)
     }
 
-    @Test fun theBoxKeepsTheKeyboardWhileResultsTakeThePlaceOfThePage() {
+    @Test fun theSearchBoxStaysTheOneThatIsTypedInWhileResultsTakeThePlaceOfThePage() {
         show(store())
         appears("About you")
         search.performClick()
@@ -131,6 +135,8 @@ class KnowledgeLayoutTest {
         appears("Best match")
         search.assertIsFocused().assertTextContains("mia")
         compose.onNodeWithText("2 things Sovra noticed").assertDoesNotExist()
+        // On a narrow phone this one is beyond the edge.
+        compose.onNodeWithContentDescription("Saved work").performScrollTo()
         tap(hasContentDescription("Saved work"))
         appears("Birthday plan")
         gone("contacts.md")
@@ -148,6 +154,7 @@ class KnowledgeLayoutTest {
         tap("The dentist is Dr Lowe")
         tap("Correct")
         compose.onNodeWithContentDescription("What this should say").performTextReplacement("The dentist is Dr Marsh")
+        compose.activityRule.scenario.recreate()
         show(store, width = 400.dp, height = 700.dp)
         appears("The dentist is Dr Marsh")
         tap("Cancel")
@@ -183,7 +190,8 @@ class KnowledgeLayoutTest {
         tap(hasContentDescription("More choices"))
         tap("Also show what was corrected or removed")
         tap("Drinks tea without milk")
-        appears("Saved detail")
+        // Before the answer is there nothing could be corrected either.
+        appears("See what it says now")
         compose.onNodeWithText("Correct").assertDoesNotExist()
         tap("See what it says now")
         appears("Correct")
@@ -217,7 +225,7 @@ class KnowledgeLayoutTest {
         assertTrue(computer.changes.isEmpty())
         tap("Remove")
         compose.onAllNodes(hasText("Remove") and hasClickAction()).let { it[it.fetchSemanticsNodes().lastIndex] }.performClick()
-        appears("Removed. The chat it came from stays.")
+        appears("Sovra no longer uses this. The words and the chat stay on your computer.")
         gone("The dentist is Dr Lowe")
         assertEquals(listOf("remove"), computer.done)
     }
@@ -226,9 +234,12 @@ class KnowledgeLayoutTest {
         show(store(), width = 900.dp, height = 700.dp)
         tap("The dentist is Dr Lowe")
         appears(hasContentDescription("Close details"))
-        val list = compose.onNodeWithText("Folders").assertIsDisplayed().getUnclippedBoundsInRoot()
-        val detail = compose.onNodeWithText("Saved detail").assertIsDisplayed().getUnclippedBoundsInRoot()
-        assertTrue("beside, with the gap between them", list.right + PROJECT_GUTTER <= detail.left)
+        compose.onNodeWithText("Folders").assertIsDisplayed()
+        compose.onNodeWithText("Saved detail").assertIsDisplayed()
+        // The two pages themselves, not the words on them. At this width one dp is one pixel.
+        val pages = compose.onAllNodes(hasScrollToNodeAction()).fetchSemanticsNodes().map { it.boundsInRoot }.sortedBy { it.left }
+        assertEquals(2, pages.size)
+        assertTrue("$pages: beside, with the gap between them", pages[0].right + PROJECT_GUTTER.value <= pages[1].left)
         // Back closes the detail first. Folding in between changes nothing.
         show(checkNotNull(store), width = 360.dp, height = 640.dp)
         appears(hasContentDescription("Back to Knowledge"))
@@ -247,7 +258,7 @@ class KnowledgeLayoutTest {
         gone("Mia works at The Print Room")
         tap(hasContentDescription("No, leave out: Sam moved to Leeds"))
         appears(nothingYet(ai.sovra.remote.protocol.KnowledgePart.Waiting))
-        assertEquals(listOf("decide", "decide"), computer.done)
+        assertEquals(listOf("w1" to true, "w2" to false), computer.changes.map { it.textField("id") to it.flag("yes") })
     }
 
     @Test fun somethingNewCanBeWrittenAtOnce() {
@@ -260,6 +271,46 @@ class KnowledgeLayoutTest {
         appears("Saved.")
         appears("Likes jazz")
         assertEquals(listOf("remember"), computer.done)
+    }
+
+    @Test fun wordsForWhatWasRemovedBecomeANewDetailThatIsShown() {
+        show(store())
+        tap("The dentist is Dr Lowe")
+        tap("Correct")
+        compose.onNodeWithContentDescription("What this should say").performTextReplacement("The dentist is Dr Marsh")
+        computer.remove("dentist")
+        tap("Save correction")
+        tap("Read it again")
+        tap("Save as something new")
+        appears("Saved.")
+        appears("The dentist is Dr Marsh")
+        // It is the new one that is open: it can be corrected, and nothing on it is past.
+        appears("Correct")
+        compose.onNodeWithText("No longer used", substring = true).assertDoesNotExist()
+    }
+
+    @Test fun whoeverComesBackToTheAppSeesWhatIsSoNow() {
+        show(store())
+        appears("The dentist is Dr Lowe")
+        compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+        computer.detail("jazz", "Likes jazz")
+        compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        appears("Likes jazz")
+    }
+
+    @Test fun withoutSovrasWindowWhatNeedsItRestsAndSaysWhy() {
+        show(store(), whyNot = WINDOW_NEEDED)
+        tap("The dentist is Dr Lowe")
+        appears("Dinner on Friday")
+        scrollTo("Dinner on Friday")
+        compose.onNode(hasText("Dinner on Friday")).assertIsNotEnabled()
+        scrollTo(WINDOW_NEEDED)
+        compose.onNodeWithText(WINDOW_NEEDED).assertIsDisplayed()
+        // Everything that the phone does by itself goes on.
+        scrollTo("Correct")
+        tap("Correct")
+        appears(hasContentDescription("What this should say"))
+        assertTrue(chats.isEmpty())
     }
 
     @Test fun anOlderComputerLeadsToItsOwnPage() {

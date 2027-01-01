@@ -39,6 +39,17 @@ class SettingsLayoutTest {
     }
 
     @Test
+    fun disconnectingSaysWhichUnsavedWordsItDeletes() {
+        fun says(knowledge: Boolean, meeting: Boolean) = disconnectWarning("Studio", knowledge, meeting)
+        assertFalse("not saved" in disconnectWarning("Studio"))
+        assertTrue("You wrote words for Knowledge here that are not saved yet. They are deleted from this phone." in says(knowledge = true, meeting = false))
+        assertTrue("You wrote meeting notes here" in says(knowledge = false, meeting = true))
+        assertTrue("You wrote words for Knowledge and meeting notes here" in says(knowledge = true, meeting = true))
+        // What is on the computer stays, whatever this phone still had.
+        assertTrue("Nothing on the computer is deleted" in says(knowledge = true, meeting = true))
+    }
+
+    @Test
     fun settingsFitOnTheLargerSideOfAnOffCentreFold() {
         assertEquals(0.dp to 312.dp, settingsInsets(744.dp, 432.dp, 456.dp))
         assertEquals(336.dp to 0.dp, settingsInsets(744.dp, 312.dp, 336.dp))

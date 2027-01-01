@@ -473,12 +473,21 @@ on its way:
 - A search is asked 300 ms after the last letter, one question at a time (`AskingTurn`). An answer to
   older words is dropped. What was found stays in sight until the next answer.
 - `UnsavedWords` holds one piece of writing and how far it has come (`Sent`, `Standing`). After a lost
-  answer to `remember` or `correct` the book reads the details and looks for the words. It never sends
+  answer to `remember` the book looks for the words among the newest details. After one to `correct` it
+  asks what stands in place of the corrected detail, as another detail may say the same. It never sends
   them again: `NotThere` leaves them to be sent or changed by the person, `Unsure` holds them and offers
   another look. `stale_observation` keeps the words and asks for a new reading (`readBefore`).
 - An old version answers as itself and names the one that stands now (`OpenDetail.now`). A correction
   moves there with its words, and both wordings are shown (`compared`). Without `now` the detail is
-  gone. Who only looks is led nowhere: `KnowledgeOpen.Item.old` keeps the version that was chosen.
+  gone, and its words can be saved as something new: `KnowledgeState.asNew` then leads to that detail,
+  or to the list where the computer names none. Who only looks is led nowhere: `KnowledgeOpen.Item.old`
+  keeps the version that was chosen.
+- What is shown is read again without a word about it (`quietly`) when the person comes to the page,
+  back to the app or the connection is back (`arrive`), and when something turns out to be gone or
+  corrected on the computer (`noLongerStands`). `reading` and `looking` mean that somebody waits. Only
+  then is a failure said.
+- At most eight questions are handed out at a time. After each answer the list is read again, and
+  nothing is said to be empty before that.
 - A list whose next page answers `stale_observation` is read from its start, as far as it was read
   and a page more (`fromStart`), and takes the place of the old rows in one step.
 - Every other change may be done twice without harm. After a lost answer the person is told and what
@@ -488,7 +497,8 @@ on its way:
   `open_project_chat` with both ids. Any other chat is opened by its name, like one from the chat list.
 - Unsaved words are written through `KnowledgeShelf` to `Storage` like a meeting draft: sealed, one
   record for each computer, a second after typing stops and before they are sent. A piece with a
-  pairing link stays in memory. Words that were on their way when the app ended come back as `Unsure`.
+  pairing link stays in memory. Words that were on their way when the app ended, or when another
+  computer was chosen, come back as `Unsure` (`UnsavedWords.atRest`) and are looked up.
 
 Adding a folder, search helpers, training marks, joining people and writing to somebody have no
 message. The page says so and opens the computer's own page with `openSidebarPage`. A computer that
@@ -640,7 +650,7 @@ including each element's label, role, state and bounds.
     home page and of the results, what Back leads to, and every sentence that the iPhone app shares.
     Every page is a `KnowledgeFrame`: a heading, a `LazyColumn`, and over it the search and what was
     just done (`PageUnderBar`). The home page and the results share one search box, so the keyboard
-    stays. What is open stands over the list, or beside it from 560 dp (`ProjectPanes`).
+    stays. What needs Sovra's window on the computer rests while that is closed (`whyNotThere`). What is open stands over the list, or beside it from 560 dp (`ProjectPanes`).
   - **One project (`ProjectPage.kt`):** a single `LazyColumn` of fixed sections, with full
     lists, the reader and a meeting over it, or beside it from 560 dp. The gap between the
     panes is empty and falls on the middle of a foldable's window (`projectListWidth`).

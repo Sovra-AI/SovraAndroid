@@ -35,6 +35,10 @@ class KnowledgeComputer(private val rows: Int = 40) {
     var note: String? = null
     /** It says which version stands today in place of an old one. */
     var namesNow = true
+    /** It says which detail came of something new. */
+    var namesNew = true
+    /** So many questions are handed out at a time. The others follow once these are answered. */
+    var mostAsked = 8
     /** The project that the chat behind every detail belongs to. */
     var chatProject: String? = null
     /** So often the place to go on from in a list is gone when it is asked for. */
@@ -51,6 +55,12 @@ class KnowledgeComputer(private val rows: Int = 40) {
 
     fun detail(id: String, text: String, from: String? = "About a chat") {
         details += Detail(id, text, ++time, from = from)
+    }
+
+    /** Somebody removes a detail on the computer itself. Nothing is deleted: it is no longer used. */
+    fun remove(id: String) {
+        val at = details.indexOfFirst { it.id == id && it.current }
+        if (at >= 0) details[at] = details[at].let { Detail(it.id, it.text, it.saved, current = false, it.from, it.before) }
     }
 
     /** Somebody corrects a detail on the computer itself. */
@@ -80,7 +90,7 @@ class KnowledgeComputer(private val rows: Int = 40) {
             "knowledge_search" -> buildJsonObject {
                 val words = checkNotNull(query.textField("query"))
                 put("query", words)
-                put("items", JsonArray(hits.filter { words.lowercase() in "${it.title} ${it.words}".lowercase() }.take(40).map(::hit)))
+                put("items", JsonArray(hits.mapNotNull(::asItIsNow).filter { words.lowercase() in "${it.title} ${it.words}".lowercase() }.take(40).map(::hit)))
                 put("note", note?.let(::JsonPrimitive) ?: JsonNull)
             }
             else -> null
@@ -88,6 +98,14 @@ class KnowledgeComputer(private val rows: Int = 40) {
     }
 
     private fun current() = details.filter { it.current }.sortedByDescending { it.saved }
+    private fun last(it: Detail) = generateSequence(it) { old -> details.firstOrNull { next -> next.before == old.id } }.last()
+
+    /** A detail is found by what it says today. One that is no longer used is not found. */
+    private fun asItIsNow(hit: Hit): Hit? {
+        val detail = hit.open?.takeIf { it.textField("part") == "about_you" }?.let { open -> details.firstOrNull { it.id == open.textField("id") } } ?: return hit
+        val now = last(detail).takeIf { it.current } ?: return null
+        return Hit(hit.group, now.text, hit.where, now.text, buildJsonObject { put("part", "about_you"); put("id", now.id) })
+    }
     private fun refuse(words: String): Nothing = throw FakeDesktop.Refusal("invalid_request", words)
     private fun stale(): Nothing = throw FakeDesktop.Refusal("stale_observation", "This detail changed.")
 
@@ -96,7 +114,7 @@ class KnowledgeComputer(private val rows: Int = 40) {
             put("on", remembering); put("can_change", canSwitch)
             put("words", if (remembering) "Ready to remember useful details." else "Sovra does not remember anything from your chats.")
         })
-        put("waiting", waiting.size)
+        put("waiting", minOf(waiting.size, mostAsked))
         fun part(key: String, items: List<JsonElement>, most: Int) = put(key, broken[key]?.let { why -> buildJsonObject { put("problem", why) } } ?: buildJsonObject {
             put("total", items.size)
             if (most > 0) put("items", JsonArray(items.take(most)))
@@ -115,7 +133,7 @@ class KnowledgeComputer(private val rows: Int = 40) {
             "folders" -> folders.filter { words in it.name.lowercase() }.map(::folder)
             "people" -> people.filter { words in it.name.lowercase() }.map(::person)
             "links" -> links.filter { words in "${it.from} ${it.words} ${it.to}".lowercase() }.map(::link)
-            "waiting" -> waiting.map { buildJsonObject { put("id", it.id); put("sentence", it.sentence); put("where", it.where); put("wording", it.wording) } }
+            "waiting" -> waiting.take(mostAsked).map { buildJsonObject { put("id", it.id); put("sentence", it.sentence); put("where", it.where); put("wording", it.wording) } }
             else -> refuse("Unknown part.")
         }
         if ("after" in query && moved > 0) {
@@ -144,8 +162,7 @@ class KnowledgeComputer(private val rows: Int = 40) {
                         put("id", "chat-1"); put("title", "Dinner on Friday"); put("project", chatProject?.let(::JsonPrimitive) ?: JsonNull)
                     })
                     put("can_change", it.current && it !in said)
-                    if (namesNow) put("now", generateSequence(it) { old -> details.firstOrNull { next -> next.before == old.id } }.last()
-                        .takeIf { last -> last.current && last !== it }?.let { last -> JsonPrimitive(last.id) } ?: JsonNull)
+                    if (namesNow) put("now", last(it).takeIf { last -> last.current && last !== it }?.let { last -> JsonPrimitive(last.id) } ?: JsonNull)
                 })
             }
             "folders" -> {
@@ -174,16 +191,17 @@ class KnowledgeComputer(private val rows: Int = 40) {
         }
         return when (val what = words("do")) {
             "remember" -> {
-                detail("d${details.size + 1}", words("text"), from = null)
-                answer("Saved.")
+                val id = "d${details.size + 1}"
+                detail(id, words("text"), from = null)
+                answer("Saved.", id.takeIf { namesNew })
             }
             "correct" -> {
                 if (details.none { it.id == words("id") && it.current }) stale()
                 answer("Saved as a new version.", correct(words("id"), words("text")))
             }
             "remove" -> {
-                details.removeAll { it.id == words("id") }
-                answer("Removed. The chat it came from stays.")
+                remove(words("id"))
+                answer("Sovra no longer uses this. The words and the chat stay on your computer.")
             }
             "remembering" -> {
                 remembering = checkNotNull(change.flag("on"))
@@ -244,7 +262,7 @@ class KnowledgeComputer(private val rows: Int = 40) {
             hits += Hit("about_you", "Your sister Mia was born on 4 May", "About you", "Your sister Mia was born on 4 May", at("about_you", "sister"))
             hits += Hit("people", "Mia Ito", "People", "+44 20 7946 0000", at("people", "mia"))
             hits += Hit("files", "contacts.md", "Recipes", "Mia started at The Print Room last week.", at("folders", "recipes"))
-            hits += Hit("projects", "Kitchen", "Project", "Ask Mia about the tiles", buildJsonObject { put("project", "kitchen") })
+            hits += Hit("projects", "Kitchen", "Project", "Ask Mia about the tiles", buildJsonObject { put("project", "kitchen"); put("project_name", "Kitchen") })
             hits += Hit("saved_work", "Birthday plan", "Saved work", "A plan for Mia’s birthday", buildJsonObject { put("saved_work", "plan-1"); put("updated_at_ms", 1_798_000_000_000L) })
             hits += Hit("files", "mia-letter.txt", "A folder that is no longer read", "Dear Mia,")
         }

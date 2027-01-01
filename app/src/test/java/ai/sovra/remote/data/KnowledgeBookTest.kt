@@ -136,6 +136,80 @@ class KnowledgeBookTest {
         assertNull(book.state.value.problem)
     }
 
+    @Test fun aFolderThatIsOpenIsFollowedAlsoWhereNoListShowsIt() = runTest {
+        computer.folders.replaceAll { KnowledgeComputer.Folder(it.id, it.name) }
+        computer.folders += KnowledgeComputer.Folder("music", "Music", "reading", "1 of 9 files read")
+        val book = read()
+        assertFalse("the first page shows three", book.state.value.foldersMove)
+        val music = KnowledgeRef(KnowledgePart.Folders, "music")
+        book.opened(music)
+        assertTrue(book.state.value.foldersMove)
+        computer.folders.replaceAll { if (it.id == "music") KnowledgeComputer.Folder(it.id, it.name, "read", "9 files read") else it }
+        book.glance()
+        assertEquals("9 files read", (book.until("read") { !it.foldersMove }.opened[music]?.item as OpenFolder).row.words)
+        // One that is gone is not waited for.
+        computer.folders.replaceAll { if (it.id == "music") KnowledgeComputer.Folder(it.id, it.name, "reading") else it }
+        book.opened(music)
+        computer.folders.removeAll { it.id == "music" }
+        book.glance()
+        assertNotNull(book.until("gone") { !it.foldersMove }.opened[music]?.problem)
+    }
+
+    // ---- Coming back ----
+
+    @Test fun whoeverComesBackSeesWhatChangedMeanwhileAndLosesNothing() = runTest {
+        repeat(95) { computer.detail("n$it", "Number $it") }
+        val book = read()
+        book.listed(about)
+        book.more(about)
+        book.until("more") { it.list(about).items.size == 80 && !it.list(about).readingMore }
+        val sister = KnowledgeRef(about, "sister")
+        book.opened(sister)
+        book.search("mia")
+        book.until("found") { it.search.answered }
+        book.write(NEW, "Likes jazz")
+
+        computer.detail("new", "Newest of all")
+        computer.correct("sister", "Mia was born in June")
+        computer.waiting.clear()
+        book.arrive(about, sister)
+        val seen = mutableSetOf<String>()
+        val now = book.until("read again") {
+            if (it.reading || it.search.looking || it.list(about).reading || it.opened[sister]?.reading == true) seen += "a word about it"
+            if (it.list(about).items.size < 80) seen += "a shorter list"
+            it.home?.waiting == 0L && texts(it.list(about)).take(2) == listOf("Mia was born in June", "Newest of all") &&
+                (it.opened[sister]?.item as OpenDetail).now == "sister+" && it.search.shown.first().title == "Mia was born in June"
+        }
+        assertEquals(emptySet<String>(), seen)
+        assertEquals("Likes jazz", now.writing.getValue(NEW).text)
+        assertTrue(computer.changes.isEmpty())
+
+        // The computer is away after all: what is there stays, and nothing is said in the page.
+        desktop.unreachable = true
+        desktop.closeConnections()
+        val tries = desktop.tries
+        book.arrive(about, sister)
+        reached("the quiet look") { desktop.tries > tries }
+        quiet()
+        assertEquals(now, book.state.value)
+    }
+
+    @Test fun whatIsGoneOnTheComputerLeavesTheListsToo() = runTest {
+        val book = read()
+        for (part in listOf(about, KnowledgePart.Folders, KnowledgePart.People)) book.listed(part)
+        fun shows(now: KnowledgeState, ref: KnowledgeRef) = (now.list(ref.part).items + now.home!!.peek(ref.part)!!.items).any { it.id == ref.id }
+        computer.remove("car")
+        computer.folders.removeAll { it.id == "recipes" }
+        computer.people.removeAll { it.id == "sam" }
+        for (ref in listOf(KnowledgeRef(about, "car"), KnowledgeRef(KnowledgePart.Folders, "recipes"), KnowledgeRef(KnowledgePart.People, "sam"))) {
+            assertTrue(shows(book.state.value, ref))
+            book.open(ref)
+            val now = book.until("$ref is gone") { !shows(it, ref) }
+            assertFalse(now.reading || now.list(ref.part).reading)
+        }
+        assertEquals(3, book.state.value.list(about).items.size)
+    }
+
     // ---- Lists ----
 
     @Test fun aLongListIsReadPageByPageAndNoRowTwice() = runTest {
@@ -394,6 +468,16 @@ class KnowledgeBookTest {
         book.until("saved") { it.writing.isEmpty() }
     }
 
+    @Test fun aLostCorrectionIsNotSavedBecauseAnotherDetailSaysTheSame() = runTest {
+        val book = read()
+        book.correcting("tea", "The car is serviced in March")
+        desktop.onRead = { if (it.textField("kind") == "knowledge_change") buildNothing() else computer.answer(it) }
+        book.save("tea")
+        val lost = book.until("looked up") { it.writing["tea"]?.sent != Sent.OnItsWay && it.writing["tea"]?.sent != Sent.Looking }
+        assertEquals(Sent.NotThere, lost.writing["tea"]?.sent)
+        assertNull(lost.notice)
+    }
+
     private fun buildNothing() = kotlinx.serialization.json.JsonObject(emptyMap())
 
     @Test fun wordsNobodyKnowsAboutCanBeLookedUpLater() = runTest {
@@ -553,6 +637,36 @@ class KnowledgeBookTest {
         assertEquals(listOf("correct", "remember"), computer.done)
     }
 
+    @Test fun whatIsSavedAsSomethingNewLeadsToTheNewDetail() = runTest {
+        for (named in listOf(true, false)) {
+            computer.namesNew = named
+            val book = read()
+            book.listed(about)
+            book.correcting("car", "The car was sold")
+            computer.remove("car")
+            book.save("car")
+            book.until("changed") { it.writing["car"]?.standing == Standing.Changed }
+            book.readBefore("car")
+            book.until("gone") { it.writing["car"]?.standing == Standing.Gone }
+            book.save("car")
+            val saved = book.until("saved") { it.writing.isEmpty() && "The car was sold" in texts(it.list(about)) && !it.list(about).reading }
+            val new = computer.details.last()
+            assertEquals(SavedAsNew("car", new.id.takeIf { named }), saved.asNew)
+            assertEquals("The car was sold" to true, texts(saved.list(about)).first() to saved.notice?.good)
+            assertFalse("The car is serviced in March" in texts(saved.list(about)))
+            book.wentToNew()
+            assertNull(book.state.value.asNew)
+            computer.remove(new.id)
+            computer.detail("car", "The car is serviced in March")
+            computer.details.removeAll { !it.current }
+        }
+        // Something new that took nobody's place leads nowhere.
+        val book = read()
+        book.write(NEW, "Likes jazz")
+        book.save(NEW)
+        assertNull(book.until("saved") { it.writing.isEmpty() && it.notice != null }.asNew)
+    }
+
     // ---- Keeping the words ----
 
     @Test fun unsavedWordsOutliveTheApp() = runTest {
@@ -582,12 +696,50 @@ class KnowledgeBookTest {
         reached("the words") { computer.changes.size == 1 }
         first.leave()
         gate.complete(Unit)
-        kept = checkNotNull(decodeWriting(encodeWriting(kept)))
-        val again = book()
-        assertEquals(Sent.Unsure, again.state.value.writing.getValue(NEW).sent)
+        // Android closed the app, so they are read from its disk. Or only another computer was chosen for a while.
+        for (found in listOf(checkNotNull(decodeWriting(encodeWriting(kept))), kept)) {
+            kept = found
+            val again = book()
+            assertEquals(Sent.Unsure, again.state.value.writing.getValue(NEW).sent)
+            again.checkAll()
+            again.until("found") { it.writing.isEmpty() }
+            assertEquals(1, computer.changes.size)
+        }
+    }
+
+    @Test fun anotherComputerMeanwhileLeavesNoWordsWaitingForAnAnswerThatCannotCome() = runTest {
+        // The app stays open, so its storage hands the words back as it was given them.
+        val phone = storage(MemoryPreferences())
+        fun chosen() = KnowledgeBook(backgroundScope, object : KnowledgeShelf {
+            override fun read() = phone.loadKnowledge("aa")
+            override fun write(unsaved: Writing) = phone.saveKnowledge("aa", unsaved)
+        }) { client }
+        val first = chosen()
+        first.write(NEW, "Likes jazz")
+        first.correcting("tea", "Drinks no tea")
+        computer.correct("tea", "Drinks green tea")
+        first.save("tea")
+        first.until("changed") { it.writing["tea"]?.standing == Standing.Changed }
+        // The answer is lost, and whether the words arrived is being looked up.
+        val gate = CompletableDeferred<Unit>()
+        desktop.dropReplyFor = "knowledge_change"
+        desktop.replyDelayMs = { if (lists("about_you") > 0) gate.await(); 0 }
+        first.save(NEW)
+        first.until("looking") { it.writing[NEW]?.sent == Sent.Looking }
+        first.readBefore("tea")
+        assertTrue(first.state.value.writing.getValue("tea").reading)
+        first.leave()
+        gate.complete(Unit)
+
+        val again = chosen()
+        val found = again.state.value.writing
+        assertEquals(Sent.Unsure, found.getValue(NEW).sent)
+        assertFalse(found.getValue("tea").reading)
         again.checkAll()
-        again.until("found") { it.writing.isEmpty() }
-        assertEquals(1, computer.changes.size)
+        again.until("found") { NEW !in it.writing }
+        again.readBefore("tea")
+        assertTrue(again.until("read") { "tea+" in it.writing }.writing.getValue("tea+").canSave)
+        assertEquals(1, computer.done.count { it == "remember" })
     }
 
     @Test fun whatIsKnownOfTheWordsOutlivesTheAppToo() {
@@ -628,7 +780,59 @@ class KnowledgeBookTest {
         assertEquals(3, gone.list(about).items.size)
         assertTrue(gone.home!!.aboutYou.items.none { it.id == "sister" })
         assertTrue(gone.search.shown.none { it.group == HitGroup.AboutYou })
-        assertEquals("Removed. The chat it came from stays.", gone.notice?.words)
+        assertEquals("Sovra no longer uses this. The words and the chat stay on your computer.", gone.notice?.words)
+    }
+
+    @Test fun whatIsRemovedStaysAmongWhatIsNoLongerUsed() = runTest {
+        val book = read()
+        book.listed(about)
+        book.showPast(true)
+        book.until("past") { it.list(about).past && !it.list(about).reading }
+        book.change(KnowledgeChange.Remove("sister"))
+        val done = book.until("removed") { "sister" in it.removed }
+        assertEquals(listOf("sister"), done.list(about).items.map { it as SavedDetail }.filter { !it.current }.map { it.id })
+        assertTrue(done.home!!.aboutYou.items.none { it.id == "sister" })
+        book.opened(KnowledgeRef(about, "sister"))
+        assertEquals(4, book.state.value.list(about).items.size)
+    }
+
+    @Test fun aCorrectionIsFoundUnderItsNewWords() = runTest {
+        val book = read()
+        book.search("mia")
+        book.until("found") { it.search.answered }
+        book.correcting("sister", "Mia was born in June")
+        book.save("sister")
+        var blank = false
+        val now = book.until("new words") {
+            blank = blank || it.search.looking || it.search.shown.isEmpty()
+            it.search.shown.first().title == "Mia was born in June"
+        }
+        assertFalse(blank)
+        assertEquals(KnowledgeRef(about, "sister+"), now.search.shown.first().open)
+    }
+
+    @Test fun nobodyIsToldThatNothingWaitsWhileOlderQuestionsFollow() = runTest {
+        computer.mostAsked = 1
+        computer.waiting += KnowledgeComputer.Waiting("w3", "Ana plays the cello")
+        val book = read()
+        book.listed(KnowledgePart.Waiting)
+        for ((id, next) in listOf("w1" to listOf("w2"), "w2" to listOf("w3"), "w3" to emptyList())) {
+            book.change(KnowledgeChange.Decide(id, yes = false))
+            var early = false
+            val now = book.until("after $id") { now ->
+                val list = now.list(KnowledgePart.Waiting)
+                early = early || list.empty && next.isNotEmpty()
+                now.doing.isEmpty() && !list.reading && list.items.map { it.id } == next
+            }
+            assertFalse("after $id", early)
+            assertEquals(next.isEmpty(), now.list(KnowledgePart.Waiting).empty)
+        }
+        // While it cannot be asked, that is said instead.
+        computer.waiting += KnowledgeComputer.Waiting("w4", "Ana lives in Porto")
+        book.listed(KnowledgePart.Waiting)
+        desktop.onRead = { if (it.textField("kind") == "knowledge_list") throw FakeDesktop.Refusal("storage_unavailable", "Not now.") else computer.answer(it) }
+        book.change(KnowledgeChange.Decide("w4", yes = false))
+        assertEquals("Not now.", book.until("told") { it.list(KnowledgePart.Waiting).problem != null }.list(KnowledgePart.Waiting).problem)
     }
 
     @Test fun aLostAnswerToAnyOtherChangeIsToldAndLookedUp() = runTest {

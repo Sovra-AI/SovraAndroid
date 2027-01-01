@@ -44,7 +44,8 @@ see the full page again. The tour is under **Help & About**.
 
 ### Disconnect
 
-Choose **Settings → Disconnect** on your phone (it asks first and says what it does) or
+Choose **Settings → Disconnect** on your phone (it asks first and says what it does, also when
+words for Knowledge or meeting notes are not saved yet and would be deleted from the phone) or
 **Disconnect** beside its name on the computer. To reconnect, scan a fresh code. If the computer cannot confirm
 removal, the phone clears its local pairing and asks you to check the computer.
 Disconnect the phone there if it is still listed.
@@ -343,21 +344,28 @@ computer is closed: tap **Open Knowledge** on the page that says so.
   box to get the page back. “No match” means that nothing fits these words, not that nothing is
   saved.
 - Tap a result to open it. Of a file you see the wording that fits, and **Show the folder**; the
-  file itself opens on your computer. Saved work opens with **Read it here**, and a project with
-  **Open this project**. Back leads to the results again.
+  file itself opens on your computer. Saved work opens with **Read it here**, and a project, or a
+  task or meeting in one, with **Open this project**. Back leads to the results again.
 - **Waiting for you** is there only when Sovra noticed something and wants your yes or no. Tap
   **Have a look**. **Yes, save it** saves the sentence, **No** leaves it out. Your files and chats stay
-  as they are.
+  as they are. Your computer hands out a few at a time; older ones follow once you have answered.
 - **About you** shows the newest details. **See all** opens all of them, the box **Tell Sovra
   something, or correct it**, and the switch **Remember things from my chats**. Turning it off
   keeps what is saved. To see what was corrected or removed too, tap the three dots, then
   **Also show what was corrected or removed**.
 - Tap a detail to see where it comes from and what it said before. **Correct** changes its
-  words and keeps the earlier ones. **Remove** asks first; the chat it came from stays.
-  **Open the chat** goes to that chat, in its project if it belongs to one. It needs Sovra's
-  window. If your computer cannot open it, the page says why and stays where it is.
+  words and keeps the earlier ones. **Remove** asks first. Sovra then stops using the detail.
+  Nothing is deleted: its words and the chat it came from stay on your computer.
+  **Open the chat** goes to that chat, in its project if it belongs to one.
+  If your computer cannot open it, the page says why and stays where it is.
+- **Open the chat**, **Open this project** and **Open on your computer** need Sovra's window there.
+  While it is closed they are grey, and the page says why below them.
+- When you come back to the app, or the connection is back, the page reads again what you see. Your
+  place and your words stay.
 - While your phone looks for your computer, the page shows what Sovra knew when it last looked, and
   you can go on writing. Before the first look it says that everything shows once it is connected.
+  If Sovra's window was closed the whole time since you opened the app, the connection page takes
+  its place until your computer answers. Then you are back where you were, and what you wrote is there.
 - **This no longer waits for an answer.** means that a sentence you just answered is no longer on
   the list: your answer arrived, or somebody answered it on the computer.
 - What you are writing stays when you go back, turn the phone or close the app, and stands at the
@@ -366,7 +374,8 @@ computer is closed: tap **Open Knowledge** on the page that says so.
 - A change is sent once. If your computer does not answer, the phone looks whether your words
   arrived. If they did not, tap **Send it again**, or change them first. If the detail changed on
   your computer meanwhile, tap **Read it again**. Your words stay under what it says there now, and
-  **Save correction** saves them. If it was removed there, you can save them as something new.
+  **Save correction** saves them. If it was removed there, you can save them as something new, and
+  the new detail opens.
 - An earlier version is shown as it was. **See what it says now** opens the one that took its place.
 - **Folders** shows what Sovra reads and how far it is. Open one to see what could not be read,
   and to **Read again** or **Stop reading**. What was read before you stop stays. After that, Sovra
@@ -375,7 +384,7 @@ computer is closed: tap **Open Knowledge** on the page that says so.
   people, places and things as a list.
 - Adding or removing a folder, choosing a search helper, writing to somebody, joining two entries
   of one person and the drawn map are on your computer. **Open on your computer** opens that page
-  there and here; it needs Sovra's window.
+  there and here.
 - With room for two panes, what you open stands beside the list. Close it with the cross.
 - **Update Sovra on your computer to see Knowledge here.** means that the Sovra there is older.
   **Open on your computer** still shows its page.

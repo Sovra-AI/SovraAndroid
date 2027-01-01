@@ -13,7 +13,9 @@ import ai.sovra.remote.data.NOT_READ_AGAIN
 import ai.sovra.remote.data.RemoteStore
 import ai.sovra.remote.data.Sent
 import ai.sovra.remote.data.Standing
+import ai.sovra.remote.data.SavedAsNew
 import ai.sovra.remote.data.UnsavedWords
+import ai.sovra.remote.data.peek
 import ai.sovra.remote.data.sameWords
 import ai.sovra.remote.protocol.DetailSource
 import ai.sovra.remote.protocol.HitGroup
@@ -26,6 +28,7 @@ import ai.sovra.remote.protocol.KnowledgeRow
 import ai.sovra.remote.protocol.KnownPerson
 import ai.sovra.remote.protocol.LibraryItem
 import ai.sovra.remote.protocol.LibraryKind
+import ai.sovra.remote.protocol.LibraryProject
 import ai.sovra.remote.protocol.MAX_KNOWLEDGE_QUERY
 import ai.sovra.remote.protocol.OpenDetail
 import ai.sovra.remote.protocol.SavedDetail
@@ -49,7 +52,7 @@ internal const val TELL_OR_CORRECT = "Tell Sovra something, or correct it"
 internal const val REMEMBER_SWITCH = "Remember things from my chats"
 internal const val REMEMBER_WHERE = "Saved on your computer. The AI you chose reads your messages to learn from them."
 internal const val YES_OR_NO = "Yes saves it. No leaves it out. The files and chats stay as they are."
-internal const val REMOVE_SAYS = "Sovra forgets it, and what it said before. The chat it came from stays."
+internal const val REMOVE_SAYS = "Sovra stops using it. The words and the chat it came from stay on your computer."
 internal const val STOPS_READING = "What was read so far stays. After that, Sovra reads it again only when you ask."
 internal const val SAYS_NOW = "On your computer it says this now:"
 internal const val WINDOW_NEEDED = "Sovra’s window is closed on your computer. Open it there first."
@@ -59,6 +62,17 @@ internal const val KEPT_HERE = "Your computer can’t be reached just now. What 
 internal const val KNOWLEDGE_AWAY = "This is how it was when Sovra last looked. What you write is kept on this phone."
 internal const val KNOWLEDGE_NOT_YET = "What Sovra knows shows here once your computer is connected."
 internal const val MAY_BE_SAVED = "Your computer did not confirm it, so it may have been saved there."
+
+/**
+ * Why nothing that is shown in Sovra's own window can be opened now. Null while it can.
+ *
+ * @param connected the computer answers, also while its window is closed.
+ */
+internal fun whyNotThere(connected: Boolean, windowClosed: Boolean): String? = when {
+    windowClosed -> WINDOW_NEEDED
+    !connected -> NOT_REACHED
+    else -> null
+}
 
 /** The page of a part. The home page calls the links by the name of their page on the computer. */
 internal val KnowledgePart.title: String get() = when (this) {
@@ -188,13 +202,7 @@ internal fun searchable(typed: String): String {
 /** As much as is known of a thing before the computer has answered about it. */
 internal fun KnowledgeState.rowOf(ref: KnowledgeRef): KnowledgeRow? {
     opened[ref]?.item?.let { return it.row }
-    val home = when (ref.part) {
-        KnowledgePart.AboutYou -> home?.aboutYou
-        KnowledgePart.Folders -> home?.folders
-        KnowledgePart.People -> home?.people
-        KnowledgePart.Links, KnowledgePart.Waiting -> null
-    }
-    return (list(ref.part).items + home?.items.orEmpty()).firstOrNull { it.id == ref.id }
+    return (list(ref.part).items + home?.peek(ref.part)?.items.orEmpty()).firstOrNull { it.id == ref.id }
 }
 
 /** What is said about words that were sent, or that no longer fit what they correct. */
@@ -226,6 +234,10 @@ internal fun noteOn(words: UnsavedWords): WordsNote? = if (words.reading) WordsN
     }
 }
 
+/** What a line of unsaved words is called: how they begin, or, while the box is empty, what they are to correct. */
+internal fun nameOf(words: UnsavedWords): String =
+    listOfNotNull(words.text, words.of?.text).firstNotNullOfOrNull { text -> text.lineSequence().map(String::trim).firstOrNull(String::isNotEmpty) }.orEmpty()
+
 /** Words that only this phone has are said to be kept, unless the note on them says it already. */
 internal fun saysKept(words: UnsavedWords) = words.unsaved && words.problem != NOT_READ_AGAIN && noteOn(words) !is WordsNote.Busy
 
@@ -248,7 +260,7 @@ internal sealed interface KnowledgeLine {
         override val key get() = "failed"
     }
     /** Words that only this phone has. They stand above everything, so that nobody has to look for them. */
-    data class Unsaved(val of: String, val words: String) : KnowledgeLine {
+    data class Unsaved(val of: String, val name: String) : KnowledgeLine {
         override val key get() = "unsaved-$of"
     }
     data class Waiting(val count: Long) : KnowledgeLine {
@@ -285,7 +297,7 @@ internal sealed interface KnowledgeLine {
 internal fun knowledgeLines(state: KnowledgeState, connected: Boolean = true): List<KnowledgeLine> = buildList {
     val problem = state.problem?.takeIf { connected }
     problem?.let { add(KnowledgeLine.Failed(it)) }
-    state.unsaved.forEach { (key, words) -> add(KnowledgeLine.Unsaved(key, words.text)) }
+    state.unsaved.forEach { (key, words) -> add(KnowledgeLine.Unsaved(key, nameOf(words))) }
     val home = state.home
     if (home == null) {
         if (!connected && !state.reading) add(KnowledgeLine.NotYet) else if (problem == null) add(KnowledgeLine.Loading)
@@ -427,6 +439,9 @@ internal fun workOf(hit: KnowledgeHit): LibraryItem? = (hit.open as? HitTarget.S
     LibraryItem(it.id, hit.title, LibraryKind.Saved, it.updated, emptyList(), null, "")
 }
 
+/** The project a result leads to, under its own name: the result may be a task or a meeting in it. */
+internal fun projectOf(hit: KnowledgeHit, open: HitTarget.Project) = LibraryProject(open.id, open.name ?: hit.title, 1L)
+
 /**
  * Where the person is in Knowledge. Held above every layout, and with the computer it belongs to,
  * so folding, resizing, a reconnect and the computer's window closing change nothing about it.
@@ -519,10 +534,31 @@ internal class KnowledgePlaces {
     /** It is open now, also under the name it had before a correction. */
     fun shows(state: KnowledgeState, item: KnowledgeOpen.Item): Boolean = (front as? KnowledgeOpen.Item)?.let { state.shown(it) == state.shown(item) } == true
 
-    /** What was removed is shown nowhere, also not under the name it had before a correction. */
+    /**
+     * What was removed is open no longer, also not under the name it had before a correction. Whoever
+     * chose it among what is no longer used may read it.
+     */
     fun forget(state: KnowledgeState) {
-        val left = over.filterNot { it is KnowledgeOpen.Item && it.ref.part == KnowledgePart.AboutYou && state.shown(it).id in state.removed }
+        val left = over.filterNot { it is KnowledgeOpen.Item && !it.old && it.ref.part == KnowledgePart.AboutYou && state.shown(it).id in state.removed }
         if (left.size != over.size) open(left)
+    }
+
+    /**
+     * From a detail that is gone to what was saved in its place, or, where the computer does not say
+     * which that is, to the top of the list. Whoever went on meanwhile is led nowhere.
+     *
+     * @return whether that list is to be read.
+     */
+    fun toNew(state: KnowledgeState, saved: SavedAsNew): Boolean {
+        val item = (front as? KnowledgeOpen.Item)?.takeIf { it.ref.part == KnowledgePart.AboutYou } ?: return false
+        if (saved.of != item.ref.id && saved.of != state.shown(item).id) return false
+        if (saved.id != null) {
+            over = over.dropLast(1) + KnowledgeOpen.Item(KnowledgeRef(KnowledgePart.AboutYou, saved.id))
+            return false
+        }
+        showAll(KnowledgePart.AboutYou)
+        list.list.requestScrollToItem(0)
+        return true
     }
 
     private fun open(next: List<KnowledgeOpen>) {

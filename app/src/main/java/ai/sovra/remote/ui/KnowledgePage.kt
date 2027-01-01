@@ -98,15 +98,17 @@ private val FACE = 52.dp
  * What the pages of Knowledge work with.
  *
  * @property connected the computer answers, also while its window is closed.
+ * @property whyNot why [computer], [chat] and [project] cannot be used now, as they need Sovra's
+ *   window there. Null while they can. What leads to them rests meanwhile, and this stands under it.
  * @property back out of Knowledge.
- * @property computer to the computer's own page. This and the next two need Sovra's window there:
- *   without it they say so, and nothing else happens.
+ * @property computer to the computer's own page.
  * @property chat to the saved chat that a detail comes from.
  */
 internal class KnowledgeUse(
     val book: KnowledgeBook,
     val places: KnowledgePlaces,
     val connected: Boolean,
+    val whyNot: String?,
     val back: () -> Unit,
     val computer: () -> Unit,
     val chat: (DetailChat) -> Unit,
@@ -135,13 +137,16 @@ internal fun KnowledgePages(store: RemoteStore, use: KnowledgeUse) {
     val places = use.places
     val state by book.state.collectAsState()
 
-    LaunchedEffect(book) { if (book.state.value.home != null) book.glance() }
-    LaunchedEffect(book, use.connected) {
-        if (use.connected || book.state.value.home == null) book.arrive()
-        // Words whose answer was lost are looked for as soon as the computer can be asked.
-        if (use.connected) book.checkAll()
-    }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(book, use.connected) {
+        // Also each time the person comes back to the app: meanwhile the computer went on.
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            val seen = book.state.value
+            if (use.connected || seen.home == null) book.arrive(places.part, (places.front as? KnowledgeOpen.Item)?.let(seen::shown))
+            // Words whose answer was lost are looked for as soon as the computer can be asked.
+            if (use.connected) book.checkAll()
+        }
+    }
     LaunchedEffect(book, use.connected, state.foldersMove) {
         if (use.connected && state.foldersMove) lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
@@ -151,6 +156,11 @@ internal fun KnowledgePages(store: RemoteStore, use: KnowledgeUse) {
         }
     }
     LaunchedEffect(places, state.removed) { places.forget(state) }
+    LaunchedEffect(places, state.asNew) {
+        val saved = state.asNew ?: return@LaunchedEffect
+        if (places.toNew(state, saved)) book.look(KnowledgePart.AboutYou)
+        book.wentToNew()
+    }
     // What was done is said for a while. What was not stays until it is read.
     LaunchedEffect(book, state.notice) {
         if (state.notice?.good != true) return@LaunchedEffect
@@ -203,7 +213,8 @@ internal fun KnowledgeAway(book: KnowledgeBook) {
 private fun TooOld(use: KnowledgeUse) = Column(Modifier.fillMaxSize()) {
     ProjectHeader("Knowledge", "Back to More", use.back, main = true)
     Quiet(KNOWLEDGE_UNSUPPORTED, icon = SovraIcons.Computer) {
-        SButton(OPEN_ON_COMPUTER, use.computer, variant = ButtonVariant.Primary, enabled = use.connected)
+        SButton(OPEN_ON_COMPUTER, use.computer, variant = ButtonVariant.Primary, enabled = use.whyNot == null, whyNot = use.whyNot)
+        use.whyNot?.let { SText(it, style = Type.caption.copy(textAlign = TextAlign.Center), tone = TextTone.Secondary) }
         SButton("Look again", use.book::refresh, variant = ButtonVariant.Ghost, enabled = use.connected)
     }
 }
@@ -258,7 +269,20 @@ internal fun KnowledgeFrame(
 @Composable
 internal fun OnComputer(words: String, use: KnowledgeUse) = Column(Modifier.padding(top = Space.small)) {
     ProjectHint(words)
-    SButton(OPEN_ON_COMPUTER, use.computer, compact = true, variant = ButtonVariant.Ghost, enabled = use.connected)
+    ComputerButton(use)
+}
+
+/** To the computer's own page. While Sovra's window there is closed it rests, and says why. */
+@Composable
+private fun ComputerButton(use: KnowledgeUse) {
+    SButton(OPEN_ON_COMPUTER, use.computer, compact = true, variant = ButtonVariant.Ghost, enabled = use.whyNot == null, whyNot = use.whyNot)
+    WhyNot(use)
+}
+
+/** Under something that rests because it needs Sovra's window on the computer. */
+@Composable
+internal fun WhyNot(use: KnowledgeUse) {
+    use.whyNot?.let { SText(it, Modifier.padding(horizontal = Space.small), style = Type.caption, tone = TextTone.Secondary) }
 }
 
 // ---------------------------------------------------------------------------------------
@@ -293,14 +317,14 @@ private fun KnowledgeMain(use: KnowledgeUse, state: KnowledgeState, now: Long) {
                     SovraIcons.Add, "Add",
                     listOf(
                         MenuChoice(TELL_SOVRA) { use.tell() },
-                        MenuChoice("A folder", "Opens on your computer", enabled = use.connected) { use.computer() },
+                        MenuChoice("A folder", use.whyNot ?: "Opens on your computer", enabled = use.whyNot == null) { use.computer() },
                     ),
                 )
                 MenuButton(
                     ProjectIcons.Dots, "More choices",
                     listOf(
                         MenuChoice("Refresh", enabled = use.connected) { book.refresh() },
-                        MenuChoice(OPEN_ON_COMPUTER, "The map, what has happened, search helpers", enabled = use.connected) { use.computer() },
+                        MenuChoice(OPEN_ON_COMPUTER, use.whyNot ?: "The map, what has happened, search helpers", enabled = use.whyNot == null) { use.computer() },
                     ),
                 )
             }
@@ -328,7 +352,7 @@ private fun HomeRow(line: KnowledgeLine, use: KnowledgeUse, state: KnowledgeStat
         KnowledgeLine.Loading -> ProjectWaiting("Loading…")
         KnowledgeLine.NotYet -> ProjectHint(KNOWLEDGE_NOT_YET)
         is KnowledgeLine.Failed -> Retry(line.why, !use.connected || state.reading, use.book::refresh)
-        is KnowledgeLine.Unsaved -> UnsavedRow(line.of, line.words, use, state)
+        is KnowledgeLine.Unsaved -> UnsavedRow(line.of, line.name, use, state)
         is KnowledgeLine.Waiting -> Noticed(line.count) { use.open(KnowledgePart.Waiting) }
         is KnowledgeLine.Title -> seeAll(line).let { all ->
             ProjectSectionTitle(line.part.heading, all, says = all?.let { "$it, ${line.part.heading}" }) { use.open(line.part) }
@@ -343,8 +367,7 @@ private fun HomeRow(line: KnowledgeLine, use: KnowledgeUse, state: KnowledgeStat
             ProjectHint(nothingYet(line.part))
             when (line.part) {
                 KnowledgePart.AboutYou -> SButton(TELL_SOVRA, use::tell, compact = true, variant = ButtonVariant.Ghost)
-                KnowledgePart.Folders, KnowledgePart.People ->
-                    SButton(OPEN_ON_COMPUTER, use.computer, compact = true, variant = ButtonVariant.Ghost, enabled = use.connected)
+                KnowledgePart.Folders, KnowledgePart.People -> ComputerButton(use)
                 // They come by themselves, from the folders and the details.
                 KnowledgePart.Links, KnowledgePart.Waiting -> Unit
             }
@@ -354,8 +377,8 @@ private fun HomeRow(line: KnowledgeLine, use: KnowledgeUse, state: KnowledgeStat
 
 /** What somebody began and did not save: a press goes on with it. */
 @Composable
-private fun UnsavedRow(of: String, words: String, use: KnowledgeUse, state: KnowledgeState) = PageRow(
-    words.trim().lineSequence().first(), "Not saved yet", SovraIcons.Compose, hint = "Go back to what you were writing",
+private fun UnsavedRow(of: String, name: String, use: KnowledgeUse, state: KnowledgeState) = PageRow(
+    name, "Not saved yet", SovraIcons.Compose, hint = "Go back to what you were writing",
     selected = of != NEW && use.places.shows(state, KnowledgeOpen.Item(KnowledgeRef(KnowledgePart.AboutYou, of))),
     endTone = TextTone.Warning,
 ) { use.goOn(of) }
@@ -574,7 +597,7 @@ private fun KnowledgePartPage(use: KnowledgeUse, state: KnowledgeState, part: Kn
                         if (part == KnowledgePart.AboutYou) MenuChoice(
                             "Also show what was corrected or removed", enabled = use.connected, chosen = list.past,
                         ) { book.showPast(!list.past) } else null,
-                        MenuChoice(OPEN_ON_COMPUTER, doneThere(part), enabled = use.connected) { use.computer() },
+                        MenuChoice(OPEN_ON_COMPUTER, use.whyNot ?: doneThere(part), enabled = use.whyNot == null) { use.computer() },
                     ),
                 )
             }
@@ -592,7 +615,7 @@ private fun KnowledgePartPage(use: KnowledgeUse, state: KnowledgeState, part: Kn
             item(key = "tell") { TellSovra(use, state) }
             state.home?.remembering?.let { item(key = "switch") { RememberingSwitch(use, state) } }
             item(key = "saved") { ProjectSectionTitle("Everything saved about you") }
-            items(state.unsaved.filter { it.key != NEW }, key = { "unsaved-${it.key}" }) { UnsavedRow(it.key, it.value.text, use, state) }
+            items(state.unsaved.filter { it.key != NEW }, key = { "unsaved-${it.key}" }) { UnsavedRow(it.key, nameOf(it.value), use, state) }
         }
         if (part == KnowledgePart.Waiting && list.items.isNotEmpty()) item(key = "says") { ProjectHint(YES_OR_NO) }
         list.problem?.let { item(key = "problem") { Retry(it, !use.connected || list.reading) { book.readAgain(part) } } }

@@ -22,7 +22,6 @@ import ai.sovra.remote.protocol.KnowledgePart
 import ai.sovra.remote.protocol.KnowledgeRef
 import ai.sovra.remote.protocol.KnownFolder
 import ai.sovra.remote.protocol.KnownPerson
-import ai.sovra.remote.protocol.LibraryProject
 import ai.sovra.remote.protocol.LibraryQuery
 import ai.sovra.remote.protocol.OpenDetail
 import ai.sovra.remote.protocol.OpenFolder
@@ -148,9 +147,10 @@ private fun LazyListScope.detailLines(
         }
         item.chat?.let { chat ->
             item(key = "chat") {
-                PageRow(chat.title, "Open the chat", SovraIcons.Chat, enabled = use.connected, endTone = TextTone.Link, hint = "Open this chat") {
+                PageRow(chat.title, "Open the chat", SovraIcons.Chat, enabled = use.whyNot == null, endTone = TextTone.Link, hint = "Open this chat") {
                     use.chat(chat)
                 }
+                WhyNot(use)
             }
         }
     }
@@ -290,12 +290,13 @@ private fun KnowledgeResult(use: KnowledgeUse, hit: KnowledgeHit, header: @Compo
         }
     }
     if (hit.open != null) item(key = "leads") {
-        Box(Modifier.padding(horizontal = Space.small)) {
+        Column(Modifier.padding(horizontal = Space.small), verticalArrangement = Arrangement.spacedBy(Space.snug)) {
             when (val open = hit.open) {
                 is KnowledgeRef -> SButton("Show the folder", { use.places.further(KnowledgeOpen.Item(open)) })
-                is HitTarget.Project -> SButton(
-                    "Open this project", { use.project(LibraryProject(open.id, hit.title, 1L)) }, enabled = use.connected, whyNot = NOT_REACHED,
-                )
+                is HitTarget.Project -> {
+                    SButton("Open this project", { use.project(projectOf(hit, open)) }, enabled = use.whyNot == null, whyNot = use.whyNot)
+                    WhyNot(use)
+                }
                 is HitTarget.SavedWork -> workOf(hit)?.let { work -> SButton("Read it here", { use.places.further(KnowledgeOpen.Work(work)) }) }
             }
         }

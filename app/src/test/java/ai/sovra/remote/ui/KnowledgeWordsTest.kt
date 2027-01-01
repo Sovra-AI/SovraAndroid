@@ -8,6 +8,7 @@ import ai.sovra.remote.data.NOT_READ_AGAIN
 import ai.sovra.remote.data.OpenedItem
 import ai.sovra.remote.data.Sent
 import ai.sovra.remote.data.Standing
+import ai.sovra.remote.data.SavedAsNew
 import ai.sovra.remote.data.UnsavedWords
 import ai.sovra.remote.protocol.DetailSource
 import ai.sovra.remote.protocol.FolderState
@@ -125,6 +126,24 @@ class KnowledgeWordsTest {
         assertEquals("also while nothing could be read", listOf("failed", "unsaved-", "unsaved-tea"), keys(KnowledgeState(problem = "No.", writing = writing)))
     }
 
+    @Test fun aLineOfUnsavedWordsAlwaysHasAName() {
+        assertEquals("Drinks tea", nameOf(UnsavedWords(detail("tea"), "\n  Drinks tea \nwith lemon")))
+        // The box was emptied: what is to be corrected is said instead.
+        for (empty in listOf("", " \n ")) assertEquals(detail("tea").text, nameOf(UnsavedWords(detail("tea"), empty)))
+        val line = knowledgeLines(KnowledgeState(home = full, writing = mapOf("tea" to UnsavedWords(detail("tea"), "")))).first()
+        assertEquals(KnowledgeLine.Unsaved("tea", detail("tea").text), line)
+    }
+
+    @Test fun removingIsSaidToStopTheUseAndToDeleteNothing() {
+        assertEquals("Sovra stops using it. The words and the chat it came from stay on your computer.", REMOVE_SAYS)
+    }
+
+    @Test fun whatNeedsSovrasWindowRestsAndSaysWhy() {
+        assertNull(whyNotThere(connected = true, windowClosed = false))
+        assertEquals(WINDOW_NEEDED, whyNotThere(connected = false, windowClosed = true))
+        assertEquals(NOT_REACHED, whyNotThere(connected = false, windowClosed = false))
+    }
+
     // ---- Results ----
 
     private fun hit(group: HitGroup, title: String = "A $group") = KnowledgeHit(group, title, "Somewhere", "some words", null)
@@ -177,6 +196,13 @@ class KnowledgeWordsTest {
         assertEquals(KnowledgeOpen.Result(work), opens(work))
         workOf(work)!!.run { assertEquals(listOf("plan-1", "Birthday plan", LibraryKind.Saved, 5L), listOf(id, title, kind, updated)) }
         assertNull(workOf(file))
+    }
+
+    @Test fun aTaskOpensItsProjectUnderTheNameOfTheProject() {
+        val task = hit(HitGroup.Projects, "Buy chairs")
+        fun title(open: HitTarget.Project) = projectOf(task.copy(open = open), open).run { assertEquals("garden", id); name }
+        assertEquals("Garden party", title(HitTarget.Project("garden", "Garden party")))
+        assertEquals("a computer that does not say it", "Buy chairs", title(HitTarget.Project("garden")))
     }
 
     @Test fun theWordingIsNotSaidTwice() {
@@ -374,6 +400,44 @@ class KnowledgeWordsTest {
         // Corrected and then removed on the same page: what was removed has the new name.
         places.forget(corrected.copy(removed = setOf("tea+")))
         assertNull(places.front)
+    }
+
+    @Test fun whatIsNoLongerUsedCanStillBeReadWhereItWasChosen() {
+        val places = KnowledgePlaces()
+        val removed = opens(KnowledgePart.AboutYou, detail("tea").copy(current = false))
+        places.choose(removed)
+        places.forget(KnowledgeState(removed = setOf("tea")))
+        assertEquals(removed, places.front)
+    }
+
+    @Test fun whatWasSavedAsSomethingNewIsOpenedInPlaceOfWhatIsGone() {
+        val places = KnowledgePlaces()
+        places.showAll(KnowledgePart.AboutYou)
+        places.choose(mia)
+        places.further(tea)
+        assertFalse(places.toNew(KnowledgeState(), SavedAsNew("tea", "d5")))
+        assertEquals(KnowledgeOpen.Item(KnowledgeRef(KnowledgePart.AboutYou, "d5")), places.front)
+        places.close()
+        assertEquals("Back does not lead to what is gone", mia, places.front)
+        // It was opened under the name it had before a correction, or chosen among what is no longer used.
+        for (open in listOf(tea, tea.copy(old = true))) {
+            places.choose(open)
+            places.toNew(KnowledgeState(newer = mapOf("tea" to "tea+")), SavedAsNew(if (open.old) "tea" else "tea+", "d5"))
+            assertEquals("d5", (places.front as KnowledgeOpen.Item).ref.id)
+        }
+    }
+
+    @Test fun whereTheComputerDoesNotNameTheNewDetailTheListShowsIt() {
+        val places = KnowledgePlaces()
+        places.choose(tea)
+        assertTrue("it is to be read", places.toNew(KnowledgeState(), SavedAsNew("tea", null)))
+        assertEquals(KnowledgePart.AboutYou to null, places.part to places.front)
+        // Whoever went on meanwhile stays where they are.
+        places.toHome()
+        places.choose(mia)
+        assertFalse(places.toNew(KnowledgeState(), SavedAsNew("tea", null)))
+        assertFalse(places.toNew(KnowledgeState(), SavedAsNew("tea", "d5")))
+        assertEquals(null to mia, places.part to places.front)
     }
 
     @Test fun anOldVersionThatWasChosenItselfIsTheOneThatIsShown() {

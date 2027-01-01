@@ -861,7 +861,8 @@ fun RemoteScreen(
                                             }
                                             // It asks the computer itself, so it is one place whatever the computer's window does.
                                             knowledgeShown -> {
-                                                // What only the computer's own pages do waits for Sovra's window there, and says so.
+                                                // What only the computer's own pages do rests while Sovra's window there is closed.
+                                                // This is for the moment in which that changes.
                                                 val inWindow: (suspend () -> Unit) -> Unit = { act ->
                                                     when {
                                                         windowClosed -> store.setNotice(Notice(Tone.Warning, WINDOW_NEEDED))
@@ -873,6 +874,7 @@ fun RemoteScreen(
                                                     store,
                                                     KnowledgeUse(
                                                         store.knowledge, knowledge, connected = live || windowClosed,
+                                                        whyNot = whyNotThere(live, windowClosed),
                                                         back = {
                                                             knowledge.leave()
                                                             moreBrowsingDirectory = true

@@ -230,17 +230,24 @@ others, that something the person only said opens from a result and cannot be ch
 change goes out once. `KnowledgeBookTest` checks the waiting for the last letter,
 late answers to older words, paging without a row twice, what becomes of written words after a
 refusal, a lost answer, a change on the computer and the end of the app, that they move to the version
-that stands now and never take the place of others, that a list that moved is read from its start
-without a word, that a line which no longer waits is said to be gone, and that no change is sent a
-second time by itself. `RemoteStoreTest` opens the chat of a detail by both ids in a project and by
+that stands now and never take the place of others, that a lost correction is not taken for another
+detail with the same words, that words saved as something new lead to the new detail, that a list that
+moved is read from its start without a word, that coming back reads what is open again, keeps every
+written word and says nothing when it fails, that what is gone on the computer leaves the lists, that an open
+folder is followed where no list shows it, that a line which no longer waits is said to be gone, that
+nobody is told that nothing waits while older questions follow, and that no change is sent a second
+time by itself. It also chooses another computer while words are on their way and comes back. `RemoteStoreTest` opens the chat of a detail by both ids in a project and by
 name without one, and checks that a refusal moves nothing. `KeptKnowledgeTest` checks that unsaved
 words lie sealed on the phone under their computer and never with a pairing link. `KnowledgeWordsTest` checks the lines of the home page
 and of the results in every state, that “no match” is never said of an empty list nor the other way
-round, and where Back leads. On a device, `KnowledgeLayoutTest` checks that every part can be reached
-at 200% text on a 320 dp window, that the search box keeps the keyboard, that a correction outlives a
-screen made anew and stands under what the detail says now, that an old version leads to the new one,
-that **Remove** and **Cancel** ask first, that **Open the chat** hands on the project, the two panes,
-and an older computer.
+round, where Back leads, and what rests while Sovra's window is closed. `SettingsLayoutTest` checks that
+**Disconnect** names the unsaved words it deletes. On a device, `KnowledgeLayoutTest` checks that every part can be reached
+at 200% text on a 320 dp window, that the search box keeps the focus while results take the place of
+the page, that a correction outlives an Activity made anew and stands under what the detail says now,
+that an old version leads to the new one, that words for a removed detail become a new one that opens,
+that **Remove** and **Cancel** ask first, which answer **Yes** and **No** send, that **Open the chat** hands
+on the project and rests without Sovra's window, that coming back to the app shows what is new, the two
+panes, and an older computer.
 
 Still to be tried by hand with a real computer: Knowledge with Sovra's window closed, **Open the chat**
 for a project's chat, an ordinary one and one that is refused, what the pages say while the computer is

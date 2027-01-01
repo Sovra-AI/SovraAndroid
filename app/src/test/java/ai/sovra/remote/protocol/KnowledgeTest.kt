@@ -7,10 +7,12 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -181,7 +183,7 @@ class KnowledgeTest {
         assertEquals(
             listOf(
                 KnowledgeRef(KnowledgePart.AboutYou, "fact:c"), KnowledgeRef(KnowledgePart.Folders, "root-1"), KnowledgeRef(KnowledgePart.People, "person-1"),
-                HitTarget.Project("garden"), HitTarget.SavedWork("artifact-1", 1_800_000_000_000), KnowledgeRef(KnowledgePart.AboutYou, "said:episode:9"),
+                HitTarget.Project("garden", "Garden party"), HitTarget.SavedWork("artifact-1", 1_800_000_000_000), KnowledgeRef(KnowledgePart.AboutYou, "said:episode:9"),
             ),
             found.items.map { it.open },
         )
@@ -192,10 +194,23 @@ class KnowledgeTest {
         assertNull(parseKnowledgeFound(fixture("search-response"), "Mia"))
     }
 
+    @Test fun aResultInsideAProjectNamesTheProject() {
+        val all = fixture("search-response")
+        fun opens(target: JsonObject): HitTarget? {
+            val task = all["items"]!!.jsonArray.first().jsonObject.with("group", JsonPrimitive("projects")).with("title", JsonPrimitive("Buy chairs"))
+            return parseKnowledgeFound(all.with("items", JsonArray(listOf(task.with("open", target)))), "Mia birthday")!!.items.single().open
+        }
+        val garden = buildJsonObject { put("project", "garden"); put("project_name", "Garden party") }
+        assertEquals(HitTarget.Project("garden", "Garden party"), opens(garden))
+        // A computer that does not say it, or has nothing to say.
+        assertEquals(HitTarget.Project("garden", null), opens(JsonObject(garden - "project_name")))
+        for (none in listOf(JsonNull, JsonPrimitive(" "))) assertEquals(HitTarget.Project("garden", null), opens(garden.with("project_name", none)))
+    }
+
     @Test fun onlyAConfirmedChangeIsOne() {
         val reply = fixture("change-response")
         assertEquals(KnowledgeChanged("Saved as a new version.", "fact:d"), parseKnowledgeChanged(reply))
-        assertEquals(KnowledgeChanged("Sovra forgot this. The chat it came from stays.", null), parseKnowledgeChanged(fixture("change-done-response")))
+        assertEquals(KnowledgeChanged("Sovra no longer uses this. The words and the chat stay on your computer.", null), parseKnowledgeChanged(fixture("change-done-response")))
         assertNull(parseKnowledgeChanged(reply.with("ok", JsonPrimitive(false))))
         assertNull(parseKnowledgeChanged(JsonObject(emptyMap())))
     }
@@ -262,7 +277,7 @@ class KnowledgeTest {
 
     @Test fun aChangeMayConnectFirstAndWorksWithTheWindowClosed() = runTest {
         desktop.windowClosed = true
-        assertEquals(ok(KnowledgeChanged("Saved.", null)), client.changeKnowledge(KnowledgeChange.Remember("Likes jazz")))
+        assertEquals(ok(KnowledgeChanged("Saved.", "d5")), client.changeKnowledge(KnowledgeChange.Remember("Likes jazz")))
         desktop.closeConnections()
         assertTrue(client.changeKnowledge(KnowledgeChange.Remove("tea")) is Outcome.Ok)
         assertEquals(listOf("remember", "remove"), computer.done)
