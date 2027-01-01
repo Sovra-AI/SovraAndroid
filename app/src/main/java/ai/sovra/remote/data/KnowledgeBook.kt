@@ -15,6 +15,7 @@ import ai.sovra.remote.protocol.KnowledgeFound
 import ai.sovra.remote.protocol.KnowledgeHome
 import ai.sovra.remote.protocol.KnowledgeItem
 import ai.sovra.remote.protocol.KnowledgeListQuery
+import ai.sovra.remote.protocol.KnowledgePage
 import ai.sovra.remote.protocol.KnowledgePart
 import ai.sovra.remote.protocol.KnowledgePeek
 import ai.sovra.remote.protocol.KnowledgeRef
@@ -29,6 +30,7 @@ import ai.sovra.remote.protocol.SavedDetail
 import ai.sovra.remote.protocol.detailProblem
 import ai.sovra.remote.protocol.fail
 import ai.sovra.remote.protocol.knowledgeWords
+import ai.sovra.remote.protocol.ok
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -41,6 +43,12 @@ internal const val ASK_AFTER_MS = 300L
 
 /** How many opened things are kept, to be there at once when they are opened again. */
 private const val KEPT_OPEN = 12
+
+/** How many rows are read again when a list moved on the computer while somebody went through it. */
+private const val MOST_AGAIN = 400
+
+/** How many corrections are followed at once. Each time one is found, another is hardly there. */
+private const val MOST_VERSIONS = 5
 
 private const val NO_COMPUTER = "Reconnect to your computer and try again."
 internal const val MAYBE_DONE = "Your computer didn’t answer, so this may or may not be done. Look here before you try again."
@@ -388,8 +396,11 @@ internal class KnowledgeBook(
         val after = from.next ?: return
         if (from.reading || from.readingMore || from.asked != from.words) return
         put(part) { it.copy(readingMore = true, moreProblem = null) }
+        val query = KnowledgeListQuery(part, from.words, past = from.past)
         launch {
-            val reply = ask { it.knowledgeList(KnowledgeListQuery(part, from.words, after, from.past)) }
+            val page = ask { it.knowledgeList(query.copy(after = after)) }
+            val moved = page is Outcome.Failed && page.code == ErrorCode.StaleObservation
+            val reply = if (moved) fromStart(query, from.items.size) else page
             val then = now.list(part)
             // It was read anew or asked for something else: this page belongs to another list.
             if (then.next != after || !then.readingMore) return@launch
@@ -401,11 +412,36 @@ internal class KnowledgeBook(
                 when (reply) {
                     // A row that moved down since the last page comes a second time.
                     is Outcome.Ok -> it.copy(
-                        items = (it.items + reply.value.items).distinctBy(KnowledgeRow::id), total = reply.value.total ?: it.total,
-                        next = reply.value.next, readingMore = false,
+                        items = if (moved) reply.value.items else (it.items + reply.value.items).distinctBy(KnowledgeRow::id),
+                        total = reply.value.total ?: it.total, next = reply.value.next, readingMore = false,
                     )
                     is Outcome.Failed -> it.copy(readingMore = false, moreProblem = reply.message)
                 }
+            }
+        }
+    }
+
+    /**
+     * The list moved on the computer, so there is no place in it to go on from. It is read from its
+     * start, as far as it was read and a page more, and comes as one: nobody loses their place.
+     */
+    private suspend fun fromStart(query: KnowledgeListQuery, rows: Int): Outcome<KnowledgePage> {
+        var items = emptyList<KnowledgeRow>()
+        var after: String? = null
+        var movedAgain = false
+        while (true) when (val reply = ask { it.knowledgeList(query.copy(after = after)) }) {
+            is Outcome.Failed -> {
+                // Once more at most: a list that never stands still cannot be gone through.
+                if (reply.code != ErrorCode.StaleObservation || after == null || movedAgain) return reply
+                movedAgain = true
+                items = emptyList()
+                after = null
+            }
+            is Outcome.Ok -> {
+                val read = (items + reply.value.items).distinctBy(KnowledgeRow::id)
+                after = reply.value.next
+                if (after == null || read.size > minOf(rows, MOST_AGAIN) || read.size == items.size) return ok(reply.value.copy(items = read))
+                items = read
             }
         }
     }
@@ -424,22 +460,46 @@ internal class KnowledgeBook(
         launch { read(ref) }
     }
 
-    private suspend fun read(ref: KnowledgeRef): Outcome<KnowledgeItem> {
-        val reply = ask { it.knowledgeItem(ref) }
-        when (reply) {
+    private suspend fun read(ref: KnowledgeRef) {
+        when (val reply = ask { it.knowledgeItem(ref) }) {
             is Outcome.Failed -> put(ref) { it.copy(reading = false, problem = reply.message) }
             is Outcome.Ok -> {
-                val id = reply.value.row.id
-                put(ref) { OpenedItem(reply.value) }
-                if (id != ref.id) {
-                    // It has a newer version. Whoever looks at the old one is led there, and so is what they wrote for it.
-                    now = now.copy(newer = now.newer + (ref.id to id))
-                    put(ref.copy(id = id)) { OpenedItem(reply.value) }
-                    now.writing[ref.id]?.takeIf { !it.still && it.standing == Standing.AsItWas }?.let { put(ref.id, it.copy(standing = Standing.Changed)) }
+                val item = reply.value
+                put(ref) { OpenedItem(item) }
+                if (item.row.id != ref.id) {
+                    // The computer leads on by itself: to the version that stands now.
+                    now = now.copy(newer = now.newer + (ref.id to item.row.id))
+                    put(ref.copy(id = item.row.id)) { OpenedItem(item) }
+                }
+                if (item is OpenDetail) now.writing[ref.id]?.takeIf { !it.still }?.let { words ->
+                    val standing = standing(ref.id, item)
+                    // What did not arrive is not to be sent again as it was, when it corrects what no longer stands.
+                    put(ref.id, words.copy(sent = if (standing == Standing.AsItWas) words.sent else Sent.No, standing = standing))
                 }
             }
         }
-        return reply
+    }
+
+    /** What became of the version [id], which somebody corrects, after the answer about it. */
+    private fun standing(id: String, item: OpenDetail) = when {
+        item.now != null -> Standing.Changed
+        !item.row.current -> Standing.Gone
+        item.row.id == id -> Standing.AsItWas
+        else -> Standing.Changed
+    }
+
+    /** The version that stands today in place of [id], or the last one where none does. */
+    private suspend fun newest(id: String): Outcome<OpenDetail> {
+        var next = id
+        var steps = 0
+        while (true) {
+            val item = when (val reply = ask { it.knowledgeItem(KnowledgeRef(KnowledgePart.AboutYou, next)) }) {
+                is Outcome.Failed -> return reply
+                is Outcome.Ok -> reply.value as OpenDetail
+            }
+            next = item.now ?: return ok(item)
+            if (++steps == MOST_VERSIONS) return ok(item)
+        }
     }
 
     // ---- Search ----
@@ -503,7 +563,9 @@ internal class KnowledgeBook(
     /** @param key the detail these words correct, or [NEW]. */
     fun write(key: String, text: String) {
         val words = now.writing[key] ?: if (key == NEW) UnsavedWords() else return
-        if (!words.still) put(key, if (key == NEW && text.isEmpty()) null else words.copy(text = text, problem = null))
+        if (words.still || text == words.text) return
+        // Words that did not arrive and are changed are others, and those were never sent.
+        put(key, if (key == NEW && text.isEmpty()) null else words.copy(text = text, sent = Sent.No, problem = null))
     }
 
     /** The person lets go of the words. What is on its way is not dropped: its answer says how it ended. */
@@ -512,18 +574,12 @@ internal class KnowledgeBook(
         if (words.sent != Sent.OnItsWay && words.sent != Sent.Looking) put(key, null)
     }
 
-    /** They did not arrive, and the person wants to change them first. */
-    fun goOnWriting(key: String) {
-        now.writing[key]?.takeIf { it.sent == Sent.NotThere }?.let { put(key, it.copy(sent = Sent.No)) }
-    }
-
     /** Sends the words once. */
     fun save(key: String) {
         val words = now.writing[key] ?: return
-        if (words.sent != Sent.No && words.sent != Sent.NotThere) return
-        val problem = detailProblem(words.text)
-        if (problem != null || !words.copy(sent = Sent.No).canSave) {
-            put(key, words.copy(problem = problem))
+        if (words.still || words.reading) return
+        if (!words.canSave) {
+            put(key, words.copy(problem = detailProblem(words.text)))
             return
         }
         val change = words.change()
@@ -565,16 +621,16 @@ internal class KnowledgeBook(
             return saved(key, words, KnowledgeChanged("Saved.", it.id))
         }
         if (of == null) return put(key, words.copy(sent = Sent.NotThere, problem = null))
-        when (val reply = ask { it.knowledgeItem(KnowledgeRef(KnowledgePart.AboutYou, of.id)) }) {
+        when (val reply = newest(of.id)) {
             is Outcome.Failed ->
                 // The computer looked and has no such detail. Anything else says nothing about it.
                 put(key, if (reply.code == ErrorCode.InvalidRequest) words.copy(sent = Sent.No, standing = Standing.Gone) else unsure)
             is Outcome.Ok -> {
-                val row = reply.value.row as SavedDetail
-                when {
-                    sameWords(row.text, words.text) -> saved(key, words, KnowledgeChanged("Saved.", row.id))
-                    row == of.copy(from = row.from) -> put(key, words.copy(sent = Sent.NotThere, problem = null))
-                    else -> put(key, words.copy(sent = Sent.No, standing = Standing.Changed))
+                val row = reply.value.row
+                when (val standing = standing(of.id, reply.value)) {
+                    Standing.AsItWas -> put(key, words.copy(sent = Sent.NotThere, problem = null))
+                    Standing.Changed if sameWords(row.text, words.text) -> saved(key, words, KnowledgeChanged("Saved.", row.id))
+                    Standing.Changed, Standing.Gone -> put(key, words.copy(sent = Sent.No, standing = standing))
                 }
             }
         }
@@ -610,27 +666,44 @@ internal class KnowledgeBook(
         )
     }
 
-    /** What the computer says now of a detail that changed while it was being corrected. The words stay. */
+    /**
+     * What the computer says now of a detail that changed while it was being corrected. The words
+     * stay, and move to the version that stands now. Both are shown before they can be saved.
+     */
     fun readBefore(key: String) {
         val words = now.writing[key] ?: return
         val of = words.of ?: return
-        val ref = KnowledgeRef(KnowledgePart.AboutYou, of.id)
-        if (words.still || now.opened[ref]?.reading == true) return
-        put(ref) { it.copy(reading = true, problem = null) }
+        if (words.still || words.reading) return
+        put(key, words.copy(reading = true, problem = null))
         launch {
-            val reply = read(ref)
-            val then = now.writing[key] ?: return@launch
-            when {
-                reply is Outcome.Ok -> {
-                    val row = reply.value.row as SavedDetail
-                    if (!row.current) return@launch put(key, then.copy(standing = Standing.Gone, problem = null))
-                    // The same words, now about the version that is there. They move with it.
-                    now = now.copy(writing = now.writing - key + (row.id to then.copy(of = row, standing = Standing.AsItWas, problem = null)))
-                }
-                reply is Outcome.Failed && reply.code == ErrorCode.InvalidRequest ->
-                    put(key, then.copy(standing = Standing.Gone, problem = null))
-                else -> put(key, then.copy(problem = (reply as Outcome.Failed).message))
+            val reply = newest(of.id)
+            val then = now.writing[key]?.copy(reading = false) ?: return@launch
+            when (reply) {
+                is Outcome.Failed ->
+                    put(key, if (reply.code == ErrorCode.InvalidRequest) then.copy(standing = Standing.Gone) else then.copy(problem = reply.message))
+                is Outcome.Ok -> moves(key, then, of, reply.value)
             }
+        }
+    }
+
+    private fun moves(key: String, words: UnsavedWords, of: SavedDetail, item: OpenDetail) {
+        val row = item.row
+        val taken = row.id != key && now.writing[row.id]?.unsaved == true
+        when {
+            row.current && !taken -> {
+                put(KnowledgeRef(KnowledgePart.AboutYou, row.id)) { OpenedItem(item) }
+                val moved = words.copy(of = row, standing = Standing.AsItWas, compared = words.compared || !sameWords(row.text, of.text))
+                now = now.copy(
+                    // Whoever has the old version open goes along with the words.
+                    newer = if (row.id == of.id) now.newer else now.newer + (of.id to row.id),
+                    writing = now.writing - key + (row.id to moved),
+                )
+                if (row.id != of.id) glance()
+            }
+            // It is being corrected again at this moment. The next look finds the end of it.
+            !row.current && item.now != null -> put(key, words.copy(standing = Standing.Changed))
+            // Nothing stands for it, or other words were begun for what does. These can still become a new detail.
+            else -> put(key, words.copy(standing = Standing.Gone))
         }
     }
 

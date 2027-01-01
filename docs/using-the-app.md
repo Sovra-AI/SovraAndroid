@@ -358,10 +358,13 @@ computer is closed: tap **Open Knowledge** on the page that says so.
   top of Knowledge as **Not saved yet**. **Cancel** asks before it drops your words. Words with a
   pairing link in them are kept only while the app is open.
 - A change is sent once. If your computer does not answer, the phone looks whether your words
-  arrived. If they did not, it asks: **Send it again**, **Change it first** or **Cancel**. If the
-  detail changed on your computer meanwhile, tap **Read it again**; your words stay.
+  arrived. If they did not, tap **Send it again**, or change them first. If the detail changed on
+  your computer meanwhile, tap **Read it again**. Your words stay under what it says there now, and
+  **Save correction** saves them. If it was removed there, you can save them as something new.
+- An earlier version is shown as it was. **See what it says now** opens the one that took its place.
 - **Folders** shows what Sovra reads and how far it is. Open one to see what could not be read,
-  and to **Read again** or **Stop reading**.
+  and to **Read again** or **Stop reading**. What was read before you stop stays. After that, Sovra
+  reads the folder again only when you ask.
 - **People** shows who Sovra knows and how you reach them. **Map** opens the links between
   people, places and things as a list.
 - Adding or removing a folder, choosing a search helper, writing to somebody, joining two entries

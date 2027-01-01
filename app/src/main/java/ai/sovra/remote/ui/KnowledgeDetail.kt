@@ -63,7 +63,7 @@ internal fun KnowledgeFront(store: RemoteStore, use: KnowledgeUse, state: Knowle
     }
     key(front) {
         when (front) {
-            is KnowledgeOpen.Item -> KnowledgeThing(use, state, front.ref, split, now, header)
+            is KnowledgeOpen.Item -> KnowledgeThing(use, state, front, split, now, header)
             is KnowledgeOpen.Result -> KnowledgeResult(use, front.hit, header)
             is KnowledgeOpen.Work -> WorkReader(
                 store, SelectedWork(front.item, LibraryQuery()), projects = emptyList(), disabled = !use.connected,
@@ -81,11 +81,11 @@ internal fun KnowledgeFront(store: RemoteStore, use: KnowledgeUse, state: Knowle
 
 @Composable
 private fun KnowledgeThing(
-    use: KnowledgeUse, state: KnowledgeState, asked: KnowledgeRef, split: Boolean, now: Long, header: @Composable (String) -> Unit,
+    use: KnowledgeUse, state: KnowledgeState, asked: KnowledgeOpen.Item, split: Boolean, now: Long, header: @Composable (String) -> Unit,
 ) {
     // A correction gives a detail another name. Whoever had it open goes on with the new version.
-    val ref = state.latest(asked)
-    LaunchedEffect(asked) { use.book.open(use.book.state.value.latest(asked)) }
+    val ref = state.shown(asked)
+    LaunchedEffect(asked) { use.book.open(use.book.state.value.shown(asked)) }
     val opened = state.opened[ref] ?: OpenedItem()
     val row = state.rowOf(ref)
     val writing = if (ref.part == KnowledgePart.AboutYou) state.correction(ref.id) else null
@@ -121,6 +121,7 @@ private fun LazyListScope.detailLines(
 ) {
     item(key = "words") {
         Column(Modifier.padding(horizontal = Space.small, vertical = Space.small), verticalArrangement = Arrangement.spacedBy(Space.snug)) {
+            if (writing?.value?.compares == true) SText(SAYS_NOW, style = Type.caption, tone = TextTone.Secondary)
             SelectionContainer { SText(row.text, style = Type.sectionTitle) }
             SText(detailLine(row, now), style = Type.caption, tone = TextTone.Secondary)
         }
@@ -129,6 +130,14 @@ private fun LazyListScope.detailLines(
         writing != null -> item(key = "writing") { Correction(writing.key, writing.value, use) }
         item != null && item.canChange -> item(key = "change") { ChangeDetail(row, use, state) }
         item != null -> fixedFor(item)?.let { item(key = "fixed") { ProjectHint(it) } }
+    }
+    // Whoever is correcting it is led there by the words they wrote.
+    if (writing == null) item?.now?.let { id ->
+        item(key = "now") {
+            Box(Modifier.padding(horizontal = Space.small, vertical = Space.small)) {
+                SButton("See what it says now", { use.places.further(KnowledgeOpen.Item(KnowledgeRef(KnowledgePart.AboutYou, id))) })
+            }
+        }
     }
     if (item == null) return
     val source = sourceOf(item)
@@ -214,7 +223,7 @@ private fun LazyListScope.folderLines(row: KnownFolder, item: OpenFolder?, use: 
                 enabled = use.connected && change.about !in state.doing, whyNot = if (use.connected) "Waiting for your computer" else NOT_REACHED,
             )
             SText(
-                if (row.beingRead) "What was read so far stays." else "Your files stay as they are. Sovra only reads them.",
+                if (row.beingRead) STOPS_READING else "Your files stay as they are. Sovra only reads them.",
                 style = Type.caption, tone = TextTone.Secondary,
             )
         }
@@ -329,19 +338,16 @@ internal fun KnowledgeWriting(key: String, words: UnsavedWords, use: KnowledgeUs
             }
             when {
                 words.sent == Sent.Unsure -> main("Look again", true) { book.check(key) }
-                words.sent == Sent.NotThere -> {
-                    main("Send it again", true) { book.save(key) }
-                    SButton("Change it first", { book.goOnWriting(key) })
-                }
+                words.sent == Sent.NotThere -> main("Send it again", words.canSave) { book.save(key) }
                 words.standing == Standing.Changed -> main("Read it again", true) { book.readBefore(key) }
                 words.standing == Standing.Gone -> main("Save as something new", words.canSave) { book.save(key) }
-                else -> main("Save", words.canSave) { book.save(key) }
+                else -> main(if (new) "Save" else "Save correction", words.canSave) { book.save(key) }
             }
             SButton("Cancel", { if (words.unsaved) asks = true else book.cancel(key) }, variant = ButtonVariant.Ghost)
         }
         if (!use.connected && words.unsaved && note !is WordsNote.Busy) SText(KEPT_HERE, style = Type.caption, tone = TextTone.Secondary)
     }
-    if (asks) ProjectQuestionDialog("Discard what you wrote?", MAY_BE_SAVED.takeIf { words.sent != Sent.No }, dismiss = { asks = false }) {
+    if (asks) ProjectQuestionDialog("Discard what you wrote?", MAY_BE_SAVED.takeIf { words.sent == Sent.Unsure }, dismiss = { asks = false }) {
         SButton("Keep writing", { asks = false })
         SButton(
             "Discard",

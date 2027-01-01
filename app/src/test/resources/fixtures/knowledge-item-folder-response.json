@@ -1,14 +1,14 @@
 {
-  "files_read": 63,
-  "id": "folder-2",
-  "keeps_up": false,
-  "last_read_ms": null,
-  "name": "Receipts",
-  "needs_you": false,
-  "place": "/home/me/Receipts",
+  "files_read": null,
+  "id": "root-2",
+  "keeps_up": true,
+  "last_read_ms": 1800000000000,
+  "name": "Old",
+  "needs_you": true,
+  "place": "/home/mia/Old",
   "problems": [
-    "scan-4.pdf has no words in it."
+    "letters.pdf: this file is locked with a password"
   ],
-  "state": "reading",
-  "words": "63 of 180 files read"
+  "state": "stopped",
+  "words": "Reading stopped"
 }

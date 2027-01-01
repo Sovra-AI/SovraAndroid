@@ -1,10 +1,10 @@
 {
   "items": [
     {
-      "id": "waiting-1",
+      "id": "4",
       "sentence": "Mia works at The Print Room",
       "where": "contacts.md",
-      "wording": "Mia started at The Print Room last week."
+      "wording": "Mia Ito, The Print Room, since May."
     }
   ],
   "next": null,

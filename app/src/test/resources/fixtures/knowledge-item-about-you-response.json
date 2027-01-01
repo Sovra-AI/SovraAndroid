@@ -2,24 +2,25 @@
   "can_change": true,
   "chat": {
     "id": "chat-1",
-    "title": "Dinner on Friday"
+    "title": "Birthday plans"
   },
   "current": true,
   "earlier": [
     {
       "current": false,
-      "from": "About a chat",
-      "id": "detail-0",
-      "saved_ms": 1790000000000,
-      "text": "Mia works at the library"
+      "from": null,
+      "id": "fact:b",
+      "saved_ms": 1799000000000,
+      "text": "Mia's birthday is 3 May"
     }
   ],
-  "from": "About a chat",
-  "id": "detail-1",
-  "saved_ms": 1798700000000,
+  "from": "From the chat “Birthday plans”",
+  "id": "fact:c",
+  "now": null,
+  "saved_ms": 1800000000000,
   "source": {
-    "saved_ms": 1798700000000,
-    "words": "Mia started at The Print Room last week."
+    "saved_ms": 1799999000000,
+    "words": "By the way, Mia turns 30 on 4 May."
   },
-  "text": "Mia works at The Print Room"
+  "text": "Mia's birthday is 4 May"
 }

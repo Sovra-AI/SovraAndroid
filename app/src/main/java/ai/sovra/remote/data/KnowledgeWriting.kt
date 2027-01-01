@@ -28,7 +28,7 @@ internal enum class Sent {
     /** No answer came. What the computer has is being looked up. */
     Looking,
 
-    /** No answer came, and the computer does not have the words. The person says what now. */
+    /** No answer came, and the computer does not have the words. The person sends them again, or writes on. */
     NotThere,
 }
 
@@ -38,6 +38,8 @@ internal enum class Standing { AsItWas, Changed, Gone }
 /**
  * @property of the detail these words correct, as it was read. Null for something new.
  * @property problem why they were not saved.
+ * @property compared [of] came to say something else while they were written. Both wordings are shown.
+ * @property reading what the computer says now is being read.
  */
 internal data class UnsavedWords(
     val of: SavedDetail? = null,
@@ -45,14 +47,19 @@ internal data class UnsavedWords(
     val sent: Sent = Sent.No,
     val standing: Standing = Standing.AsItWas,
     val problem: String? = null,
+    val compared: Boolean = false,
+    val reading: Boolean = false,
 ) {
     /** Nobody has these words but this phone, as far as it knows. */
     val unsaved get() = sent != Sent.No || (if (of == null) text.isNotBlank() else !sameWords(text, of.text))
 
-    /** Being sent or looked up: what stands there is what is being decided about. */
-    val still get() = sent != Sent.No
+    /** What the computer says now stands over these words until they are saved. */
+    val compares get() = compared && standing == Standing.AsItWas
 
-    val canSave get() = sent == Sent.No && standing != Standing.Changed && unsaved && detailProblem(text) == null
+    /** On their way, or perhaps arrived: what stands there is what is being decided about. */
+    val still get() = sent != Sent.No && sent != Sent.NotThere
+
+    val canSave get() = !still && standing != Standing.Changed && unsaved && detailProblem(text) == null
 
     /** A detail that is gone has nothing to correct. The words can still become a new one. */
     fun change(): KnowledgeChange =
@@ -84,8 +91,9 @@ internal fun encodeWriting(unsaved: Writing): String = buildJsonObject {
             }
             put("text", words.text)
             // Whoever reads this was not there when the answer came.
-            put("unsure", words.sent != Sent.No)
+            put("unsure", words.still)
             put("standing", words.standing.name)
+            put("compared", words.compared)
         }
     }))
 }.toString()
@@ -98,6 +106,7 @@ internal fun decodeWriting(text: String): Writing? = runCatching {
             val of = row.textField("id")?.let { id -> SavedDetail(id, row.textField("was")!!, row.numberField("saved")!!, from = row.textField("from")) }
             (of?.id ?: NEW) to UnsavedWords(
                 of, row.textField("text")!!, if (row.flag("unsure")!!) Sent.Unsure else Sent.No, Standing.valueOf(row.textField("standing")!!),
+                compared = row.flag("compared") == true,
             )
         }
     }

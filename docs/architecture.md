@@ -474,8 +474,13 @@ on its way:
   older words is dropped. What was found stays in sight until the next answer.
 - `UnsavedWords` holds one piece of writing and how far it has come (`Sent`, `Standing`). After a lost
   answer to `remember` or `correct` the book reads the details and looks for the words. It never sends
-  them again: `NotThere` asks the person, `Unsure` offers another look. `stale_observation` keeps the
-  words and asks for a new reading (`readBefore`).
+  them again: `NotThere` leaves them to be sent or changed by the person, `Unsure` holds them and offers
+  another look. `stale_observation` keeps the words and asks for a new reading (`readBefore`).
+- An old version answers as itself and names the one that stands now (`OpenDetail.now`). A correction
+  moves there with its words, and both wordings are shown (`compared`). Without `now` the detail is
+  gone. Who only looks is led nowhere: `KnowledgeOpen.Item.old` keeps the version that was chosen.
+- A list whose next page answers `stale_observation` is read from its start, as far as it was read
+  and a page more (`fromStart`), and takes the place of the old rows in one step.
 - Every other change may be done twice without harm. After a lost answer the person is told and what
   is shown is read again.
 - Unsaved words are written through `KnowledgeShelf` to `Storage` like a meeting draft: sealed, one

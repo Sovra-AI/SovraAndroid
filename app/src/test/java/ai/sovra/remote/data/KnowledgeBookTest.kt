@@ -156,6 +156,30 @@ class KnowledgeBookTest {
         assertEquals(3, lists("about_you"))
     }
 
+    @Test fun aListThatMovedIsReadFromItsStartAsFarAsItWasAndNobodyIsTold() = runTest {
+        repeat(95) { computer.detail("n$it", "Number $it") }
+        val book = read()
+        book.listed(about)
+        // The place is gone, and once more while the list is read again.
+        computer.moved = 2
+        book.more(about)
+        val seen = mutableSetOf<Int>()
+        val read = book.until("more") { now -> now.list(about).let { seen += it.items.size; !it.readingMore } }.list(about)
+        assertEquals(80, read.items.size)
+        assertNull(read.moreProblem ?: read.problem)
+        // It never became shorter on the way: nobody lost their place.
+        assertTrue("$seen", seen.all { it >= 40 })
+        book.more(about)
+        assertEquals(99, book.until("last") { it.list(about).next == null }.list(about).items.size)
+
+        // A list that never stands still is said to be one, and what was read of it stays.
+        book.listed(about)
+        computer.moved = 9
+        book.more(about)
+        val failed = book.until("failed") { it.list(about).moreProblem != null }.list(about)
+        assertEquals(40 to "This list changed. Read it again.", failed.items.size to failed.moreProblem)
+    }
+
     @Test fun aPageThatFailsLeavesTheRowsAndCanBeAskedForAgain() = runTest {
         repeat(50) { computer.detail("n$it", "Number $it") }
         val book = read()
@@ -328,8 +352,8 @@ class KnowledgeBookTest {
             desktop.onRead = { if (it.textField("kind") == "knowledge_change") buildNothing() else computer.answer(it) }
             book.save(key)
             val lost = book.until("lost") { it.writing[key]?.sent == Sent.NotThere }.writing.getValue(key)
-            // Nothing is typed over what is being decided about, and nothing goes out by itself.
-            book.write(key, "Something else")
+            assertTrue(lost.canSave && lost.unsaved)
+            // Nothing goes out by itself.
             book.arrive()
             book.checkAll()
             quiet()
@@ -340,6 +364,34 @@ class KnowledgeBookTest {
             book.until("saved") { key !in it.writing }
             assertEquals(before + 1, computer.changes.size)
         }
+    }
+
+    @Test fun wordsThatDidNotArriveCanBeChangedAtOnce() = runTest {
+        val book = read()
+        book.write(NEW, "Likes jazz")
+        desktop.onRead = { if (it.textField("kind") == "knowledge_change") buildNothing() else computer.answer(it) }
+        book.save(NEW)
+        val lost = book.until("lost") { it.writing[NEW]?.sent == Sent.NotThere }.writing.getValue(NEW)
+        // The same words again are no other words.
+        book.write(NEW, "Likes jazz")
+        assertEquals(lost, book.state.value.writing[NEW])
+        book.write(NEW, "Likes old jazz")
+        assertEquals(UnsavedWords(text = "Likes old jazz"), book.state.value.writing[NEW])
+        desktop.onRead = computer::answer
+        book.save(NEW)
+        book.until("saved") { it.writing.isEmpty() }
+        assertEquals("Likes old jazz", computer.details.last().text)
+    }
+
+    @Test fun whatIsOnItsWayIsNotWrittenOver() = runTest {
+        val book = read()
+        val gate = hold()
+        book.write(NEW, "Likes jazz")
+        book.save(NEW)
+        book.write(NEW, "Likes old jazz")
+        assertEquals("Likes jazz", book.state.value.writing.getValue(NEW).text)
+        gate.complete(Unit)
+        book.until("saved") { it.writing.isEmpty() }
     }
 
     private fun buildNothing() = kotlinx.serialization.json.JsonObject(emptyMap())
@@ -367,28 +419,102 @@ class KnowledgeBookTest {
 
     // ---- Changed on the computer meanwhile ----
 
-    @Test fun aDetailThatChangedMeanwhileKeepsTheWordsAndIsReadAgain() = runTest {
+    @Test fun wordsMoveToTheVersionThatStandsNowAndBothAreShown() = runTest {
         val book = read()
-        book.correcting("tea", "Drinks no tea")
+        val tea = book.correcting("tea", "Drinks no tea")
         computer.correct("tea", "Drinks green tea")
-        // The computer leads from the old version to the one that is there.
-        desktop.onRead = { query ->
-            val asked = if (query.textField("kind") == "knowledge_item" && query.textField("id") == "tea")
-                kotlinx.serialization.json.JsonObject(query + ("id" to kotlinx.serialization.json.JsonPrimitive("tea+"))) else query
-            computer.answer(asked)
-        }
+        computer.correct("tea+", "Drinks white tea")
         book.save("tea")
         val changed = book.until("changed") { it.writing["tea"]?.standing == Standing.Changed }.writing.getValue("tea")
         assertEquals("Drinks no tea", changed.text)
         // Not before it was read: the person would correct what they have not seen.
         assertFalse(changed.canSave)
         book.readBefore("tea")
-        val seen = book.until("read") { "tea+" in it.writing }
-        assertEquals("Drinks green tea" to "Drinks no tea", seen.writing.getValue("tea+").let { it.of!!.text to it.text })
-        assertEquals("tea+", seen.correction("tea+")?.key)
-        book.save("tea+")
+        assertTrue(book.state.value.writing.getValue("tea").reading)
+        // They may write on meanwhile.
+        book.write("tea", "Drinks no tea at all")
+        val seen = book.until("read") { "tea++" in it.writing }
+        val words = seen.writing.getValue("tea++")
+        assertEquals("Drinks white tea" to "Drinks no tea at all", words.of!!.text to words.text)
+        assertTrue(words.compares && words.canSave && !words.reading)
+        // Whoever has the old one open goes along, and finds it read.
+        assertEquals("tea++", seen.latest(tea).id)
+        assertEquals("Drinks white tea", (seen.opened[seen.latest(tea)]?.item as OpenDetail).row.text)
+        assertEquals(setOf("tea++"), seen.writing.keys)
+        book.save("tea++")
         book.until("saved") { it.writing.isEmpty() }
-        assertEquals("Drinks no tea", computer.details.last().text)
+        assertEquals("Drinks no tea at all", computer.details.last().text)
+    }
+
+    @Test fun wordsForAnOldVersionAreToldOfTheNewOneWhenItIsOpened() = runTest {
+        val book = read()
+        val tea = book.correcting("tea", "Drinks no tea")
+        computer.correct("tea", "Drinks green tea")
+        book.opened(tea)
+        val words = book.state.value.writing.getValue("tea")
+        assertEquals(Standing.Changed to "Drinks no tea", words.standing to words.text)
+        assertEquals(0, computer.changes.size)
+    }
+
+    @Test fun wordsThatDidNotArriveAndNoLongerFitAreNotSentAsTheyWere() = runTest {
+        val book = read()
+        val tea = book.correcting("tea", "Drinks no tea")
+        desktop.onRead = { if (it.textField("kind") == "knowledge_change") buildNothing() else computer.answer(it) }
+        book.save("tea")
+        book.until("lost") { it.writing["tea"]?.sent == Sent.NotThere }
+        computer.correct("tea", "Drinks green tea")
+        book.opened(tea)
+        val words = book.state.value.writing.getValue("tea")
+        assertEquals(Sent.No to Standing.Changed, words.sent to words.standing)
+        book.readBefore("tea")
+        assertTrue(book.until("read") { "tea+" in it.writing }.writing.getValue("tea+").canSave)
+    }
+
+    @Test fun whoeverOnlyLooksAtAnOldVersionSeesThatOneAndWhatStandsNow() = runTest {
+        computer.correct("tea", "Drinks green tea")
+        val book = read()
+        val tea = KnowledgeRef(about, "tea")
+        val old = book.opened(tea).item as OpenDetail
+        assertEquals("Drinks tea without milk" to "tea+", old.row.text to old.now)
+        assertEquals("nobody is led away from it", tea, book.state.value.latest(tea))
+        assertNull((book.opened(KnowledgeRef(about, "tea+")).item as OpenDetail).now)
+    }
+
+    @Test fun aComputerThatDoesNotNameTheNewVersionLeavesTheWordsToBecomeANewDetail() = runTest {
+        computer.namesNow = false
+        val book = read()
+        book.correcting("tea", "Drinks no tea")
+        computer.correct("tea", "Drinks green tea")
+        book.save("tea")
+        book.until("changed") { it.writing["tea"]?.standing == Standing.Changed }
+        book.readBefore("tea")
+        val gone = book.until("gone") { it.writing["tea"]?.standing == Standing.Gone }.writing.getValue("tea")
+        assertEquals(KnowledgeChange.Remember("Drinks no tea"), gone.change())
+        assertFalse(gone.reading)
+    }
+
+    @Test fun wordsNeverTakeThePlaceOfOthers() = runTest {
+        val book = read()
+        book.correcting("tea", "Drinks no tea")
+        computer.correct("tea", "Drinks green tea")
+        book.correcting("tea+", "Drinks green tea at night")
+        book.readBefore("tea")
+        val both = book.until("read") { it.writing["tea"]?.standing == Standing.Gone }.writing
+        assertEquals("Drinks no tea" to "Drinks green tea at night", both.getValue("tea").text to both.getValue("tea+").text)
+    }
+
+    @Test fun anotherCorrectionAfterALostAnswerIsNotTakenForThisOne() = runTest {
+        val book = read()
+        book.correcting("tea", "Drinks no tea")
+        desktop.onRead = { query ->
+            if (query.textField("kind") == "knowledge_change") {
+                computer.correct("tea", "Drinks green tea")
+                buildNothing()
+            } else computer.answer(query)
+        }
+        book.save("tea")
+        val changed = book.until("changed") { it.writing["tea"]?.standing == Standing.Changed }.writing.getValue("tea")
+        assertEquals(Sent.No to "Drinks no tea", changed.sent to changed.text)
     }
 
     @Test fun wordsForADetailThatIsGoneCanBecomeANewOne() = runTest {
@@ -440,6 +566,18 @@ class KnowledgeBookTest {
         again.checkAll()
         again.until("found") { it.writing.isEmpty() }
         assertEquals(1, computer.changes.size)
+    }
+
+    @Test fun whatIsKnownOfTheWordsOutlivesTheAppToo() {
+        val of = SavedDetail("tea", "Drinks green tea", 5)
+        val words = mapOf(
+            "tea" to UnsavedWords(of, "Drinks no tea", compared = true, reading = true),
+            // It was looked for and is not there: these are simply not saved.
+            NEW to UnsavedWords(text = "Likes jazz", sent = Sent.NotThere),
+        )
+        val again = checkNotNull(decodeWriting(encodeWriting(words)))
+        assertEquals(UnsavedWords(of, "Drinks no tea", compared = true), again["tea"])
+        assertEquals(UnsavedWords(text = "Likes jazz"), again[NEW])
     }
 
     @Test fun aCorrectionWithNothingInItIsNotKept() = runTest {

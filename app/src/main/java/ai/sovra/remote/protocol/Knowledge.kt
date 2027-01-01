@@ -107,12 +107,17 @@ internal sealed interface KnowledgeItem {
 internal data class DetailSource(val words: String, val saved: Long)
 internal data class DetailChat(val id: String, val title: String)
 
+/**
+ * @property now the version that stands today, when this one was corrected since. Null for one that
+ *   still stands, for one that was removed, and from a computer that does not say it.
+ */
 internal data class OpenDetail(
     override val row: SavedDetail,
     val source: DetailSource?,
     val earlier: List<SavedDetail>,
     val chat: DetailChat?,
     val canChange: Boolean,
+    val now: String? = null,
 ) : KnowledgeItem
 
 internal data class OpenFolder(
@@ -345,6 +350,7 @@ internal fun parseKnowledgeItem(value: JsonElement, ref: KnowledgeRef): Knowledg
                 DetailChat(row.knownId() ?: return null, row.textField("title") ?: return null)
             },
             canChange = root.flag("can_change") ?: return null,
+            now = if (root.isNull("now")) null else root.textField("now")?.takeIf(::knowledgeId) ?: return null,
         )
         KnowledgePart.Folders -> {
             val files = root.count("files_read").takeIf { it.ok } ?: return null

@@ -48,6 +48,8 @@ internal const val REMEMBER_SWITCH = "Remember things from my chats"
 internal const val REMEMBER_WHERE = "Saved on your computer. The AI you chose reads your messages to learn from them."
 internal const val YES_OR_NO = "Yes saves it. No leaves it out. The files and chats stay as they are."
 internal const val REMOVE_SAYS = "Sovra forgets it, and what it said before. The chat it came from stays."
+internal const val STOPS_READING = "What was read so far stays. After that, Sovra reads it again only when you ask."
+internal const val SAYS_NOW = "On your computer it says this now:"
 internal const val WINDOW_NEEDED = "Sovra’s window is closed on your computer. Open it there first."
 internal const val STILL_BUSY = "Your computer is still busy with the last thing you asked. Try again in a moment."
 internal const val NOT_REACHED = "Your computer can’t be reached just now."
@@ -112,6 +114,7 @@ internal fun wayWord(kind: String): String = when (kind) {
 
 /** Why there is nothing to correct or remove. Null where there is. */
 internal fun fixedFor(item: OpenDetail): String? = when {
+    item.now != null -> "This was corrected since. It is kept so that you can see what it said."
     item.canChange -> null
     item.row.current -> "You said this in a chat. It is not a saved detail, so there is nothing to correct or remove here."
     else -> "This was corrected or removed. It is kept so that you can see what it said."
@@ -195,7 +198,7 @@ internal sealed interface WordsNote {
     data class Gone(override val says: String) : WordsNote
 }
 
-internal fun noteOn(words: UnsavedWords): WordsNote? = when (words.sent) {
+internal fun noteOn(words: UnsavedWords): WordsNote? = if (words.reading) WordsNote.Busy("Loading…") else when (words.sent) {
     Sent.OnItsWay -> WordsNote.Busy("Saving…")
     Sent.Looking -> WordsNote.Busy("Your computer didn’t answer. Looking whether this was saved…")
     Sent.Unsure -> WordsNote.LookUp("Your computer didn’t answer, so it is not sure whether this was saved. Your words are kept here.")
@@ -371,7 +374,8 @@ internal fun searchesList(list: KnowledgeList): Boolean = list.typed.isNotEmpty(
 
 /** What is open over the list it was chosen in, or beside it. */
 internal sealed interface KnowledgeOpen {
-    data class Item(val ref: KnowledgeRef) : KnowledgeOpen
+    /** @property old the person chose this version itself, which no longer stands. Any other leads to the one that does. */
+    data class Item(val ref: KnowledgeRef, val old: Boolean = false) : KnowledgeOpen
 
     /** A result that has no page of its own here: its wording, and where it leads. */
     data class Result(val hit: KnowledgeHit) : KnowledgeOpen
@@ -379,6 +383,13 @@ internal sealed interface KnowledgeOpen {
     /** Saved work, read here. */
     data class Work(val item: LibraryItem) : KnowledgeOpen
 }
+
+/** What is opened from a line of a list. */
+internal fun opens(part: KnowledgePart, row: KnowledgeRow) =
+    KnowledgeOpen.Item(KnowledgeRef(part, row.id), old = row is SavedDetail && !row.current)
+
+/** What an opened thing is called now. */
+internal fun KnowledgeState.shown(open: KnowledgeOpen.Item): KnowledgeRef = if (open.old) open.ref else latest(open.ref)
 
 /** Details and people open as what they are. Of everything else the wording that matched is shown first. */
 internal fun opens(hit: KnowledgeHit): KnowledgeOpen {
@@ -481,11 +492,11 @@ internal class KnowledgePlaces {
     fun close() = open(over.dropLast(1))
 
     /** It is open now, also under the name it had before a correction. */
-    fun shows(state: KnowledgeState, ref: KnowledgeRef): Boolean = (front as? KnowledgeOpen.Item)?.let { state.latest(it.ref) == state.latest(ref) } == true
+    fun shows(state: KnowledgeState, item: KnowledgeOpen.Item): Boolean = (front as? KnowledgeOpen.Item)?.let { state.shown(it) == state.shown(item) } == true
 
-    /** What is gone is shown nowhere. */
-    fun forget(details: Set<String>) {
-        val left = over.filterNot { it is KnowledgeOpen.Item && it.ref.part == KnowledgePart.AboutYou && it.ref.id in details }
+    /** What was removed is shown nowhere, also not under the name it had before a correction. */
+    fun forget(state: KnowledgeState) {
+        val left = over.filterNot { it is KnowledgeOpen.Item && it.ref.part == KnowledgePart.AboutYou && state.shown(it).id in state.removed }
         if (left.size != over.size) open(left)
     }
 

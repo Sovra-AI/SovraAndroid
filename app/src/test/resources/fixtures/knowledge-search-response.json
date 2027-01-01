@@ -3,22 +3,22 @@
     {
       "group": "about_you",
       "open": {
-        "id": "detail-1",
+        "id": "fact:c",
         "part": "about_you"
       },
-      "title": "Mia works at The Print Room",
+      "title": "You said",
       "where": "About you",
-      "words": "Mia works at The Print Room"
+      "words": "Mia turns 30 on 4 May."
     },
     {
       "group": "files",
       "open": {
-        "id": "folder-1",
+        "id": "root-1",
         "part": "folders"
       },
-      "title": "contacts.md",
+      "title": "cakes.md",
       "where": "Recipes",
-      "words": "Mia started at The Print Room last week."
+      "words": "Lemon cake for Mia's birthday."
     },
     {
       "group": "people",
@@ -28,35 +28,38 @@
       },
       "title": "Mia Ito",
       "where": "People",
-      "words": "+44 20 7946 0000"
+      "words": "mia@example.com"
     },
     {
       "group": "projects",
       "open": {
-        "project": "kitchen"
+        "project": "garden"
       },
-      "title": "Kitchen",
-      "where": "Project",
-      "words": "Ask The Print Room for a sign"
+      "title": "Garden party",
+      "where": "Projects",
+      "words": "Mia brings the cake for the birthday."
     },
     {
       "group": "saved_work",
       "open": {
-        "saved_work": "work-1",
-        "updated_at_ms": 1798000000000
+        "saved_work": "artifact-1",
+        "updated_at_ms": 1800000000000
       },
-      "title": "Opening hours",
+      "title": "Birthday card",
       "where": "Saved work",
-      "words": "The Print Room opens at nine"
+      "words": "Dear Mia, happy birthday!"
     },
     {
-      "group": "files",
-      "open": null,
-      "title": "old.txt",
-      "where": "A folder that is no longer read",
-      "words": "the print room"
+      "group": "about_you",
+      "open": {
+        "id": "said:episode:9",
+        "part": "about_you"
+      },
+      "title": "You said",
+      "where": "About you",
+      "words": "Mia turns 30 on 4 May."
     }
   ],
-  "note": "Some files are still being read.",
-  "query": "print room"
+  "note": "Some folders are not fully read, so something may be missing.",
+  "query": "Mia birthday"
 }

@@ -228,13 +228,15 @@ through them with Development MCP, see [Native development](development.md).
 with a wrong part in it is refused, that one part of the home page that cannot be read leaves the
 others, and that a change goes out once. `KnowledgeBookTest` checks the waiting for the last letter,
 late answers to older words, paging without a row twice, what becomes of written words after a
-refusal, a lost answer, a change on the computer and the end of the app, and that no change is sent
-a second time by itself. `KeptKnowledgeTest` checks that unsaved words lie sealed on the phone under
+refusal, a lost answer, a change on the computer and the end of the app, that they move to the version
+that stands now and never take the place of others, that a list that moved is read from its start
+without a word, and that no change is sent a second time by itself. `KeptKnowledgeTest` checks that unsaved words lie sealed on the phone under
 their computer and never with a pairing link. `KnowledgeWordsTest` checks the lines of the home page
 and of the results in every state, that “no match” is never said of an empty list nor the other way
 round, and where Back leads. On a device, `KnowledgeLayoutTest` checks that every part can be reached
 at 200% text on a 320 dp window, that the search box keeps the keyboard, that a correction outlives a
-screen made anew, that **Remove** and **Cancel** ask first, the two panes, and an older computer.
+screen made anew and stands under what the detail says now, that an old version leads to the new one,
+that **Remove** and **Cancel** ask first, the two panes, and an older computer.
 
 Still to be tried by hand with a real computer: Knowledge with Sovra's window closed, a folder that
 is being read, TalkBack through a correction, a foldable, a split window, and the keyboard in a low

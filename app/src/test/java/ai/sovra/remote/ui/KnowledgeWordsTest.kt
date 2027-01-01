@@ -232,7 +232,9 @@ class KnowledgeWordsTest {
         val open = OpenDetail(row, DetailSource("I drink tea without milk, always have.", NOW), emptyList(), null, canChange = true)
         assertNull(fixedFor(open))
         assertTrue(fixedFor(open.copy(canChange = false))!!.startsWith("You said this in a chat."))
-        assertTrue(fixedFor(open.copy(row = row.copy(current = false), canChange = false))!!.startsWith("This was corrected or removed."))
+        val old = open.copy(row = row.copy(current = false), canChange = false)
+        assertTrue(fixedFor(old)!!.startsWith("This was corrected or removed."))
+        assertTrue(fixedFor(old.copy(now = "tea+"))!!.startsWith("This was corrected since."))
         assertEquals(open.source, sourceOf(open))
         assertNull(sourceOf(open.copy(source = DetailSource(" Drinks tea\nwithout milk ", NOW))))
         assertNull(sourceOf(open.copy(source = null)))
@@ -249,6 +251,7 @@ class KnowledgeWordsTest {
         assertTrue(noteOn(words.copy(sent = Sent.Unsure)) is WordsNote.LookUp)
         assertTrue(noteOn(words.copy(sent = Sent.NotThere)) is WordsNote.SendAgain)
         assertTrue(noteOn(words.copy(standing = Standing.Changed)) is WordsNote.ReadAgain)
+        assertTrue(noteOn(words.copy(standing = Standing.Changed, reading = true)) is WordsNote.Busy)
         assertTrue(noteOn(words.copy(standing = Standing.Gone)) is WordsNote.Gone)
         assertEquals(WordsNote.Problem("No."), noteOn(words.copy(problem = "No.")))
         // A grey button alone would not say why.
@@ -323,14 +326,32 @@ class KnowledgeWordsTest {
         val places = KnowledgePlaces()
         places.choose(mia)
         places.further(tea)
-        places.forget(setOf("mia"))
+        places.forget(KnowledgeState(removed = setOf("mia")))
         assertEquals("a person with the same name is somebody else", tea, places.front)
-        places.forget(setOf("tea"))
+        places.forget(KnowledgeState(removed = setOf("tea")))
         assertEquals(mia, places.front)
         places.choose(tea)
         val corrected = KnowledgeState(newer = mapOf("tea" to "tea+"))
-        assertTrue(places.shows(corrected, KnowledgeRef(KnowledgePart.AboutYou, "tea+")))
-        assertFalse(places.shows(corrected, KnowledgeRef(KnowledgePart.AboutYou, "car")))
+        assertTrue(places.shows(corrected, opens(KnowledgePart.AboutYou, detail("tea+"))))
+        assertFalse(places.shows(corrected, opens(KnowledgePart.AboutYou, detail("car"))))
+        // Corrected and then removed on the same page: what was removed has the new name.
+        places.forget(corrected.copy(removed = setOf("tea+")))
+        assertNull(places.front)
+    }
+
+    @Test fun anOldVersionThatWasChosenItselfIsTheOneThatIsShown() {
+        val corrected = KnowledgeState(newer = mapOf("tea" to "tea+"))
+        val old = opens(KnowledgePart.AboutYou, detail("tea").copy(current = false))
+        val now = opens(KnowledgePart.AboutYou, detail("tea+"))
+        assertEquals("tea", corrected.shown(old).id)
+        assertEquals("tea+", corrected.shown(tea).id)
+        val places = KnowledgePlaces()
+        places.choose(old)
+        assertTrue(places.shows(corrected, old))
+        assertFalse("only one line of the list is the open one", places.shows(corrected, now))
+        places.further(now)
+        places.close()
+        assertEquals("back to the old version", old, places.front)
     }
 
     @Test fun unsavedWordsLeadToWhereTheyAreWritten() {

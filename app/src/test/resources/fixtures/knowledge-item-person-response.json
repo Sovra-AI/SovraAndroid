@@ -6,18 +6,27 @@
       "id": "person-2",
       "initials": "MI",
       "name": "Mia I.",
-      "ways": []
+      "ways": [
+        {
+          "kind": "whatsapp",
+          "label": "+44 7700 900123"
+        },
+        {
+          "kind": "email",
+          "label": "mia@example.com"
+        }
+      ]
     }
   ],
   "name": "Mia Ito",
   "ways": [
     {
       "kind": "whatsapp",
-      "label": "+44 20 7946 0000"
+      "label": "+44 7700 900123"
     },
     {
       "kind": "email",
-      "label": "mia@example.org"
+      "label": "mia@example.com"
     }
   ]
 }

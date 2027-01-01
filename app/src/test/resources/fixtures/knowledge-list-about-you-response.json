@@ -2,20 +2,20 @@
   "items": [
     {
       "current": true,
-      "from": "About a chat",
-      "id": "detail-1",
-      "saved_ms": 1798700000000,
-      "text": "Mia works at The Print Room"
+      "from": null,
+      "id": "fact:c",
+      "saved_ms": 1800000000000,
+      "text": "Mia's birthday is 4 May"
     },
     {
       "current": false,
-      "from": "About a chat",
-      "id": "detail-0",
-      "saved_ms": 1790000000000,
-      "text": "Mia works at the library"
+      "from": null,
+      "id": "fact:a",
+      "saved_ms": 1798000000000,
+      "text": "I live in Lisbon"
     }
   ],
-  "next": "page-3",
+  "next": "1798000000000:fact:a",
   "part": "about_you",
-  "total": 14
+  "total": null
 }

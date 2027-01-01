@@ -155,10 +155,42 @@ class KnowledgeLayoutTest {
         // It waits on the first page, in plain sight.
         appears("Not saved yet")
         tap(hasText("The dentist is Dr Marsh") and hasClickAction())
-        tap("Save")
+        tap("Save correction")
         appears("Saved as a new version.")
         scrollTo("What it said before")
         assertEquals(listOf("correct"), computer.done)
+    }
+
+    @Test fun anOldVersionIsShownAsItWasWithTheWayToWhatItSaysNow() {
+        computer.correct("tea", "Drinks green tea")
+        show(store())
+        tap(hasContentDescription("See all 4, About you"))
+        appears("Drinks green tea")
+        tap(hasContentDescription("More choices"))
+        tap("Also show what was corrected or removed")
+        tap("Drinks tea without milk")
+        appears("Saved detail")
+        compose.onNodeWithText("Correct").assertDoesNotExist()
+        tap("See what it says now")
+        appears("Correct")
+        pressBack()
+        appears("See what it says now")
+    }
+
+    @Test fun wordsForADetailThatChangedStandUnderWhatItSaysNow() {
+        show(store())
+        tap("The dentist is Dr Lowe")
+        tap("Correct")
+        compose.onNodeWithContentDescription("What this should say").performTextReplacement("The dentist is Dr Marsh")
+        computer.correct("dentist", "The dentist is Dr Hale")
+        tap("Save correction")
+        tap("Read it again")
+        appears(SAYS_NOW)
+        compose.onNodeWithText("The dentist is Dr Hale").assertIsDisplayed()
+        appears("The dentist is Dr Marsh")
+        tap("Save correction")
+        appears("Saved as a new version.")
+        assertEquals("The dentist is Dr Marsh", computer.details.last().text)
     }
 
     @Test fun removingAsksFirstAndSaysWhatStays() {

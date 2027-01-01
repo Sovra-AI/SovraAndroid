@@ -1,25 +1,16 @@
 {
   "items": [
     {
-      "id": "folder-2",
-      "keeps_up": false,
-      "name": "Receipts",
-      "needs_you": false,
-      "place": "/home/me/Receipts",
-      "state": "reading",
-      "words": "63 of 180 files read"
-    },
-    {
-      "id": "folder-1",
+      "id": "root-1",
       "keeps_up": true,
       "name": "Recipes",
       "needs_you": false,
-      "place": "/home/me/Recipes",
+      "place": "/home/mia/Recipes",
       "state": "read",
       "words": "128 files read"
     }
   ],
   "next": null,
   "part": "folders",
-  "total": 2
+  "total": 1
 }

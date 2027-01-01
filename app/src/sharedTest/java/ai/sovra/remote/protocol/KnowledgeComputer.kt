@@ -31,6 +31,10 @@ class KnowledgeComputer(private val rows: Int = 40) {
     var remembering = true
     var canSwitch = true
     var note: String? = null
+    /** It says which version stands today in place of an old one. */
+    var namesNow = true
+    /** So often the place to go on from in a list is gone when it is asked for. */
+    var moved = 0
     /** Parts of the home page that cannot be read, and why. */
     val broken = mutableMapOf<String, String>()
     var time = 1_798_700_000_000L
@@ -110,6 +114,10 @@ class KnowledgeComputer(private val rows: Int = 40) {
             "waiting" -> waiting.map { buildJsonObject { put("id", it.id); put("sentence", it.sentence); put("where", it.where); put("wording", it.wording) } }
             else -> refuse("Unknown part.")
         }
+        if ("after" in query && moved > 0) {
+            moved--
+            throw FakeDesktop.Refusal("stale_observation", "This list changed. Read it again.")
+        }
         val from = query.textField("after")?.let { it.removePrefix("from ").toIntOrNull() ?: refuse("Unknown place.") } ?: 0
         val next = from + rows
         return buildJsonObject {
@@ -130,6 +138,8 @@ class KnowledgeComputer(private val rows: Int = 40) {
                     put("earlier", JsonArray(generateSequence(it) { now -> details.firstOrNull { old -> old.id == now.before } }.drop(1).map(::detail).toList()))
                     put("chat", if (it.from == null) JsonNull else buildJsonObject { put("id", "chat-1"); put("title", "Dinner on Friday") })
                     put("can_change", it.current)
+                    if (namesNow) put("now", generateSequence(it) { old -> details.firstOrNull { next -> next.before == old.id } }.last()
+                        .takeIf { last -> last.current && last !== it }?.let { last -> JsonPrimitive(last.id) } ?: JsonNull)
                 })
             }
             "folders" -> {

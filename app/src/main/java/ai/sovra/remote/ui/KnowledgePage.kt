@@ -149,7 +149,7 @@ internal fun KnowledgePages(store: RemoteStore, use: KnowledgeUse) {
             }
         }
     }
-    LaunchedEffect(places, state.removed) { places.forget(state.removed) }
+    LaunchedEffect(places, state.removed) { places.forget(state) }
     // What was done is said for a while. What was not stays until it is read.
     LaunchedEffect(book, state.notice) {
         if (state.notice?.good != true) return@LaunchedEffect
@@ -319,7 +319,7 @@ private fun HomeRow(line: KnowledgeLine, use: KnowledgeUse, state: KnowledgeStat
     when (line) {
         KnowledgeLine.Loading -> ProjectWaiting("Loading…")
         is KnowledgeLine.Failed -> Retry(line.why, !use.connected || state.reading, use.book::refresh)
-        is KnowledgeLine.Unsaved -> UnsavedRow(line.of, line.words, use)
+        is KnowledgeLine.Unsaved -> UnsavedRow(line.of, line.words, use, state)
         is KnowledgeLine.Waiting -> Noticed(line.count) { use.open(KnowledgePart.Waiting) }
         is KnowledgeLine.Title -> seeAll(line).let { all ->
             ProjectSectionTitle(line.part.heading, all, says = all?.let { "$it, ${line.part.heading}" }) { use.open(line.part) }
@@ -345,9 +345,9 @@ private fun HomeRow(line: KnowledgeLine, use: KnowledgeUse, state: KnowledgeStat
 
 /** What somebody began and did not save: a press goes on with it. */
 @Composable
-private fun UnsavedRow(of: String, words: String, use: KnowledgeUse) = PageRow(
+private fun UnsavedRow(of: String, words: String, use: KnowledgeUse, state: KnowledgeState) = PageRow(
     words.trim().lineSequence().first(), "Not saved yet", SovraIcons.Compose, hint = "Go back to what you were writing",
-    selected = (use.places.front as? KnowledgeOpen.Item)?.ref == KnowledgeRef(KnowledgePart.AboutYou, of),
+    selected = of != NEW && use.places.shows(state, KnowledgeOpen.Item(KnowledgeRef(KnowledgePart.AboutYou, of))),
     endTone = TextTone.Warning,
 ) { use.goOn(of) }
 
@@ -372,9 +372,9 @@ private fun Noticed(count: Long, look: () -> Unit) = FlowRow(
 
 @Composable
 private fun KnownRow(part: KnowledgePart, row: KnowledgeRow, use: KnowledgeUse, state: KnowledgeState, now: Long) {
-    val ref = KnowledgeRef(part, row.id)
-    val selected = use.places.shows(state, ref)
-    val open = { use.places.choose(KnowledgeOpen.Item(ref)) }
+    val item = opens(part, row)
+    val selected = use.places.shows(state, item)
+    val open = { use.places.choose(item) }
     when (row) {
         is SavedDetail -> ProjectRow(
             row.text, detailLine(row, now), if (row.from != null) SovraIcons.Chat else ProjectIcons.Note,
@@ -414,8 +414,8 @@ internal fun Face(person: KnownPerson, size: Dp) {
 @Composable
 private fun Faces(people: List<KnownPerson>, use: KnowledgeUse, state: KnowledgeState) {
     val scale = LocalDensity.current.fontScale
-    val open = { person: KnownPerson -> use.places.choose(KnowledgeOpen.Item(KnowledgeRef(KnowledgePart.People, person.id))) }
-    val shown = { person: KnownPerson -> use.places.shows(state, KnowledgeRef(KnowledgePart.People, person.id)) }
+    val open = { person: KnownPerson -> use.places.choose(opens(KnowledgePart.People, person)) }
+    val shown = { person: KnownPerson -> use.places.shows(state, opens(KnowledgePart.People, person)) }
     if (scale >= 1.5f) Column { people.forEach { PersonRow(it, shown(it)) { open(it) } } }
     else BoxWithConstraints(Modifier.fillMaxWidth()) {
         val beside = facesBeside(people.size, (maxWidth / (76.dp * scale.coerceAtLeast(1f))).toInt())
@@ -513,7 +513,7 @@ private fun FoundRow(line: FoundLine, use: KnowledgeUse, state: KnowledgeState) 
 @Composable
 private fun HitRow(hit: KnowledgeHit, use: KnowledgeUse, state: KnowledgeState) {
     val leads = opens(hit)
-    val selected = use.places.front.let { it == leads || leads is KnowledgeOpen.Item && use.places.shows(state, leads.ref) }
+    val selected = use.places.front.let { it == leads || leads is KnowledgeOpen.Item && use.places.shows(state, leads) }
     ProjectRow(
         hit.title, hitLine(hit), hitIcon(hit.group), selected, hint = "Open this result", nameLines = 2, subtitleLines = 3,
     ) { use.places.choose(leads) }
@@ -583,7 +583,7 @@ private fun KnowledgePartPage(use: KnowledgeUse, state: KnowledgeState, part: Kn
             item(key = "tell") { TellSovra(use, state) }
             state.home?.remembering?.let { item(key = "switch") { RememberingSwitch(use, state) } }
             item(key = "saved") { ProjectSectionTitle("Everything saved about you") }
-            items(state.unsaved.filter { it.key != NEW }, key = { "unsaved-${it.key}" }) { UnsavedRow(it.key, it.value.text, use) }
+            items(state.unsaved.filter { it.key != NEW }, key = { "unsaved-${it.key}" }) { UnsavedRow(it.key, it.value.text, use, state) }
         }
         if (part == KnowledgePart.Waiting && list.items.isNotEmpty()) item(key = "says") { ProjectHint(YES_OR_NO) }
         list.problem?.let { item(key = "problem") { Retry(it, !use.connected || list.reading) { book.readAgain(part) } } }
