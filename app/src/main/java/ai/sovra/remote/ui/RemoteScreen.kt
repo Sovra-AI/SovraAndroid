@@ -155,8 +155,8 @@ enum class Tab(val label: String, val icon: ImageVector) {
     More("More", SovraIcons.More),
 }
 
-/** A page that covers the tabs until Back: every agent, the computer's bell, workflows, or native Groups. */
-enum class Over { Agents, Bell, Workflows, Groups }
+/** A page that covers the tabs until Back: every agent, the computer's bell, workflows, native Groups, or native Connections. */
+enum class Over { Agents, Bell, Workflows, Groups, Connections }
 
 private const val QUIET_NOTICE_MS = 5000L
 
@@ -240,6 +240,11 @@ fun RemoteScreen(
         forgetAgents()
         over = Over.Groups
         store.groups.open()
+    }
+    val showConnections: () -> Unit = {
+        forgetAgents()
+        over = Over.Connections
+        store.connections.open()
     }
     LaunchedEffect(pendingGroupInvite) {
         val link = pendingGroupInvite ?: return@LaunchedEffect
@@ -344,6 +349,7 @@ fun RemoteScreen(
                     Over.Agents -> item.agent != null
                     Over.Workflows -> item.question != null && item.question == questionShown
                     Over.Groups -> false
+                    Over.Connections -> false
                     null -> item.agent != null && item.agent == codeSession
                 }
             }
@@ -589,6 +595,7 @@ fun RemoteScreen(
         val readableMax = when {
             over == Over.Workflows -> Layout.readable + WORKFLOW_LIST_WIDTH + Space.medium
             over == Over.Agents -> 1280.dp
+            over == Over.Connections -> 1280.dp
             over == null && tab == Tab.Code && !blocked -> 1280.dp
             showHistory || showProjectPane -> Layout.readable + historyWidth + splitGutter
             studioWide -> 1280.dp
@@ -734,7 +741,7 @@ fun RemoteScreen(
                             // an open New session form, a folder being chosen or an answer being picked.
                             // The agents page says in words why its buttons wait, so it is not dimmed as well.
                             // Nor is an empty chat that says what to do about the lost connection.
-                            val dimmed = !(live || windowClosed || over == Over.Agents || over == Over.Workflows || over == Over.Groups ||
+                            val dimmed = !(live || windowClosed || over == Over.Agents || over == Over.Workflows || over == Over.Groups || over == Over.Connections ||
                                 (chatShown && top.empty == true && gone != null))
                             val pageBird: @Composable () -> Unit = { bird(Modifier.onGloballyPositioned { birdAt = it }, p.canvas, false) }
                             Box(Modifier.weight(1f)) {
@@ -752,6 +759,29 @@ fun RemoteScreen(
                                                 connected = live || windowClosed,
                                                 onClose = close,
                                                 onScanInvite = onScanInvite,
+                                            )
+                                            over == Over.Connections -> ConnectionsPage(
+                                                book = store.connections,
+                                                connected = live || windowClosed,
+                                                canOpenDesktop = live && !windowClosed,
+                                                desktopClosed = windowClosed,
+                                                onClose = close,
+                                                onOpenDesktopConnections = {
+                                                    if (live && !windowClosed) {
+                                                        over = null
+                                                        focus = null
+                                                        studioState.reset()
+                                                        store.meetings.reset()
+                                                        tab = Tab.More
+                                                        store.launch {
+                                                            if (store.perform { openSidebarPage(it, id = "connections", label = "Connections") }) {
+                                                                pageTitle = "Connections"
+                                                                moreBrowsingDirectory = false
+                                                                moreActiveField = null
+                                                            }
+                                                        }
+                                                    }
+                                                },
                                             )
                                             over == Over.Agents -> agentsPage.SaveableStateProvider(AGENTS_PAGE) {
                                                 // A reconnect is not mentioned in its first moment, as on the tabs.
@@ -789,7 +819,13 @@ fun RemoteScreen(
                                             // The last view, if one is held, is not shown: it is not what the computer shows now.
                                             // Pulling down looks at the computer now, ahead of the usual wait.
                                             windowClosed || snapshot == null -> PullToUpdate({ store.pullConnection() }, Modifier.fillMaxSize()) {
-                                                WindowClosedPage(agents.board, showAgents, showGroups, onWorkflows = { openWorkflows(WorkflowPlace.All) }.takeIf { state.offersWorkflows == true }) {
+                                                WindowClosedPage(
+                                                    agents.board,
+                                                    showAgents,
+                                                    showGroups,
+                                                    showConnections,
+                                                    onWorkflows = { openWorkflows(WorkflowPlace.All) }.takeIf { state.offersWorkflows == true },
+                                                ) {
                                                     // No chat shows now, but a plan that waits in it can still be read and put aside.
                                                     val waitingPlans = state.chatUpdate.plans.values.flatMap { it.plans.items }.filter { it.canAnswer || it.approved }
                                                     if (tab == Tab.Chat && waitingPlans.isNotEmpty()) {
@@ -981,6 +1017,7 @@ fun RemoteScreen(
                                                     directoryWidth = directoryWidth,
                                                     tightKeyboard = tightKeyboard,
                                                     onOpenGroups = showGroups,
+                                                    onOpenConnections = showConnections,
                                                 )
                                             }
                                         }
@@ -1080,7 +1117,14 @@ private fun NewChatButton(enabled: Boolean, floats: Boolean = false, onClick: ()
  * what is going on, what still works, and the way to it.
  */
 @Composable
-private fun WindowClosedPage(board: AgentBoard?, onAgents: () -> Unit, onGroups: () -> Unit, onWorkflows: (() -> Unit)? = null, plans: @Composable () -> Unit = {}) {
+private fun WindowClosedPage(
+    board: AgentBoard?,
+    onAgents: () -> Unit,
+    onGroups: () -> Unit,
+    onConnections: () -> Unit,
+    onWorkflows: (() -> Unit)? = null,
+    plans: @Composable () -> Unit = {},
+) {
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Space.large),
         verticalArrangement = Arrangement.spacedBy(Space.medium, Alignment.CenterVertically),
@@ -1092,6 +1136,7 @@ private fun WindowClosedPage(board: AgentBoard?, onAgents: () -> Unit, onGroups:
         board?.let { SText(agentsSummary(it), style = Type.caption.copy(textAlign = TextAlign.Center), tone = TextTone.Secondary) }
         SButton("See your sessions", onAgents, variant = ButtonVariant.Primary, hint = "Answer questions, send messages, stop or start sessions")
         if (onWorkflows != null) SButton("See your workflows", onWorkflows, Modifier.heightIn(min = Layout.touch), hint = "Run, stop and answer them")
+        SButton("Open Connections", onConnections, variant = ButtonVariant.Secondary, hint = "Check links, accounts, storage and connected apps")
         SButton("Open Groups", onGroups, variant = ButtonVariant.Secondary, hint = "View and manage your Sovra groups")
         plans()
     }

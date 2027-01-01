@@ -274,6 +274,25 @@ open page.
   state and leaves **Try again** to you. Older computers without workflows are asked to
   update.
 
+## Connections
+
+Open **More → Connections** (or **Open Connections** when Sovra’s window is closed on your
+computer) to check links, search with the floating glass bar, and review every connection:
+**Needs you** appears first, followed by **Your connections**, grouped **Add a connection**
+rows, and subtle **Coming soon** items. On tablets and unfolded foldables, the list and
+detail view sit side by side with a hinge-safe gap.
+
+- Safe controls run only when your computer enables them: **Check links**, channel
+  **Reconnect** and reply switches (WhatsApp and Telegram), switches for already-granted
+  Google and Microsoft services, local database pause/resume, online storage **Check**, and
+  app/MCP pause/resume (asking first when active workflows rely on it), reconnect, and tool
+  switches.
+- Keys, browser OAuth sign-in, ungranted permissions, WhatsApp QR linking, local program
+  approvals, MySQL installs, and disconnecting stay in the **On your computer** section, with
+  **Open on computer** (available while Sovra’s desktop window is open).
+- If a change loses confirmation, Sovra never sends it twice; it refreshes the current state
+  so you can check before retrying. Older desktops show **Open desktop Connections** instead.
+
 ## Groups
 
 Open **More → Groups** (or ask about groups in Chat and tap **Open Groups**) to start a
@@ -311,7 +330,7 @@ Sovra on your computer to use it.
 
 ## More, layout and refreshing
 
-- **More:** every other part of Sovra (Groups, Meetings, Projects, Artifacts, Workflows,
+- **More:** every other part of Sovra (Groups, Connections, Meetings, Projects, Artifacts, Workflows,
   Schedules, Models, Settings…) and the pages a `/` command opens, such as `/help`, rebuilt
   as phone screens: text, buttons as rows, switches as switches, and a typing bar for text
   boxes. No pictures of the computer. From 560 dp wide (inner width `>= 528 dp` after the

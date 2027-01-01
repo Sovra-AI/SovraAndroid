@@ -152,12 +152,18 @@ fun MorePanel(
     tightKeyboard: Boolean = false,
     /** Native Sovra Groups screen. */
     onOpenGroups: () -> Unit = {},
+    /** Native Connections screen. */
+    onOpenConnections: () -> Unit = {},
 ) {
     val p = LocalPalette.current
     val notebook by store.meetings.state.collectAsState()
     val groupsState by store.groups.state.collectAsState()
+    val connectionsState by store.connections.state.collectAsState()
     LaunchedEffect(disabled) {
-        if (!disabled) store.groups.refreshUnreadSilently()
+        if (!disabled) {
+            store.groups.refreshUnreadSilently()
+            store.connections.refreshSummarySilently()
+        }
     }
     val read = remember(snapshot) { openPage(snapshot) }
     val backButton = remember(read) { pageBackButton(read) }
@@ -223,6 +229,11 @@ fun MorePanel(
                 store.meetings.reset()
                 onActiveFieldChange(null)
                 onOpenGroups()
+            }
+            "connections" -> {
+                store.meetings.reset()
+                onActiveFieldChange(null)
+                onOpenConnections()
             }
             else -> {
                 store.meetings.reset()
@@ -348,6 +359,7 @@ fun MorePanel(
                         // Beside its picture the longest word is whole only where the list is this wide.
                         compact = listWidth < 110.dp + 100.dp * LocalDensity.current.fontScale,
                         groupsUnread = groupsState.totalUnread,
+                        connectionsNeedsYou = connectionsState.needsYouCount,
                     )
                 }
                 Box(Modifier.width(gutter))
@@ -372,6 +384,7 @@ fun MorePanel(
                     onOpen = openEntry,
                     tightKeyboard = tightKeyboard,
                     groupsUnread = groupsState.totalUnread,
+                    connectionsNeedsYou = connectionsState.needsYouCount,
                 )
             } else {
                 detailPane()
@@ -391,8 +404,9 @@ internal fun MoreDirectory(
     tightKeyboard: Boolean = false,
     compact: Boolean = false,
     groupsUnread: Int = 0,
+    connectionsNeedsYou: Int = 0,
 ) {
-    val entries = remember(snapshot, groupsUnread) {
+    val entries = remember(snapshot, groupsUnread, connectionsNeedsYou) {
         val notebook = DirectoryEntry("meetings", "Meetings", "Take project notes and turn actions into board cards.")
         val desktop = directoryEntries(snapshot)
         fun same(page: DirectoryEntry, id: String) =
@@ -406,15 +420,25 @@ internal fun MoreDirectory(
             active = existingGroups?.active == true,
             element = existingGroups?.element,
         )
+        val existingConnections = desktop.firstOrNull { same(it, "connections") }
+        val connections = DirectoryEntry(
+            id = "connections",
+            label = "Connections",
+            subtitle = "Check links, accounts, storage and connected apps.",
+            badge = connectionsNeedsYou.takeIf { it > 0 }?.toString() ?: existingConnections?.badge,
+            active = existingConnections?.active == true,
+            element = existingConnections?.element,
+        )
         val native = listOf(
             groups,
+            connections,
             notebook,
             DirectoryEntry("projects", "Projects", "Start a project chat or find a conversation."),
             DirectoryEntry("artifacts", "Artifacts", "Find saved work, notes, files, meetings and recordings."),
         )
-        val nativeIds = listOf("groups", "meetings", "projects", "artifacts")
+        val nativeIds = listOf("groups", "connections", "meetings", "projects", "artifacts")
         native.map { row ->
-            if (row.id == "groups" || row.id == "meetings") {
+            if (row.id == "groups" || row.id == "connections" || row.id == "meetings") {
                 row
             } else {
                 desktop.firstOrNull { it.id.equals(row.id, ignoreCase = true) }?.copy(subtitle = row.subtitle) ?: row
@@ -482,7 +506,7 @@ private fun ColumnScope.MoreList(
                 )
             }
         }
-        if (entries.size == 4) {
+        if (entries.size == 5) {
             item {
                 Box(Modifier.padding(top = Space.small)) {
                     Card(subtle = true) {

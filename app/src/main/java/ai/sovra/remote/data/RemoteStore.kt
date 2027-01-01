@@ -172,6 +172,7 @@ class RemoteStore internal constructor(
     val workflows = WorkflowCenter()
     internal val meetings = MeetingNotebook(scope) { if (retired) null else client }
     internal val groups = GroupBook(scope) { if (retired) null else client }
+    internal val connections = ConnectionsBook(scope) { if (retired) null else client }
 
     /** The paired computer was forgotten or replaced: drop what was shown of it. */
     var onComputerGone: (() -> Unit)? = null
@@ -217,6 +218,7 @@ class RemoteStore internal constructor(
         workflows.reset()
         meetings.reset()
         groups.reset()
+        connections.reset()
         onComputerGone?.invoke()
         onComputerGone = null
         val replace = replaceSession ?: return
@@ -1187,6 +1189,7 @@ class RemoteStore internal constructor(
         workflows.reset()
         meetings.reset()
         groups.reset()
+        connections.reset()
         onComputerGone?.invoke()
         _state.update {
             RemoteState(
