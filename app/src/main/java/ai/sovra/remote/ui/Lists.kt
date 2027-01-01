@@ -33,6 +33,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 
@@ -114,12 +115,13 @@ fun ChatsView(
         return
     }
 
+    val dismissOnScroll = rememberDismissKeyboardOnScroll()
     if (records != null) {
         val shown = remember(records, query) { matchChats(records.chats, query) }
-        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
+        Column(Modifier.fillMaxSize().dismissKeyboardOnTap(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
             SearchRow(newChat) { SearchBox(query, { query = it }, "Search your chats", Modifier.fillMaxWidth()) }
             PullToUpdate(onRefresh, Modifier.weight(1f).fillMaxWidth()) {
-                LazyColumn(Modifier.fillMaxSize().clip(RoundedCornerShape(Radius.card))) {
+                LazyColumn(Modifier.fillMaxSize().nestedScroll(dismissOnScroll).clip(RoundedCornerShape(Radius.card))) {
                     if (shown.isEmpty()) item {
                         SText(
                             if (searching) "No chats match “${query.trim()}”." else "No chats yet. Tap New chat to start one.",
@@ -153,10 +155,10 @@ fun ChatsView(
     }
 
     val shown = if (searching) current else titles
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
+    Column(Modifier.fillMaxSize().dismissKeyboardOnTap(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
         SearchRow(newChat) { SearchBox(query, { query = it }, "Search your chats", Modifier.fillMaxWidth()) }
         PullToUpdate(onRefresh, Modifier.weight(1f).fillMaxWidth()) {
-            LazyColumn(Modifier.fillMaxSize().clip(RoundedCornerShape(Radius.card))) {
+            LazyColumn(Modifier.fillMaxSize().nestedScroll(dismissOnScroll).clip(RoundedCornerShape(Radius.card))) {
                 if (shown.isEmpty()) {
                     item {
                         SText(
@@ -221,10 +223,11 @@ fun SkillsView(
         return
     }
     val shown = remember(skills, query) { matchSkills(skills, query) }
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
+    val dismissOnScroll = rememberDismissKeyboardOnScroll()
+    Column(Modifier.fillMaxSize().dismissKeyboardOnTap(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
         SearchRow { SearchBox(query, { query = it }, "What do you want to do?", Modifier.fillMaxWidth()) }
         PullToUpdate(onRefresh, Modifier.weight(1f).fillMaxWidth()) {
-            LazyColumn(Modifier.fillMaxSize().clip(groupShape(GroupPosition.Last))) {
+            LazyColumn(Modifier.fillMaxSize().nestedScroll(dismissOnScroll).clip(groupShape(GroupPosition.Last))) {
                 item {
                     SText(
                         "${shown.size} of ${skills.size} skills · Tap a skill for help and examples.",

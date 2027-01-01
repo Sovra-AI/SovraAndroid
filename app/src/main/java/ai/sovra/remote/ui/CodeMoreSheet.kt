@@ -69,6 +69,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
@@ -123,12 +124,14 @@ internal fun CodeMoreSheet(
         onClose()
     }
 
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
+    val dismissOnScroll = rememberDismissKeyboardOnScroll()
+    Column(Modifier.fillMaxSize().dismissKeyboardOnTap(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
         Header(name, sheet.rename, busy, press, close)
         Column(
             Modifier
                 .weight(1f)
                 .fillMaxWidth()
+                .nestedScroll(dismissOnScroll)
                 .verticalScroll(rememberScrollState())
                 .padding(bottom = Space.medium),
             verticalArrangement = Arrangement.spacedBy(Space.medium),

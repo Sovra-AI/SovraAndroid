@@ -80,10 +80,9 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -444,9 +443,10 @@ private fun ColumnScope.MoreList(
     meetings: () -> Unit, onOpen: (DirectoryEntry) -> Unit, tightKeyboard: Boolean, compact: Boolean,
 ) {
     val showDescriptions = !tightKeyboard && !compact
+    val dismissOnScroll = rememberDismissKeyboardOnScroll()
     LazyColumn(
         contentPadding = PaddingValues(bottom = Space.large),
-        modifier = Modifier.weight(1f).fillMaxWidth(),
+        modifier = Modifier.weight(1f).fillMaxWidth().nestedScroll(dismissOnScroll),
     ) {
         item {
             Column(Modifier.padding(bottom = Space.small)) {
@@ -600,8 +600,7 @@ internal fun PageView(
     val p = LocalPalette.current
     val context = LocalContext.current
     val storeState by store.state.collectAsState()
-    val keyboardController = LocalSoftwareKeyboardController.current
-    val focusManager = LocalFocusManager.current
+    val dismissOnScroll = rememberDismissKeyboardOnScroll()
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
     val headingLower = (read.title ?: opened)?.trim()?.lowercase().orEmpty()
@@ -684,7 +683,7 @@ internal fun PageView(
     val optionsAction = onShowOptions
 
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(if (tightKeyboard) Space.compact else Space.small)) {
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
+        BoxWithConstraints(Modifier.fillMaxWidth().dismissKeyboardOnTapAboveComposer()) {
             val optionsLabel = "Options"
             val optionsWidth = with(density) { measurer.measure(AnnotatedString(optionsLabel), Type.label).size.width.toDp() + 24.dp }
             val birdRoom = if (LocalBird.current != null) Layout.control + Space.compact else 0.dp
@@ -715,7 +714,7 @@ internal fun PageView(
         } else {
             val positioned = remember(page.items) { positionPageItems(page.items) }
             LazyColumn(
-                Modifier.weight(1f).fillMaxWidth(),
+                Modifier.weight(1f).fillMaxWidth().dismissKeyboardOnTapAboveComposer().nestedScroll(dismissOnScroll),
                 contentPadding = PaddingValues(bottom = Space.large),
             ) {
                 if (workspacePlugin != null && !tightKeyboard) {
@@ -926,10 +925,6 @@ internal fun PageView(
                     if (ok && words.isNotBlank()) updateText("")
                 }
             }
-            val hideKeyboard: () -> Unit = {
-                keyboardController?.hide()
-                focusManager.clearFocus()
-            }
             val shape = RoundedCornerShape(Radius.panel)
             Column(
                 Modifier
@@ -946,7 +941,6 @@ internal fun PageView(
                         style = Type.caption,
                         tone = TextTone.Secondary,
                     )
-                    IconAction(SovraIcons.Keyboard, "Hide keyboard", hideKeyboard, size = Layout.control)
                     IconAction(SovraIcons.Close, "Stop typing", { setSelectedFieldTarget(null) }, size = Layout.control)
                 }
                 val box = RoundedCornerShape(Radius.control)
@@ -1111,7 +1105,8 @@ private fun ChooserView(
         if (chooser.options.isEmpty()) store.launch { store.perform { typeChoice(it, text) } }
         else if (search != null) store.launch { store.perform { typeInto(it, search, text) } }
     }
-    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
+    val dismissOnScroll = rememberDismissKeyboardOnScroll()
+    Column(modifier.fillMaxWidth().dismissKeyboardOnTap(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
         SText(chooser.name, Modifier.semantics { heading() }, style = Type.label)
         chooser.value?.let { SText("Now: $it", style = Type.caption, tone = TextTone.Secondary) }
         if (searchable) {
@@ -1126,7 +1121,7 @@ private fun ChooserView(
                 onSearch = submit,
             )
         }
-        LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
+        LazyColumn(Modifier.weight(1f).fillMaxWidth().nestedScroll(dismissOnScroll)) {
             itemsIndexed(chooser.options, key = { _, option -> option.element.target }) { index, option ->
                 ControlRow(
                     option.label, option.element, disabled, selected = option.chosen,

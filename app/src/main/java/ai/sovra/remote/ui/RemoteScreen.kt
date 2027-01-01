@@ -1046,7 +1046,7 @@ private fun CallOutLoss(lost: Boolean, state: RemoteState) {
 private fun ProjectChatBar(name: String, onOpen: (ProjectTab) -> Unit) {
     val p = LocalPalette.current
     Row(
-        Modifier.fillMaxWidth().glass(RoundedCornerShape(Radius.field + Space.compact)).padding(Space.compact),
+        Modifier.fillMaxWidth().dismissKeyboardOnTap().glass(RoundedCornerShape(Radius.field + Space.compact)).padding(Space.compact),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(
@@ -1194,6 +1194,7 @@ private fun NavRail(tab: Tab?, onSelect: (Tab) -> Unit, width: Dp, low: Boolean,
         Modifier
             .fillMaxHeight()
             .width(width)
+            .dismissKeyboardOnTap()
             // Its tone reaches the edges of the window, behind a camera cut-out and the system's own bar.
             .drawBehind {
                 val more = before.toPx()

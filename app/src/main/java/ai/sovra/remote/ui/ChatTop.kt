@@ -163,6 +163,7 @@ fun ChatTop(
         if (shown || drawn) Column(
             Modifier
                 .fillMaxWidth()
+                .dismissKeyboardOnTap()
                 .graphicsLayer {
                     alpha = there.value
                     translationY = (there.value - 1f) * 24.dp.toPx()

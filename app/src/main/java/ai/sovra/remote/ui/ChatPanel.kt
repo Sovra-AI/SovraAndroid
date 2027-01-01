@@ -565,6 +565,7 @@ fun ChatPanel(
     // Where nothing floats above it, the list ends softly at its own edge, and rests just clear of that.
     val listTop = if (topRoom > 0.dp) topRoom else Space.hair + Layout.glassGap
     val listRoom = remember(listTop, endRoom) { EndRoom(listTop, endRoom) }
+    val dismissOnScroll = rememberDismissKeyboardOnScroll()
     // The list of skills is as tall as the room there is. It never goes under what floats above.
     OverTheEnd(covered, barRoom, runsOn, clearOf = if (query != null) topRoom else 0.dp, page = {
         PullToUpdate(
@@ -572,10 +573,14 @@ fun ChatPanel(
                 store.pullConversation()
                 reloadOutputs?.invoke()
             },
-            modifier = Modifier.fillMaxSize().underGlass(
-                fadeTop = { if (topRoom > 0.dp) top?.fade() ?: 0.dp else if (listed) Space.hair else 0.dp },
-                fadeBottom = coveredRoom,
-            ),
+            modifier = Modifier
+                .fillMaxSize()
+                .dismissKeyboardOnTapAboveComposer()
+                .nestedScroll(dismissOnScroll)
+                .underGlass(
+                    fadeTop = { if (topRoom > 0.dp) top?.fade() ?: 0.dp else if (listed) Space.hair else 0.dp },
+                    fadeBottom = coveredRoom,
+                ),
             topRoom = topRoom,
         ) {
             val showing = helpName
@@ -1248,8 +1253,9 @@ private fun ChatModelPicker(store: RemoteStore, models: ModelChoices, busy: Bool
         }
     }
 
+    val dismissOnScroll = rememberDismissKeyboardOnScroll()
     BackHandler { cancel() }
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
+    Column(Modifier.fillMaxSize().dismissKeyboardOnTap(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             SText(CHAT_MODELS, Modifier.weight(1f).semantics { heading() }, style = Type.sectionTitle)
             SButton(CANCEL_MODEL_CHANGE, ::cancel, compact = true, variant = ButtonVariant.Ghost, enabled = !busy)
@@ -1269,7 +1275,7 @@ private fun ChatModelPicker(store: RemoteStore, models: ModelChoices, busy: Bool
             )
             if (remote) SButton("Search", ::search, compact = true, enabled = !busy, says = "Search chat models")
         }
-        LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, verticalArrangement = Arrangement.spacedBy(0.dp)) {
+        LazyColumn(Modifier.weight(1f).fillMaxWidth().nestedScroll(dismissOnScroll), state = list, verticalArrangement = Arrangement.spacedBy(0.dp)) {
             models.current?.let { current ->
                 item {
                     SText("Current model: $current", Modifier.padding(bottom = Space.small), style = Type.caption, tone = TextTone.Secondary)

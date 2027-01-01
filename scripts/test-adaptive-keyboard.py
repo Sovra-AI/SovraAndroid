@@ -76,7 +76,9 @@ def target(label):
 
 
 def capture(name):
-    (OUT / f"{name}.txt").write_text(inspect())
+    observation = inspect()
+    assert '"Hide keyboard"' not in observation, f"{name}: Hide keyboard button must not be shown"
+    (OUT / f"{name}.txt").write_text(observation)
     (OUT / f"{name}.png").write_bytes(base64.b64decode(mcp("sovra_screenshot")[0]["data"]))
 
 
@@ -108,7 +110,10 @@ try:
             elif step == "landscape-again":
                 mcp("sovra_click", {"target": target("Request for the coding helper")})
             elif step == "keyboard-hidden":
-                mcp("sovra_click", {"target": target("Hide keyboard")})
+                prev = json.loads((OUT / "portrait-again.json").read_text())
+                tap_x = max(1, int(prev["window_width"] // 2))
+                tap_y = max(120, int(prev["composer_top"] // 2))
+                adb("shell", "input", "tap", str(tap_x), str(tap_y))
             signal(f"{step}-go")
             wait(lambda: marker(step), f"Code did not finish rotating to {step}")
             if step == "review-request":

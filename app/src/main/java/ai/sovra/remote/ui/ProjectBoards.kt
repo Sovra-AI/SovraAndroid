@@ -305,7 +305,7 @@ internal fun ProjectBoardsPane(
         null -> Unit
     }
 
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
+    Column(Modifier.fillMaxSize().dismissKeyboardOnTap(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
         // Top actions row
         Row(
             Modifier.fillMaxWidth(),
@@ -758,7 +758,7 @@ private fun BoardNameDialog(
         containerColor = palette.surface,
         title = { SText(title, style = Type.sectionTitle) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(Space.small)) {
+            Column(Modifier.dismissKeyboardOnTap(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
                 SText("Board name", style = Type.label)
                 BasicTextField(
                     value = name,
@@ -898,7 +898,7 @@ private fun CardEditorDialog(
         title = { SText(dialogTitle, style = Type.sectionTitle) },
         text = {
             Column(
-                Modifier.verticalScroll(rememberScrollState()),
+                Modifier.dismissKeyboardOnTap().verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(Space.small),
             ) {
                 SText("Title", style = Type.label)

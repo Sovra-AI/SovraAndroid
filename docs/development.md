@@ -125,8 +125,9 @@ installs the debug app and instrumentation tests; never use it on a personal dev
 
 Development MCP types an unfinished Code request, rotates the real MainActivity,
 opens Review request, scrolls to the approval choices, refocuses the draft, rotates
-back, and hides the keyboard. Native assertions wait for settled IME insets and
-verify the draft, visible text, 44 dp targets and zero desktop mutations. Only the
+back, and taps the conversation area above the composer to dismiss the keyboard.
+Native assertions wait for settled IME insets and verify no **Hide keyboard** button
+is shown, along with the draft, visible text, 44 dp targets and zero desktop mutations. Only the
 computer is a fixture. The test skips unless this driver explicitly enables it.
 Full-screen images, app captures, geometry and logs land in `build/adaptive-keyboard/`.
 Inspect the screenshots too: a passing check using transient keyboard geometry is

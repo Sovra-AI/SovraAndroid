@@ -57,6 +57,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.activity.compose.BackHandler
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -224,7 +225,8 @@ fun PairScreen(store: RemoteStore, names: PairingNames, onScan: () -> Unit, onPa
         }
     }
 
-    BoxWithConstraints(Modifier.fillMaxSize().background(p.canvas).safeDrawingPadding()) {
+    val dismissOnScroll = rememberDismissKeyboardOnScroll()
+    BoxWithConstraints(Modifier.fillMaxSize().background(p.canvas).safeDrawingPadding().dismissKeyboardOnTap()) {
         val landscapeSplit = maxWidth >= 600.dp && maxHeight < 520.dp
         if (landscapeSplit) {
             Readable(Modifier.fillMaxSize(), maxWidth = 960.dp) {
@@ -234,13 +236,13 @@ fun PairScreen(store: RemoteStore, names: PairingNames, onScan: () -> Unit, onPa
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box(Modifier.weight(0.42f).verticalScroll(rememberScrollState())) { hero() }
-                    Box(Modifier.weight(0.58f).verticalScroll(rememberScrollState())) { body() }
+                    Box(Modifier.weight(0.58f).nestedScroll(dismissOnScroll).verticalScroll(rememberScrollState())) { body() }
                 }
             }
         } else {
             Readable(Modifier.fillMaxSize()) {
                 Column(
-                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Space.large, vertical = Space.extra),
+                    Modifier.fillMaxSize().nestedScroll(dismissOnScroll).verticalScroll(rememberScrollState()).padding(horizontal = Space.large, vertical = Space.extra),
                     verticalArrangement = Arrangement.spacedBy(Space.large),
                 ) {
                     hero()
