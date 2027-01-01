@@ -40,18 +40,6 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 
 @Composable
-internal fun ResearchCard(card: ActivityCard, open: (sources: Boolean) -> Unit, readReport: (() -> Unit)?) {
-    Card(Modifier.fillMaxWidth()) {
-        ResearchSummary(card)
-        if (readReport != null) SButton("Read report", readReport, Modifier.fillMaxWidth(), ButtonVariant.Primary)
-        SButton("View research steps", { open(false) }, Modifier.fillMaxWidth())
-        if (card.sources.isNotEmpty()) {
-            SButton("Sources (${card.sources.size})", { open(true) }, Modifier.fillMaxWidth(), ButtonVariant.Ghost)
-        }
-    }
-}
-
-@Composable
 private fun ResearchSummary(card: ActivityCard) {
     val p = LocalPalette.current
     val stage = when {
@@ -59,6 +47,7 @@ private fun ResearchSummary(card: ActivityCard) {
         card.partial -> "Partial report"
         card.finished -> "Research complete"
         card.phase == "planning" -> "Planning"
+        card.phase == "reviewing" -> "Review plan"
         card.phase == "writing" -> "Writing the report"
         else -> "Researching"
     }
@@ -160,7 +149,7 @@ private fun ResearchStep(number: Int, row: ActivityRow) {
 }
 
 @Composable
-private fun SourceLink(source: ResearchSource) {
+internal fun SourceLink(source: ResearchSource) {
     val p = LocalPalette.current
     val handler = LocalUriHandler.current
     var failed by remember(source.url) { mutableStateOf(false) }

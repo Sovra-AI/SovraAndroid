@@ -299,6 +299,8 @@ class RemoteClient(
         return atomicSendKnown.takeIf { atomicSendGeneration == generation }
     }
 
+    /** True when the connected desktop advertised the `"research"` feature in `Ready.features`. */
+    val supportsResearch: Boolean get() = features?.contains(RESEARCH_FEATURE) == true
     val connected: Boolean get() = session?.connection?.isClosed() == false
 
     /** What the computer said at the last Hello that it answers; null before the first one. */
@@ -750,6 +752,23 @@ class RemoteClient(
         }
     }
 
+    /**
+     * Send one deep-research Plan Review action. Sent once and never replayed, like every mutation.
+     */
+    suspend fun research(request: ResearchRequest): Outcome<ResearchReply> = withClientLock(Priority.User) {
+        validateResearchRequest(request)?.let { return@withClientLock fail(ErrorCode.InvalidRequest, it) }
+        if (session?.let { it.next > MAX_SESSION_REQUESTS || it.connection.isClosed() } == true) disconnect()
+        if (session == null) {
+            val hello = hello()
+            if (hello is Outcome.Failed) return@withClientLock hello
+        }
+        when (val result = sendLocked(false) { RemoteOperation.Research(it.generation, it.nonce, it.next, request) }) {
+            is Outcome.Failed ->
+                if (result.code == ErrorCode.OutcomeUnknown) fail(result.code, "The connection dropped before your computer replied. Look at the research card before trying again.")
+                else result
+            is Outcome.Ok -> ok(ResearchReply.from(result.value))
+        }
+    }
     /** Every page includes approvals, so the same read can recover clipped replies. */
     suspend fun messages(
         chat: String,
@@ -1348,7 +1367,7 @@ class RemoteClient(
             // the wait on each reply chunk and still caps the whole exchange at 180 s.
             val waitSeconds = when (operation) {
                 is RemoteOperation.Workspace -> 70u
-                is RemoteOperation.Agent, is RemoteOperation.Workflow, is RemoteOperation.Data -> 30u
+                is RemoteOperation.Agent, is RemoteOperation.Workflow, is RemoteOperation.Research, is RemoteOperation.Data -> 30u
                 is RemoteOperation.Control -> 20u
                 RemoteOperation.Hello, RemoteOperation.Disconnect, is RemoteOperation.Pair -> 8u
             }

@@ -11,6 +11,9 @@ package ai.sovra.remote.data
 import ai.sovra.remote.protocol.AgentReply
 import ai.sovra.remote.protocol.AgentRequest
 import ai.sovra.remote.protocol.BoardAction
+import ai.sovra.remote.protocol.RESEARCH_FEATURE
+import ai.sovra.remote.protocol.ResearchReply
+import ai.sovra.remote.protocol.ResearchRequest
 import ai.sovra.remote.protocol.ChatUpdate
 import ai.sovra.remote.protocol.ErrorCode
 import ai.sovra.remote.protocol.ChatList
@@ -108,6 +111,8 @@ data class RemoteState(
 ) {
     /** The computer answers about its workflows. Null while that is not known yet. */
     val offersWorkflows: Boolean? get() = features?.contains(WORKFLOWS_FEATURE)
+    /** True when the connected computer supports interactive deep-research plan review. */
+    val supportsResearch: Boolean get() = features?.contains(RESEARCH_FEATURE) == true
 }
 
 /** @property text what the person wrote, more than one message with an empty line between them. */
@@ -803,6 +808,24 @@ class RemoteStore internal constructor(
 
     /** The same, for a screen that says itself why it did not work. */
     suspend fun ask(request: AgentRequest): Outcome<AgentReply> = asked(request).first
+
+    /**
+     * Send one deep-research Plan Review action. Sent once and never replayed.
+     * Refreshes the view afterwards so the card matches the computer.
+     */
+    suspend fun research(request: ResearchRequest): Outcome<ResearchReply> = scope.async {
+        val remote = runCatching { ensureClient() }.getOrNull()
+            ?: return@async fail(ErrorCode.Unreachable, "Your computer is not reachable right now.")
+        val result = remote.research(request)
+        if (result is Outcome.Failed) {
+            val notice = Notice(Tone.Warning, result.message)
+            val phase = phaseFor(result.code)
+            if (phase == Phase.Connected) _state.update { it.copy(notice = notice) }
+            else _state.update { it.copy(phase = phase, detail = result.message) }
+        }
+        lookOnce()
+        result
+    }.await()
 
     /** The answer to an agent request, and the look at the computer that follows it. */
     private suspend fun asked(request: AgentRequest): Pair<Outcome<AgentReply>, Job> = scope.async {

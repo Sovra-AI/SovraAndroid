@@ -147,6 +147,8 @@ sealed interface RemoteOperation {
     data class Agent(val generation: String, val session: String, val sequence: Int, val request: AgentRequest) : RemoteOperation
     /** One press of the person about workflows. [press] is the same only when the person presses Try again. */
     data class Workflow(val generation: String, val session: String, val sequence: Int, val press: String, val request: WorkflowRequest) : RemoteOperation
+    /** Controls for a deep-research run while its Plan Review card is open. Never replayed. */
+    data class Research(val generation: String, val session: String, val sequence: Int, val request: ResearchRequest) : RemoteOperation
     data class Control(
         val generation: String,
         val session: String,
@@ -175,6 +177,10 @@ sealed interface RemoteOperation {
             is Workflow -> {
                 put("op", "workflow"); put("generation", operation.generation); put("session", operation.session)
                 put("sequence", operation.sequence); put("press", operation.press); put("request", operation.request.toJson())
+            }
+            is Research -> {
+                put("op", "research"); put("generation", operation.generation); put("session", operation.session)
+                put("sequence", operation.sequence); put("request", operation.request.toJson())
             }
             is Control -> {
                 put("op", "control")
@@ -267,7 +273,8 @@ fun decodeResponse(text: String): RemoteResponse? {
                     it.isEmpty() || (it.isNotBlank() && utf8Length(it) <= 80 && it.none(Char::isISOControl))
                 }?.trim()
                 val features = (value["features"] as? JsonArray).orEmpty()
-                    .mapNotNull { (it as? JsonPrimitive)?.takeIf(JsonPrimitive::isString)?.content }.toSet()
+                    .mapNotNull { (it as? JsonPrimitive)?.takeIf(JsonPrimitive::isString)?.content?.takeIf(String::isNotBlank) }
+                    .toSet()
                 RemoteResponse.Ready(version, generation!!, session!!, maxRequest, maxResponse, parseAddress(value["address"]), name, features)
             } else null
         }
