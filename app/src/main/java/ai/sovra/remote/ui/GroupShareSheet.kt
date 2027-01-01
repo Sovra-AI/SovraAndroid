@@ -33,6 +33,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -78,6 +79,7 @@ internal fun GroupShareSheet(
     val validationError = validateShareNote(text)
     val canSubmit = connected && !sending && !state.busy && chosenGroup?.canShare == true && validationError == null
 
+    val dismissOnScroll = rememberDismissKeyboardOnScroll()
     ModalBottomSheet(
         onDismissRequest = { if (!sending) onDismiss() },
         sheetState = sheetState,
@@ -87,6 +89,8 @@ internal fun GroupShareSheet(
         Column(
             Modifier
                 .fillMaxWidth()
+                .dismissKeyboardOnTap()
+                .nestedScroll(dismissOnScroll)
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = Space.medium)
                 .padding(bottom = Space.large),

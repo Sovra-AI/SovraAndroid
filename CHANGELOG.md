@@ -8,6 +8,8 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ## [Unreleased]
 
+- Removed the **Hide keyboard** button from **Code** and **More** and replaced it with tapping above the keyboard or scrolling the conversation/page to dismiss the keyboard while keeping your unfinished draft. **Code** still shows **Review request** when an approval card cannot fit above a tight landscape keyboard. Form screens, sheets, dialogs, and panes dismiss the keyboard when tapping outside text fields while keeping cursor placement and text selection intact.
+
 - Refreshed `README.md`, `docs/`, `CONTRIBUTING.md`, `SECURITY.md`, `AGENTS.md`, and `.github/pull_request_template.md` to match SovraAndroid `0.23.0` (Material 3 Expressive and frosted-glass UI, floating bird button, searchable Settings, 5-tab Projects including **Boards**, Workflows, Groups, inline media and audio playback, OpenStreetMap places cards, deep research, and updated Kotlin 2.5 / `compileSdk 37` / `48 dp` touch target details). Distinguished [SovraiOSNative](https://github.com/Sovra-AI/SovraiOSNative) (native iPhone/iPad app) from [SovraiOS](https://github.com/Sovra-AI/SovraiOS) (shared Rust transport). Removed obsolete `docs/adaptive-layout-audit.md` and outdated screenshot `assets/store/play-phone-pair.png` (fresh store screenshots should be captured on an Android emulator or device host).
 
 - **Settings** now has a search field. Type “dark”, “Wi-Fi” or a computer name to find a setting. Search reveals matching advanced options and clearing it restores your previous view. Longer labels and explanations wrap at large text sizes.

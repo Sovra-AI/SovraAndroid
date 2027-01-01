@@ -53,6 +53,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -92,8 +93,9 @@ internal fun ProjectGitPage(store: RemoteStore, board: AgentBoard, project: Stri
     val back = { if (preview && enabled) read() else close() }
     BackHandler(onBack = back)
     val p = LocalPalette.current
+    val dismissOnScroll = rememberDismissKeyboardOnScroll()
 
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
+    Column(Modifier.fillMaxSize().dismissKeyboardOnTap(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
         PageHeading(
             back = { IconAction(SovraIcons.Back, if (preview && enabled) "Back to branches" else "Back to sessions", back) },
             buttons = {
@@ -117,7 +119,7 @@ internal fun ProjectGitPage(store: RemoteStore, board: AgentBoard, project: Stri
                 modifier = Modifier.weight(1f).fillMaxWidth(),
             ) {
                 LazyColumn(
-                    Modifier.fillMaxSize(),
+                    Modifier.fillMaxSize().nestedScroll(dismissOnScroll),
                     contentPadding = PaddingValues(bottom = Space.large),
                     verticalArrangement = Arrangement.spacedBy(Space.medium),
                 ) {

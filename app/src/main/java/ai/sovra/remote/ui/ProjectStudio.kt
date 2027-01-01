@@ -165,7 +165,7 @@ internal fun ProjectStudio(
     val meetingDraftOpen = mode == StudioMode.Projects && selectedProject != null &&
         state.projectTab == ProjectTab.Meetings && notebook.draft != null
 
-    BoxWithConstraints(Modifier.fillMaxSize()) {
+    BoxWithConstraints(Modifier.fillMaxSize().dismissKeyboardOnTap()) {
         val split = maxWidth >= 560.dp
         val expanded = maxWidth >= 840.dp
         val gutterHalf = if (expanded) 10.dp else 8.dp

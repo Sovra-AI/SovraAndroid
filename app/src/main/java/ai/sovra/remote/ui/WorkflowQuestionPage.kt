@@ -62,6 +62,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInParent
@@ -117,7 +118,8 @@ internal fun WorkflowQuestionPage(id: String, state: WorkflowsState, acts: Workf
     val note: @Composable () -> Unit = {
         Box(Modifier.fillMaxWidth().bringIntoViewRequester(noteInView)) { PressNote(pressed, acts.live, onAgain = { acts.again(subject) }, onDismiss = { acts.dismiss(subject) }) }
     }
-    BoxWithConstraints(Modifier.fillMaxSize()) {
+    val dismissOnScroll = rememberDismissKeyboardOnScroll()
+    BoxWithConstraints(Modifier.fillMaxSize().dismissKeyboardOnTap()) {
         val room = constraints.maxHeight
         var above by remember { mutableIntStateOf(0) }
         var below by remember { mutableIntStateOf(0) }
@@ -142,7 +144,7 @@ internal fun WorkflowQuestionPage(id: String, state: WorkflowsState, acts: Workf
                     shown = question.content
                     snapshotFlow { sight.and(scroll.value.toFloat(), page, first, line, last) }.collect { sight = it }
                 }
-                Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(bottom = Space.large), verticalArrangement = Arrangement.spacedBy(Space.small)) {
+                Column(Modifier.fillMaxSize().nestedScroll(dismissOnScroll).verticalScroll(scroll).padding(bottom = Space.large), verticalArrangement = Arrangement.spacedBy(Space.small)) {
                     if (question.simulated && tall) SText(TRY_MEANS, Modifier.padding(horizontal = Space.compact), style = Type.caption)
                     seen.problem?.let { NoticeBanner(Tone.Warning, it) }
                     if (changed) NoticeBanner(Tone.Warning, "This question changed. Read it again before you answer.") { changed = false }

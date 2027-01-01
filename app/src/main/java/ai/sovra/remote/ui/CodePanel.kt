@@ -387,7 +387,7 @@ fun CodePanel(
                         if (showSidePane) {
                             val p = LocalPalette.current
                             Surface(
-                                modifier = Modifier.fillMaxSize(),
+                                modifier = Modifier.fillMaxSize().dismissKeyboardOnTap(),
                                 shape = RoundedCornerShape(Radius.card),
                                 color = p.canvas,
                             ) {
@@ -398,7 +398,8 @@ fun CodePanel(
                         }
                     }
                 } else {
-                    if (pane == CodePane.Talk) talkContent() else sideContent()
+                    if (pane == CodePane.Talk) talkContent()
+                    else Box(Modifier.fillMaxSize().dismissKeyboardOnTap()) { sideContent() }
                 }
             }
         }
@@ -444,7 +445,11 @@ private fun ProjectBar(
     onMore: () -> Unit,
 ) {
     val p = LocalPalette.current
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.snug)) {
+    Row(
+        Modifier.dismissKeyboardOnTap(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Space.snug),
+    ) {
         if (withBird) PageBird()
         Row(
             Modifier
@@ -510,7 +515,11 @@ private fun PaneChipsBar(withBird: Boolean, selected: CodePane, code: CodeScreen
         PaneChipItem(CodePane.Live, "Live", badge = code.liveOutput != null),
         PaneChipItem(CodePane.More, "More"),
     )
-    Row(horizontalArrangement = Arrangement.spacedBy(Space.snug), verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        Modifier.dismissKeyboardOnTap(),
+        horizontalArrangement = Arrangement.spacedBy(Space.snug),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         if (withBird) PageBird()
         Row(
             Modifier.weight(1f).horizontalScroll(rememberScrollState()),
@@ -640,6 +649,7 @@ private fun Talk(
         val reviewInComposer = composerFocused && waiting != null && limit < Layout.control
         val tight = room < Layout.control
 
+        val dismissOnScroll = rememberDismissKeyboardOnScroll()
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(if (tight) 0.dp else Space.small)) {
             if (!tight) {
                 val heading = code.sessionHeading
@@ -647,7 +657,10 @@ private fun Talk(
                     SessionHeadingRow(heading, busy, press, onOpenMore)
                 } else if (fallbackAgent != null) {
                     Row(
-                        Modifier.semantics(mergeDescendants = true) { heading() },
+                        Modifier
+                            .fillMaxWidth()
+                            .dismissKeyboardOnTapAboveComposer()
+                            .semantics(mergeDescendants = true) { heading() },
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(Space.snug),
                     ) {
@@ -657,24 +670,26 @@ private fun Talk(
                 }
             }
             CodePanes(
-                modifier = Modifier.weight(1f).fillMaxWidth().alpha(if (tight) 0f else 1f)
+                modifier = Modifier.weight(1f).fillMaxWidth().dismissKeyboardOnTap().alpha(if (tight) 0f else 1f)
                     .then(if (tight) Modifier.clearAndSetSemantics {} else Modifier),
                 hasDetail = pinned,
                 split = split,
                 conversation = {
-                    if (talk.entries.isEmpty() && sent == null && talk.working == null && talk.plan.isEmpty()) {
-                        Column(
-                            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Space.small),
-                            verticalArrangement = Arrangement.spacedBy(Space.small, Alignment.CenterVertically),
-                        ) {
-                            SText("What should the helper do?", Modifier.semantics { heading() }, style = Type.pageTitle)
-                            SText(
-                                "Say what to build or change in ${code.bar.project ?: "this project"}. The helper works on your computer and shows each step here.",
-                                tone = TextTone.Secondary,
-                            )
+                    Box(Modifier.fillMaxSize().dismissKeyboardOnTapAboveComposer().nestedScroll(dismissOnScroll)) {
+                        if (talk.entries.isEmpty() && sent == null && talk.working == null && talk.plan.isEmpty()) {
+                            Column(
+                                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Space.small),
+                                verticalArrangement = Arrangement.spacedBy(Space.small, Alignment.CenterVertically),
+                            ) {
+                                SText("What should the helper do?", Modifier.semantics { heading() }, style = Type.pageTitle)
+                                SText(
+                                    "Say what to build or change in ${code.bar.project ?: "this project"}. The helper works on your computer and shows each step here.",
+                                    tone = TextTone.Secondary,
+                                )
+                            }
+                        } else {
+                            Conversation(talk, sent, code.partial, busy || talk.working != null, press, store, session, previews)
                         }
-                    } else {
-                        Conversation(talk, sent, code.partial, busy || talk.working != null, press, store, session, previews)
                     }
                 },
             ) {
@@ -731,6 +746,7 @@ private fun SessionHeadingRow(heading: CodeSessionHeading, busy: Boolean, press:
     Row(
         Modifier
             .fillMaxWidth()
+            .dismissKeyboardOnTapAboveComposer()
             .padding(horizontal = Space.compact),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Space.snug),
@@ -880,8 +896,9 @@ private fun GoalChoiceCard(choice: CodeGoalChoice, enabled: Boolean, press: (UiE
 private fun Conversation(talk: CodeConversation, sent: Sent?, partial: Boolean, busy: Boolean, press: (UiElement) -> Unit, store: RemoteStore, session: String?, previews: List<SavedOutput>) {
     val list = rememberLazyListState()
     val follow = rememberFollowEnd(list, session)
+    val dismissOnScroll = rememberDismissKeyboardOnScroll()
     LaunchedEffect(sent != null) { if (sent != null) follow.resume() }
-    LazyColumn(state = list, verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxSize().nestedScroll(follow)) {
+    LazyColumn(state = list, verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxSize().nestedScroll(dismissOnScroll).nestedScroll(follow)) {
         if (partial) item(key = "partial") {
             SText("This conversation is very long. Its oldest parts are on your computer.", style = Type.caption, tone = TextTone.Muted)
         }
@@ -1144,6 +1161,7 @@ private fun Asking(step: CodeEntry.Step, busy: Boolean, limit: Dp, press: (UiEle
             .alpha(if (collapsed) 0f else 1f)
             .fillMaxWidth()
             .heightIn(max = limit)
+            .dismissKeyboardOnTap()
             .then(if (collapsed) Modifier.clearAndSetSemantics {} else Modifier),
         shape = shape,
         color = p.warning.copy(alpha = if (p.dark) 0.14f else 0.10f),
@@ -1369,9 +1387,8 @@ private fun MessageBox(
                 cursorBrush = SolidColor(p.ring),
             )
         }
-        if (focused && WindowInsets.isImeVisible) {
-            if (reviewRequest) SButton("Review request", hideKeyboard, compact = true)
-            else IconAction(SovraIcons.Keyboard, "Hide keyboard", hideKeyboard)
+        if (focused && WindowInsets.isImeVisible && reviewRequest) {
+            SButton("Review request", hideKeyboard, compact = true)
         }
         if (composer?.working == true) {
             IconAction(SovraIcons.Stop, "Stop the helper", onStop, enabled = live, background = p.stopBackground, tint = p.primaryForeground)
@@ -1862,7 +1879,7 @@ private fun Start(store: RemoteStore, start: CodeStart, busy: Boolean, press: (U
             store.perform { openCodeFolder(it, path) }
         }
     }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Space.compact), verticalArrangement = Arrangement.spacedBy(Space.medium)) {
+    Column(Modifier.fillMaxSize().dismissKeyboardOnTap().verticalScroll(rememberScrollState()).padding(horizontal = Space.compact), verticalArrangement = Arrangement.spacedBy(Space.medium)) {
         SText(
             when {
                 saving -> "Where should this be saved?"

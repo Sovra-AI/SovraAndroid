@@ -77,6 +77,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -262,7 +263,7 @@ internal fun GroupsScreen(
         )
     }
 
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
+    Column(Modifier.fillMaxSize().dismissKeyboardOnTap(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
         PageHeading(
             back = {
                 IconAction(
@@ -547,7 +548,7 @@ private fun SharedTab(
             containerColor = p.surface,
             title = { SText("Correct note", style = Type.sectionTitle) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(Space.small)) {
+                Column(Modifier.dismissKeyboardOnTap(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
                     SText("Share a corrected version that replaces this note.", style = Type.caption, tone = TextTone.Secondary)
                     val shape = RoundedCornerShape(Radius.button)
                     BasicTextField(
@@ -617,8 +618,9 @@ private fun SharedTab(
 
     val otherMembers = detail.people.filter { person -> person.computers.none { it.isThisComputer } }
     val noteProblem = validateShareNote(noteText)
+    val dismissOnScroll = rememberDismissKeyboardOnScroll()
 
-    LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
+    LazyColumn(Modifier.fillMaxSize().nestedScroll(dismissOnScroll), verticalArrangement = Arrangement.spacedBy(Space.small)) {
         if (detail.canShare) {
             item {
                 Card(Modifier.fillMaxWidth()) {
@@ -1204,7 +1206,8 @@ private fun SettingsTab(
         )
     }
 
-    LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
+    val dismissOnScroll = rememberDismissKeyboardOnScroll()
+    LazyColumn(Modifier.fillMaxSize().nestedScroll(dismissOnScroll), verticalArrangement = Arrangement.spacedBy(Space.small)) {
         item {
             Card(Modifier.fillMaxWidth()) {
                 SText("Ask Group Memories", Modifier.semantics { heading() }, style = Type.sectionTitle)
@@ -1364,7 +1367,7 @@ private fun StartOrJoinDialog(
         title = { SText("Start or join a group", style = Type.sectionTitle) },
         text = {
             Column(
-                Modifier.verticalScroll(rememberScrollState()),
+                Modifier.dismissKeyboardOnTap().verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(Space.small),
             ) {
                 Segmented(listOf("Start", "Link", "Code"), mode, { mode = it })
@@ -1429,7 +1432,7 @@ private fun InvitePersonDialog(
         title = { SText("Invite a person", style = Type.sectionTitle) },
         text = {
             Column(
-                Modifier.verticalScroll(rememberScrollState()),
+                Modifier.dismissKeyboardOnTap().verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(Space.small),
             ) {
                 DialogField("Person’s name", name, { name = it }, "Alex")
@@ -1481,7 +1484,7 @@ private fun CircleEditorDialog(
         title = { SText(if (existing == null) "New circle" else "Edit ${existing.name}", style = Type.sectionTitle) },
         text = {
             Column(
-                Modifier.verticalScroll(rememberScrollState()),
+                Modifier.dismissKeyboardOnTap().verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(Space.small),
             ) {
                 DialogField("Circle name", name, { name = it }, "Household, Finance…")

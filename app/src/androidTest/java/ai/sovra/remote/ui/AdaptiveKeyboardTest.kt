@@ -16,6 +16,7 @@ import android.os.SystemClock
 import androidx.activity.compose.setContent
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performSemanticsAction
@@ -99,7 +100,7 @@ class AdaptiveKeyboardTest {
                     top = root.height - (ViewCompat.getRootWindowInsets(root)?.getInsets(WindowInsetsCompat.Type.systemBars())?.bottom ?: 0)
                 }
                 val minimum = 44 * activity.resources.displayMetrics.density
-                File(control, "$stage.json").writeText("""{"keyboard_top":$top,"composer_bottom":${field.bottom},"stop_bottom":${stop.bottom},"stop_height":${stop.height},"minimum_target":$minimum,"font_scale":${activity.resources.configuration.fontScale}}""")
+                File(control, "$stage.json").writeText("""{"keyboard_top":$top,"composer_top":${field.top},"composer_bottom":${field.bottom},"window_width":${activity.window.decorView.width},"stop_bottom":${stop.bottom},"stop_height":${stop.height},"minimum_target":$minimum,"font_scale":${activity.resources.configuration.fontScale}}""")
                 File(control, stage).writeText("")
                 compose.waitUntil(60_000) { File(control, "$stage-inspected").exists() }
                 assertSame("Rotation must retain the Activity", activity, compose.activity)
@@ -112,14 +113,17 @@ class AdaptiveKeyboardTest {
                 // Longer drafts may scroll; at least one complete line must remain readable.
                 val lineHeight = layouts.single().getLineBottom(0) - layouts.single().getLineTop(0)
                 assertTrue("$stage: the draft must show a complete line", field.height + 1 >= lineHeight)
+                assertTrue(
+                    "$stage: Hide keyboard button must not be shown",
+                    compose.onAllNodesWithContentDescription("Hide keyboard").fetchSemanticsNodes().isEmpty(),
+                )
                 if (stage == "review-request") {
                     for (label in listOf("Allow", "Don’t allow", "More choices")) {
                         val choice = compose.onNodeWithText(label).fetchSemanticsNode().boundsInWindow
                         assertTrue("$label must be fully reachable after scrolling", choice.top >= 0 && choice.bottom <= stop.top && choice.height >= minimum - 1)
                     }
-                } else if (!hidden) {
-                    val action = if (expected == Configuration.ORIENTATION_LANDSCAPE) compose.onNodeWithText("Review request") else compose.onNodeWithContentDescription("Hide keyboard")
-                    val bounds = action.fetchSemanticsNode().boundsInWindow
+                } else if (!hidden && expected == Configuration.ORIENTATION_LANDSCAPE) {
+                    val bounds = compose.onNodeWithText("Review request").fetchSemanticsNode().boundsInWindow
                     assertTrue("$stage: keyboard recovery must remain fully reachable", bounds.top >= 0 && bounds.bottom <= top + 1 && bounds.height >= minimum - 1)
                 }
                 assertTrue("Rotation must not send the draft or approve anything", desktop.delivered.isEmpty())

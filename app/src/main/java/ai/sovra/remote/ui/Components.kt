@@ -22,6 +22,9 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -30,13 +33,16 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -69,6 +75,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
@@ -79,8 +86,13 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -1113,4 +1125,79 @@ fun rememberEndScroll(): ScrollState {
         }
     }
     return scroll
+}
+
+// ---------------------------------------------------------------------------------------
+// Keyboard dismissal
+// ---------------------------------------------------------------------------------------
+
+/**
+ * Dismisses focus and the software keyboard on a quick single tap anywhere in an area that
+ * sits strictly above a composer (with no `BasicTextField` inside it). Observes on
+ * [PointerEventPass.Initial] without consuming events, so buttons, links, scrolling, and
+ * `SelectionContainer` long-press/drag selection keep working normally.
+ */
+fun Modifier.dismissKeyboardOnTapAboveComposer(): Modifier = composed {
+    val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    pointerInput(focusManager, keyboard) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            var dragged = false
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                if (event.changes.size > 1) dragged = true
+                if ((change.position - down.position).getDistance() > viewConfiguration.touchSlop) {
+                    dragged = true
+                }
+                if (change.changedToUpIgnoreConsumed() || !change.pressed) {
+                    if (!dragged && change.uptimeMillis - down.uptimeMillis < viewConfiguration.longPressTimeoutMillis) {
+                        focusManager.clearFocus()
+                        keyboard?.hide()
+                    }
+                    break
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Dismisses focus and the software keyboard when tapping empty space inside a form, sheet,
+ * dialog, or pane that contains text fields. Runs on the `Main` pass so child text fields
+ * and clickable controls consume their own taps and keep cursor placement intact.
+ */
+fun Modifier.dismissKeyboardOnTap(): Modifier = composed {
+    val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    pointerInput(focusManager, keyboard) {
+        detectTapGestures(onTap = {
+            focusManager.clearFocus()
+            keyboard?.hide()
+        })
+    }
+}
+
+/**
+ * Dismisses focus and the software keyboard when the user scrolls vertically while the
+ * keyboard is open. Ignores programmatic scrolls (such as auto-following new replies).
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun rememberDismissKeyboardOnScroll(): NestedScrollConnection {
+    val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    val imeVisible by rememberUpdatedState(WindowInsets.isImeVisible)
+    return remember(focusManager, keyboard) {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (source == NestedScrollSource.UserInput && available.y != 0f && imeVisible) {
+                    focusManager.clearFocus()
+                    keyboard?.hide()
+                }
+                return Offset.Zero
+            }
+        }
+    }
 }

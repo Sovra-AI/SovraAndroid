@@ -36,6 +36,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.contentDescription
@@ -141,16 +142,17 @@ fun SettingsScreen(store: RemoteStore, storage: Storage, onDone: () -> Unit, onF
         query = it
         scope.launch { scroll.scrollTo(0) }
     }
+    val dismissOnScroll = rememberDismissKeyboardOnScroll()
     SettingsLayout(onDone) { pinned ->
         // Keep the same text field mounted while the keyboard changes the available height.
-        Column(if (pinned) Modifier else Modifier.verticalScroll(scroll)) {
+        Column(if (pinned) Modifier else Modifier.nestedScroll(dismissOnScroll).verticalScroll(scroll)) {
             SearchBox(
                 query, search, "Find a setting",
                 Modifier.fillMaxWidth().padding(horizontal = Space.medium),
                 onSearch = { focus.clearFocus() },
             )
             Column(
-                Modifier.fillMaxWidth().then(if (pinned) Modifier.verticalScroll(scroll) else Modifier).padding(Space.medium),
+                Modifier.fillMaxWidth().then(if (pinned) Modifier.nestedScroll(dismissOnScroll).verticalScroll(scroll) else Modifier).padding(Space.medium),
                 verticalArrangement = Arrangement.spacedBy(Space.large),
             ) {
                 state.notice?.let { NoticeBanner(it.tone, it.text) { store.setNotice(null) } }
@@ -370,7 +372,7 @@ private fun SettingsLayout(onDone: () -> Unit, content: @Composable (Boolean) ->
     }
     val fold = info?.displayFeatures?.filterIsInstance<FoldingFeature>()?.firstOrNull()
     val density = LocalDensity.current
-    BoxWithConstraints(Modifier.fillMaxSize().background(LocalPalette.current.canvas), contentAlignment = Alignment.TopCenter) {
+    BoxWithConstraints(Modifier.fillMaxSize().background(LocalPalette.current.canvas).dismissKeyboardOnTap(), contentAlignment = Alignment.TopCenter) {
         // Hinge coordinates refer to the window. Apply system bar insets inside each pane.
         val vertical = fold?.takeIf { it.orientation == FoldingFeature.Orientation.VERTICAL }?.bounds
         val horizontal = fold?.takeIf { it.orientation == FoldingFeature.Orientation.HORIZONTAL }?.bounds

@@ -78,6 +78,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -179,7 +180,7 @@ fun AgentsScreen(
     }
     val visible = remember(board, opened) { board?.agentsIn(opened).orEmpty() }
     val density = LocalDensity.current
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
+    Column(Modifier.fillMaxSize().dismissKeyboardOnTap(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
         if (!browsing) {
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 // The bird takes its place in this row as well, where this page carries it.
@@ -455,6 +456,7 @@ private fun AgentList(
     }
     val groups = remember(filtered) { agentSections(filtered) }
     val list = rememberLazyListState()
+    val dismissOnScroll = rememberDismissKeyboardOnScroll()
     val now = rememberNow(everyMs = 30_000) // labels change once a minute
     val hasActiveFilter = statusFilter != AgentFilter.ALL || activeProvider != null || query.isNotBlank()
 
@@ -493,7 +495,7 @@ private fun AgentList(
 
             LazyColumn(
                 state = list,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().nestedScroll(dismissOnScroll),
                 contentPadding = PaddingValues(bottom = Space.large),
                 verticalArrangement = Arrangement.spacedBy(Space.small),
             ) {
@@ -1151,7 +1153,8 @@ private fun NewAgent(
     // does not say; it answers that when it starts.
     val canCopy = place?.canCopy ?: offersOwnCopy(chosen)
     val copy = canCopy && (form.ownCopy ?: (chosen?.busy == true))
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.medium)) {
+    val dismissOnScroll = rememberDismissKeyboardOnScroll()
+    Column(Modifier.fillMaxSize().nestedScroll(dismissOnScroll).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.medium)) {
         Column(verticalArrangement = Arrangement.spacedBy(Space.small)) {
             SText("What should it do?", style = Type.label)
             WordsBox(text, { words -> text = words; edit { it.copy(text = words, project = project) } }, "For example: add a search box to the shop page", "What should the helper do?", minHeight = 96.dp)

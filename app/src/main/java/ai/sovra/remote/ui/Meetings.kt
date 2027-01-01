@@ -42,6 +42,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -76,7 +77,7 @@ internal fun Meetings(book: MeetingNotebook, page: NotebookState, connected: Boo
         confirmButton = { SButton("Discard draft", { discarding = false; book.back() }, variant = ButtonVariant.Danger) },
         dismissButton = { SButton("Keep editing", { discarding = false }) },
     )
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
+    Column(Modifier.fillMaxSize().dismissKeyboardOnTap(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (!embedded || draft != null) {
                 IconAction(SovraIcons.Back, when {
@@ -149,8 +150,9 @@ private fun Editor(book: MeetingNotebook, page: NotebookState, draft: MeetingDra
     val shape = RoundedCornerShape(Radius.button)
     val field = Modifier.fillMaxWidth().heightIn(min = Layout.control)
         .background(palette.surface, shape).border(1.dp, palette.controlBorder, shape)
+    val dismissOnScroll = rememberDismissKeyboardOnScroll()
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+        Modifier.fillMaxSize().nestedScroll(dismissOnScroll).verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(Space.small),
     ) {
         SText(checkNotNull(page.list).name, style = Type.label, tone = TextTone.Link)
