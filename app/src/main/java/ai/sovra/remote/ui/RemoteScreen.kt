@@ -790,7 +790,10 @@ fun RemoteScreen(
                                 // Said once on every page: as the page itself, or above the agents and the bell.
                                 if (over != null && !tightKeyboard) NoticeBanner(Tone.Info, WINDOW_CLOSED)
                             } else {
-                                if (!floats) gone?.let { ConnectionBanner(it, computer, act) }
+                                if (!floats) gone?.let {
+                                    ConnectionBanner(it, computer, act)
+                                    if (knowledgeShown) KnowledgeAway(store.knowledge)
+                                }
                                 // In a wide window's chat the bird says it while the chat is empty, until the person puts it off there.
                                 if (!floats && (!chatShown || (top.empty == false && asksNow != null))) needsYou()
                                 if (!floats) developer()
@@ -885,9 +888,9 @@ fun RemoteScreen(
                                                                 }
                                                             }
                                                         },
-                                                        chat = { title ->
+                                                        chat = { chat ->
                                                             inWindow {
-                                                                if (store.perform { openConversation(it, title) }) {
+                                                                if (store.openDetailChat(chat)) {
                                                                     forgetWay()
                                                                     knowledge.toChat()
                                                                     tab = Tab.Chat

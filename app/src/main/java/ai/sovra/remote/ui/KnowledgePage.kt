@@ -14,6 +14,7 @@ import ai.sovra.remote.data.RemoteStore
 import ai.sovra.remote.data.Tone
 import ai.sovra.remote.data.UnsavedWords
 import ai.sovra.remote.data.about
+import ai.sovra.remote.protocol.DetailChat
 import ai.sovra.remote.protocol.HitGroup
 import ai.sovra.remote.protocol.KNOWLEDGE_UNSUPPORTED
 import ai.sovra.remote.protocol.KnowledgeChange
@@ -100,7 +101,7 @@ private val FACE = 52.dp
  * @property back out of Knowledge.
  * @property computer to the computer's own page. This and the next two need Sovra's window there:
  *   without it they say so, and nothing else happens.
- * @property chat to the saved chat of this name.
+ * @property chat to the saved chat that a detail comes from.
  */
 internal class KnowledgeUse(
     val book: KnowledgeBook,
@@ -108,7 +109,7 @@ internal class KnowledgeUse(
     val connected: Boolean,
     val back: () -> Unit,
     val computer: () -> Unit,
-    val chat: (String) -> Unit,
+    val chat: (DetailChat) -> Unit,
     val project: (LibraryProject) -> Unit,
 ) {
     fun open(part: KnowledgePart) {
@@ -188,6 +189,13 @@ internal fun KnowledgePages(store: RemoteStore, use: KnowledgeUse) {
             },
         )
     }
+}
+
+/** Under what the app says of the lost connection: what is still shown, and that writing goes on. */
+@Composable
+internal fun KnowledgeAway(book: KnowledgeBook) {
+    val state by book.state.collectAsState()
+    if (state.home != null && !state.tooOld) SText(KNOWLEDGE_AWAY, style = Type.caption, tone = TextTone.Secondary)
 }
 
 /** This computer's Sovra does not know the questions. Its own page is there all the same. */
@@ -273,9 +281,9 @@ private fun KnowledgeMain(use: KnowledgeUse, state: KnowledgeState, now: Long) {
             places.found.list.scrollToItem(0)
         }
     }
-    val lines = remember(state) { knowledgeLines(state) }
+    val lines = remember(state, use.connected) { knowledgeLines(state, use.connected) }
     val found = remember(search) { foundLines(search) }
-    StayAtTop(places.home.list, joined = state.problem != null)
+    StayAtTop(places.home.list, joined = lines.firstOrNull() is KnowledgeLine.Failed)
 
     KnowledgeFrame(
         scroll,
@@ -318,6 +326,7 @@ private fun KnowledgeMain(use: KnowledgeUse, state: KnowledgeState, now: Long) {
 private fun HomeRow(line: KnowledgeLine, use: KnowledgeUse, state: KnowledgeState, now: Long) {
     when (line) {
         KnowledgeLine.Loading -> ProjectWaiting("Loading…")
+        KnowledgeLine.NotYet -> ProjectHint(KNOWLEDGE_NOT_YET)
         is KnowledgeLine.Failed -> Retry(line.why, !use.connected || state.reading, use.book::refresh)
         is KnowledgeLine.Unsaved -> UnsavedRow(line.of, line.words, use, state)
         is KnowledgeLine.Waiting -> Noticed(line.count) { use.open(KnowledgePart.Waiting) }

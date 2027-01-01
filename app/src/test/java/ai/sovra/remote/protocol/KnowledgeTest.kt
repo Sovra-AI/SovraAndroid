@@ -153,6 +153,17 @@ class KnowledgeTest {
         assertNull(parseKnowledgeItem(fixture("item-folder-response"), KnowledgeRef(KnowledgePart.Folders, "root-1")))
     }
 
+    /** Written by hand until the computer's own example is here. */
+    @Test fun theChatOfADetailNamesItsProject() {
+        val asked = KnowledgeRef(KnowledgePart.AboutYou, "fact:c")
+        val chat = JsonObject(mapOf("id" to JsonPrimitive("chat-7"), "title" to JsonPrimitive("New tiles")))
+        fun read(chat: JsonObject) = parseKnowledgeItem(fixture("item-about-you-response").with("chat", chat), asked) as OpenDetail?
+        assertEquals(DetailChat("chat-7", "New tiles", "kitchen"), read(chat.with("project", JsonPrimitive("kitchen")))?.chat)
+        // An ordinary chat, and a computer that does not say it.
+        for (none in listOf(JsonNull, null)) assertEquals(DetailChat("chat-7", "New tiles"), read(chat.with("project", none))?.chat)
+        for (torn in listOf(JsonPrimitive(7), JsonPrimitive(""), JsonPrimitive("../kitchen"))) assertNull(read(chat.with("project", torn)))
+    }
+
     /** Until the computer's own example is here, this is what it answers to the id from before a correction. */
     private val corrected = fixture("item-about-you-response")
         .with("id", JsonPrimitive("fact:b")).with("text", JsonPrimitive("Mia's birthday is 3 May")).with("current", JsonPrimitive(false))

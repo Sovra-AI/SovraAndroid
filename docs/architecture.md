@@ -482,7 +482,10 @@ on its way:
 - A list whose next page answers `stale_observation` is read from its start, as far as it was read
   and a page more (`fromStart`), and takes the place of the old rows in one step.
 - Every other change may be done twice without harm. After a lost answer the person is told and what
-  is shown is read again.
+  is shown is read again. For a yes or no the list is read first (`waitsNoLonger`): a line that is
+  gone from it needs no second answer, and the page says that instead.
+- The chat of a detail names its project (`DetailChat.project`). `RemoteStore.openDetailChat` then uses
+  `open_project_chat` with both ids. Any other chat is opened by its name, like one from the chat list.
 - Unsaved words are written through `KnowledgeShelf` to `Storage` like a meeting draft: sealed, one
   record for each computer, a second after typing stops and before they are sent. A piece with a
   pairing link stays in memory. Words that were on their way when the app ended come back as `Unsure`.

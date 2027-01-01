@@ -446,6 +446,28 @@ class KnowledgeBookTest {
         assertEquals("Drinks no tea at all", computer.details.last().text)
     }
 
+    @Test fun wordsStayWhenWhatItSaysNowCannotBeRead() = runTest {
+        val book = read()
+        book.correcting("tea", "Drinks no tea")
+        computer.correct("tea", "Drinks green tea")
+        book.save("tea")
+        book.until("changed") { it.writing["tea"]?.standing == Standing.Changed }
+        desktop.unreachable = true
+        desktop.closeConnections()
+        book.readBefore("tea")
+        val words = book.until("told") { it.writing["tea"]?.problem != null }.writing.getValue("tea")
+        assertEquals(NOT_READ_AGAIN to "Drinks no tea", words.problem to words.text)
+        assertEquals(Standing.Changed, words.standing)
+        // The computer answers and cannot do it: that it says itself.
+        desktop.unreachable = false
+        desktop.onRead = { throw FakeDesktop.Refusal("storage_unavailable", "Not now.") }
+        book.readBefore("tea")
+        book.until("refused") { it.writing["tea"]?.problem == "Not now." }
+        desktop.onRead = computer::answer
+        book.readBefore("tea")
+        assertTrue(book.until("read") { "tea+" in it.writing }.writing.getValue("tea+").canSave)
+    }
+
     @Test fun wordsForAnOldVersionAreToldOfTheNewOneWhenItIsOpened() = runTest {
         val book = read()
         val tea = book.correcting("tea", "Drinks no tea")
@@ -612,15 +634,48 @@ class KnowledgeBookTest {
     @Test fun aLostAnswerToAnyOtherChangeIsToldAndLookedUp() = runTest {
         val book = read()
         book.listed(KnowledgePart.Waiting)
-        desktop.dropReplyFor = "knowledge_change"
+        desktop.onRead = { if (it.textField("kind") == "knowledge_change") buildNothing() else computer.answer(it) }
         book.change(KnowledgeChange.Decide("w1", yes = true))
-        val told = book.until("told") { it.notice != null && it.doing.isEmpty() && it.list(KnowledgePart.Waiting).items.size == 1 }
+        val told = book.until("told") { it.notice != null && it.doing.isEmpty() && !it.list(KnowledgePart.Waiting).reading }
         assertEquals(KnowledgeNotice(MAYBE_DONE, good = false), told.notice)
-        assertEquals(1, computer.changes.size)
+        assertEquals("it still waits", listOf("w1", "w2"), told.list(KnowledgePart.Waiting).items.map { it.id })
+        desktop.onRead = computer::answer
         // The same press again is harmless, and the person may make it.
         book.change(KnowledgeChange.Decide("w1", yes = true))
         book.until("done") { it.notice?.good == true }
         assertEquals(1, computer.details.count { it.text == "Mia works at The Print Room" })
+    }
+
+    @Test fun whatNoLongerWaitsIsSaidSoAndNotAskedForAgain() = runTest {
+        val book = read()
+        book.listed(KnowledgePart.Waiting)
+        // It was done, and the answer was lost.
+        desktop.dropReplyFor = "knowledge_change"
+        book.change(KnowledgeChange.Decide("w1", yes = true))
+        val saved = book.until("saved") { it.notice != null }
+        assertEquals(KnowledgeNotice(WAITS_NO_LONGER, good = false), saved.notice)
+        assertEquals(listOf("w2"), saved.list(KnowledgePart.Waiting).items.map { it.id })
+        assertTrue(saved.doing.isEmpty())
+        assertEquals(1, computer.changes.size)
+        // Somebody answered on the computer meanwhile.
+        desktop.dropReplyFor = null
+        computer.waiting.clear()
+        desktop.onRead = {
+            if (it.textField("kind") == "knowledge_change") throw FakeDesktop.Refusal("stale_observation", "This is not among what waits now.")
+            else computer.answer(it)
+        }
+        book.change(KnowledgeChange.Decide("w2", yes = false))
+        val gone = book.until("gone") { it.notice != null && it.home?.waiting == 0L }
+        assertEquals(WAITS_NO_LONGER, gone.notice?.words)
+        assertTrue(gone.list(KnowledgePart.Waiting).empty)
+    }
+
+    @Test fun aDecisionThatCannotBeLookedUpMayBeDone() = runTest {
+        val book = read()
+        book.listed(KnowledgePart.Waiting)
+        desktop.onRead = { if (it.textField("kind") == "knowledge_change") buildNothing() else throw FakeDesktop.Refusal("storage_unavailable", "Not now.") }
+        book.change(KnowledgeChange.Decide("w1", yes = true))
+        assertEquals(MAYBE_DONE, book.until("told") { it.notice != null }.notice?.words)
     }
 
     @Test fun aDecisionTakesItsLineAway() = runTest {

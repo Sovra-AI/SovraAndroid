@@ -105,7 +105,9 @@ internal sealed interface KnowledgeItem {
 }
 
 internal data class DetailSource(val words: String, val saved: Long)
-internal data class DetailChat(val id: String, val title: String)
+
+/** @property project the project that the chat belongs to. Null for any other chat, and from a computer that does not say it. */
+internal data class DetailChat(val id: String, val title: String, val project: String? = null)
 
 /**
  * @property now the version that stands today, when this one was corrected since. Null for one that
@@ -347,7 +349,10 @@ internal fun parseKnowledgeItem(value: JsonElement, ref: KnowledgeRef): Knowledg
             earlier = root.rows("earlier")?.allOf(::detail) ?: return null,
             chat = if (root.isNull("chat")) null else {
                 val row = root["chat"] as? JsonObject ?: return null
-                DetailChat(row.knownId() ?: return null, row.textField("title") ?: return null)
+                DetailChat(
+                    row.knownId() ?: return null, row.textField("title") ?: return null,
+                    project = if (row.isNull("project")) null else row.textField("project")?.takeIf(::validProjectId) ?: return null,
+                )
             },
             canChange = root.flag("can_change") ?: return null,
             now = if (root.isNull("now")) null else root.textField("now")?.takeIf(::knowledgeId) ?: return null,

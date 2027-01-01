@@ -14,6 +14,7 @@ import ai.sovra.remote.protocol.ChatUpdate
 import ai.sovra.remote.protocol.ErrorCode
 import ai.sovra.remote.protocol.ChatList
 import ai.sovra.remote.protocol.ChatMediaSource
+import ai.sovra.remote.protocol.DetailChat
 import ai.sovra.remote.protocol.MediaLibraryRow
 import ai.sovra.remote.protocol.MAX_DATA_PAGE
 import ai.sovra.remote.protocol.MediaMeta
@@ -38,6 +39,7 @@ import ai.sovra.remote.protocol.findStop
 import ai.sovra.remote.protocol.QuietLooks
 import ai.sovra.remote.protocol.isSaidInTheChat
 import ai.sovra.remote.protocol.loadSkills
+import ai.sovra.remote.protocol.openConversation
 import ai.sovra.remote.protocol.Priority
 import ai.sovra.remote.protocol.sendChatMessage
 import ai.sovra.remote.protocol.sendCodeRequest
@@ -961,6 +963,11 @@ class RemoteStore internal constructor(
         if (!confirmed) setNotice(Notice(Tone.Warning, "Couldn’t confirm which chat opened. Check the project on your computer."))
         return confirmed
     }
+
+    /** The chat that a detail comes from. One of a project opens in its project, as from the project's own page. */
+    internal suspend fun openDetailChat(chat: DetailChat): Boolean =
+        if (chat.project != null) openProjectChat(chat.project, chat.id) else perform { openConversation(it, chat.title) }
+
     internal suspend fun projectNames() = (client?.meetingProjects() as? Outcome.Ok)?.value.orEmpty()
 
     suspend fun folders(path: String?): Outcome<FolderListing> =

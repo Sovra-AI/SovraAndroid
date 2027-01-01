@@ -5,6 +5,7 @@ import ai.sovra.remote.data.Appearance
 import ai.sovra.remote.data.RemoteStore
 import ai.sovra.remote.data.SavedDesktop
 import ai.sovra.remote.data.Storage
+import ai.sovra.remote.protocol.DetailChat
 import ai.sovra.remote.protocol.FakeDesktop
 import ai.sovra.remote.protocol.KNOWLEDGE_UNSUPPORTED
 import ai.sovra.remote.protocol.KnowledgeComputer
@@ -63,6 +64,7 @@ class KnowledgeLayoutTest {
     private var store: RemoteStore? = null
     private var left = 0
     private var opened = 0
+    private val chats = mutableListOf<DetailChat>()
 
     private fun store(): RemoteStore {
         val context = object : ContextWrapper(compose.activity) {
@@ -86,7 +88,7 @@ class KnowledgeLayoutTest {
                 CompositionLocalProvider(LocalDensity provides Density(if (width >= PROJECT_SPLIT_WIDTH) 1f else own, text)) {
                     SovraTheme(look) {
                         Box(Modifier.size(width, height)) {
-                            KnowledgePages(store, KnowledgeUse(store.knowledge, places, true, { left++ }, { opened++ }, {}, {}))
+                            KnowledgePages(store, KnowledgeUse(store.knowledge, places, true, { left++ }, { opened++ }, { chats += it }, {}))
                         }
                     }
                 }
@@ -159,6 +161,18 @@ class KnowledgeLayoutTest {
         appears("Saved as a new version.")
         scrollTo("What it said before")
         assertEquals(listOf("correct"), computer.done)
+    }
+
+    @Test fun theChatADetailComesFromIsOpenedWithItsProject() {
+        computer.chatProject = "kitchen"
+        show(store())
+        tap("The dentist is Dr Lowe")
+        appears("Dinner on Friday")
+        scrollTo("Dinner on Friday")
+        tap("Dinner on Friday")
+        assertEquals(listOf(DetailChat("chat-1", "Dinner on Friday", "kitchen")), chats)
+        // The page moves only once the chat has opened.
+        appears("Saved detail")
     }
 
     @Test fun anOldVersionIsShownAsItWasWithTheWayToWhatItSaysNow() {

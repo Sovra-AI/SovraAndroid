@@ -149,7 +149,7 @@ private fun LazyListScope.detailLines(
         item.chat?.let { chat ->
             item(key = "chat") {
                 PageRow(chat.title, "Open the chat", SovraIcons.Chat, enabled = use.connected, endTone = TextTone.Link, hint = "Open this chat") {
-                    use.chat(chat.title)
+                    use.chat(chat)
                 }
             }
         }
@@ -345,7 +345,7 @@ internal fun KnowledgeWriting(key: String, words: UnsavedWords, use: KnowledgeUs
             }
             SButton("Cancel", { if (words.unsaved) asks = true else book.cancel(key) }, variant = ButtonVariant.Ghost)
         }
-        if (!use.connected && words.unsaved && note !is WordsNote.Busy) SText(KEPT_HERE, style = Type.caption, tone = TextTone.Secondary)
+        if (!use.connected && saysKept(words)) SText(KEPT_HERE, style = Type.caption, tone = TextTone.Secondary)
     }
     if (asks) ProjectQuestionDialog("Discard what you wrote?", MAY_BE_SAVED.takeIf { words.sent == Sent.Unsure }, dismiss = { asks = false }) {
         SButton("Keep writing", { asks = false })

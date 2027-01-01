@@ -4,6 +4,7 @@ import ai.sovra.remote.data.KnowledgeList
 import ai.sovra.remote.data.KnowledgeSearch
 import ai.sovra.remote.data.KnowledgeState
 import ai.sovra.remote.data.NEW
+import ai.sovra.remote.data.NOT_READ_AGAIN
 import ai.sovra.remote.data.OpenedItem
 import ai.sovra.remote.data.Sent
 import ai.sovra.remote.data.Standing
@@ -49,7 +50,7 @@ class KnowledgeWordsTest {
     )
     private val nothing = KnowledgeHome(null, 0, KnowledgePeek(0), KnowledgePeek(0), KnowledgePeek(0), KnowledgePeek(0))
 
-    private fun keys(state: KnowledgeState) = knowledgeLines(state).map { it.key }
+    private fun keys(state: KnowledgeState, connected: Boolean = true) = knowledgeLines(state, connected).map { it.key }
 
     // ---- The home page ----
 
@@ -97,6 +98,25 @@ class KnowledgeWordsTest {
         assertEquals(listOf("failed"), keys(KnowledgeState(problem = "Reconnect to your computer and try again.")))
         assertEquals("what was read stays", "failed", keys(KnowledgeState(home = full, problem = "No.")).first())
         assertTrue(keys(KnowledgeState(home = full, problem = "No.")).size > 5)
+    }
+
+    @Test fun whileTheComputerIsAwayThePageSaysWhatComesAndRepeatsNoFailure() {
+        val away = "Reconnect to your computer and try again."
+        assertEquals(listOf("not-yet"), keys(KnowledgeState(problem = away), connected = false))
+        assertEquals(listOf("not-yet"), keys(KnowledgeState(), connected = false))
+        assertEquals("it is being reached", listOf("loading"), keys(KnowledgeState(reading = true), connected = false))
+        val writing = mapOf(NEW to UnsavedWords(text = "Likes jazz"))
+        assertEquals(listOf("unsaved-", "not-yet"), keys(KnowledgeState(problem = away, writing = writing), connected = false))
+        // What was read stays as it was.
+        assertEquals(keys(KnowledgeState(home = full)), keys(KnowledgeState(home = full, problem = away), connected = false))
+    }
+
+    @Test fun thatWordsAreKeptIsSaidOnce() {
+        val words = UnsavedWords(detail("tea"), "Drinks no tea", standing = Standing.Changed)
+        assertTrue(saysKept(words))
+        assertFalse("the note says it already", saysKept(words.copy(problem = NOT_READ_AGAIN)))
+        assertFalse(saysKept(words.copy(reading = true)))
+        assertFalse("nothing was written", saysKept(UnsavedWords(detail("tea"))))
     }
 
     @Test fun wordsOnlyThisPhoneHasStandAboveEverything() {

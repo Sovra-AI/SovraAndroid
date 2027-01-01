@@ -354,6 +354,12 @@ computer is closed: tap **Open Knowledge** on the page that says so.
   **Also show what was corrected or removed**.
 - Tap a detail to see where it comes from and what it said before. **Correct** changes its
   words and keeps the earlier ones. **Remove** asks first; the chat it came from stays.
+  **Open the chat** goes to that chat, in its project if it belongs to one. It needs Sovra's
+  window. If your computer cannot open it, the page says why and stays where it is.
+- While your phone looks for your computer, the page shows what Sovra knew when it last looked, and
+  you can go on writing. Before the first look it says that everything shows once it is connected.
+- **This no longer waits for an answer.** means that a sentence you just answered is no longer on
+  the list: your answer arrived, or somebody answered it on the computer.
 - What you are writing stays when you go back, turn the phone or close the app, and stands at the
   top of Knowledge as **Not saved yet**. **Cancel** asks before it drops your words. Words with a
   pairing link in them are kept only while the app is open.

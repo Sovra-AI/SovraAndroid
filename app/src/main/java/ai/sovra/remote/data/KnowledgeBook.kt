@@ -54,6 +54,12 @@ private const val NO_COMPUTER = "Reconnect to your computer and try again."
 internal const val MAYBE_DONE = "Your computer didn’t answer, so this may or may not be done. Look here before you try again."
 internal const val CHANGED_MEANWHILE = "This changed on your computer in the meantime, so nothing was done. Look at it again."
 
+internal const val WAITS_NO_LONGER = "This no longer waits for an answer."
+internal const val NOT_READ_AGAIN = "Couldn’t read it again. Your words are still here. Try again once your computer is connected."
+
+/** It went out and nobody heard an answer. Not paired: the computer let go of this phone meanwhile. */
+private val ErrorCode.lost get() = this == ErrorCode.OutcomeUnknown || this == ErrorCode.NotPaired
+
 /** @property good it was done. Otherwise it says why not. */
 internal data class KnowledgeNotice(val words: String, val good: Boolean)
 
@@ -297,7 +303,10 @@ internal class KnowledgeBook(
     /** Reads what was never read, and what failed while the computer was away. */
     fun arrive() {
         val seen = now
-        if (seen.home == null || seen.problem != null) refresh()
+        if (seen.home == null || seen.problem != null) {
+            now = now.copy(problem = null)
+            refresh()
+        }
         for ((part, list) in seen.lists) if (list.problem != null) readAgain(part)
         for ((ref, item) in seen.opened) if (item.problem != null) open(ref)
         if (seen.search.problem != null) searchAgain()
@@ -679,8 +688,11 @@ internal class KnowledgeBook(
             val reply = newest(of.id)
             val then = now.writing[key]?.copy(reading = false) ?: return@launch
             when (reply) {
-                is Outcome.Failed ->
-                    put(key, if (reply.code == ErrorCode.InvalidRequest) then.copy(standing = Standing.Gone) else then.copy(problem = reply.message))
+                is Outcome.Failed -> put(
+                    key,
+                    if (reply.code == ErrorCode.InvalidRequest) then.copy(standing = Standing.Gone)
+                    else then.copy(problem = if (reply.code.lost || reply.code == ErrorCode.Unreachable) NOT_READ_AGAIN else reply.message),
+                )
                 is Outcome.Ok -> moves(key, then, of, reply.value)
             }
         }
@@ -724,6 +736,7 @@ internal class KnowledgeBook(
         )
         launch {
             val reply = ask { it.changeKnowledge(change) }
+            val over = change is KnowledgeChange.Decide && reply is Outcome.Failed && waitsNoLonger(change.id, reply.code)
             now = now.copy(doing = now.doing - about)
             when (reply) {
                 is Outcome.Ok -> {
@@ -731,10 +744,14 @@ internal class KnowledgeBook(
                     done(change)
                     glance()
                 }
+                is Outcome.Failed if over -> {
+                    now = now.copy(notice = KnowledgeNotice(WAITS_NO_LONGER, good = false))
+                    glance()
+                }
                 is Outcome.Failed -> {
-                    val words = when (reply.code) {
-                        ErrorCode.OutcomeUnknown, ErrorCode.NotPaired -> MAYBE_DONE
-                        ErrorCode.StaleObservation -> CHANGED_MEANWHILE
+                    val words = when {
+                        reply.code.lost -> MAYBE_DONE
+                        reply.code == ErrorCode.StaleObservation -> CHANGED_MEANWHILE
                         else -> reply.message
                     }
                     now = now.copy(notice = KnowledgeNotice(words, good = false))
@@ -743,6 +760,21 @@ internal class KnowledgeBook(
             }
             if (change is KnowledgeChange.SetRemembering) now = now.copy(switching = null)
         }
+    }
+
+    /**
+     * After an answer that was lost, or one to a list that changed: whether there is still something
+     * to answer. What waits is read again as far as it was read. If it cannot be, it may still wait.
+     */
+    private suspend fun waitsNoLonger(id: String, why: ErrorCode): Boolean {
+        if (!why.lost && why != ErrorCode.StaleObservation) return false
+        val part = KnowledgePart.Waiting
+        val page = (fromStart(KnowledgeListQuery(part), now.list(part).items.size) as? Outcome.Ok)?.value ?: return false
+        if (page.items.any { it.id == id }) return false
+        if (now.list(part).read) put(part) {
+            it.copy(items = page.items, total = page.total, next = page.next, readingMore = false, problem = null, moreProblem = null)
+        }
+        return true
     }
 
     private fun done(change: KnowledgeChange) {

@@ -33,6 +33,8 @@ class KnowledgeComputer(private val rows: Int = 40) {
     var note: String? = null
     /** It says which version stands today in place of an old one. */
     var namesNow = true
+    /** The project that the chat behind every detail belongs to. */
+    var chatProject: String? = null
     /** So often the place to go on from in a list is gone when it is asked for. */
     var moved = 0
     /** Parts of the home page that cannot be read, and why. */
@@ -136,7 +138,9 @@ class KnowledgeComputer(private val rows: Int = 40) {
                 JsonObject(detail(it) + buildJsonObject {
                     put("source", buildJsonObject { put("words", "You said: ${it.text}"); put("saved_ms", it.saved) })
                     put("earlier", JsonArray(generateSequence(it) { now -> details.firstOrNull { old -> old.id == now.before } }.drop(1).map(::detail).toList()))
-                    put("chat", if (it.from == null) JsonNull else buildJsonObject { put("id", "chat-1"); put("title", "Dinner on Friday") })
+                    put("chat", if (it.from == null) JsonNull else buildJsonObject {
+                        put("id", "chat-1"); put("title", "Dinner on Friday"); put("project", chatProject?.let(::JsonPrimitive) ?: JsonNull)
+                    })
                     put("can_change", it.current)
                     if (namesNow) put("now", generateSequence(it) { old -> details.firstOrNull { next -> next.before == old.id } }.last()
                         .takeIf { last -> last.current && last !== it }?.let { last -> JsonPrimitive(last.id) } ?: JsonNull)

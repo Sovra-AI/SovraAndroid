@@ -9,6 +9,7 @@ import ai.sovra.remote.data.KnowledgeList
 import ai.sovra.remote.data.KnowledgeSearch
 import ai.sovra.remote.data.KnowledgeState
 import ai.sovra.remote.data.NEW
+import ai.sovra.remote.data.NOT_READ_AGAIN
 import ai.sovra.remote.data.RemoteStore
 import ai.sovra.remote.data.Sent
 import ai.sovra.remote.data.Standing
@@ -54,6 +55,8 @@ internal const val WINDOW_NEEDED = "Sovra’s window is closed on your computer.
 internal const val STILL_BUSY = "Your computer is still busy with the last thing you asked. Try again in a moment."
 internal const val NOT_REACHED = "Your computer can’t be reached just now."
 internal const val KEPT_HERE = "Your computer can’t be reached just now. What you wrote is kept on this phone."
+internal const val KNOWLEDGE_AWAY = "This is how it was when Sovra last looked. What you write is kept on this phone."
+internal const val KNOWLEDGE_NOT_YET = "What Sovra knows shows here once your computer is connected."
 internal const val MAY_BE_SAVED = "Your computer did not confirm it, so it may have been saved there."
 
 /** The page of a part. The home page calls the links by the name of their page on the computer. */
@@ -214,6 +217,9 @@ internal fun noteOn(words: UnsavedWords): WordsNote? = if (words.reading) WordsN
     }
 }
 
+/** Words that only this phone has are said to be kept, unless the note on them says it already. */
+internal fun saysKept(words: UnsavedWords) = words.unsaved && words.problem != NOT_READ_AGAIN && noteOn(words) !is WordsNote.Busy
+
 // ---------------------------------------------------------------------------------------
 // The home page, line by line
 // ---------------------------------------------------------------------------------------
@@ -223,6 +229,10 @@ internal sealed interface KnowledgeLine {
 
     data object Loading : KnowledgeLine {
         override val key get() = "loading"
+    }
+    /** Nothing was read yet, and the computer cannot be asked. */
+    data object NotYet : KnowledgeLine {
+        override val key get() = "not-yet"
     }
     /** Nothing of the page, or nothing newer of it, could be read. */
     data class Failed(val why: String) : KnowledgeLine {
@@ -257,13 +267,19 @@ internal sealed interface KnowledgeLine {
     }
 }
 
-/** Every part keeps its place, whether something is in it, nothing is, or it could not be read. */
-internal fun knowledgeLines(state: KnowledgeState): List<KnowledgeLine> = buildList {
-    state.problem?.let { add(KnowledgeLine.Failed(it)) }
+/**
+ * Every part keeps its place, whether something is in it, nothing is, or it could not be read.
+ *
+ * @param connected the computer can be asked. While it cannot, the app says so above the page, and
+ *   nothing here repeats it. What could not be read is read by itself once it can.
+ */
+internal fun knowledgeLines(state: KnowledgeState, connected: Boolean = true): List<KnowledgeLine> = buildList {
+    val problem = state.problem?.takeIf { connected }
+    problem?.let { add(KnowledgeLine.Failed(it)) }
     state.unsaved.forEach { (key, words) -> add(KnowledgeLine.Unsaved(key, words.text)) }
     val home = state.home
     if (home == null) {
-        if (state.problem == null) add(KnowledgeLine.Loading)
+        if (!connected && !state.reading) add(KnowledgeLine.NotYet) else if (problem == null) add(KnowledgeLine.Loading)
         return@buildList
     }
     home.waiting?.takeIf { it > 0 }?.let { add(KnowledgeLine.Waiting(it)) }
