@@ -60,6 +60,9 @@ fun parseAddress(value: JsonElement?): PeerAddress? {
     return PeerAddress(device!!, relay, list)
 }
 
+/** Such a text is never written to the phone's storage, copied or shown in a list. */
+internal fun holdsPairingLink(text: String): Boolean = text.contains("sovra://remote-control", ignoreCase = true)
+
 /** Returns null for anything that is not exactly a version 1 Sovra invitation. */
 fun decodeTicket(link: String): PairingTicket? {
     val trimmed = link.trim()

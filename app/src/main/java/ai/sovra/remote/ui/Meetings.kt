@@ -2,53 +2,42 @@ package ai.sovra.remote.ui
 
 import ai.sovra.remote.data.MeetingNotebook
 import ai.sovra.remote.data.NotebookState
+import ai.sovra.remote.data.Tone
+import ai.sovra.remote.protocol.ACTION_EXAMPLE
 import ai.sovra.remote.protocol.MeetingDraft
+import ai.sovra.remote.protocol.MeetingList
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.selected as semanticsSelected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
@@ -57,116 +46,169 @@ import java.text.DateFormat
 import java.util.Date
 
 private fun whenSaved(ms: Long) = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(ms))
-private fun number(count: Int, what: String) = if (count == 1) "1 $what" else "$count ${what}s"
 
+/** Meetings by themselves, opened from More: the projects, one project's meetings, then one meeting. */
 @Composable
-internal fun Meetings(book: MeetingNotebook, page: NotebookState, connected: Boolean, embedded: Boolean = false) {
-    val p = LocalPalette.current
+internal fun Meetings(book: MeetingNotebook, page: NotebookState, connected: Boolean) {
     val list = page.list
-    val draft = page.draft
-    var discarding by remember { mutableStateOf(false) }
-    val back = {
-        if (page.dirty || page.checking) discarding = true else book.back()
-    }
-    BackHandler(enabled = !embedded || draft != null) { if (!page.busy) back() }
-    if (discarding) AlertDialog(
-        onDismissRequest = { discarding = false },
-        containerColor = p.surface,
-        title = { SText("Discard this draft?", style = Type.sectionTitle) },
-        text = { SText("Only the saved meeting and its board cards will remain.") },
-        confirmButton = { SButton("Discard draft", { discarding = false; book.back() }, variant = ButtonVariant.Danger) },
-        dismissButton = { SButton("Keep editing", { discarding = false }) },
-    )
-    Column(Modifier.fillMaxSize().dismissKeyboardOnTap(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            if (!embedded || draft != null) {
-                IconAction(SovraIcons.Back, when {
-                    draft != null -> "Back to meetings"
-                    list != null -> "Back to projects"
-                    else -> "Back to More"
-                }, back, enabled = !page.busy)
-            }
-            SText(
-                if (draft == null) "Meetings" else if (page.saved == null) "New meeting" else "Meeting",
-                Modifier.weight(1f).semantics { heading() }, style = Type.sectionTitle,
-            )
-            if (draft == null || !page.dirty && page.saved != null) {
-                IconAction(SovraIcons.Refresh, "Refresh meetings", book::refresh, enabled = connected && !page.busy)
-            }
+    if (page.draft != null) {
+        Column(Modifier.fillMaxSize().dismissKeyboardOnTapOrScroll()) {
+            MeetingEditor(book, page, connected, back = "Back to meetings", later = book::putAway, onClosed = {})
         }
-        if (draft != null) {
-            key(draft.id) { Editor(book, page, draft, connected) }
-        } else key(list?.project) {
-            LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
-                item {
-                    if (!embedded) {
-                        SText(list?.name ?: page.projectName ?: "Choose a project", style = Type.sectionTitle)
-                    }
-                    if (page.busy) SText("Loading…", tone = TextTone.Secondary)
-                    else if (page.error != null) {
-                        SText(page.error, tone = TextTone.Warning)
-                        SButton("Try again", book::refresh, enabled = connected)
-                    }
+        return
+    }
+    BackHandler { if (!page.busy) book.back() }
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
+        ProjectHeader(
+            "Meetings", back = if (list != null) "Back to projects" else "Back to More", onBack = book::back,
+            backEnabled = !page.busy, working = page.busy && (list != null || page.projects.isNotEmpty()),
+        ) {
+            IconAction(SovraIcons.Refresh, "Refresh meetings", book::refresh, enabled = connected && !page.busy)
+        }
+        if (list != null) key(list.project) {
+            ProjectSectionTitle(list.name)
+            // The rows that are left stay readable under the reason.
+            MeetingRows(
+                list, page.busy, connected, problem = page.error, retry = book::refresh, scroll = rememberLazyListState(), main = true,
+                create = book::create, open = book::read,
+            )
+        } else LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(bottom = Space.medium)) {
+            if (page.projectName == null && page.projects.isNotEmpty()) item(key = "title") { ProjectSectionTitle("Choose a project") }
+            page.error?.let { item(key = "problem") { Retry(it, !connected || page.busy, book::refresh) } }
+            if (page.projects.isEmpty()) {
+                if (page.busy) item(key = "waiting") { ProjectWaiting("Loading…") }
+                else if (page.error == null) item(key = "none") {
+                    ProjectHint("Create a project in Sovra on your computer, then refresh here.")
                 }
-                if (list == null) {
-                    if (!embedded) {
-                        if (page.projects.isEmpty() && !page.busy && page.error == null) item {
-                            SText("Create a project in Sovra on your computer, then refresh here.", tone = TextTone.Secondary)
-                        }
-                        items(page.projects, key = { it.id }) {
-                            ListRow(it.name, number(it.count, "meeting"), enabled = connected && !page.busy, icon = SovraIcons.Folder) {
-                                book.choose(it.id)
-                            }
-                        }
-                    }
-                } else {
-                    item {
-                        SButton("New meeting", book::create, Modifier.fillMaxWidth(), ButtonVariant.Primary, enabled = !page.busy)
-                        if (list.meetings.isEmpty() && !page.busy) SText(
-                            "Take notes here and turn follow-ups into cards on this project’s board.",
-                            Modifier.padding(vertical = Space.medium), tone = TextTone.Secondary,
-                        )
-                    }
-                    items(list.meetings, key = { it.id }) {
-                        ListRow(it.title, "${whenSaved(it.updated)} · ${number(it.actionCount, "card")}", enabled = connected && !page.busy) {
-                            book.read(it.id)
-                        }
-                    }
+            }
+            items(page.projects, key = { "project-${it.id}" }) {
+                ProjectRow(it.name, counted(it.count, "meeting"), SovraIcons.Folder, enabled = connected && !page.busy, hint = "Show its meetings") {
+                    book.choose(it.id)
                 }
             }
         }
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+/**
+ * One project's meetings and the way to a new one.
+ *
+ * @param list null until the computer sent it.
+ * @param main the new meeting is the main thing to do here, not a second one beside another.
+ * @param unsaved the title of this project's meeting that is not saved yet, which [toUnsaved] opens.
+ * @param editing which meeting that is. It has no second row as a saved one.
+ */
 @Composable
-private fun Editor(book: MeetingNotebook, page: NotebookState, draft: MeetingDraft, connected: Boolean) {
+internal fun MeetingRows(
+    list: MeetingList?,
+    busy: Boolean,
+    connected: Boolean,
+    problem: String?,
+    retry: () -> Unit,
+    scroll: LazyListState,
+    main: Boolean,
+    create: () -> Unit,
+    open: (String) -> Unit,
+    unsaved: String? = null,
+    editing: String? = null,
+    toUnsaved: () -> Unit = {},
+) {
+    StayAtTop(scroll, joined = problem != null)
+    LazyColumn(Modifier.fillMaxSize(), state = scroll, contentPadding = PaddingValues(bottom = Space.medium)) {
+        if (problem != null) item(key = "problem") { Retry(problem, !connected || busy, retry) }
+        if (list != null) item(key = "new") {
+            SButton(
+                "New meeting", create, Modifier.fillMaxWidth().padding(bottom = Space.small),
+                if (main) ButtonVariant.Primary else ButtonVariant.Secondary, enabled = !busy,
+            )
+        }
+        if (unsaved != null) item(key = "own-draft") {
+            ProjectRow(
+                unsaved, "Not saved yet", SovraIcons.Compose,
+                hint = "Go back to what you were writing", subtitleTone = TextTone.Warning, onClick = toUnsaved,
+            )
+        }
+        if (list == null) {
+            if (problem == null) item(key = "waiting") { ProjectWaiting("Loading meetings…") }
+            return@LazyColumn
+        }
+        if (list.meetings.isEmpty() && unsaved == null) item(key = "none") { ProjectHint("Take notes and turn follow-ups into tasks.") }
+        items(otherMeetings(list.meetings, editing.takeIf { unsaved != null }), key = { "meeting-${it.id}" }) {
+            ProjectRow(
+                it.title, withTasks(whenSaved(it.updated), it.actionCount), SovraIcons.Calendar,
+                enabled = connected && !busy, hint = "Open these meeting notes",
+            ) { open(it.id) }
+        }
+    }
+}
+
+/**
+ * One meeting. Leaving it with words that are not saved asks first.
+ *
+ * @param notices what is said under its title about the rest of the project.
+ * @param later leaves the meeting and keeps its words.
+ * @param onClosed after the notebook has closed the meeting.
+ */
+@Composable
+internal fun MeetingEditor(
+    book: MeetingNotebook,
+    page: NotebookState,
+    connected: Boolean,
+    back: String,
+    backIcon: ImageVector = SovraIcons.Back,
+    notices: @Composable () -> Unit = {},
+    later: () -> Unit,
+    onClosed: () -> Unit,
+) {
+    val draft = page.draft ?: return
+    var discarding by remember(draft.id) { mutableStateOf(false) }
+    val close = {
+        book.back()
+        onClosed()
+    }
+    val leave = { if (page.unsaved) discarding = true else close() }
+    BackHandler { if (!page.busy) leave() }
+    if (discarding) DiscardDialog(
+        meetingWords(page), busy = page.busy, dismiss = { discarding = false }, keep = { discarding = false },
+        discard = { discarding = false; close() },
+        later = { discarding = false; later() },
+    )
+    ProjectColumn(
+        header = {
+            ProjectHeader(if (page.saved == null) "New meeting" else "Meeting", back, leave, backIcon, backEnabled = !page.busy) {
+                if (!page.unsaved && page.saved != null) {
+                    IconAction(SovraIcons.Refresh, "Refresh meetings", book::refresh, enabled = connected && !page.busy)
+                }
+            }
+            notices()
+        },
+    ) { key(draft.id) { MeetingFields(book, page, draft, connected) } }
+}
+
+@Composable
+private fun MeetingFields(book: MeetingNotebook, page: NotebookState, draft: MeetingDraft, connected: Boolean) {
     val palette = LocalPalette.current
     val preview = remember(draft.notes, page.saved) { page.preview }
     val enabled = !page.busy && page.newer == null
     val focus = remember { FocusRequester() }
     var editing by remember { mutableStateOf(TextFieldValue(draft.notes, TextRange(draft.notes.length))) }
     val notes = if (editing.text == draft.notes) editing else TextFieldValue(draft.notes)
-    val shape = RoundedCornerShape(Radius.button)
-    val field = Modifier.fillMaxWidth().heightIn(min = Layout.control)
-        .background(palette.surface, shape).border(1.dp, palette.controlBorder, shape)
-    val dismissOnScroll = rememberDismissKeyboardOnScroll()
     Column(
-        Modifier.fillMaxSize().nestedScroll(dismissOnScroll).verticalScroll(rememberScrollState()),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = Space.medium),
         verticalArrangement = Arrangement.spacedBy(Space.small),
     ) {
-        SText(checkNotNull(page.list).name, style = Type.label, tone = TextTone.Link)
+        SText(page.shownProject, style = Type.label, tone = TextTone.Link)
         page.saved?.let { SText("Saved ${whenSaved(it.summary.updated)}", style = Type.caption, tone = TextTone.Secondary) }
         SText("Title", style = Type.label)
         BasicTextField(
             draft.title, { book.edit(title = it) },
-            field.semantics { contentDescription = "Meeting title" }.padding(12.dp),
+            Modifier.meetingField("Meeting title"),
             singleLine = true, enabled = enabled, textStyle = Type.body.copy(color = palette.text), cursorBrush = SolidColor(palette.ring),
         )
         SText("Notes", style = Type.label)
         BasicTextField(
             notes, { editing = it; book.edit(notes = it.text) },
-            field.focusRequester(focus).semantics { contentDescription = "Meeting notes" }.padding(12.dp),
+            Modifier.focusRequester(focus).meetingField("Meeting notes"),
             enabled = enabled, minLines = 4, maxLines = 10,
             textStyle = Type.body.copy(color = palette.text), cursorBrush = SolidColor(palette.ring),
         )
@@ -177,96 +219,42 @@ private fun Editor(book: MeetingNotebook, page: NotebookState, draft: MeetingDra
             focus.requestFocus()
         }, compact = true, variant = ButtonVariant.Ghost, enabled = enabled)
         if (preview.isEmpty()) {
-            SText("Try “Todo: Call Malik tomorrow at 9am” on its own line. Times follow your computer.", style = Type.caption, tone = TextTone.Secondary)
+            SText("Try “$ACTION_EXAMPLE” on its own line. Times follow your computer.", style = Type.caption, tone = TextTone.Secondary)
         } else {
-            Card(Modifier.fillMaxWidth()) {
-                Row(
-                    Modifier.fillMaxWidth().heightIn(min = Layout.control)
-                        .toggleable(draft.addActions, enabled = enabled, role = Role.Switch) { book.edit(addActions = it) },
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.small),
-                ) {
-                    SText("Add ${number(preview.size, "card")} to the board", Modifier.weight(1f), style = Type.label)
-                    Switch(draft.addActions, null, enabled = enabled, colors = SwitchDefaults.colors(
-                        checkedTrackColor = palette.primary, checkedThumbColor = palette.primaryForeground,
-                        uncheckedTrackColor = palette.hover, uncheckedThumbColor = palette.mutedText,
-                    ))
-                }
-                if (draft.addActions && page.boards.size > 1) {
-                    val selectedBoard = draft.boardId ?: page.boards.first().id
-                    Column(verticalArrangement = Arrangement.spacedBy(Space.compact)) {
-                        SText("Add cards to:", style = Type.caption, tone = TextTone.Secondary)
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(Space.small),
-                            verticalArrangement = Arrangement.spacedBy(Space.small),
-                        ) {
-                            page.boards.forEach { board ->
-                                val chosen = board.id == selectedBoard
-                                val chipShape = RoundedCornerShape(Radius.pill)
-                                Row(
-                                    Modifier
-                                        .heightIn(min = Layout.control)
-                                        .clip(chipShape)
-                                        .background(if (chosen) palette.selection else palette.surfaceContainerHigh)
-                                        .border(0.5.dp, if (chosen) palette.ring.copy(alpha = 0.5f) else palette.hairline, chipShape)
-                                        .clickable(enabled = enabled, role = Role.RadioButton) {
-                                            book.chooseBoard(board.id)
-                                        }
-                                        .semantics {
-                                            semanticsSelected = chosen
-                                            contentDescription = "Add cards to ${board.name}"
-                                        }
-                                        .padding(horizontal = 14.dp, vertical = Space.small),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(Space.snug),
-                                ) {
-                                    Box(
-                                        Modifier
-                                            .size(8.dp)
-                                            .clip(CircleShape)
-                                            .background(palette.boardTone(board.colorIndex)),
-                                    )
-                                    SText(
-                                        board.name,
-                                        style = Type.label,
-                                        tone = if (chosen) TextTone.Link else TextTone.Secondary,
-                                        maxLines = 1,
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-                var expand by remember { mutableStateOf(false) }
-                val visible = if (expand) preview else preview.take(8)
-                visible.forEach { SText("• $it", tone = if (draft.addActions) TextTone.Primary else TextTone.Secondary) }
-                if (preview.size > 8) SButton(
-                    if (expand) "Show fewer" else "Show all ${preview.size} actions", { expand = !expand },
-                    variant = ButtonVariant.Ghost,
-                )
-            }
+            SwitchRow("Add ${counted(preview.size, "task")} to the board", draft.addActions, enabled = enabled) { book.edit(addActions = it) }
+            page.targetBoard?.takeIf { draft.addActions }?.let { BoardChoice("Add tasks to:", page.boards, it, enabled, book::chooseBoard) }
+            var expand by remember { mutableStateOf(false) }
+            val visible = if (expand) preview else preview.take(8)
+            visible.forEach { SText("• $it", tone = if (draft.addActions) TextTone.Primary else TextTone.Secondary) }
+            if (preview.size > 8) SButton(
+                if (expand) "Show fewer" else "Show all ${preview.size} actions", { expand = !expand },
+                variant = ButtonVariant.Ghost, compact = true,
+            )
         }
-        val status = when {
-            page.busy -> "Waiting for your computer…"
-            !connected -> "Reconnect to save. Your draft is still here."
-            page.error != null -> page.error
-            page.confirmation != null -> page.confirmation
-            draft.title.isNotBlank() || draft.notes.isNotBlank() -> draft.problem()
-            else -> null
-        }
-        if (status != null) SText(status, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-            tone = if (page.confirmation != null && connected) TextTone.Success else TextTone.Secondary)
+        val newer = page.newer
         when {
-            page.newer != null -> Card(Modifier.fillMaxWidth()) {
-                SText("This meeting changed on your computer", style = Type.label)
+            page.busy -> ProjectWaiting("Waiting for your computer…")
+            !connected -> ProjectNote(Tone.Warning, "Reconnect to save. Your draft is still here.")
+            newer != null -> ProjectNote(Tone.Warning, "This meeting changed on your computer")
+            page.error != null -> ProjectNote(Tone.Danger, page.error)
+            page.confirmation != null -> ProjectNote(if (page.unsaved) Tone.Info else Tone.Success, page.confirmation)
+            draft.title.isNotBlank() || draft.notes.isNotBlank() -> draft.problem()?.let { SText(it, tone = TextTone.Secondary) }
+        }
+        when {
+            newer != null -> {
+                SText("On your computer", Modifier.semantics { heading() }, style = Type.label)
                 SelectionContainer {
-                    SText("${page.newer.summary.title}\n${page.newer.notes}")
+                    SText(
+                        "${newer.summary.title}\n${newer.notes}",
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.control)).background(palette.surfaceContainerHigh).padding(12.dp),
+                    )
                 }
-                SButton("Keep editing my draft", { book.resolve(true) }, Modifier.fillMaxWidth())
-                SButton("Replace my draft with this version", { book.resolve(false) }, Modifier.fillMaxWidth(), ButtonVariant.Danger)
+                SButton("Keep editing my draft", { book.resolve(true) }, Modifier.fillMaxWidth(), ButtonVariant.Primary, enabled = !page.busy)
+                SButton("Replace my draft with this version", { book.resolve(false) }, Modifier.fillMaxWidth(), ButtonVariant.Danger, enabled = !page.busy)
             }
-            page.checking -> SButton("Check save", book::check, Modifier.fillMaxWidth(), enabled = connected && !page.busy)
+            page.checking -> SButton("Check save", book::check, Modifier.fillMaxWidth(), ButtonVariant.Primary, enabled = connected && !page.busy)
             else -> SButton(
-                if (draft.addActions && preview.isNotEmpty()) "Save and add cards" else "Save notes",
+                if (draft.addActions && preview.isNotEmpty()) "Save and add tasks" else "Save notes",
                 book::save, Modifier.fillMaxWidth(), ButtonVariant.Primary, enabled = connected && page.canSave, whyNot = draft.problem(),
             )
         }
@@ -274,8 +262,8 @@ private fun Editor(book: MeetingNotebook, page: NotebookState, draft: MeetingDra
         if (cards.isNotEmpty()) {
             SText("On the board", Modifier.padding(top = Space.small).semantics { heading() }, style = Type.sectionTitle)
             cards.forEach { card ->
-                val boardLabel = card.boardName?.let { " · $it" }.orEmpty()
-                SText("${card.title}$boardLabel · ${if (card.archived) "Archived" else card.status}")
+                val board = card.boardName.takeIf { page.boards.size > 1 }
+                SText(listOfNotNull(card.title, if (card.archived) "Archived" else card.status, board).joinToString(" · "))
                 if (!card.archived && card.status != "Done") card.reminder?.let {
                     SText("Reminder ${it.replace('T', ' ')} · computer time", style = Type.caption, tone = TextTone.Secondary)
                 }
@@ -283,3 +271,11 @@ private fun Editor(book: MeetingNotebook, page: NotebookState, draft: MeetingDra
         }
     }
 }
+
+@Composable
+private fun Modifier.meetingField(label: String): Modifier = this
+    .fillMaxWidth()
+    .heightIn(min = Layout.control)
+    .typingBox(LocalPalette.current, RoundedCornerShape(Radius.control))
+    .semantics { contentDescription = label }
+    .padding(12.dp)

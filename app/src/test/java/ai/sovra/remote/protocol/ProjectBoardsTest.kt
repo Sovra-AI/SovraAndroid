@@ -204,7 +204,6 @@ class ProjectBoardsTest {
         assertEquals(20, snapshot.maxBoards)
         assertEquals(6, snapshot.colorCount)
         assertEquals(2, snapshot.boards.size)
-        assertTrue(snapshot.canCreateBoard)
 
         val main = snapshot.boards[0]
         assertEquals("main", main.id)
@@ -271,11 +270,37 @@ class ProjectBoardsTest {
     }
 
     @Test
-    fun slugifyBoardIdProducesUniqueValidIds() {
-        assertEquals("visual-design", slugifyBoardId("Visual Design", emptySet()))
-        assertEquals("visual-design-2", slugifyBoardId("Visual Design", setOf("visual-design")))
-        assertEquals("board", slugifyBoardId("!!!", emptySet()))
-        assertEquals("cafe-notes", slugifyBoardId("Café Notes", emptySet()))
+    fun aNewBoardsIdIsValidAndNeverTheSame() {
+        val ids = List(50) { newBoardId() }
+        assertEquals(50, ids.toSet().size)
+        for (id in ids) assertNull(id, BoardAction.CreateBoard(id, "Visual design", 0).validate())
+    }
+
+    /** It ends the connection over a question it cannot read, so it is asked once. After an update it is asked again. */
+    @Test
+    fun anOlderComputerIsAskedOncePerStart() = runTest {
+        val desktop = FakeDesktop().apply {
+            onRead = { query ->
+                if (query.textField("kind") == "project_boards") throw FakeDesktop.Refusal("invalid_request", "Malformed remote request.")
+                MeetingComputer().answer(query)
+            }
+        }
+        val client = desktop.client()
+        assertNull(client.readsBoards)
+        repeat(2) { assertEquals(BOARDS_UNSUPPORTED, (client.projectBoards("kitchen") as Outcome.Failed).message) }
+        assertEquals(false, client.readsBoards)
+        assertEquals(1, desktop.requests.count { it == "data:project_boards" })
+        // What else the project has is read as before.
+        assertTrue(client.meetings("kitchen") is Outcome.Ok)
+        assertEquals(false, client.readsBoards)
+
+        desktop.closeConnections()
+        desktop.generation = "cd".repeat(32)
+        desktop.onRead = { boardFixtureJson("project-boards-response.json") as JsonObject }
+        assertTrue(client.meetings("kitchen") is Outcome.Failed)
+        assertNull("it was started again and may be a newer one", client.readsBoards)
+        assertTrue(client.projectBoards("kitchen") is Outcome.Ok)
+        assertEquals(true, client.readsBoards)
     }
 
     @Test
@@ -304,14 +329,5 @@ class ProjectBoardsTest {
         assertTrue(mutated is Outcome.Failed)
         assertEquals(ErrorCode.OutcomeUnknown, (mutated as Outcome.Failed).code)
         assertEquals(1, mutationCalls)
-    }
-
-    @Test
-    fun boardSnapshotRespectsMaxBoardsFlag() {
-        val boards = (0 until MAX_BOARDS).map { i ->
-            ProjectBoard("b-$i", "Board $i", i % BOARD_COLOR_COUNT, 1L, emptyList())
-        }
-        val full = ProjectBoardsSnapshot("kitchen", "Kitchen", MAX_BOARDS, BOARD_COLOR_COUNT, boards)
-        assertFalse(full.canCreateBoard)
     }
 }

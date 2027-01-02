@@ -190,7 +190,7 @@ requested once and no chat input reached the computer. Add `--font-scale 2.0` fo
 Run `scripts/test-history.py --meetings` on a 320 dp phone with the in-memory
 computer. The check types `@kit`, chooses a suggested project, then opens
 **More → Meetings** and takes notes in that project. It verifies the preview,
-saves, reopens and edits the meeting, and checks that only one card exists.
+saves, reopens and edits the meeting, and checks that only one task exists.
 Add `--font-scale 2.0` to check large text in dark mode.
 
 Use `scripts/test-history.py --references` to check a project reply on a 320 dp phone.

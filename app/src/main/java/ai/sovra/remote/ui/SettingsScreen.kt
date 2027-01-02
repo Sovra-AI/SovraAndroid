@@ -50,10 +50,18 @@ import java.text.DateFormat
 import java.util.Date
 import kotlinx.coroutines.launch
 
-/** What Disconnect does, said before it happens. */
-fun disconnectWarning(computer: String): String =
-    "This phone forgets $computer, and $computer forgets this phone. You will no longer see its chats, sessions or notifications here. " +
+/**
+ * What Disconnect does, said before it happens.
+ *
+ * @param knowledge something the person wrote for Knowledge is not saved.
+ * @param meeting so is a meeting.
+ */
+fun disconnectWarning(computer: String, knowledge: Boolean = false, meeting: Boolean = false): String {
+    val unsaved = listOfNotNull("words for Knowledge".takeIf { knowledge }, "meeting notes".takeIf { meeting })
+    return "This phone forgets $computer, and $computer forgets this phone. You will no longer see its chats, sessions or notifications here. " +
+        (if (unsaved.isEmpty()) "" else "You wrote ${unsaved.joinToString(" and ")} here that are not saved yet. They are deleted from this phone. ") +
         "Nothing on the computer is deleted, and work in progress continues. To use it again, scan a new code from Sovra on that computer."
+}
 
 private fun short(hex: String) = "${hex.take(8)}…${hex.takeLast(8)}"
 
@@ -100,12 +108,14 @@ fun SettingsScreen(store: RemoteStore, storage: Storage, onDone: () -> Unit, onF
     // Disconnect cannot be undone from here: it asks first and says what it does.
     var disconnecting by rememberSaveable { mutableStateOf(false) }
     val leaving = state.desktop
+    val knowledge by store.knowledge.state.collectAsState()
+    val meetings by store.meetings.state.collectAsState()
     if (disconnecting && leaving != null) AlertDialog(
         onDismissRequest = { disconnecting = false },
         containerColor = p.surface,
         title = { SText("Disconnect from ${leaving.name}?", style = Type.sectionTitle) },
         // At a large text size this is taller than the dialog, which does not scroll by itself.
-        text = { Column(Modifier.verticalScroll(rememberScrollState())) { SText(disconnectWarning(leaving.name)) } },
+        text = { Column(Modifier.verticalScroll(rememberScrollState())) { SText(disconnectWarning(leaving.name, knowledge.unsaved.isNotEmpty(), meetings.kept() != null)) } },
         confirmButton = {
             SButton("Disconnect", {
                 disconnecting = false
