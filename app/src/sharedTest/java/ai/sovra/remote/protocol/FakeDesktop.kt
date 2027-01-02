@@ -70,6 +70,8 @@ class FakeDesktop {
     var replyDelayMs: suspend (String) -> Long = { 0 }
     /** Execute the next request with this action, then lose its reply. */
     var dropReplyFor: String? = null
+    /** Why a project's chat is not opened. */
+    var refusesProjectChat: String? = null
     /** Change the window between inspect and the next mutation this many times. */
     var churn = 0
     var unreachable = false
@@ -332,6 +334,7 @@ class FakeDesktop {
                 "screenshot" -> buildJsonObject { put("status", "result"); put("value", buildJsonObject { put("png", "iVBORw0KGgo=") }) }
                 "open_project_chat" -> {
                     if ((op["revision"] as? JsonPrimitive)?.content != "r$revision") return error("stale_observation")
+                    refusesProjectChat?.let { return error("invalid_request", it) }
                     val project = action.textField("project") ?: return error("invalid_request")
                     chatProject = project
                     activeTab = "Projects"

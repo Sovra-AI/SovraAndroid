@@ -169,11 +169,35 @@ suggestions. It also checks that an `@` message gets one Enter even when the
 computer declines the request or becomes unreachable. `WindowClosedStoreTest`
 checks the warning and original chat draft through a corrected project send.
 `MeetingNotebookTest` covers duplicate actions, notes-only saves,
-edits, older desktops, conflicting changes and recovery after a lost reply.
+edits, older desktops, conflicting changes, recovery after a lost reply, and what is kept when
+an unsaved meeting is put away before or after the computer answers. `KeptMeetingTest` covers
+the unsaved meeting on the phone: when it is written and removed, one for each computer,
+records that cannot be read, a save without an answer, and that a pairing link is never written.
+It uses a stand-in for the Android Keystore, so the encryption itself needs a device.
 `NotificationsTest` checks that a high-priority project reminder alerts once
 and stays readable when its desktop action has no native equivalent.
 Run the [meeting journey](development-mcp.md#reproduce-history-navigation-without-personal-data)
 with `--meetings` to exercise the native controls.
+
+`ProjectPageTest` covers a project's page without a device: which item belongs in which
+section, when a second request is needed, that a section is called empty only after it was
+looked through, counts, rows that stay after a failed refresh, searches that do not reach
+another project, Back, an unsaved meeting seen from its own and from another project, that a
+page opened by a command is not hidden by one kept for later, and the commands sent, unchanged.
+It also covers the way back between a project's page and its chat. `ProjectPageLayoutTest`
+follows that way through the app's screen on a device, and checks where a notice and the
+answers to the question about unsaved notes stand. It also checks that the gallery of all artifacts
+is as it was, with **Make something new** in sight, once the item beside it is closed. How the page
+looks and scrolls, folding and unfolding, TalkBack and large text need a device.
+
+`ProjectBoardsTest` compares every board request and answer with the desktop's own examples.
+`TaskBookTest` works on a stand-in with several boards (`BoardComputer`): answers that come
+late or never, changes from two sides, a task or a board that is gone, words that survive Back and
+the deletion of their board, and that nothing is sent twice. The stand-in checks a
+change in the desktop's own order, which looks for a changed task before the revision. `TaskStoreTest` switches computers
+in between, and `TaskLinesTest` covers what the page and the boards say and where Back leads.
+`ProjectPageLayoutTest` opens and makes boards on a device. Dragging the clock, the calendar,
+holding a task down, TalkBack and the look need a person with a device.
 
 ## Workflows
 
@@ -201,6 +225,38 @@ hears and what is left after Android puts the app away. It uses the test rule fr
 middle of a layout, where the chat then fails to scroll to its end. To take pictures or walk
 through them with Development MCP, see [Native development](development.md).
 
+## Knowledge
+
+`KnowledgeTest` keeps every message equal to the files `knowledge-*.json`, and checks that an answer
+with a wrong part in it is refused, that one part of the home page that cannot be read leaves the
+others, that something the person only said opens from a result and cannot be changed, and that a
+change goes out once. `KnowledgeBookTest` checks the waiting for the last letter,
+late answers to older words, paging without a row twice, what becomes of written words after a
+refusal, a lost answer, a change on the computer and the end of the app, that they move to the version
+that stands now and never take the place of others, that a lost correction is not taken for another
+detail with the same words, that words saved as something new lead to the new detail, that a list that
+moved is read from its start without a word, that coming back reads what is open again, keeps every
+written word and says nothing when it fails, that what is gone on the computer leaves the lists, that an open
+folder is followed where no list shows it, that a line which no longer waits is said to be gone, that
+nobody is told that nothing waits while older questions follow, and that no change is sent a second
+time by itself. It also chooses another computer while words are on their way and comes back. `RemoteStoreTest` opens the chat of a detail by both ids in a project and by
+name without one, and checks that a refusal moves nothing. `KeptKnowledgeTest` checks that unsaved
+words lie sealed on the phone under their computer and never with a pairing link. `KnowledgeWordsTest` checks the lines of the home page
+and of the results in every state, that “no match” is never said of an empty list nor the other way
+round, where Back leads, and what rests while Sovra's window is closed. `SettingsLayoutTest` checks that
+**Disconnect** names the unsaved words it deletes. On a device, `KnowledgeLayoutTest` checks that every part can be reached
+at 200% text on a 320 dp window, that the search box keeps the focus while results take the place of
+the page, that a correction outlives an Activity made anew and stands under what the detail says now,
+that an old version leads to the new one, that words for a removed detail become a new one that opens,
+that **Remove** and **Cancel** ask first, which answer **Yes** and **No** send, that **Open the chat** hands
+on the project and rests without Sovra's window, that coming back to the app shows what is new, the two
+panes, and an older computer.
+
+Still to be tried by hand with a real computer: Knowledge with Sovra's window closed, **Open the chat**
+for a project's chat, an ordinary one and one that is refused, what the pages say while the computer is
+out of reach, a folder that is being read, TalkBack through a correction, a foldable, a split window, and the keyboard in a low
+window.
+
 ## The bird and an empty chat
 
 `HintsTest` keeps the hints and their order the same as in the iPhone app, and checks that none
@@ -209,7 +265,9 @@ that a hint this computer cannot follow, or whose skill is switched off there, i
 says, how it counts what is new and how much of that needs the person, what is said when one or several sessions wait, that
 **Later** counts only until the chat has begun and only for what waited then, when the next try is, and that a lost connection is called out in words
 that hold through every try. `EmptyChatSizeTest` checks which size of words is chosen for a height.
-`ReadingScrollTest` checks when the buttons over the conversation go and come back. `ThemeTest`
+`ReadingScrollTest` checks when the buttons over the conversation go and come back. `HeadingTest`
+checks when a page's title goes under its buttons and the bird, and that a name beside them is never cut
+short. `ThemeTest`
 checks in both themes that words reach 4.5:1 on every tone they are put on, that the edge of a
 box to type in reaches 3:1, and that surfaces and quiet buttons differ in tone from what is
 behind them. Words on a tint are checked place by place, from a list in the test: a new place
@@ -218,8 +276,15 @@ puts the tint of glass over a white and a black photo, the violet of the app and
 shows, in both themes, and checks that the words on it still reach 4.5:1 and the signs 3:1, that
 there is no more tint than those words need, and when glass is solid. On a device, `GlassLayoutTest`
 checks that glass shows what is under it now, also after scrolling, that the page is gone beside the
-glass and untouched where it rests, that scrolling composes nothing, that a tap never goes through it, and that the last message stands clear of the message box and the
-tabs at 100% and 200% text, in a low window, from right to left and while the draft grows. `EmptyChatTest` checks that hints and starters only fill the message
+glass and untouched where it rests, that scrolling composes nothing, that a tap never goes through it,
+and that the last message stands clear of the message box and the tabs at 100% and 200% text, in a low
+window, from right to left and while the draft grows. `ArtifactWordsTest` checks what a tile
+says and when, that words on every page and sign read at 4.5:1 in both themes, what **Make something
+new** puts in the message box, that it leaves only a project's chat, also when the computer shows another page and does not name the project, where that row stands, and that typed words are not replaced without
+asking. On a device, `MakeRowTest` checks that every one of its names can be reached and is whole at
+200% text on a 320 dp window. `ArtifactBarsTest` checks when a bar over
+Artifacts floats or goes with the words. On a device, `ArtifactBarsLayoutTest` checks that no line stays
+behind one and that the search box keeps the keyboard in a low window. `EmptyChatTest` checks that hints and starters only fill the message
 box, that typed words are not replaced without asking, that Settings and Add a computer are two
 taps away at every width, that nothing is cut at 200% text on a 320 dp window, that **Try it** is above the message box there,
 that a window of 360 by 640 dp at ordinary text has the greeting and all three starters in view,

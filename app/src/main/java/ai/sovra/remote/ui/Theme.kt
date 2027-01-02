@@ -44,6 +44,10 @@ private object Brand {
 @Immutable
 data class TileTone(val fill: Color, val ink: Color)
 
+/** A page in a frame: its ground, its words, and its signs and quieter words. */
+@Immutable
+data class PageTone(val ground: Color, val ink: Color, val quiet: Color)
+
 /**
  * One tone per hue, always in this order: violet, sky, green, amber, pink, teal, neutral. The
  * same as the desktop's `tiles.categories`. The ground is opaque, so a tile looks the same on
@@ -107,12 +111,6 @@ data class Palette(
     val surfaceContainerLow: Color = surface,
     val surfaceContainerHigh: Color = hover,
     val surfaceContainerHighest: Color = hover,
-    /**
-     * The line the older look drew round and between things. The look now tells them apart by
-     * tone and space, so it is clear. Only the project pages still ask for it; it can go with
-     * their redesign. What needs an edge to be seen uses [border] or [controlBorder].
-     */
-    val hairline: Color = Color.Transparent,
 ) {
     /**
      * A button that is not the main one, or a choice that is not taken. A veil of the text's
@@ -154,6 +152,16 @@ data class Palette(
     val addedBackground: Color get() = success.copy(alpha = if (dark) 0.16f else 0.12f)
     val removedBackground: Color get() = danger.copy(alpha = if (dark) 0.14f else 0.10f)
 
+    /** Coral, for a diagram beside the other things to make. Not one of [tiles], whose order is shared. */
+    val coral: TileTone get() =
+        if (dark) TileTone(mixed(Color(0xFFEF4444), 0.20f, Brand.night), Color(0xFFFCA5A5))
+        else TileTone(mixed(Color(0xFFEF4444), 0.13f, Color.White), Color(0xFF991B1B))
+
+    /** The first page of something written, in its frame: paper is light in both themes, and dimmed in the dark one. */
+    val paper: PageTone get() = PageTone(if (dark) Color(0xFFDEDEDF) else Color.White, Color(0xFF211D2E), Color(0xFF5B566B))
+    /** The page of code or data, and of what has no words to show. Dark in both themes. */
+    val darkPage: PageTone get() = PageTone(Color(0xFF0E0C13), Color(0xFFF1EFF7), Color(0xFFBBB7CB))
+
     /** The bird's own colours, lightest first. */
     val bird: List<Color> get() = Brand.bird
 
@@ -164,18 +172,18 @@ data class Palette(
     /** Six board accent tones matching the desktop's `BOARD_COLOR_COUNT = 6`. */
     val boardTones: List<Color> get() = if (dark) listOf(
         Color(0xFF9F67FF), // Violet
-        Color(0xFF38BDF8), // Sky
-        Color(0xFF34D399), // Emerald
+        Color(0xFF38BDF8), // Blue
+        Color(0xFF34D399), // Green
         Color(0xFFFBBF24), // Amber
-        Color(0xFFFB7185), // Rose
-        Color(0xFF818CF8), // Indigo
+        Color(0xFFF472B6), // Pink
+        Color(0xFF2DD4BF), // Teal
     ) else listOf(
         Color(0xFF7C3AED), // Violet
-        Color(0xFF0284C7), // Sky
-        Color(0xFF059669), // Emerald
+        Color(0xFF0284C7), // Blue
+        Color(0xFF059669), // Green
         Color(0xFFD97706), // Amber
-        Color(0xFFE11D48), // Rose
-        Color(0xFF4F46E5), // Indigo
+        Color(0xFFDB2777), // Pink
+        Color(0xFF0D9488), // Teal
     )
 
     fun boardTone(colorIndex: Int): Color {
@@ -336,7 +344,8 @@ fun SovraTheme(appearance: ai.sovra.remote.data.Appearance, content: @Composable
         errorContainer = palette.removedBackground,
         onErrorContainer = palette.removedText,
         outline = palette.controlBorder,
-        outlineVariant = palette.hairline,
+        // Material's own thin lines: tone and space tell things apart here.
+        outlineVariant = Color.Transparent,
         scrim = Color.Black.copy(alpha = 0.5f),
     )
     val typography = Typography(

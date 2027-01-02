@@ -1,18 +1,20 @@
 /*
- * Multi-board project kanban contract, mirrored from the desktop:
+ * The boards of a project and the tasks on them, mirrored from the desktop:
  * `SovraHarness/crates/sovra-core/src/remote_control/project_boards.rs` and
  * `crates/sovra-core/src/projects/board.rs`.
  */
 package ai.sovra.remote.protocol
 
-import java.text.Normalizer
-import java.util.Locale
+import java.util.UUID
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+
+/** A computer whose Sovra is older than its boards. Its projects still answer about them in a chat. */
+internal const val BOARDS_UNSUPPORTED = "Update Sovra on your computer to see a project’s boards here."
 
 internal const val BOARD_COLOR_COUNT = 6
 internal const val MAX_BOARDS = 20
@@ -57,7 +59,6 @@ internal data class ProjectBoard(
     val archivedCards: List<BoardCard> get() = cards.filter { it.archived }
     val activeCount: Int get() = activeCards.size
     val doneCount: Int get() = activeCards.count { it.column == BoardColumn.Done }
-    val archivedCount: Int get() = archivedCards.size
 
     fun cardsIn(column: BoardColumn, includeArchived: Boolean = false): List<BoardCard> =
         cards.filter { it.column == column && (includeArchived || !it.archived) }
@@ -71,10 +72,7 @@ internal data class ProjectBoardsSnapshot(
     val maxBoards: Int = MAX_BOARDS,
     val colorCount: Int = BOARD_COLOR_COUNT,
     val boards: List<ProjectBoard>,
-) {
-    val canCreateBoard: Boolean get() = boards.size < maxBoards
-    val summaries: List<BoardSummary> get() = boards.map { it.summary() }
-}
+)
 
 private val REMINDER_PATTERN = Regex("^(\\d{4})-(\\d{2})-(\\d{2})T(\\d{2}):(\\d{2})$")
 
@@ -95,9 +93,9 @@ internal fun validateCardWords(title: String, details: String): String? {
         trimmed.isEmpty() ||
             trimmed.any { it.isISOControl() } ||
             trimmed.codePointCount(0, trimmed.length) > MAX_CARD_TITLE ->
-            "Give the card a one-line title of 1 to $MAX_CARD_TITLE characters."
+            "Give the task a one-line title of 1 to $MAX_CARD_TITLE characters."
         '\u0000' in details || details.codePointCount(0, details.length) > MAX_CARD_DETAILS ->
-            "Keep card details up to $MAX_CARD_DETAILS characters without unsupported characters."
+            "Keep the details of a task up to $MAX_CARD_DETAILS characters without unsupported characters."
         else -> null
     }
 }
@@ -124,23 +122,11 @@ internal fun validateBoardReminder(reminder: String?): String? {
     return null
 }
 
-/** Generate a valid `[a-zA-Z0-9_-]{1,128}` board id that does not collide with [existingIds]. */
-internal fun slugifyBoardId(name: String, existingIds: Set<String>): String {
-    val normalized = Normalizer.normalize(name.trim(), Normalizer.Form.NFD)
-        .replace(Regex("\\p{M}+"), "")
-        .lowercase(Locale.ROOT)
-    val base = normalized
-        .replace(Regex("[^a-z0-9]+"), "-")
-        .trim('-')
-        .take(48)
-        .ifEmpty { "board" }
-    if (base !in existingIds) return base
-    var index = 2
-    while ("$base-$index" in existingIds) {
-        index++
-    }
-    return "$base-$index"
-}
+/**
+ * The ID of a board that is about to be made. It never comes back, whatever the board is called and
+ * whichever were deleted: what still points to a deleted board must not find another one.
+ */
+internal fun newBoardId(): String = "board-${UUID.randomUUID()}"
 
 /** One validated board mutation sent by a paired phone for a single project. */
 internal sealed interface BoardAction {
@@ -203,30 +189,30 @@ internal sealed interface BoardAction {
     fun validate(): String? = when (this) {
         is CreateBoard -> validateBoardIdAndMeta(boardId, name, colorIndex)
         is RenameBoard -> validateBoardIdAndMeta(boardId, name, colorIndex)
-        is DeleteBoard -> if (!validProjectId(boardId)) "Choose a valid board." else null
+        is DeleteBoard -> if (!validProjectId(boardId)) "Choose the board again." else null
         is AddCard -> when {
-            !validProjectId(boardId) -> "Choose a valid board."
-            revision < 0 -> "Refresh the board before saving."
+            !validProjectId(boardId) -> "Choose the board again."
+            revision < 0 -> "Refresh the tasks before saving."
             else -> validateCardWords(title, details) ?: validateBoardReminder(reminder)
         }
         is EditCard -> when {
-            !validProjectId(boardId) || cardId <= 0 -> "Open the card again."
-            revision < 0 -> "Refresh the board before saving."
+            !validProjectId(boardId) || cardId <= 0 -> "Open the task again."
+            revision < 0 -> "Refresh the tasks before saving."
             else -> validateCardWords(title, details) ?: validateBoardReminder(reminder)
         }
         is MoveCard -> when {
-            !validProjectId(boardId) || cardId <= 0 -> "Open the card again."
-            revision < 0 -> "Refresh the board before moving."
+            !validProjectId(boardId) || cardId <= 0 -> "Open the task again."
+            revision < 0 -> "Refresh the tasks before moving one."
             else -> null
         }
         is MoveCardToBoard -> when {
-            !validProjectId(fromBoard) || !validProjectId(toBoard) || cardId <= 0 -> "Choose a valid target board."
-            revision < 0 -> "Refresh the board before moving."
+            !validProjectId(fromBoard) || !validProjectId(toBoard) || cardId <= 0 -> "Choose the board again."
+            revision < 0 -> "Refresh the tasks before moving one."
             else -> null
         }
         is ArchiveCard -> when {
-            !validProjectId(boardId) || cardId <= 0 -> "Open the card again."
-            revision < 0 -> "Refresh the board before updating."
+            !validProjectId(boardId) || cardId <= 0 -> "Open the task again."
+            revision < 0 -> "Refresh the tasks before changing one."
             else -> null
         }
     }
@@ -295,7 +281,7 @@ internal sealed interface BoardAction {
 }
 
 private fun validateBoardIdAndMeta(boardId: String, name: String, colorIndex: Int): String? = when {
-    !validProjectId(boardId) -> "Choose a valid board name."
+    !validProjectId(boardId) -> "Choose the board again."
     colorIndex !in 0 until BOARD_COLOR_COUNT -> "Choose one of the available board colours."
     else -> validateBoardName(name)
 }
