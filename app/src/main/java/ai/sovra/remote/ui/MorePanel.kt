@@ -203,42 +203,27 @@ fun MorePanel(
             }
         }
     }
+    // Leaving the meeting that is open here asks first when it is not saved. One that was put
+    // away is not in the way: it stays as it is, and nothing is asked.
+    val ask = rememberDraftGate(store.meetings, onDraft = {}, later = true)
+    val leaveMeetings: (() -> Unit) -> Unit = { next ->
+        if (store.meetings.state.value.open) ask {
+            store.meetings.putAway()
+            next()
+        } else next()
+    }
     val openEntry: (DirectoryEntry) -> Unit = { entry ->
-        val idLower = entry.id.trim().lowercase()
-        if (onLibrary != null && idLower in setOf("projects", "artifacts")) {
-            store.meetings.reset()
+        leaveMeetings {
             onActiveFieldChange(null)
-            onLibrary(idLower)
-        } else when (idLower) {
-            "chat" -> {
-                store.meetings.reset()
-                onActiveFieldChange(null)
-                onChat()
-            }
-            "code" -> {
-                store.meetings.reset()
-                onActiveFieldChange(null)
-                onCode()
-            }
-            "workflows" -> {
-                store.meetings.reset()
-                onActiveFieldChange(null)
-                onOpenWorkflows()
-            }
-            "groups" -> {
-                store.meetings.reset()
-                onActiveFieldChange(null)
-                onOpenGroups()
-            }
-            "connections" -> {
-                store.meetings.reset()
-                onActiveFieldChange(null)
-                onOpenConnections()
-            }
-            else -> {
-                store.meetings.reset()
-                onActiveFieldChange(null)
-                store.launch {
+            val idLower = entry.id.trim().lowercase()
+            when {
+                onLibrary != null && idLower in setOf("projects", "artifacts", "knowledge") -> onLibrary(idLower)
+                idLower == "chat" -> onChat()
+                idLower == "code" -> onCode()
+                idLower == "workflows" -> onOpenWorkflows()
+                idLower == "groups" -> onOpenGroups()
+                idLower == "connections" -> onOpenConnections()
+                else -> store.launch {
                     if (store.perform { client -> openSidebarPage(client, id = entry.id, label = entry.label) }) {
                         onOpened(entry.label)
                         onBrowsingDirectoryChange(false)
@@ -251,10 +236,10 @@ fun MorePanel(
         onActiveFieldChange(null)
         store.meetings.open()
     }
+    // From a page of the computer: the notebook is not open then.
     val backToDirectory: () -> Unit = {
         pressedAt = null
         onActiveFieldChange(null)
-        store.meetings.reset()
         onBrowsingDirectoryChange(true)
     }
 
@@ -353,6 +338,7 @@ fun MorePanel(
                         snapshot = snapshot,
                         disabled = disabled,
                         meetingsSelected = notebook.open,
+                        meetingsUnsaved = notebook.unsaved,
                         meetings = openMeetings,
                         onOpen = openEntry,
                         tightKeyboard = tightKeyboard,
@@ -380,6 +366,7 @@ fun MorePanel(
                     snapshot = snapshot,
                     disabled = disabled,
                     meetingsSelected = false,
+                    meetingsUnsaved = notebook.unsaved,
                     meetings = openMeetings,
                     onOpen = openEntry,
                     tightKeyboard = tightKeyboard,
@@ -393,7 +380,11 @@ fun MorePanel(
     }
 }
 
-/** Every part of Sovra, as a list with friendly subtitles and live badges. */
+/**
+ * Every part of Sovra, as a list with friendly subtitles and live badges.
+ *
+ * @param meetingsUnsaved the notebook holds a meeting that is not saved, which [meetings] opens.
+ */
 @Composable
 internal fun MoreDirectory(
     snapshot: InspectResult,
@@ -405,9 +396,10 @@ internal fun MoreDirectory(
     compact: Boolean = false,
     groupsUnread: Int = 0,
     connectionsNeedsYou: Int = 0,
+    meetingsUnsaved: Boolean = false,
 ) {
     val entries = remember(snapshot, groupsUnread, connectionsNeedsYou) {
-        val notebook = DirectoryEntry("meetings", "Meetings", "Take project notes and turn actions into board cards.")
+        val notebook = DirectoryEntry("meetings", "Meetings", "Take project notes and turn actions into tasks on a board.")
         val desktop = directoryEntries(snapshot)
         fun same(page: DirectoryEntry, id: String) =
             page.id.trim().equals(id, ignoreCase = true) || page.label.trim().equals(id, ignoreCase = true)
@@ -456,7 +448,7 @@ internal fun MoreDirectory(
         val stays = !tightKeyboard && maxHeight >= 320.dp + 80.dp * LocalDensity.current.fontScale
         Column(Modifier.fillMaxSize()) {
             if (stays) title(Modifier.padding(top = Space.small, bottom = Space.compact))
-            MoreList(entries, title.takeUnless { stays }, disabled, meetingsSelected, meetings, onOpen, tightKeyboard, compact)
+            MoreList(entries, title.takeUnless { stays }, disabled, meetingsSelected, meetingsUnsaved, meetings, onOpen, tightKeyboard, compact)
         }
     }
 }
@@ -464,7 +456,7 @@ internal fun MoreDirectory(
 /** @param title the heading, where it moves with the list. */
 @Composable
 private fun ColumnScope.MoreList(
-    entries: List<DirectoryEntry>, title: (@Composable (Modifier) -> Unit)?, disabled: Boolean, meetingsSelected: Boolean,
+    entries: List<DirectoryEntry>, title: (@Composable (Modifier) -> Unit)?, disabled: Boolean, meetingsSelected: Boolean, meetingsUnsaved: Boolean,
     meetings: () -> Unit, onOpen: (DirectoryEntry) -> Unit, tightKeyboard: Boolean, compact: Boolean,
 ) {
     val showDescriptions = !tightKeyboard && !compact
@@ -482,6 +474,7 @@ private fun ColumnScope.MoreList(
         }
         itemsIndexed(entries, key = { _, entry -> entry.id }) { index, entry ->
             val isMeetings = entry.id == "meetings"
+            val unsaved = isMeetings && meetingsUnsaved
             val selected = if (isMeetings) meetingsSelected else entry.active && !meetingsSelected
             // Keep the list anchored by destination, but replace the two rows whose
             // selection changed so a cached highlight cannot survive a page switch.
@@ -489,12 +482,14 @@ private fun ColumnScope.MoreList(
                 GroupedRow(
                     title = entry.label,
                     subtitle = when {
+                        unsaved -> "Not saved yet"
                         compact -> entry.badge
                         showDescriptions -> entry.subtitle
                         else -> null
                     },
                     enabled = !disabled,
-                    hint = "Open ${entry.label}",
+                    subtitleTone = if (unsaved) TextTone.Warning else TextTone.Secondary,
+                    hint = if (unsaved) "Go back to what you were writing" else "Open ${entry.label}",
                     icon = if (compact) null else pageIcon(entry.id.ifBlank { entry.label }),
                     chevron = !compact,
                     selected = selected,

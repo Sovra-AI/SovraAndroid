@@ -93,14 +93,17 @@ send the next request or **Stop** it.
 
 ## Keep projects moving
 
-Open **More → Projects** for a project's chats, boards, artifacts, meetings and tools. Or
-type straight into Chat:
+Open **More → Projects** for a project's boards, chats, files and notes, meetings and
+artifacts on one page. Tap a board to add tasks and tick them off. Or type straight into Chat:
 
 ```text
-@Kitchen add todo to call Malik tomorrow at 9am
+@Kitchen add a task to call Malik tomorrow at 9am
 ```
 
 [Projects, boards, artifacts and meetings →](docs/using-the-app.md#projects-boards-artifacts-and-meetings)
+
+Open **More → Knowledge** to find anything Sovra knows about you, your files and people, and to
+add, correct or remove a detail. [Knowledge →](docs/using-the-app.md#knowledge)
 
 <p align="center">
   <img src="docs/assets/readme/icon-private.svg" alt="Private by design" width="48">

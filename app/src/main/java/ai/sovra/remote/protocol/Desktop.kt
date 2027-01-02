@@ -269,7 +269,7 @@ data class DirectoryEntry(
 )
 
 private fun directorySubtitle(key: String): String? = when (key.trim().lowercase()) {
-    "meetings" -> "Take project notes and turn actions into board cards."
+    "meetings" -> "Take project notes and turn actions into tasks on a board."
     "projects" -> "Organise boards, goals, documents and project chats."
     "code" -> "Work with coding agents, files and diffs."
     "skills" -> "Browse and manage slash commands and tools."
@@ -284,7 +284,7 @@ private fun directorySubtitle(key: String): String? = when (key.trim().lowercase
     "training" -> "Review training runs and fine-tuned models."
     // Only an older computer lists this page; its content is now the top of Models.
     "my ai's", "my ais" -> "Configure question sorting, tiers and thinking."
-    "knowledge" -> "Manage indexed folders, documents and memories."
+    "knowledge" -> "Find anything Sovra knows about you, your files and people."
     "connections" -> "Connect email, calendars, online AIs and apps."
     "settings" -> "Appearance, language, privacy and desktop options."
     else -> null

@@ -45,7 +45,8 @@ it restores your previous view. The tour is under **Help & About → Show the to
 
 ### Disconnect
 
-Choose **Settings → Disconnect** on your phone (it asks first and says what it does) or
+Choose **Settings → Disconnect** on your phone (it asks first and says what it does, also when
+words for Knowledge or meeting notes are not saved yet and would be deleted from the phone) or
 **Disconnect** beside its name on the computer. To reconnect, scan a fresh code. If the computer cannot confirm
 removal, the phone clears its local pairing and asks you to check the computer.
 Disconnect the phone there if it is still listed.
@@ -203,54 +204,115 @@ updating the project if it can move forward without a merge. Neither action push
   Send `@Kitchen add note to meeting Weekly: Action: Call Malik`, then
   `@Kitchen add actions from meeting Weekly` to put the task on the board.
   Get everyone's permission and start any recording on the computer.
-- Open **More → Projects**, select a project and switch between its **Chats**, **Boards**,
-  **Artifacts**, **Meetings**, and **Tools** tabs. Wide screens (`>= 560 dp`, inner width
-  `>= 528 dp`) show the projects list beside the workspace, and wide project chats keep the
-  same project pane beside your conversation (with **All chats** to switch back to regular
-  history). On compact screens, the project bar at the top of Chat opens **Chats**,
-  **Artifacts**, **Meetings**, or **Tools** directly.
-  - **Chats:** search project chats or tap **New project chat**.
-  - **Boards:** manage multiple colour-coded kanban boards per project. Tap **New board**,
-    **Rename**, or two-step **Delete**; track completion progress; add, edit, move across
-    columns or to another board, set reminders, and **Archive card** / **Restore card**. A
-    banner prompts you to **Refresh** if the board changed elsewhere.
-  - **Artifacts:** filter by type, read inline with **Part N** indicators,
-    **Next part** / **Previous part**, and **Copy text** (hidden when content
-    is empty or holds a pairing link).
-  - **Meetings:** view, create, edit, resolve conflicts, and add board cards
-    directly inside the project without losing an unsaved draft. Choose which board receives
-    extracted actions under **Add cards to:**, and see board labels on linked cards.
-  - **Tools:** run quick lookups (**Project board**, **Project status**,
-    **Files & sources**, **Project notes**, **Reminders**, **Recordings**),
-    stage quick drafts (**Add a to-do**, **Write a quick note**) without
-    auto-sending, or open project controls on your computer.
-- Open **More → Artifacts** for the whole library. Search by name or filter
-  by project and type. On wide screens, select an artifact on the left to read
-  it inline on the right. Tap a result to read saved text, a note, a meeting,
-  extracted file text or a folder listing. Use **Next part** for longer text.
-  Recording details are visible here; compatible recordings can also play on the phone.
-- To reuse saved work, tap **Add to project** or **Manage projects**. Choose
+- Open **More → Projects** and choose a project. Everything in it is on one page:
+  **Boards**, **Chats**, **Files and notes**, **Meetings**, **Artifacts** and
+  **Ask about this project**. Everything takes one line: its name and, at the end, a short
+  word such as the day of a chat or the kind of an artifact. Boards are listed with what is
+  left on each. The other parts show their newest three things. Tap **See all** for the full
+  list. Files, folders and notes are tabs of one list, and so are saved work and recordings.
+  Back returns to where you were on the page.
+  - **Ask about this project**, the button at the bottom, starts a new chat in the project.
+  - **Add** (the plus at the top) starts a new chat, meeting notes, a task, a board or a note.
+    A note is put in the message box for you to finish. Nothing is sent by itself.
+    **Files or a folder** opens Sovra on your computer, where files are added.
+  - **More choices** (the three dots) has **Refresh** and **Open on your computer**, where
+    you can rename, share or delete the project and edit its instructions.
+  - **Boards** shows every board on one line, for example “Design” and “3 tasks left”. Tap a
+    board to open it, or **New board** below them to make one. With more than five boards the
+    page shows five, those with something left first, and **See all** shows the rest. See
+    [Boards](#boards).
+  - **Ask about this project** holds ready questions such as **Project status** and **Show
+    reminders**. Tap one and Sovra answers in the project's chat, even without an AI model.
+  - On a wide screen the page stays on the left and what you open appears on the right.
+    Beside a project's chat you see the same page, and **All chats** at its top leads back
+    to your other chats. On a small screen, the project bar at the top of Chat opens the
+    page: tap the project's name for the top of it, or a button for **Boards**, **Meetings**
+    or **Artifacts**.
+  - Back leads to where you came from. From a chat you opened on a project's page it leads
+    to that page, as you left it. From a page you opened with the bar over a project's chat
+    it leads back to that chat. Once you change tabs yourself, Back in Chat leaves the app.
+  - Searches and the chosen type belong to one project. They are cleared when you open
+    another one.
+  - The phone keeps one unsaved meeting for each computer, also when Android closes the app
+    or you switch to another computer. Its project shows it as **Not saved yet**, and
+    any other project tells you where it is and takes you there. **Meetings** in **More**
+    says **Not saved yet** too, and opens it. Leaving the meeting asks first: **Keep for
+    later** keeps it, **Discard changes** drops it. Tapping **More** again, changing tabs or
+    opening a page with a command like `/help` keeps it without asking. Starting another
+    meeting asks too, because that would replace it. The words are removed from the phone
+    when you save or discard them, or disconnect that computer. Notes with a pairing link in
+    them are kept only while the app is open.
+- Open **More → Artifacts** for the whole library as a gallery. A tile shows an
+  item's first page in a frame, or a sign for files, folders, recordings, pictures and web
+  pages. Its name, when it was edited and its project stand below. Search by name, or swipe the tabs under the search box to see one kind:
+  **Saved work**, **Files**, **Notes**, **Folders**, **Meetings** or **Recordings**.
+  Tap the folder button to show one project. “In Kitchen” then stays under the search
+  box; tap the cross beside it to see all projects again. The list runs on under the search
+  and the tabs. When the window is low or the text large, they go away as you scroll down and
+  come back when you scroll up.
+- **Make something new** stands over the gallery: a document, checklist, table, web page,
+  picture, diagram or code. Swipe the row sideways to see them all. A tap opens Chat with
+  the start of a sentence for you to finish; nothing is sent until you send it. You stay in the
+  chat that is open on your computer, or get a new ordinary one if that is a project's. **Other** only
+  opens Chat. The row makes way while you search, pick a kind or a project, or read an item.
+- Tap an item to read saved text, a note, a meeting, extracted file text or a
+  folder listing. On wide screens the list becomes rows on the left and the item
+  opens on the right; close it with the cross to get the whole gallery back. Use **Next part** for longer text.
+  Recording details are visible here. Play recordings on the computer.
+- To reuse saved work, open it and tap **Projects** (the folder button on wide screens). Choose
   a project and confirm the change. **Remove link** keeps the saved work.
   A project always includes work from its own chats. If the connection drops,
-  refresh before trying again. On older versions, tap the computer icon to
-  reach the existing computer controls.
+  refresh before trying again. On older versions, tap the computer icon
+  (**Open on your computer**) and do it there.
 - Open **More → Meetings**, choose a project and tap **New meeting**. Type a title
   and notes. Tap **Add action**, or write “Alex will send the quote” on a line of
-  its own. Pick the target board under **Add cards to:**, review the suggested cards,
-  then tap **Save and add cards**. Turn off the board switch to save just the notes.
-  Previously skipped actions stay off when you reopen the meeting. Open a saved meeting
-  to edit it or check the status and board label of its cards.
-- For a reminder, write “Todo: Call Malik tomorrow at 9am” in the notes. Times
+  its own. Review the suggested tasks, then tap **Save and add tasks**. Turn off
+  the board switch to save just the notes. In a project with several boards, **Add tasks
+  to** chooses the one they go to. Previously skipped actions stay off
+  when you reopen the meeting. Open a saved meeting to edit it or
+  check the status of its tasks.
+- For a reminder, write “Action: Call Malik tomorrow at 9am” in the notes. Times
   follow your computer. Turn on notifications on your phone to receive alerts.
   From Chat you can also type `@`, choose a project and finish the message with
-  “Add todo to call Malik tomorrow at 9am”. For a one-word project, try
-  `@Kitchen add todo to call Malik tomorrow at 9am`. Tap **Send** when ready.
+  “Add a task to call Malik tomorrow at 9am”. For a one-word project, try
+  `@Kitchen add a task to call Malik tomorrow at 9am`. Tap **Send** when ready.
   If the computer can’t open the project or needs you to remove an attachment,
   the phone shows the reason and keeps your draft in the original chat. If
   delivery is uncertain, check the computer before sending again.
 - A lost save reply offers **Check save**. If someone changed the notes, compare
-  their version with your draft before choosing which to keep. Save your draft
-  before closing the app or switching computers.
+  their version with your draft before choosing which to keep. If the app closes
+  before the answer arrives, **Check save** is still there when you come back.
+
+### Boards
+
+A project keeps its tasks on boards. Tap a board on the project's page to open it. Its tasks
+stand under **To do**, **In progress** and **Done**, side by side where there is room.
+
+- The names of the project's boards stand above the tasks, each with a dot in the board's
+  colour and the number of tasks left on it. Tap one to go to that board. **New board** is
+  after the last name and on the project's page. A project can have up to 20. Going back
+  without making it leads to where you were, and a new board is open once it is made.
+- Tap the plus at the top or beside a column to add a task. It has a title and, if you
+  like, details and a reminder. Choose the day and the time; they follow your computer's
+  clock. **Where it stands** is its column, and with more than one board also its board.
+- Tap the ring before a task to tick it off, and tap it again to take that back. Tap a task
+  to change it. Hold it down to move it to another column or another board, or to archive it.
+  **Show archived tasks** at the end of the page lists what was archived; open one and tap
+  **Restore task** to bring it back.
+- Until a project's only board has had a task, its page says what a board is.
+- The three dots at the top have **Name and colour**, **Delete this board** and **Refresh**.
+  Deleting asks first. The board's tasks go with it and can't be brought back, so move the
+  ones you need to another board first. The last board stays.
+- What you write is kept until it is saved, also when you go back, open another project or
+  delete the board it was meant for. It stands at the top of **Boards** and of an open board
+  as **Not saved yet**. The phone keeps it while the app is running, not after Android has
+  closed the app. It asks before the name of another board replaces one you have not saved.
+- A change is sent once. If your computer does not answer, the phone looks up whether it
+  was done, or asks you to tap **Refresh**. If somebody changed the same words of a task,
+  you see both and choose. If a task or a board is no longer on the computer, the phone reads
+  the boards again and says what you can do with your words.
+- On an older computer **Boards** holds two questions instead, **Show the boards** and
+  **Show reminders**, which Sovra answers in the project's chat.
 
 ## Workflows
 
@@ -328,14 +390,69 @@ phone, the questions Sovra asks before building arrive as a message you can answ
 own words, and a saved screen opens as a short description of what it shows. Open it in
 Sovra on your computer to use it.
 
+## Knowledge
+
+Open **More → Knowledge** for what Sovra knows. It also works while Sovra's window on your
+computer is closed: tap **Open Knowledge** on the page that says so.
+
+- **Find anything…** looks through your saved details, files, people, projects and saved work
+  while you type. The best match stands first. The tabs under the box show one kind. Clear the
+  box to get the page back. “No match” means that nothing fits these words, not that nothing is
+  saved.
+- Tap a result to open it. Of a file you see the wording that fits, and **Show the folder**; the
+  file itself opens on your computer. Saved work opens with **Read it here**, and a project, or a
+  task or meeting in one, with **Open this project**. Back leads to the results again.
+- **Waiting for you** is there only when Sovra noticed something and wants your yes or no. Tap
+  **Have a look**. **Yes, save it** saves the sentence, **No** leaves it out. Your files and chats stay
+  as they are. Your computer hands out a few at a time; older ones follow once you have answered.
+- **About you** shows the newest details. **See all** opens all of them, the box **Tell Sovra
+  something, or correct it**, and the switch **Remember things from my chats**. Turning it off
+  keeps what is saved. To see what was corrected or removed too, tap the three dots, then
+  **Also show what was corrected or removed**.
+- Tap a detail to see where it comes from and what it said before. **Correct** changes its
+  words and keeps the earlier ones. **Remove** asks first. Sovra then stops using the detail.
+  Nothing is deleted: its words and the chat it came from stay on your computer.
+  **Open the chat** goes to that chat, in its project if it belongs to one.
+  If your computer cannot open it, the page says why and stays where it is.
+- **Open the chat**, **Open this project** and **Open on your computer** need Sovra's window there.
+  While it is closed they are grey, and the page says why below them.
+- When you come back to the app, or the connection is back, the page reads again what you see. Your
+  place and your words stay.
+- While your phone looks for your computer, the page shows what Sovra knew when it last looked, and
+  you can go on writing. Before the first look it says that everything shows once it is connected.
+  If Sovra's window was closed the whole time since you opened the app, the connection page takes
+  its place until your computer answers. Then you are back where you were, and what you wrote is there.
+- **This no longer waits for an answer.** means that a sentence you just answered is no longer on
+  the list: your answer arrived, or somebody answered it on the computer.
+- What you are writing stays when you go back, turn the phone or close the app, and stands at the
+  top of Knowledge as **Not saved yet**. **Cancel** asks before it drops your words. Words with a
+  pairing link in them are kept only while the app is open.
+- A change is sent once. If your computer does not answer, the phone looks whether your words
+  arrived. If they did not, tap **Send it again**, or change them first. If the detail changed on
+  your computer meanwhile, tap **Read it again**. Your words stay under what it says there now, and
+  **Save correction** saves them. If it was removed there, you can save them as something new, and
+  the new detail opens.
+- An earlier version is shown as it was. **See what it says now** opens the one that took its place.
+- **Folders** shows what Sovra reads and how far it is. Open one to see what could not be read,
+  and to **Read again** or **Stop reading**. What was read before you stop stays. After that, Sovra
+  reads the folder again only when you ask.
+- **People** shows who Sovra knows and how you reach them. **Map** opens the links between
+  people, places and things as a list.
+- Adding or removing a folder, choosing a search helper, writing to somebody, joining two entries
+  of one person and the drawn map are on your computer. **Open on your computer** opens that page
+  there and here.
+- With room for two panes, what you open stands beside the list. Close it with the cross.
+- **Update Sovra on your computer to see Knowledge here.** means that the Sovra there is older.
+  **Open on your computer** still shows its page.
+
 ## More, layout and refreshing
 
-- **More:** every other part of Sovra (Groups, Connections, Meetings, Projects, Artifacts, Workflows,
+- **More:** every other part of Sovra (Groups, Connections, Meetings, Projects, Artifacts, Knowledge, Workflows,
   Schedules, Models, Settings…) and the pages a `/` command opens, such as `/help`, rebuilt
   as phone screens: text, buttons as rows, switches as switches, and a typing bar for text
   boxes. No pictures of the computer. From 560 dp wide (inner width `>= 528 dp` after the
-  side rail and padding), the list stays beside mirrored pages, while Projects and Artifacts
-  use the full pane (`1280 dp` max). On smaller screens, tap **Options** to return to the
+  side rail and padding), the list stays beside mirrored pages, while Projects,
+  Artifacts and Knowledge use the full pane (`1280 dp` max). On smaller screens, tap **Options** to return to the
   list. **Code** and **Sessions** also expand up to `1280 dp`, splitting **Code** at
   `>= 660 dp` and showing **Sessions** in two columns at `>= 620 dp`.
 - Pull down on Chat, Code, Chats, Skills, More, or the connection page to ask the computer

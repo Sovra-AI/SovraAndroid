@@ -127,8 +127,12 @@ in that project. The phone rechecks the item and project before sending the
 change once. Removing a link keeps the original saved work.
 Opening Meetings or typing a leading `@` in Chat requests project names from
 the paired computer. Choosing a project in Meetings requests its meeting summaries. Opening
-a meeting requests its notes and linked card information. Meeting drafts stay
-in memory on this phone and clear when you change or forget the computer.
+a meeting requests its notes and linked card information. One unsaved meeting
+per computer (title, notes, the project's name, and the saved meeting it changes with its
+cards) is kept in this app's private storage, encrypted with a key in the Android Keystore
+and left out of backups. It is removed when you save or discard it, or disconnect that
+computer. Notes that contain a pairing link are never written to storage. They stay in
+memory until the app closes.
 Saving sends the chosen project's ID, meeting ID, revision, title, notes and
 choice about adding board cards. A lost acknowledgement prompts a read-only
 check. Reminder notifications follow the Android notification settings above.

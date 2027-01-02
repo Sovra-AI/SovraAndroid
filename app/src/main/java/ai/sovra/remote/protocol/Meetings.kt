@@ -3,6 +3,7 @@ package ai.sovra.remote.protocol
 
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -40,9 +41,19 @@ internal data class MeetingDraft(
     val title: String, val notes: String, val addActions: Boolean = true,
     val boardId: String? = null,
 ) {
+    /** The tasks in it go to the board that was chosen. One that is gone is not asked for: the first takes its place. */
+    fun onOneOf(boards: List<BoardSummary>): MeetingDraft = when {
+        boards.size < 2 -> copy(boardId = null)
+        boards.any { it.id == boardId } -> this
+        else -> copy(boardId = boards.first().id)
+    }
+
+    /** It says which meeting it is, in a way the computer can look up. */
+    val named get() = meetingId.matches(project) && meetingId.matches(id) && revision >= 0
+
     fun problem(): String? = when {
-        !meetingId.matches(project) || !meetingId.matches(id) || revision < 0 -> "Open the meeting again."
-        boardId != null && !meetingId.matches(boardId) -> "Choose a valid board."
+        !named -> "Open the meeting again."
+        boardId != null && !meetingId.matches(boardId) -> "Choose the board for the tasks again."
         title.isBlank() -> "Give your meeting a title."
         title.trim().codePointCount(0, title.trim().length) > 120 -> "Use up to 120 characters for the title."
         title.any { it.isISOControl() } -> "Keep the title on one line."
@@ -75,6 +86,9 @@ internal data class MeetingDraft(
 private val meetingId = Regex("[a-zA-Z0-9_-]{1,128}")
 private val prefixes = listOf("[ ] ", "action:", "action item:", "todo:", "to do:", "task:", "follow up:", "follow-up:")
 private val spaces = Regex("\\s+")
+
+/** A line of notes that becomes a task with a reminder. */
+internal const val ACTION_EXAMPLE = "Action: Call Malik tomorrow at 9am"
 
 /** Mirror the desktop preview. Only a successful save on the computer establishes a link. */
 internal fun meetingActions(notes: String, cards: List<MeetingCard>): List<String> {
@@ -133,6 +147,8 @@ internal fun meetingList(value: JsonElement, project: String): MeetingList? {
     return MeetingList(project, root.title("name") ?: return null, meetings, boards)
 }
 
+private val COLUMNS = mapOf("to_do" to "To do", "in_progress" to "In progress", "done" to "Done")
+
 internal fun meetingDetail(value: JsonElement, project: String, id: String): Meeting? {
     val root = value as? JsonObject ?: return null
     if (root.textField("project") != project) return null
@@ -141,18 +157,13 @@ internal fun meetingDetail(value: JsonElement, project: String, id: String): Mee
     val details = summary(row)?.takeIf { it.id == id } ?: return null
     val notes = row.textField("notes")?.takeIf { utf8Length(it) <= 32_000 } ?: return null
     val cards = row.rows("actions", 200) { action ->
-        val status = when (action.textField("column")) {
-            "to_do" -> "To do"
-            "in_progress" -> "In progress"
-            "done" -> "Done"
-            else -> return null
-        }
+        val status = COLUMNS[action.textField("column")] ?: return null
         val boardId = when (action["board_id"]) {
-            null, kotlinx.serialization.json.JsonNull -> null
+            null, JsonNull -> null
             else -> action.textField("board_id")?.takeIf(meetingId::matches) ?: return null
         }
         val boardName = when (action["board_name"]) {
-            null, kotlinx.serialization.json.JsonNull -> null
+            null, JsonNull -> null
             else -> action.textField("board_name")?.takeIf(String::isNotBlank) ?: return null
         }
         MeetingCard(
@@ -169,6 +180,40 @@ internal fun meetingDetail(value: JsonElement, project: String, id: String): Mee
     val added = root.count("added") ?: return null
     if (cards.size != details.actionCount || added > cards.size || cards.distinctBy { it.id }.size != cards.size) return null
     return Meeting(details, notes, cards, added, boards)
+}
+
+/** What [meetingDetail] reads, for a meeting this phone keeps beside a draft of it. It is never sent. */
+internal fun Meeting.toJson(project: String): JsonObject = buildJsonObject {
+    put("project", project)
+    put("meeting", buildJsonObject {
+        put("id", summary.id)
+        put("title", summary.title)
+        put("revision", summary.revision)
+        put("created_at_ms", summary.created)
+        put("updated_at_ms", summary.updated)
+        put("action_count", summary.actionCount)
+        put("notes", notes)
+        put("actions", JsonArray(cards.map { card ->
+            buildJsonObject {
+                put("title", card.original)
+                put("card_id", card.id)
+                put("card_title", card.title)
+                put("column", COLUMNS.entries.first { it.value == card.status }.key)
+                put("archived", card.archived)
+                card.reminder?.let { put("reminder", it) }
+                card.boardId?.let { put("board_id", it) }
+                card.boardName?.let { put("board_name", it) }
+            }
+        }))
+    })
+    put("boards", JsonArray(boards.map { board ->
+        buildJsonObject {
+            put("id", board.id)
+            put("name", board.name)
+            put("color_index", board.colorIndex)
+        }
+    }))
+    put("added", added)
 }
 
 /** Only suggest names that can be addressed unambiguously. Never send while typing. */

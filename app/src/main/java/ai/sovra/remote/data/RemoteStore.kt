@@ -10,11 +10,11 @@ package ai.sovra.remote.data
 
 import ai.sovra.remote.protocol.AgentReply
 import ai.sovra.remote.protocol.AgentRequest
-import ai.sovra.remote.protocol.BoardAction
 import ai.sovra.remote.protocol.ChatUpdate
 import ai.sovra.remote.protocol.ErrorCode
 import ai.sovra.remote.protocol.ChatList
 import ai.sovra.remote.protocol.ChatMediaSource
+import ai.sovra.remote.protocol.DetailChat
 import ai.sovra.remote.protocol.MediaLibraryRow
 import ai.sovra.remote.protocol.MAX_DATA_PAGE
 import ai.sovra.remote.protocol.MediaMeta
@@ -26,7 +26,6 @@ import ai.sovra.remote.protocol.LibraryProject
 import ai.sovra.remote.protocol.LibraryItem
 import ai.sovra.remote.protocol.Outcome
 import ai.sovra.remote.protocol.PhoneTransport
-import ai.sovra.remote.protocol.ProjectBoardsSnapshot
 import ai.sovra.remote.protocol.SavedOutput
 import ai.sovra.remote.protocol.startConnectorSetup
 import ai.sovra.remote.protocol.RemoteClient
@@ -40,6 +39,7 @@ import ai.sovra.remote.protocol.findStop
 import ai.sovra.remote.protocol.QuietLooks
 import ai.sovra.remote.protocol.isSaidInTheChat
 import ai.sovra.remote.protocol.loadSkills
+import ai.sovra.remote.protocol.openConversation
 import ai.sovra.remote.protocol.Priority
 import ai.sovra.remote.protocol.sendChatMessage
 import ai.sovra.remote.protocol.sendCodeRequest
@@ -170,9 +170,22 @@ class RemoteStore internal constructor(
 
     /** The computer's workflows, and the presses about them. */
     val workflows = WorkflowCenter()
-    internal val meetings = MeetingNotebook(scope) { if (retired) null else client }
+    internal val meetings = MeetingNotebook(scope, object : MeetingShelf {
+        override fun read() = storage.loadDesktop()?.let { storage.loadMeeting(it.address.device) }
+        override fun write(kept: KeptMeeting?) {
+            _state.value.desktop?.let { storage.saveMeeting(it.address.device, kept) }
+        }
+    }, tasksAdded = { project -> taskBooks[project]?.refresh() }) { if (retired) null else client }
     internal val groups = GroupBook(scope) { if (retired) null else client }
     internal val connections = ConnectionsBook(scope) { if (retired) null else client }
+
+    /** What Sovra knows. It is read and changed without Sovra's window, so it finds its own way to the computer. */
+    internal val knowledge = KnowledgeBook(scope, object : KnowledgeShelf {
+        override fun read() = storage.loadDesktop()?.let { storage.loadKnowledge(it.address.device) }.orEmpty()
+        override fun write(unsaved: Writing) {
+            _state.value.desktop?.let { storage.saveKnowledge(it.address.device, unsaved) }
+        }
+    }) { runCatching { ensureClient() }.getOrNull() }
 
     /** The paired computer was forgotten or replaced: drop what was shown of it. */
     var onComputerGone: (() -> Unit)? = null
@@ -216,7 +229,9 @@ class RemoteStore internal constructor(
         _state.value.desktop?.let { storage.agentWriting[it.address.device] = agents.unsent() }
         agents.reset()
         workflows.reset()
-        meetings.reset()
+        meetings.leave()
+        knowledge.leave()
+        closeTasks()
         groups.reset()
         connections.reset()
         onComputerGone?.invoke()
@@ -697,6 +712,8 @@ class RemoteStore internal constructor(
     }
 
     fun stopLive() {
+        meetings.keep()
+        knowledge.keep()
         if (!foreground && kept) return
         foreground = false
         if (!kept) return shut(releaseHost = true)
@@ -894,19 +911,34 @@ class RemoteStore internal constructor(
     private fun offlineLibrary() = fail(ErrorCode.Unreachable, "Reconnect to your computer and try again.")
     internal suspend fun library(query: LibraryQuery) =
         runCatching { ensureClient() }.getOrNull()?.library(query) ?: offlineLibrary()
-    internal suspend fun libraryItem(item: LibraryItem, offset: Long, scope: String? = null) =
-        runCatching { ensureClient() }.getOrNull()?.libraryItem(item, offset, scope) ?: offlineLibrary()
+    internal suspend fun libraryItem(item: LibraryItem, offset: Long, scope: String? = null, priority: Priority = Priority.User) =
+        runCatching { ensureClient() }.getOrNull()?.libraryItem(item, offset, scope, priority) ?: offlineLibrary()
     internal suspend fun projectChats(project: String) =
         runCatching { ensureClient() }.getOrNull()?.projectChats(project) ?: offlineLibrary()
 
     internal suspend fun linkWork(query: LibraryQuery, item: LibraryItem, project: LibraryProject, linked: Boolean) =
         run { it.linkWork(query, item, project, linked) } ?: offlineLibrary()
 
-    internal suspend fun projectBoards(project: String): Outcome<ProjectBoardsSnapshot> =
-        runCatching { ensureClient() }.getOrNull()?.projectBoards(project) ?: offlineLibrary()
+    private val taskBooks = mutableMapOf<String, TaskBook>()
 
-    internal suspend fun mutateProjectBoard(project: String, action: BoardAction): Outcome<ProjectBoardsSnapshot> =
-        run { it.mutateProjectBoard(project, action) } ?: offlineLibrary()
+    /** One project's tasks, and what is being written for them. It outlives every screen that shows it. */
+    internal fun tasks(project: String): TaskBook = taskBooks.getOrPut(project) {
+        fun written() = _state.value.desktop?.let { storage.unsavedTasks.getOrPut(it.address.device) { mutableMapOf() } }
+        TaskBook(
+            scope,
+            unsaved = written()?.get(project) ?: UnsavedTasks(),
+            keep = { if (it.nothing) written()?.remove(project) else written()?.set(project, it) },
+            known = { client?.readsBoards },
+            boardsAre = { meetings.boardsAre(project, it) },
+            read = { runCatching { ensureClient() }.getOrNull()?.projectBoards(project) ?: offlineLibrary() },
+            send = { runCatching { ensureClient() }.getOrNull()?.mutateProjectBoard(project, it) ?: offlineLibrary() },
+        )
+    }
+
+    private fun closeTasks() {
+        taskBooks.values.forEach { it.close() }
+        taskBooks.clear()
+    }
 
     internal suspend fun openProjectChat(project: String, chat: String?): Boolean {
         val result = run { remote ->
@@ -933,6 +965,11 @@ class RemoteStore internal constructor(
         if (!confirmed) setNotice(Notice(Tone.Warning, "Couldn’t confirm which chat opened. Check the project on your computer."))
         return confirmed
     }
+
+    /** The chat that a detail comes from. One of a project opens in its project, as from the project's own page. */
+    internal suspend fun openDetailChat(chat: DetailChat): Boolean =
+        if (chat.project != null) openProjectChat(chat.project, chat.id) else perform { openConversation(it, chat.title) }
+
     internal suspend fun projectNames() = (client?.meetingProjects() as? Outcome.Ok)?.value.orEmpty()
 
     suspend fun folders(path: String?): Outcome<FolderListing> =
@@ -1188,6 +1225,8 @@ class RemoteStore internal constructor(
         agents.reset()
         workflows.reset()
         meetings.reset()
+        knowledge.reset()
+        closeTasks()
         groups.reset()
         connections.reset()
         onComputerGone?.invoke()
