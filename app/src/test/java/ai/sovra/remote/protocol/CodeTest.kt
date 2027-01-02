@@ -171,6 +171,34 @@ class CodeTest {
     }
 
     @Test
+    fun keepsTheReasonTheExactStepAndTheWarningApart() {
+        val desktop = FakeDesktop()
+        desktop.elements += listOf(
+            box("root", CODE_WORKSPACE, "Group", 256.0, 34.0, 1024.0, 760.0),
+            box("log", CODE_CONVERSATION, "Log", 256.0, 87.0, 1024.0, 600.0),
+            box("step", "Edit two files · Waiting for you", "ListItem", 300.0, 120.0, 900.0, 40.0),
+            box("why", "You chose Ask first.", "Note", 320.0, 162.0, 650.0, 22.0),
+            box("details", "Hide the exact step", "Button", 320.0, 188.0, 160.0, 44.0),
+            box("exact", "Edit app.js and site.css", "Note", 320.0, 232.0, 500.0, 30.0),
+            box("file1", "Changes to app.js\n+ added", "Figure", 320.0, 270.0, 500.0, 60.0),
+            box("file2", "Changes to site.css\n− old", "Figure", 320.0, 335.0, 500.0, 60.0),
+            box("warning", "Some changes are hidden.", "Note", 320.0, 403.0, 500.0, 30.0),
+            box("allow", "Allow: Edit two files", "Button", 320.0, 460.0, 86.0, 44.0),
+            box("no", "Decline", "Button", 410.0, 460.0, 86.0, 44.0),
+            // A newer computer has an answer that this phone has no name for.
+            box("later", "Ask me again in an hour", "Button", 320.0, 510.0, 200.0, 44.0),
+            box("always", "Always allow: Edit two files", "Button", 320.0, 560.0, 120.0, 44.0),
+        )
+        val step = checkNotNull(codeScreen(desktop.snapshot())?.conversation?.waiting)
+        assertEquals("You chose Ask first.", step.note)
+        assertEquals("Edit app.js and site.css", step.exactStep)
+        assertEquals("Some changes are hidden.", step.changeWarning)
+        assertEquals(listOf("app.js", "site.css"), step.changes.map { it.path })
+        assertEquals(listOf("Allow", "Decline", "Ask me again in an hour", "Always allow"), step.answers.map { it.label })
+        assertEquals("Hide details", step.details?.label)
+    }
+
+    @Test
     fun readsApprovalChoicesAndDetailsWithoutTreatingThemAsAnswers() = runTest {
         val desktop = FakeDesktop()
         desktop.elements += listOf(
@@ -413,10 +441,10 @@ class CodeTest {
             assertNotNull(codeScreen((result as Outcome.Ok).value)?.conversation)
             assertEquals(List(presses) { Input("click", "agents") }, desktop.delivered)
         }
-        // A narrow window has no way back but choosing a project: nothing is pressed at random.
+        // A narrow window has its way back in the list of projects. When nothing comes of it, that is said and it is not pressed again.
         val narrow = overview("All sessions", wide = false)
-        assertTrue(showCodeConversation(narrow.client()) is Outcome.Ok)
-        assertTrue(narrow.delivered.isEmpty())
+        assertEquals(NOT_BACK, (showCodeConversation(narrow.client()) as Outcome.Failed).message)
+        assertEquals(listOf(Input("click", "projects")), narrow.delivered)
     }
 
     @Test
@@ -706,6 +734,44 @@ class CodeTest {
     }
 
     @Test
+    fun wordsForOneQuestionAreNeverTypedIntoTheNext() = runTest {
+        fun desktop(text: String) = FakeDesktop().apply {
+            codeSession = "garden"
+            elements += box("root", CODE_WORKSPACE, "Group", 256.0, 34.0, 1024.0, 760.0)
+            elements += box("log", CODE_CONVERSATION, "Log", 256.0, 87.0, 1024.0, 600.0)
+            elements += box("step", "Ask: Sign-ups · Waiting for you", "ListItem", 300.0, 120.0, 900.0, 40.0)
+            elements += box("asked", "Sign-ups: $text", "Legend", 320.0, 170.0, 860.0, 20.0)
+            elements += box("own", "Type your own answer", "Button", 410.0, 200.0, 180.0, 36.0)
+        }
+        val read = checkNotNull(codeScreen((desktop("Where should they be kept?").client().inspect() as Outcome.Ok).value)?.conversation?.waiting)
+        val own = checkNotNull(read.question?.own).ref()
+
+        // The same step asks its next question already.
+        val next = desktop("Who may see them?")
+        assertEquals(ErrorCode.StaleObservation, (replyInCode(next.client(), own, "In a file", read, "garden") as Outcome.Failed).code)
+        assertTrue(next.delivered.isEmpty())
+
+        // It goes on to it while the box opens.
+        val moves = desktop("Where should they be kept?")
+        moves.onDeliver = {
+            moves.elements.removeAll { it.target == "asked" }
+            moves.elements += box("asked", "Sign-ups: Who may see them?", "Legend", 320.0, 170.0, 860.0, 20.0)
+            moves.elements += box("reply", "Sign-ups", "TextInput", 320.0, 250.0, 600.0, 30.0)
+        }
+        assertEquals(ErrorCode.StaleObservation, (replyInCode(moves.client(), own, "In a file", read, "garden") as Outcome.Failed).code)
+        assertEquals(listOf(Input("click", "own")), moves.delivered)
+
+        // Another session took the page.
+        val other = desktop("Where should they be kept?")
+        other.onDeliver = {
+            other.codeSession = "shop"
+            other.elements += box("reply", "Sign-ups", "TextInput", 320.0, 250.0, 600.0, 30.0)
+        }
+        assertEquals(ErrorCode.StaleObservation, (replyInCode(other.client(), own, "In a file", read, "garden") as Outcome.Failed).code)
+        assertEquals(listOf(Input("click", "own")), other.delivered)
+    }
+
+    @Test
     fun theBoxOpenUnderACardIsReadAsItsReplyNotItsAnswers() = runTest {
         val desktop = FakeDesktop()
         desktop.elements += listOf(
@@ -852,11 +918,15 @@ class CodeTest {
                 desktop.replace(desktop.elements.first { it.target == "thinking" }, picker.copy(expanded = true))
                 desktop.elements += box("search", PICKER_SEARCH_LABEL, "TextInput", 926.0, 432.0, 313.0, 32.0)
             }
+            if (input.key == "enter") desktop.elements.removeAll { it.target == "search" }
         }
         val result = chooseInCode(desktop.client(), picker.ref(), " Think hard ")
         assertTrue(result.toString(), result is Outcome.Ok)
         assertEquals(
-            listOf(Input("click", "thinking"), Input("click", "search"), Input("type", text = "Think hard"), Input("key", key = "enter")),
+            listOf(
+                Input("click", "thinking"), Input("click", "search"), Input("key", key = "secondary-a"), Input("key", key = "backspace"),
+                Input("type", text = "Think hard"), Input("key", key = "enter"),
+            ),
             desktop.delivered,
         )
     }

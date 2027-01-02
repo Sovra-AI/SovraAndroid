@@ -32,8 +32,9 @@ Scan the code on the other computer. Tap the bird again, then **Switch**, and ch
 Even if the selected computer is offline, you can switch back.
 
 Only the selected computer opens. Each computer keeps its own chats and work.
-Unsent Chat, Code and session text stays separate while the app is running. Computers
-with the same name get a number, like **Work (2)**.
+Unsent Chat, Code and session text stays separate while the app is running. What you typed
+in Code for the selected computer is also there after Android has closed the app for a
+while. Computers with the same name get a number, like **Work (2)**.
 
 ### Phone settings
 
@@ -124,24 +125,53 @@ and the references are missing, pull down to refresh or check the conversation o
 
 ## Code and sessions
 
-- **Code:** follow Sovra's coding helper as it works in a project on your computer: what
-  you asked, what it wrote, and each step with the change or output behind it. Allow or
-  decline a step, answer its questions, send the next request, **Stop** it, **Undo
-  changes**, **Run** the project, read the files and what changed in them, and start in
-  one of your projects. Tap the project at the top to see other folders and their sessions.
-  **New project** lets you browse or create a folder on the computer. If you have a request
-  waiting, check the folder before tapping **Start here**. When the keyboard leaves little room,
-  **Review request** reveals the approval without losing your unfinished message.
-- Use **Show details** to inspect the exact step. **Allow** approves one step.
-  **More choices** reveals any wider permissions the computer offers, with an explanation
+- **Code:** follow Sovra's coding helper as it works in a project on your computer. The
+  conversation has the whole page: what you asked, what it wrote and what it did. Finished steps
+  in a row fold into one line, such as **Read 4 files**. Tap it to see each step, and tap a step
+  for the change or output behind it. **…** beside something you asked goes back to before it or
+  starts a new session from there.
+- The project's name at the top opens **Projects**: each project once, with what needs you in
+  it. Tap one to see its sessions. **New project** lets you browse or create a folder on the
+  computer.
+- A request you sent from Chat waits until it has a project. **Start here** and **Open this
+  folder** start it in that folder, and **Keep working on …** starts it there right away. If you
+  choose another project you already have, your words wait in the message box on your computer,
+  in the session you open next. A new project for a board, such as a Raspberry Pi, needs its
+  folder first.
+- When your computer shows something else, such as Git or its sessions, open Code or tap
+  **Show the conversation** and your phone brings the conversation back there. A session you
+  open from **Sessions** shows on your computer too. If the computer has moved on to another
+  project, Code says so, and **See its sessions** takes you to them.
+- The round button with four squares opens everything in the project: **Files**, **Review
+  changes**, **See it running**, **Git**, **Terminal** and **More**. Tap the name at the top to go
+  back to the conversation (from **Review merge** it goes to the branches first). On a wide
+  screen the six stand in a row, and the one you open stays beside the conversation.
+- **See it running** says whether your project runs and where. When its page is open on the
+  computer you can load it again, stop the project or give the page more room. To start the
+  project, tap **+** in the message box, then **Run the project**. Opening it in a browser works
+  only at the computer.
+- When a request is finished and files changed, a card says how many. **Open it** shows the
+  result, **See changes** shows every file that is different, and **Undo** puts the files back.
+- **+** in the message box holds the rest: attach pictures or files from your computer, undo,
+  run the project, the AI model, and how much the helper may do without asking. A setting other
+  than **Ask first** stays in sight above the box. While the helper works you can send it more
+  words, or **Stop** it.
+- **Needs your OK** says in plain words what the helper wants to do, with the exact step under
+  it. **Allow** approves that one step and **Don’t allow** refuses it. **Show details** shows more.
+  When there is little room, **Review request** in the message box shows the card, and **Stop**
+  stays in reach. Words you have not sent, also an answer of your own, are still there after you
+  look at another page. **More choices** reveals any wider permissions the computer offers, with an explanation
   of which future steps they cover. **Fewer choices** closes them without answering.
 - Visual progress appears inside the Code conversation as a page or picture changes.
-  Tap **Open website** to use a finished HTML app on your phone. A wide Code screen
+  Tap **Open it** to use a finished website or HTML app on your phone. A wide Code screen
   shows the result beside the conversation. You can also save a copy.
 - A session's goal shows above the message box with **Pause**, **Resume** or **Clear**. When
   you give a session with a goal more words, Code asks whether to **Add to its current goal**
   or **Start it as a separate goal**.
-- **More** (the gear above the conversation) shows the
+- **Rename** behind the round button, or beside the name on a wide screen, gives the session
+  another name. For a project with a board, **Runs on …** there shows where it runs: choose
+  another board or computer, or set its address.
+- **More** (behind the round button) shows the
   session's name (tap it to rename), folder, and any branch, goal and worktree reported by
   the computer. **How it works** shows who does the coding,
   the model, how much it thinks and how much it asks, each a row you tap to change. A change
@@ -183,7 +213,8 @@ back requests in other projects. A fresh **New session** form suggests the selec
 ### Project Git
 
 **Project Git** is available from **Sessions** after you choose one project on an updated
-computer. Tap **Git** to see the current branch, worktrees and who’s working in each.
+computer, and in **Code** behind the round button, where you can also pick another project.
+Looking there changes nothing on your computer's screen. Tap **Git** to see the current branch, worktrees and who’s working in each.
 Tap **Review changes** to see the commits and files that would come into the current
 branch. Add a checklist if you need one. You can ask a helper in an idle session on that branch
 to check it, read the reply in Sessions, then review the branch again. Confirm that
@@ -326,7 +357,7 @@ Sovra on your computer to use it.
   it. Phones get a bottom tab bar; tablets, foldables and wide windows (`>= 600 dp`) get a
   side rail with the bird and **New chat** above the tabs, using Material 3 Expressive tonal
   surfaces and hinge-safe split gutters up to `840 dp`+.
-  In Chat the conversation runs on under the buttons, the message box and the tabs, and fades
+  In Chat and Code the conversation runs on under the buttons, the message box and the tabs, and fades
   out beside them. From Android 12 on these are of frosted glass. With battery saver, with blur
   switched off, on a phone with little memory, or with high-contrast text (Android 16 and later)
   they are solid.

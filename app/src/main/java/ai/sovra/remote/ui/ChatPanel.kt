@@ -1089,7 +1089,7 @@ private fun OverTheEnd(
 }
 
 /** Solid ground for what stands over the conversation beside the message box. Only the box itself is glass. */
-private fun Modifier.overThePage(p: Palette) = clip(RoundedCornerShape(Radius.field)).background(p.surface).pointerInput(Unit) {}
+internal fun Modifier.overThePage(p: Palette) = clip(RoundedCornerShape(Radius.field)).background(p.surface).pointerInput(Unit) {}
 
 /** A few words over the conversation, above the message box. */
 @Composable
@@ -1102,7 +1102,7 @@ private fun OverNote(text: String, tone: TextTone) =
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ClearOfWhatFloats(top: Dp, end: () -> Dp, list: @Composable () -> Unit) {
+internal fun ClearOfWhatFloats(top: Dp, end: () -> Dp, list: @Composable () -> Unit) {
     val density = LocalDensity.current
     val spec = remember(density, top, end) {
         object : BringIntoViewSpec {

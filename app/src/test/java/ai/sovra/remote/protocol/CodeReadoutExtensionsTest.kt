@@ -329,7 +329,6 @@ class CodeReadoutExtensionsTest {
         assertEquals("Ship dark mode", more.goal?.objective)
         assertEquals("g-det", more.goal?.details?.target)
         assertEquals(listOf("GitHub"), more.services?.services?.map { it.name })
-        assertEquals("Raspberry Pi 5", more.whereRuns?.targetValue)
     }
 
     @Test

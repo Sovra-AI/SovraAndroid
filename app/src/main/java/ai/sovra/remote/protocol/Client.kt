@@ -22,6 +22,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CancellationException
 import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
@@ -219,7 +220,12 @@ fun sanitizePhoneName(name: String): String {
     return clean.ifEmpty { "My phone" }
 }
 
-private class Session(val connection: DesktopConnection, val generation: String, val nonce: String, var next: Int, val features: Set<String>)
+private class Session(val connection: DesktopConnection, val generation: String, val nonce: String, var next: Int, val features: Set<String>) {
+    val number = sessions.incrementAndGet()
+}
+
+/** Counted for the whole app, and from the time on: what a page saved before Android put the app away has a lower number. */
+private val sessions = AtomicLong(System.currentTimeMillis())
 
 /**
  * The address to dial next time, given the one just dialled and the one the computer
@@ -1197,7 +1203,7 @@ class RemoteClient(
                 element == null -> fail(ErrorCode.StaleObservation, "That control is no longer on screen. Pick it again.")
                 !element.visible || element.disabled == true -> fail(ErrorCode.InvalidRequest, "That control is hidden or unavailable right now.")
                 intent is Intent.Click && intent.review?.matches(snapshot, element, ref.label) == false ->
-                    fail(ErrorCode.StaleObservation, "The folder or request changed. Check it again before continuing.")
+                    fail(ErrorCode.StaleObservation, intent.review.changed(snapshot))
                 intent is Intent.Click -> ok(UiRequest.Click(element.target))
                 else -> ok(UiRequest.Scroll(element.target, (intent as Intent.Scroll).lines))
             }
@@ -1217,14 +1223,16 @@ class RemoteClient(
         }
         is Outcome.Ok -> {
             lastLook = Any()
-            val kept = held?.takeIf { isUnchanged(response.value, it) }
+            val connection = session?.number ?: 0
+            val kept = held?.takeIf { isUnchanged(response.value, it) }?.let { if (it.connection == connection) it else it.copy(connection = connection) }
             if (kept != null) {
                 lastInspectUnchanged = true
+                held = kept
                 heldInSession = true
                 ok(kept)
             } else {
                 lastInspectUnchanged = false
-                held = parseInspect(response.value)
+                held = parseInspect(response.value)?.copy(connection = connection)
                 heldInSession = held != null
                 held?.let(::ok) ?: fail(ErrorCode.InvalidRequest, "Your computer sent an unreadable view.")
             }

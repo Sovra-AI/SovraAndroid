@@ -6,8 +6,16 @@ import ai.sovra.remote.data.RemoteStore
 import ai.sovra.remote.data.SavedDesktop
 import ai.sovra.remote.data.Storage
 import ai.sovra.remote.notify.PhoneNotifier
+import ai.sovra.remote.protocol.Bounds
+import ai.sovra.remote.protocol.CODE_CONVERSATION
+import ai.sovra.remote.protocol.CODE_WORKSPACE
 import ai.sovra.remote.protocol.CodeFixtures
 import ai.sovra.remote.protocol.FakeDesktop
+import ai.sovra.remote.protocol.InspectResult
+import ai.sovra.remote.protocol.REVIEW_BAR_LABEL
+import ai.sovra.remote.protocol.REVIEW_CHANGES
+import ai.sovra.remote.protocol.REVIEW_CLOSE
+import ai.sovra.remote.protocol.UiElement
 import ai.sovra.remote.protocol.desktopAddress
 import android.content.Context
 import android.content.ContextWrapper
@@ -18,6 +26,10 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.assertIsOff
@@ -460,6 +472,18 @@ class NeedsYouTest {
         assertEquals("""{"act":"start","project":"/home/me/code","text":"Add a search box","helper":"antigravity","own_copy":false}""", asked.single().toString())
     }
 
+    /** On a phone More is in the sheet with everything in the project; in a wide window it is in the switcher. */
+    private fun openCodeMore() {
+        val everything = compose.onAllNodesWithContentDescription("Everything in this project")
+        val more = SemanticsMatcher("opens More") { it.config.getOrNull(SemanticsActions.OnClick)?.label == "Open More" }
+        if (everything.fetchSemanticsNodes().isNotEmpty()) {
+            everything.onFirst().performClick()
+            compose.waitUntil(15_000) { compose.onAllNodes(more).fetchSemanticsNodes().isNotEmpty() }
+            compose.onNode(more).performScrollTo()
+        }
+        compose.onNode(more).assertIsDisplayed().performClick()
+    }
+
     @Test
     fun choosesAntigravityInCodeWithoutTyping() {
         readyHelpers = """[{"id":null,"name":"Sovra"},{"id":"antigravity","name":"Antigravity"}]"""
@@ -482,7 +506,7 @@ class NeedsYouTest {
             File(folder, "ready").writeText("")
             compose.waitUntil(120_000) { File(folder, "finished").exists() }
         } else {
-            compose.onNodeWithContentDescription("More: name, model, how much it thinks and asks, and saving your work").performClick()
+            openCodeMore()
             appears("Who does the coding")
             compose.onNodeWithText("Who does the coding").performClick()
             appears("Antigravity")
@@ -498,16 +522,13 @@ class NeedsYouTest {
     fun codeMoreShowsTheWorkingFolder() {
         desktop.show(CodeFixtures.observed(CodeFixtures.MORE))
         open(Tab.Code)
-        val label = "More: name, model, how much it thinks and asks, and saving your work"
-        val button = compose.onNodeWithContentDescription(label)
-        button.assertIsDisplayed()
         if (InstrumentationRegistry.getArguments().getString("location-mcp") == "true") {
             val folder = File(context.filesDir, "history-mcp")
             folder.mkdirs()
             File(folder, "ready").writeText("")
             compose.waitUntil(120_000) { File(folder, "finished").exists() }
         } else {
-            button.performClick()
+            openCodeMore()
         }
         appears("Project folder\n/Users/sam/Projects/garden-site")
         compose.onNodeWithText("How it works").assertIsDisplayed()
@@ -558,9 +579,11 @@ class NeedsYouTest {
         assertEquals(listOf("More choices", "Fewer choices", "Decline"), clicks.toList())
     }
 
+    /** A computer whose list names no project of its own, so the folders of its board are the choice. */
     @Test
     fun codeShowsTheAgentsOfTheChosenFolder() {
-        desktop.show(CodeFixtures.observed(CodeFixtures.PROJECTS))
+        val rail = CodeFixtures.observed(CodeFixtures.PROJECTS)
+        desktop.show(rail.copy(elements = rail.elements.filterNot { it.label.orEmpty().startsWith("Show project ") || it.label == "Project garden-site, showing" }))
         open(Tab.Code)
         appears("Choose one of your projects")
         compose.onNodeWithText("Choose one of your projects").performScrollTo().performClick()
@@ -568,8 +591,93 @@ class NeedsYouTest {
         compose.onNodeWithText("code").performClick()
         appears("No sessions here yet")
         assertTrue(asked.isEmpty())
+        assertTrue(desktop.delivered.isEmpty())
         assertEquals("/home/me/code", store.agents.drafts.value.project)
     }
+
+    /** A computer that names its projects: they are the choice, and a tap opens that one there. */
+    @Test
+    fun codeOpensTheChosenProjectOfTheComputer() {
+        val rail = CodeFixtures.observed(CodeFixtures.PROJECTS)
+        desktop.show(rail)
+        open(Tab.Code)
+        appears("Choose one of your projects")
+        compose.onNodeWithText("Choose one of your projects").performScrollTo().performClick()
+        appears("recipe-box")
+        compose.onNodeWithText("garden-site").assertExists()
+        compose.onNodeWithText("code").assertDoesNotExist()
+        val button = rail.elements.single { it.label == "Show project old-blog" }
+        // As on a current computer: the sessions of the project show, and the old one is still called the open one.
+        desktop.onDeliver = { input -> if (input.target == button.target) desktop.show(codePage(allSessions)) }
+        desktop.codeSession = "garden"
+        compose.onNodeWithText("old-blog").performClick()
+        appears("Your computer is showing your sessions.")
+        compose.waitForIdle()
+        assertEquals(listOf(button.target), desktop.delivered.map { it.target })
+        assertTrue("The session that was open is of another project", asked.isEmpty())
+    }
+
+    /** The phone knows this one, so its sessions open here and the computer's window is left alone. */
+    @Test
+    fun codeOpensTheSessionsOfAProjectThatItKnows() {
+        desktop.show(codePage(*inSession, el("list", "Projects", "List", 256.0, 90.0, 250.0, 700.0), el("code", "Show project code, 1 needs you, 3 saved", "Button", 260.0, 200.0, 220.0, 40.0)))
+        desktop.codeSession = "garden"
+        open(Tab.Code)
+        compose.waitUntil(15_000) { shown("Hello from the garden") }
+        compose.onNodeWithContentDescription("Choose another project", substring = true).performClick()
+        appears("Needs you")
+        compose.onNodeWithText("3 saved").assertExists()
+        compose.onNodeWithText("code").performClick()
+        appears("No sessions here yet")
+        assertEquals("/home/me/code", store.agents.drafts.value.project)
+        assertTrue(asked.isEmpty())
+        assertTrue(desktop.delivered.isEmpty())
+    }
+
+    /** Review changes covers the conversation there, so it is closed for whatever comes next. */
+    @Test
+    fun codeClosesTheReviewThatItLeavesForAnotherPart() {
+        desktop.show(codePage(*inSession))
+        desktop.codeSession = "garden"
+        desktop.onDeliver = { input ->
+            when (input.target) {
+                "review" -> desktop.show(codePage(*inSession, el("panel", REVIEW_CHANGES, "Group", 800.0, 90.0, 480.0, 700.0), el("shut", REVIEW_CLOSE, "Button", 1240.0, 94.0, 30.0, 30.0)))
+                "shut" -> desktop.show(codePage(*inSession))
+                "files" -> desktop.show(codePage(*inSession, el("tree", "Files", "Group", 900.0, 90.0, 380.0, 700.0), el("app", "Open app.js", "Button", 910.0, 160.0, 200.0, 30.0)))
+            }
+        }
+        open(Tab.Code)
+        compose.waitUntil(15_000) { shown("Hello from the garden") }
+
+        fun part(name: String) {
+            val opens = SemanticsMatcher("opens $name") { it.config.getOrNull(SemanticsActions.OnClick)?.label == "Open $name" }
+            // On a phone the parts are behind the button on top, and in a wide window they stand there.
+            if (compose.onAllNodes(opens).fetchSemanticsNodes().isEmpty()) compose.onNodeWithContentDescription("Everything in this project").performClick()
+            compose.waitUntil(15_000) { compose.onAllNodes(opens).fetchSemanticsNodes().isNotEmpty() }
+            compose.onAllNodes(opens).onFirst().performClick()
+        }
+        part("Review changes")
+        appears("No changed files to review.")
+        part("Files")
+        appears("app.js")
+        assertEquals(listOf("review", "shut", "files"), desktop.delivered.map { it.target })
+        assertTrue(asked.isEmpty())
+    }
+
+    private fun el(target: String, label: String, role: String, x: Double, y: Double, width: Double, height: Double) =
+        UiElement(target, label, role, true, null, null, null, null, Bounds(x, y, width, height))
+    private val allSessions = el("all", "All sessions", "Group", 256.0, 90.0, 1024.0, 700.0)
+    private val inSession = arrayOf(
+        el("name", "Project garden-site. Copy its folder path", "Button", 420.0, 42.0, 120.0, 36.0),
+        el("files", "Files", "Button", 700.0, 42.0, 60.0, 36.0),
+        el("review", REVIEW_BAR_LABEL, "Button", 770.0, 42.0, 120.0, 36.0),
+        el("log", CODE_CONVERSATION, "Log", 512.0, 90.0, 768.0, 560.0),
+        el("words", "Hello from the garden", "Article", 530.0, 120.0, 500.0, 30.0),
+    )
+    private fun codePage(vararg elements: UiElement) = InspectResult(
+        listOf(el("root", CODE_WORKSPACE, "Group", 256.0, 34.0, 1024.0, 760.0), el("agents", "Sessions", "Button", 300.0, 42.0, 80.0, 36.0)) + elements,
+        elements.size + 2, false, "dark", 100, "r1",
+    )
 
     @Test
     fun codeStagesTheBrowsedPathBeforeStarting() {

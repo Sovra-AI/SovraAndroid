@@ -94,6 +94,30 @@ switches projects, checks branch and worktree details, starts a form in the sele
 folder and checks cancellation before bringing in a copy. `NeedsYouTest` also opens
 the project from Code and checks a folder can be browsed before sending anything.
 
+`CodeStepsTest` runs every case of `fixtures/code-steps.json`: which steps fold and what the line
+says, the plain words of a step, and when a turn is finished. The iPhone app runs the same file. It
+also checks what a waiting step is called. `CodeLookTest` measures the words on the approval card and
+on changes in both themes. `AdaptiveLayoutTest` opens a part, folds and a draft and goes from a
+narrow window to a wide one and back. `CodeEndsTest` checks on a device that the finish card and the
+last file can be scrolled clear of the message box and the tabs, at 100% and 200% text and in a low window.
+
+What stands on the Code page is checked on a device with the page alone or the whole screen, against a
+computer that writes down what it was asked to press (`CodeHost.kt`). What can run out of room is
+checked at 400 × 800 dp and at 320 × 568 dp with 200% text. `CodeConversationTest` has the bird, the
+names on top and every kind of line in the conversation, `CodeMessageBoxTest` the goal, the messages
+that wait and what is behind the **+**, and `CodePartsTest` the result beside the conversation, an open
+file, the terminal and **More**.
+`SessionPage.kt` makes up the pages that the recordings do not hold. `CodeWordsTest` checks whose words
+are in a box after another page, another session, a new connection and a restart of the app.
+
+`CodeWaysTest` covers where each part is found and which project Git is about. `CodeVisitTest` covers when
+the phone goes back to the conversation by itself, and `CodeDraftsTest` the words that were typed and not
+sent. `CodeDeskTest` walks the way back against `Desk` in `CodeWindow.kt`, a computer that turns its pages
+as the desktop does: `open` turns a page only on a newer one (`bringsOpened`), lists cover or stand
+beside, a picker takes only names it has, replies get lost, the connection goes, and somebody works there
+at the same time. `CodeWayBackTest` does the same with the whole screen on a
+device. The iPhone app has the same rules in `CodeWayTest` and `CodeDraftsTest`.
+
 `CodeTest` covers older approval controls, exact step details, multiple files and a
 reused permission button after a stale response. `NeedsYouTest` opens and closes
 **More choices** and checks that only the final refusal answers the request.
@@ -118,7 +142,7 @@ groups from the computer's real new panel with Advanced closed and open (`code-m
 `code-more-advanced`), from the older panel kept as `code-more-older`, and from the newer one
 with its own section titles, the older Git words in the shared words with the branch name right
 above its buttons,
-How much it asks read from More's words, from the button under the message box or left out when
+How much it asks read from More's words, from the computer's button at the message box or left out when
 neither says it, Git in plain words with the branch and refresh under Advanced, a caption kept
 under its row and said once, another helper's own choices kept with Who does the coding, and the
 name box while renaming),

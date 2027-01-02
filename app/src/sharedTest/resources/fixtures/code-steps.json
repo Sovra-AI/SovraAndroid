@@ -1,0 +1,1163 @@
+{
+ "about": "Shared by SovraAndroid and SovraiOSNative. Both apps must give the same answers. Change it in both.",
+ "folds": [
+  {
+   "name": "one step stays a line of its own",
+   "entries": [
+    {
+     "kind": "request",
+     "text": "Do it"
+    },
+    {
+     "kind": "step",
+     "what": "Read package.json",
+     "state": "Done"
+    }
+   ],
+   "expect": [
+    {
+     "entry": 0
+    },
+    {
+     "entry": 1
+    }
+   ]
+  },
+  {
+   "name": "steps in a row become one line",
+   "entries": [
+    {
+     "kind": "request",
+     "text": "Do it"
+    },
+    {
+     "kind": "step",
+     "what": "Read index.html",
+     "state": "Done"
+    },
+    {
+     "kind": "step",
+     "what": "Read style.css",
+     "state": "Done"
+    },
+    {
+     "kind": "step",
+     "what": "Read menu.html",
+     "state": "Done"
+    },
+    {
+     "kind": "step",
+     "what": "Read README.md",
+     "state": "Done"
+    },
+    {
+     "kind": "reply",
+     "text": "All right."
+    }
+   ],
+   "expect": [
+    {
+     "entry": 0
+    },
+    {
+     "steps": [
+      1,
+      2,
+      3,
+      4
+     ],
+     "says": "Read 4 files"
+    },
+    {
+     "entry": 5
+    }
+   ]
+  },
+  {
+   "name": "a reply ends the row",
+   "entries": [
+    {
+     "kind": "step",
+     "what": "Read a.txt",
+     "state": "Done"
+    },
+    {
+     "kind": "step",
+     "what": "Read b.txt",
+     "state": "Done"
+    },
+    {
+     "kind": "reply",
+     "text": "All right."
+    },
+    {
+     "kind": "step",
+     "what": "Edit a.txt",
+     "state": "Done"
+    },
+    {
+     "kind": "step",
+     "what": "Write b.txt",
+     "state": "Done"
+    },
+    {
+     "kind": "step",
+     "what": "Run npm test",
+     "state": "Done"
+    }
+   ],
+   "expect": [
+    {
+     "steps": [
+      0,
+      1
+     ],
+     "says": "Read 2 files"
+    },
+    {
+     "entry": 2
+    },
+    {
+     "steps": [
+      3,
+      4,
+      5
+     ],
+     "says": "Changed 2 files and ran 1 command"
+    }
+   ]
+  },
+  {
+   "name": "the same file counts once and is named",
+   "entries": [
+    {
+     "kind": "step",
+     "what": "Read src/app.js",
+     "state": "Done"
+    },
+    {
+     "kind": "step",
+     "what": "Read src/app.js",
+     "state": "Done"
+    }
+   ],
+   "expect": [
+    {
+     "steps": [
+      0,
+      1
+     ],
+     "says": "Read app.js"
+    }
+   ]
+  },
+  {
+   "name": "one file changed is named",
+   "entries": [
+    {
+     "kind": "step",
+     "what": "Edit src/app.js",
+     "state": "Done"
+    },
+    {
+     "kind": "step",
+     "what": "Run: npm install",
+     "state": "Done"
+    }
+   ],
+   "expect": [
+    {
+     "steps": [
+      0,
+      1
+     ],
+     "says": "Changed app.js and ran 1 command"
+    }
+   ]
+  },
+  {
+   "name": "three kinds or more are only counted",
+   "entries": [
+    {
+     "kind": "step",
+     "what": "Edit a.js",
+     "state": "Done"
+    },
+    {
+     "kind": "step",
+     "what": "Run npm test",
+     "state": "Done"
+    },
+    {
+     "kind": "step",
+     "what": "Read b.js",
+     "state": "Done"
+    },
+    {
+     "kind": "step",
+     "what": "Read c.js",
+     "state": "Done"
+    }
+   ],
+   "expect": [
+    {
+     "steps": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "says": "4 steps, all done"
+    }
+   ]
+  },
+  {
+   "name": "what runs, waits or went wrong is never folded",
+   "entries": [
+    {
+     "kind": "step",
+     "what": "Read a.txt",
+     "state": "Done"
+    },
+    {
+     "kind": "step",
+     "what": "Read b.txt",
+     "state": "Done"
+    },
+    {
+     "kind": "step",
+     "what": "Run npm test",
+     "state": "Didn't work"
+    },
+    {
+     "kind": "step",
+     "what": "Read c.txt",
+     "state": "Done"
+    },
+    {
+     "kind": "step",
+     "what": "Edit c.txt",
+     "state": "Waiting for you"
+    },
+    {
+     "kind": "step",
+     "what": "Run in the background npm start",
+     "state": "Running in background"
+    }
+   ],
+   "expect": [
+    {
+     "steps": [
+      0,
+      1
+     ],
+     "says": "Read 2 files"
+    },
+    {
+     "entry": 2
+    },
+    {
+     "entry": 3
+    },
+    {
+     "entry": 4
+    },
+    {
+     "entry": 5
+    }
+   ]
+  },
+  {
+   "name": "an answered question stays in sight",
+   "entries": [
+    {
+     "kind": "step",
+     "what": "Read a.txt",
+     "state": "Done"
+    },
+    {
+     "kind": "step",
+     "what": "Read b.txt",
+     "state": "Done"
+    },
+    {
+     "kind": "step",
+     "what": "Ask: Sign-ups",
+     "state": "Done"
+    },
+    {
+     "kind": "step",
+     "what": "Read c.txt",
+     "state": "Done"
+    }
+   ],
+   "expect": [
+    {
+     "steps": [
+      0,
+      1
+     ],
+     "says": "Read 2 files"
+    },
+    {
+     "entry": 2
+    },
+    {
+     "entry": 3
+    }
+   ]
+  },
+  {
+   "name": "getting ready is not counted",
+   "entries": [
+    {
+     "kind": "step",
+     "what": "Read ~/.claude/skills/x/SKILL.md",
+     "state": "Done"
+    },
+    {
+     "kind": "step",
+     "what": "Search memory for hours",
+     "state": "Done"
+    },
+    {
+     "kind": "step",
+     "what": "Read index.html",
+     "state": "Done"
+    },
+    {
+     "kind": "step",
+     "what": "Read style.css",
+     "state": "Done"
+    }
+   ],
+   "expect": [
+    {
+     "steps": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "says": "Read 2 files"
+    }
+   ]
+  },
+  {
+   "name": "only getting ready",
+   "entries": [
+    {
+     "kind": "step",
+     "what": "Update todos",
+     "state": "Done"
+    },
+    {
+     "kind": "step",
+     "what": "Search tools for browser",
+     "state": "Done"
+    }
+   ],
+   "expect": [
+    {
+     "steps": [
+      0,
+      1
+     ],
+     "says": "Getting ready"
+    }
+   ]
+  },
+  {
+   "name": "looking around",
+   "entries": [
+    {
+     "kind": "step",
+     "what": "List .",
+     "state": "Done"
+    },
+    {
+     "kind": "step",
+     "what": "Find *.css",
+     "state": "Done"
+    },
+    {
+     "kind": "step",
+     "what": "Search the project folder for hours",
+     "state": "Done"
+    }
+   ],
+   "expect": [
+    {
+     "steps": [
+      0,
+      1,
+      2
+     ],
+     "says": "Looked around the project"
+    }
+   ]
+  },
+  {
+   "name": "a sub-helper's steps count as steps",
+   "entries": [
+    {
+     "kind": "step",
+     "what": "Explore · Read a.txt",
+     "state": "Done"
+    },
+    {
+     "kind": "step",
+     "what": "Explore · Read b.txt",
+     "state": "Done"
+    }
+   ],
+   "expect": [
+    {
+     "steps": [
+      0,
+      1
+     ],
+     "says": "Read 2 files"
+    }
+   ]
+  },
+  {
+   "name": "something the phone does not know",
+   "entries": [
+    {
+     "kind": "step",
+     "what": "Look up the weather",
+     "state": "Done"
+    },
+    {
+     "kind": "step",
+     "what": "Fetch https://example.com",
+     "state": "Done"
+    },
+    {
+     "kind": "step",
+     "what": "Read a.txt",
+     "state": "Done"
+    }
+   ],
+   "expect": [
+    {
+     "steps": [
+      0,
+      1,
+      2
+     ],
+     "says": "Read a.txt and did 2 other steps"
+    }
+   ]
+  },
+  {
+   "name": "a note ends the row",
+   "entries": [
+    {
+     "kind": "step",
+     "what": "Read a.txt",
+     "state": "Done"
+    },
+    {
+     "kind": "step",
+     "what": "Read b.txt",
+     "state": "Done"
+    },
+    {
+     "kind": "note",
+     "text": "Older messages were summarised to make room.",
+     "problem": false
+    },
+    {
+     "kind": "step",
+     "what": "Read c.txt",
+     "state": "Done"
+    }
+   ],
+   "expect": [
+    {
+     "steps": [
+      0,
+      1
+     ],
+     "says": "Read 2 files"
+    },
+    {
+     "entry": 2
+    },
+    {
+     "entry": 3
+    }
+   ]
+  },
+  {
+   "name": "nothing",
+   "entries": [],
+   "expect": []
+  }
+ ],
+ "words": [
+  {
+   "what": "Read src/app.js",
+   "state": "Done",
+   "says": "Read app.js"
+  },
+  {
+   "what": "Read src/app.js",
+   "state": "Running",
+   "says": "Reading app.js"
+  },
+  {
+   "what": "Edit src/app.js",
+   "state": "Done",
+   "says": "Changed app.js"
+  },
+  {
+   "what": "Edit src/app.js",
+   "state": "Waiting for you",
+   "says": "Edit src/app.js"
+  },
+  {
+   "what": "Edit src/app.js",
+   "state": "Declined",
+   "says": "Edit src/app.js"
+  },
+  {
+   "what": "Write pages/menu.html",
+   "state": "Done",
+   "says": "Wrote menu.html"
+  },
+  {
+   "what": "Write pages/menu.html",
+   "state": "Running",
+   "says": "Writing menu.html"
+  },
+  {
+   "what": "Run: npm install",
+   "state": "Done",
+   "says": "Ran npm install"
+  },
+  {
+   "what": "Run: npm install",
+   "state": "Running",
+   "says": "Running npm install"
+  },
+  {
+   "what": "Run cargo test -p core",
+   "state": "Done",
+   "says": "Ran cargo test -p core"
+  },
+  {
+   "what": "Run in the background npm start",
+   "state": "Done",
+   "says": "Started npm start"
+  },
+  {
+   "what": "Run in the background npm start",
+   "state": "Running in background",
+   "says": "Running npm start"
+  },
+  {
+   "what": "Run npm test",
+   "state": "Didn't work",
+   "says": "Run npm test"
+  },
+  {
+   "what": "List the project folder",
+   "state": "Done",
+   "says": "Looked at the project’s files"
+  },
+  {
+   "what": "List src/pages/",
+   "state": "Running",
+   "says": "Looking at the files in pages"
+  },
+  {
+   "what": "Find **/*.css",
+   "state": "Done",
+   "says": "Searched for CSS files"
+  },
+  {
+   "what": "Find menu*",
+   "state": "Done",
+   "says": "Searched for files named menu*"
+  },
+  {
+   "what": "Search src for opening hours",
+   "state": "Done",
+   "says": "Searched src for “opening hours”"
+  },
+  {
+   "what": "Search the project folder for hours",
+   "state": "Running",
+   "says": "Searching the project for “hours”"
+  },
+  {
+   "what": "Search the web for bread",
+   "state": "Done",
+   "says": "Search the web for bread"
+  },
+  {
+   "what": "Explore · Read a/b.txt",
+   "state": "Done",
+   "says": "Read b.txt"
+  },
+  {
+   "what": "Search memory for hours",
+   "state": "Done",
+   "says": "Getting ready"
+  },
+  {
+   "what": "Read ~/.claude/CLAUDE.md",
+   "state": "Running",
+   "says": "Getting ready"
+  },
+  {
+   "what": "Ask: Sign-ups",
+   "state": "Done",
+   "says": "Ask: Sign-ups"
+  },
+  {
+   "what": "Read notes/",
+   "state": "Done",
+   "says": "Read notes"
+  },
+  {
+   "what": "Look up · the weather",
+   "state": "Done",
+   "says": "Look up · the weather"
+  }
+ ],
+ "finish": [
+  {
+   "name": "finished",
+   "entries": [
+    {
+     "kind": "request",
+     "text": "Do it"
+    },
+    {
+     "kind": "step",
+     "what": "Edit a",
+     "state": "Done"
+    },
+    {
+     "kind": "reply",
+     "text": "All right."
+    },
+    {
+     "kind": "note",
+     "text": "Changed 2 files · +10 −3",
+     "problem": false
+    }
+   ],
+   "working": false,
+   "waiting": false,
+   "plan": [],
+   "expect": {
+    "note": 3,
+    "title": "Finished",
+    "says": "2 files changed",
+    "lines": "+10 −3",
+    "spoken": "Finished. 2 files changed, 10 lines added, 3 taken out"
+   }
+  },
+  {
+   "name": "one file, one line",
+   "entries": [
+    {
+     "kind": "request",
+     "text": "Do it"
+    },
+    {
+     "kind": "note",
+     "text": "Changed 1 file · +1 −0",
+     "problem": false
+    }
+   ],
+   "working": false,
+   "waiting": false,
+   "plan": [],
+   "expect": {
+    "note": 1,
+    "title": "Finished",
+    "says": "1 file changed",
+    "lines": "+1 −0",
+    "spoken": "Finished. 1 file changed, 1 line added, 0 taken out"
+   }
+  },
+  {
+   "name": "without line counts",
+   "entries": [
+    {
+     "kind": "request",
+     "text": "Do it"
+    },
+    {
+     "kind": "note",
+     "text": "Changed 3 files",
+     "problem": false
+    }
+   ],
+   "working": false,
+   "waiting": false,
+   "plan": [],
+   "expect": {
+    "note": 1,
+    "title": "Finished",
+    "says": "3 files changed",
+    "lines": null,
+    "spoken": "Finished. 3 files changed"
+   }
+  },
+  {
+   "name": "still working",
+   "entries": [
+    {
+     "kind": "request",
+     "text": "Do it"
+    },
+    {
+     "kind": "note",
+     "text": "Changed 2 files · +10 −3",
+     "problem": false
+    }
+   ],
+   "working": true,
+   "waiting": false,
+   "plan": [],
+   "expect": null
+  },
+  {
+   "name": "waits for the person",
+   "entries": [
+    {
+     "kind": "request",
+     "text": "Do it"
+    },
+    {
+     "kind": "note",
+     "text": "Changed 2 files · +10 −3",
+     "problem": false
+    }
+   ],
+   "working": false,
+   "waiting": true,
+   "plan": [],
+   "expect": null
+  },
+  {
+   "name": "it went wrong",
+   "entries": [
+    {
+     "kind": "request",
+     "text": "Do it"
+    },
+    {
+     "kind": "note",
+     "text": "Changed 2 files · +10 −3",
+     "problem": false
+    },
+    {
+     "kind": "note",
+     "text": "The model could not be reached.",
+     "problem": true
+    }
+   ],
+   "working": false,
+   "waiting": false,
+   "plan": [],
+   "expect": null
+  },
+  {
+   "name": "the person stopped it",
+   "entries": [
+    {
+     "kind": "request",
+     "text": "Do it"
+    },
+    {
+     "kind": "note",
+     "text": "Stopped by you.",
+     "problem": false
+    },
+    {
+     "kind": "note",
+     "text": "Changed 2 files · +10 −3",
+     "problem": false
+    }
+   ],
+   "working": false,
+   "waiting": false,
+   "plan": [],
+   "expect": {
+    "note": 2,
+    "title": "Stopped",
+    "says": "2 files changed",
+    "lines": "+10 −3",
+    "spoken": "Stopped. 2 files changed, 10 lines added, 3 taken out"
+   }
+  },
+  {
+   "name": "nothing changed",
+   "entries": [
+    {
+     "kind": "request",
+     "text": "Do it"
+    },
+    {
+     "kind": "reply",
+     "text": "All right."
+    }
+   ],
+   "working": false,
+   "waiting": false,
+   "plan": [],
+   "expect": null
+  },
+  {
+   "name": "an older turn is not the last one",
+   "entries": [
+    {
+     "kind": "request",
+     "text": "Do it"
+    },
+    {
+     "kind": "note",
+     "text": "Changed 2 files · +10 −3",
+     "problem": false
+    },
+    {
+     "kind": "request",
+     "text": "Now this"
+    },
+    {
+     "kind": "reply",
+     "text": "All right."
+    }
+   ],
+   "working": false,
+   "waiting": false,
+   "plan": [],
+   "expect": null
+  },
+  {
+   "name": "plan steps are left",
+   "entries": [
+    {
+     "kind": "request",
+     "text": "Do it"
+    },
+    {
+     "kind": "note",
+     "text": "Changed 2 files · +10 −3",
+     "problem": false
+    }
+   ],
+   "working": false,
+   "waiting": false,
+   "plan": [
+    "Done",
+    "Doing now",
+    "To do"
+   ],
+   "expect": {
+    "note": 1,
+    "title": "Finished for now",
+    "says": "2 files changed",
+    "lines": "+10 −3",
+    "spoken": "Finished for now. 2 files changed, 10 lines added, 3 taken out"
+   }
+  },
+  {
+   "name": "the plan is done",
+   "entries": [
+    {
+     "kind": "request",
+     "text": "Do it"
+    },
+    {
+     "kind": "note",
+     "text": "Changed 2 files · +10 −3",
+     "problem": false
+    }
+   ],
+   "working": false,
+   "waiting": false,
+   "plan": [
+    "Done",
+    "Dropped"
+   ],
+   "expect": {
+    "note": 1,
+    "title": "Finished",
+    "says": "2 files changed",
+    "lines": "+10 −3",
+    "spoken": "Finished. 2 files changed, 10 lines added, 3 taken out"
+   }
+  },
+  {
+   "name": "words like it in a reply do not count",
+   "entries": [
+    {
+     "kind": "request",
+     "text": "Do it"
+    },
+    {
+     "kind": "reply",
+     "text": "Changed 2 files · +10 −3"
+    }
+   ],
+   "working": false,
+   "waiting": false,
+   "plan": [],
+   "expect": null
+  },
+  {
+   "name": "no request in sight",
+   "entries": [
+    {
+     "kind": "reply",
+     "text": "All right."
+    },
+    {
+     "kind": "note",
+     "text": "Changed 2 files · +10 −3",
+     "problem": false
+    }
+   ],
+   "working": false,
+   "waiting": false,
+   "plan": [],
+   "expect": {
+    "note": 1,
+    "title": "Finished",
+    "says": "2 files changed",
+    "lines": "+10 −3",
+    "spoken": "Finished. 2 files changed, 10 lines added, 3 taken out"
+   }
+  }
+ ],
+ "states": [
+  {
+   "what": "Run: npm install",
+   "state": "Running",
+   "waits": false,
+   "says": "Running"
+  },
+  {
+   "what": "Ask: Sign-ups",
+   "state": "Running",
+   "waits": true,
+   "says": "Waiting for you"
+  },
+  {
+   "what": "Edit src/app.js",
+   "state": "Waiting for you",
+   "waits": true,
+   "says": "Waiting for you"
+  },
+  {
+   "what": "Ask: Sign-ups",
+   "state": "Done",
+   "waits": false,
+   "says": "Done"
+  },
+  {
+   "what": "Run: npm start",
+   "state": "Running in background",
+   "waits": false,
+   "says": "Running in background"
+  }
+ ],
+ "working": [
+  {
+   "headline": "Now: Run: npm install",
+   "says": "Running npm install"
+  },
+  {
+   "headline": "Now: Read src/app.js",
+   "says": "Reading app.js"
+  },
+  {
+   "headline": "Now: Explore · Edit pages/menu.html",
+   "says": "Changing menu.html"
+  },
+  {
+   "headline": "Now: Read /home/sam/.claude/skills/design/SKILL.md",
+   "says": "Getting ready"
+  },
+  {
+   "headline": "Now: Fetch https://example.com",
+   "says": "Fetch https://example.com"
+  },
+  {
+   "headline": "Thinking…",
+   "says": "Thinking…"
+  },
+  {
+   "headline": "Run the tests before you stop",
+   "says": "Run the tests before you stop"
+  }
+ ],
+ "plan": [
+  {
+   "name": "above the finish card",
+   "entries": [
+    {
+     "kind": "request",
+     "text": "Do it"
+    },
+    {
+     "kind": "step",
+     "what": "Edit a",
+     "state": "Done"
+    },
+    {
+     "kind": "reply",
+     "text": "All right."
+    },
+    {
+     "kind": "note",
+     "text": "Changed 2 files · +10 −3",
+     "problem": false
+    }
+   ],
+   "working": false,
+   "waiting": false,
+   "plan": [
+    "Done",
+    "Done"
+   ],
+   "before": 3
+  },
+  {
+   "name": "above the finish card, also when a word of the computer follows it",
+   "entries": [
+    {
+     "kind": "request",
+     "text": "Do it"
+    },
+    {
+     "kind": "step",
+     "what": "Edit a",
+     "state": "Done"
+    },
+    {
+     "kind": "step",
+     "what": "Edit b",
+     "state": "Done"
+    },
+    {
+     "kind": "note",
+     "text": "Changed 2 files · +10 −3",
+     "problem": false
+    },
+    {
+     "kind": "note",
+     "text": "Older messages were summarised to make room.",
+     "problem": false
+    }
+   ],
+   "working": false,
+   "waiting": false,
+   "plan": [
+    "Done",
+    "To do"
+   ],
+   "before": 3
+  },
+  {
+   "name": "last while it works",
+   "entries": [
+    {
+     "kind": "request",
+     "text": "Do it"
+    },
+    {
+     "kind": "step",
+     "what": "Edit a",
+     "state": "Done"
+    },
+    {
+     "kind": "step",
+     "what": "Run: npm test",
+     "state": "Running"
+    }
+   ],
+   "working": true,
+   "waiting": false,
+   "plan": [
+    "Done",
+    "Doing now"
+   ],
+   "before": null
+  },
+  {
+   "name": "last when something went wrong",
+   "entries": [
+    {
+     "kind": "request",
+     "text": "Do it"
+    },
+    {
+     "kind": "step",
+     "what": "Edit a",
+     "state": "Done"
+    },
+    {
+     "kind": "note",
+     "text": "Changed 2 files · +10 −3",
+     "problem": false
+    },
+    {
+     "kind": "note",
+     "text": "The model stopped answering.",
+     "problem": true
+    }
+   ],
+   "working": false,
+   "waiting": false,
+   "plan": [
+    "Done",
+    "To do"
+   ],
+   "before": null
+  },
+  {
+   "name": "the ending of an earlier turn does not move it",
+   "entries": [
+    {
+     "kind": "request",
+     "text": "Do it"
+    },
+    {
+     "kind": "step",
+     "what": "Edit a",
+     "state": "Done"
+    },
+    {
+     "kind": "note",
+     "text": "Changed 2 files · +10 −3",
+     "problem": false
+    },
+    {
+     "kind": "request",
+     "text": "Now the menu"
+    },
+    {
+     "kind": "step",
+     "what": "Read menu.html",
+     "state": "Running"
+    }
+   ],
+   "working": true,
+   "waiting": false,
+   "plan": [
+    "Doing now"
+   ],
+   "before": null
+  }
+ ]
+}

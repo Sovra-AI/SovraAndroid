@@ -112,7 +112,7 @@ try:
             signal(f"{step}-go")
             wait(lambda: marker(step), f"Code did not finish rotating to {step}")
             if step == "review-request":
-                mcp("sovra_scroll", {"target": target("The helper is waiting for your OK"), "lines": -12})
+                mcp("sovra_scroll", {"target": target("Needs your OK"), "lines": -12})
             capture(step)
             (OUT / f"{step}.json").write_text(adb("shell", "run-as", bridge.PACKAGE, "cat", f"files/adaptive-keyboard/{step}.json"))
             screenshot = subprocess.run([bridge.ADB, "-s", serial, "exec-out", "screencap", "-p"], check=True, capture_output=True, timeout=15)
