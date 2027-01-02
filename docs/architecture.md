@@ -151,7 +151,8 @@ Settings and the computer menu select by desktop public key. A switch creates a 
 view, stops polling the old computer and prevents late requests from obtaining
 the new client. When the connection preference stays the same, the new client
 reuses the phone's transport endpoint while the old session closes.
-Chat and Code text drafts stay in memory by device and session.
+Chat and Code text drafts stay in memory by device and session. Those for the selected
+computer also outlive Android closing the app ([Code](#code)).
 Switching keeps unsent session messages and new task text in memory for that
 computer. Project choices, pending requests and confirmations stay behind.
 Disconnect removes only the selected record and leaves the choice of another
@@ -305,12 +306,21 @@ there is none, or when no computer is paired.
 
 ### Reviewing a step in Code
 
-The Code approval card mirrors the computer’s visible choices. **Show details** and
+The Code approval card mirrors the computer’s visible choices. Its title says in plain words what
+the step would do (`waitingTitle` in `protocol/CodeSteps.kt`, from the step’s own data), and the exact
+step always stands under it. **Show details** and
 **Hide details** open or close the exact step on the computer. **More choices** and
 **Fewer choices** reveal or hide the additional permissions and the option to suggest a
 different step. Each control uses the button from the inspection. Opening it sends no
 answer. A computer without those toggles may already show all choices. The separate
 **Sessions** list still offers one-time approval or refusal only.
+
+What needs an OK has the first right to the room. The card is as tall as its words need, up to 60
+percent of the room or 440 dp, and more where the title, two lines of the step and the answers need
+it. A goal and waiting messages shrink to one line and then step aside. In a low window the card
+stands beside the conversation from 480 dp of width. Where even that is too little, **Review
+request** gives the card the place of the message box. Its first row, with **Stop** and the way back
+to the message box, stays outside what scrolls. A card whose own box has the cursor keeps its room.
 
 ### Switching projects on Sessions
 
@@ -323,7 +333,8 @@ and archive controls. The phone uses **Sessions** in either case.
 the current page of sessions locally, before grouping by goal. The optional `project_folder`
 matches `projects[].folder` exactly, including when the session works in its own `worktree`.
 Code also uses this list when its Projects panel separates projects from coding sessions.
-**New project** opens the folder browser or returns to the Start page when a request is waiting.
+**New project** opens the folder browser. When a request is waiting it goes to the phone's Start
+page and presses nothing on the computer, where the same button would drop the request.
 Older computers only send a name. When two projects share it, their unassigned cards remain
 under **All projects**. **See all** shows waiting sessions elsewhere, and opening a notification
 reveals the target. A fresh form suggests the active project. A draft keeps its own project.
@@ -340,13 +351,15 @@ long paths leave room for **Rename** and **Close**. An older computer can send a
 ### Reviewing Git changes from a phone
 
 **Sessions → Git** needs a single open project and a desktop that advertises
-`git_available`. It reads progress from the existing `agents` poll, including when the
+`git_available`. The **Git** part of Code shows the same page (`ui/CodeGit.kt`, `codeGitPage`) for the
+project of the open session, or asks which one, and leaves the computer's window alone. Only an
+older computer's own Git page is read from its window. It reads progress from the existing `agents` poll, including when the
 computer’s window is closed. The desktop shares a single latest `git` snapshot.
 `data/ProjectGit.kt` matches both the exact project folder and a fresh request ID
 before displaying a result. Only a ready review can authorize a change. A confirmation
 names the branch and full commit IDs from that review. A pull has its own confirmation
 and names the tracked branch. It can only move the current branch forward without
-a merge. Neither operation pushes. After 90 seconds without a result, check the
+a merge. Neither operation pushes. After 90 seconds without a result, also with the page closed, check the
 computer before trying again. No write is replayed.
 
 Checklists stay in memory per project and source branch and are cleared when leaving
@@ -494,15 +507,17 @@ including each element's label, role, state and bounds.
   keyboard in use, the top of the conversation, an empty chat, and anything that waits for the person, which news does not.
   With the keyboard open in a very low window only the two buttons go (`noRoomForButtons`): the
   pill, the project bar and a notice stay. A lost connection is called out to a screen reader once
-  (`CallOutLoss`), because the words of its pill change with every try. In Code the row of parts
-  carries the bird when the pane is too low for the project's bar.
+  (`CallOutLoss`), because the words of its pill change with every try. Code on a phone has the same
+  floating row and the same rules (`ui/CodeTop.kt`, handed over as `OverCode`): the bird, the project,
+  and the button to everything in it.
   Other pages take the bird from `LocalBird` into their own heading row (`PageHeading`,
   `HeadingRow`, `PageBird`), so it takes no row of its own. A page without a heading row that can
   carry it gets the bird above it (`birdAbove` in `RemoteScreen`: the connection page, the
   closed-window page, Projects and Artifacts, and Meetings on a narrow window). On wide windows
   `NavRail` holds both buttons and `LocalBird` is null.
 - **Glass** (`ui/Glass.kt`) is the ground of what floats over a page: the round buttons, the
-  pill, the project bar and the message box in Chat, and the tab bar. A page puts
+  pill, the project bar and the message box in Chat, the project's name, its button and the message
+  box in Code, and the tab bar. A page puts
   `Modifier.underGlass()` on what scrolls and `Modifier.glass(shape)` on what stands over it, and
   never asks which version it gets. `underGlass` draws the page through a `GraphicsLayer`; `glass`
   draws that layer again, moved into place, blurred and under the tint `Palette.glass`. It records
@@ -522,8 +537,9 @@ including each element's label, role, state and bounds.
   be scrolled clear. Under the box the conversation runs on behind the tab bar on a phone
   (`WithTabs`) and behind the system's own bar, and fades there. What stands above the box (a
   notice, the skills list, the projects after `@`) has a solid ground. The skills list takes only
-  the room that is left below the buttons and the project bar (`clearOf`). On the other pages the tab
-  bar has the same shape and the page ends above it.
+  the room that is left below the buttons and the project bar (`clearOf`). Code on a phone runs on in
+  the same way, and every part of a project leaves room at its end (`PartPlace.bottomRoom`). On the
+  other pages the tab bar has the same shape and the page ends above it.
 - **An empty chat** shows `ui/EmptyChat.kt`: a hint, what waits for the person in its place, and
   three starters. The hints, their order and which one comes next are plain Kotlin
   (`data/Hints.kt`); the last one said is stored, so each new chat goes on to the next and none
@@ -599,7 +615,11 @@ including each element's label, role, state and bounds.
     with its current choice (disabled pickers keep their current value). Tapping it opens it
     on the computer; while it is `expanded`, `openChooser` (`protocol/Desktop.kt`) lists its
     choices (each a `ListBoxOption`) for the phone to tap, and Back or Cancel presses Escape.
-    A picker that does not name its choices asks for the words, typed into its `Search...` box.
+    A picker that does not name its choices asks for the words, typed into its `Search...` box in
+    the place of what is there. When it is still open after Enter, it has no such choice: the app
+    says so, and the list and the words stay for another try (`typeChoice`). A list that did name
+    its choices and was narrowed to nothing is only looked through: Enter would take a match
+    that nobody has seen.
     A button that reports `checked` is a choice.
   - Every `ScrollView` on the page is read whole: what is under the window's edge is listed
     too, and `pressOnPage` / `fillField` (`protocol/Navigate.kt`) scroll outer and nested
@@ -632,21 +652,92 @@ the harness into `app/src/sharedTest/resources/fixtures/code/`.
 - Presses go through `pressInCode` (`protocol/CodeNavigate.kt`). Sovra presses the middle
   of what shows of a control, so one that has scrolled partly out of its frame is scrolled
   wholly into it first; otherwise the press could land on what is drawn over the rest.
-- A narrow Sovra window shows one of the projects, the files, the open file and the
-  conversation at a time. The phone brings forward the part it is showing
-  (`showCodeConversation`, `showCodeFiles`, `showCodeProjects`). They also come back from the
-  computer's **All sessions** and **New session** pages, and leave a projects list that only
+- A narrow Sovra window shows one of the projects, the files, the open file, the running page,
+  a board's pins and the conversation at a time. In a wide one the running page covers the
+  conversation when it was given all the room. The phone brings forward the part it is showing
+  (`showCodeConversation`, `showCodeFiles`, `showCodeProjects`), and leaves a projects list that only
   stands beside the conversation open.
+- **The way back.** On a current computer Git, the sessions and New session are pages of their own, with
+  no button that leads back. Since SovraHarness 0.78.2 the window brings a session that `open` opened in
+  front of these and of the Start page. A terminal page, an open session of another app, a question
+  about a session that is about to start and a request that waits for its project stay in front, and the
+  window does not come to Code from another tab. An older computer opens the session and keeps the page
+  it shows. Neither turns a page because Code was opened here, or because the person came back to it. So
+  `CodeWayBack` (`protocol/CodeWays.kt`) goes over the computer's own buttons: **Projects**, then
+  **Start something new**, which shows the Start page, and the same button once more, which goes back to
+  the open session. It chooses nothing and sends nothing. Each step is decided from a fresh look, and
+  there are at most six presses that turn a page, and four that close what covers the conversation.
+  An older computer goes back with its **Sessions** button. If the way ends on the sessions of
+  another project it stops there, and Code says whose sessions they are.
+- The phone goes that way only as an answer to the person, once each time (`protocol/CodeVisit.kt`,
+  held by `data/CodeVisits.kt` in `RemoteStore`, so a visit to Settings forgets nothing of it): they
+  opened the Code tab, came back to the conversation, opened a part or pressed **Open** on a
+  session. After **Open** it presses nothing until the computer names that session, and nothing at all
+  when the conversation shows by then, as on a computer that brought it in front. It does not go
+  because the connection came back, a sheet closed or somebody turned a page of Code there. The one
+  exception is older than this: when the computer leaves Code for another tab while Code is open
+  here, the phone presses **Code** there.
+- A request that waits on the computer's Start page is not left there by accident. After a project was
+  chosen, the session of the one before is held back for as long as `code_session` still names it.
+- What was typed and not sent is kept for its session and step in `store.drafts`
+  (`protocol/CodeDrafts.kt`), and a folder for its request. For when Android closes the app,
+  `KeepUnsentWords` saves these words and those of Chat together, with the computer they are for. It
+  stands above all screens in `MainActivity`, so that Settings does not lose them. They come back only
+  into an app that has just started: one that still ran knows what was sent meanwhile. They come
+  back under their own names, so a session that is not open then has them when it opens again. An
+  answer whose step was answered meanwhile goes to the message box of its session. Android has little
+  room for this: above 100,000 characters the longest are left out. The boxes and choices in the parts
+  of a project share one place on the page for all its sessions. They are saved with whose they are
+  (`rememberOwned`), and what comes back there for another session is dropped.
+- **After a new connection** the computer calls all its controls anew, so a `target` never names
+  anything that is kept. Each view says which connection it came over (`InspectResult.connection`, a
+  number that goes up with every Hello). When the step that waits has another `target` over another
+  connection, its label, heading, question and choices are the same, and as many steps before it say
+  the same as did, it is still the step the person was answering: the words, the open box and the
+  cursor stay. With more of them the one before was answered at the computer, and with fewer the
+  computer has left out the oldest, so that nobody knows. Then the words go to the message box, as
+  they do when the step asks something else, and for an equal step within one connection. Pressing
+  **Allow** or another answer still compares the exact target. The boxes in **More**, **Review
+  changes** and **Git** go by the session and their label, and an open fold by its first step and how
+  many folds before it begin with the same one.
+- The computer's own full terminal and other private pages are not shown to phones. Code then says that
+  the page has to be left at the computer.
 - The project's settings scroll above the conversation, and Sovra reports each as tall as
   its content, so on paper they overlap and positions cannot say which is which.
   `settingsElements` takes the controls inside the settings that the conversation and the
   message box have not already been read as owning. An open picker reports its search box
-  but not its choices, so `chooseInCode` types the choice there and presses Enter.
+  but not its choices, so `chooseInCode` clears that box, types the choice there and presses Enter.
+  The list shows only names that contain what was typed, and stays open when there is none. So the
+  phone looks until the search box is gone. If it stays, the phone closes the list with Escape and says
+  that there is no such choice. What was typed is still in the box here. The Search key of the keyboard
+  is never off as a button is, so it asks for nothing while the store is at work (`isFree`): two at once
+  would type over each other there.
 - A folder is opened by typing its path. Sovra's "Choose a folder…" opens a window on the
   computer that a phone cannot see, so the phone never presses it.
 - The phone follows the computer into Code: when Code appears while the Chat tab is open
   (a request to build something does that), the Code tab opens. Nothing on the Code page
   counts as the chat box.
+
+How the page is laid out:
+
+- **The conversation first.** `CodePanel` decides which part is open and where it stands; each part
+  has a file of its own (`ui/Code*.kt`). On a phone one part takes the page. From `CODE_SPLIT_WIDTH`
+  on, the open part stands beside the conversation (`CodeWide`). The row of parts and the project's
+  name keep their places there, with and without an open part. Both are movable content, so drafts,
+  folds and the reading place survive rotation and unfolding, and nothing is pressed twice on the
+  computer. A part is brought forward on the computer once, when the person opens it.
+- **Everything in the project** (`ProjectSheet`, and `PartSwitcher` on wide windows) always lists the
+  same six parts. One with nothing in it says so. Opening it then presses nothing, except that Review
+  changes looks under More on the computer: that is where its button is in a very narrow window.
+- **Where this project runs** (`ui/CodeConnect.kt`) is a page for a project that has a board. **Runs on …**
+  in the sheet, in the row of a wide window and in More leads there. The computer takes the address on Enter.
+- **Folding and finishing are plain Kotlin** (`protocol/CodeSteps.kt`). Two or more finished steps in
+  a row become one line; whatever runs, waits, failed or was answered by the person stays in sight.
+  The finish card says only what the turn's own ending says (`Changed 2 files · +10 −3`), and there
+  is none while the helper works, waits or had a problem. The iPhone app has the same rules: both are
+  tested with the same cases, `fixtures/code-steps.json`. Change it in both repositories.
+- **What runs under the row, the message box and the tabs** sits in `UnderGlass`. What the helper does
+  now, a goal, and what needs an OK stand over it on a solid ground: they are read, so they are not glass.
 
 Phones get a bottom tab bar (Chat, Code, Chats, Skills, More) that steps aside while typing.
 Wider windows (`>= 600 dp`) get a side rail with the bird and **New chat** above the tabs.

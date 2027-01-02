@@ -150,8 +150,6 @@ data class CodeMore(
     val goal: CodeGoal? = null,
     /** Services listed in the project's `opencode.json`, when present. */
     val services: CodeServices? = null,
-    /** Board target and address picker (`Where this project runs`), when present. */
-    val whereRuns: CodeWhereRuns? = null,
 )
 
 /**
@@ -201,8 +199,8 @@ fun codeMore(snapshot: InspectResult, frame: UiElement, mode: String? = codeScre
     val window = codeScreen(snapshot)?.root?.bounds?.let { it.y + it.height }
     fun outside(element: UiElement) = window != null && element.visible && element.bounds.y >= window
 
-    // Nested feature groups inside More (Goal, Services, Where this project runs) are parsed
-    // into their own typed fields below; skip their inner items here so they don't duplicate
+    // Nested feature groups inside More (Goal, Services) are parsed into their own typed fields
+    // below, and where the project runs has a page of its own; skip their inner items here so they don't duplicate
     // into flat Saving/How/Advanced lists.
     val nestedGroupNames = setOf("Goal", SERVICES_GROUP, "Where this project runs")
     val nestedFrames = inFrame.filter { it.role == "Group" && it.label in nestedGroupNames }
@@ -250,7 +248,7 @@ fun codeMore(snapshot: InspectResult, frame: UiElement, mode: String? = codeScre
                     read != null -> placeSetting(read)
                     element.role == "Button" && element.checked != null && advancedButton(label) -> add(MoreGroup.Advanced, MoreItem.Toggle(element, element.checked))
                     label == "Rename" -> rename = element
-                    label == "Save name" || (label == "Cancel" && renaming.isNotEmpty()) -> renaming += MoreItem.Button(element, label)
+                    label == SAVE_NAME || (label == "Cancel" && renaming.isNotEmpty()) -> renaming += MoreItem.Button(element, label)
                     label == "Archive" || label == ARCHIVE_SESSION || label == LEGACY_ARCHIVE -> archive = element
                     // Choosing in the Model row opens the same list.
                     label == CHANGE_CODE_MODEL -> Unit
@@ -275,7 +273,7 @@ fun codeMore(snapshot: InspectResult, frame: UiElement, mode: String? = codeScre
             is PageItem.Field -> {
                 val label = item.element.named()
                 when {
-                    label == "Session name" -> renaming.add(0, MoreItem.Field(item.element))
+                    label == SESSION_NAME -> renaming.add(0, MoreItem.Field(item.element))
                     label == CHECKPOINT_INPUT || label == TRY_NAME_INPUT -> add(MoreGroup.Saving, MoreItem.Field(item.element))
                     advancedButton(label) -> add(MoreGroup.Advanced, MoreItem.Field(item.element))
                     else -> add(sectionOf(item.key) ?: MoreGroup.How, MoreItem.Field(item.element))
@@ -357,7 +355,6 @@ fun codeMore(snapshot: InspectResult, frame: UiElement, mode: String? = codeScre
     val screen = codeScreen(snapshot)
     val nestedGoal = inFrame.firstOrNull { it.role == "Group" && it.label == "Goal" }?.let { codeGoal(it, snapshot.elements) }
     val nestedServices = inFrame.firstOrNull { it.role == "Group" && it.label == SERVICES_GROUP }?.let { codeServices(it, snapshot.elements) }
-    val nestedWhereRuns = inFrame.firstOrNull { it.role == "Group" && it.label == "Where this project runs" }?.let { codeWhereRuns(it, snapshot.elements) }
     return CodeMore(
         name = name, folder = folder, rename = rename, renaming = renaming,
         how = how, savingStatus = savingStatus, savingFiles = savingFiles,
@@ -365,7 +362,6 @@ fun codeMore(snapshot: InspectResult, frame: UiElement, mode: String? = codeScre
         advancedToggle = advancedToggle, archive = archive,
         goal = nestedGoal ?: screen?.goalCard,
         services = nestedServices ?: screen?.services,
-        whereRuns = nestedWhereRuns ?: screen?.whereRuns,
     )
 }
 

@@ -3,7 +3,9 @@ package ai.sovra.remote.data
 import ai.sovra.remote.protocol.AgentReply
 import ai.sovra.remote.protocol.AgentRequest
 import ai.sovra.remote.protocol.ErrorCode
+import ai.sovra.remote.protocol.GitAction
 import ai.sovra.remote.protocol.GitOperation
+import ai.sovra.remote.protocol.GitPhase
 import ai.sovra.remote.protocol.GitReport
 import ai.sovra.remote.protocol.Outcome
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -18,7 +20,13 @@ data class GitState(
     val problem: String? = null,
     val checkingWith: String? = null,
     val waiting: Boolean = false,
-)
+    /** The branches as they were last read, for the time that they are read again. */
+    val before: GitReport? = null,
+) {
+    /** The branches that are known by now. */
+    internal val branches: GitReport?
+        get() = report?.takeIf { operation?.action == GitAction.List && it.phase == GitPhase.Ready } ?: before
+}
 
 /**
  * The computer reports one latest action across all its clients. Match both keys,
@@ -52,7 +60,7 @@ class ProjectGit {
             val expected = review.confirmed(operation.instructions, followed = true) ?: return
             if (operation != expected.copy(request = operation.request)) return
         }
-        if (!current.compareAndSet(old, GitState(operation, waiting = true))) return
+        if (!current.compareAndSet(old, GitState(operation, waiting = true, before = old.branches))) return
         val answer = withTimeoutOrNull(90_000) {
             val result = ask(AgentRequest.Git(operation))
             if (result is Outcome.Ok || (result is Outcome.Failed && result.code == ErrorCode.OutcomeUnknown)) {

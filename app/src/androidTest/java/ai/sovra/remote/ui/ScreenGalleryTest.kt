@@ -179,10 +179,13 @@ class ScreenGalleryTest {
         capture("4-question", CodeFixtures.QUESTION)
         capture("5-done", CodeFixtures.DONE)
         capture("5b-done-dark", CodeFixtures.DONE, look = Appearance.Dark)
-        // The choices of how much the helper asks open in a card above the message box.
-        capture("5c-modes", CodeFixtures.DONE)
-        if (runCatching { compose.onNodeWithContentDescription("How much the helper may do: Ask first. Change it").performClick() }.isSuccess) {
-            capture("5c-modes", CodeFixtures.MODES)
+        // How much the helper may do is behind the message box's +.
+        capture("5c-plus", CodeFixtures.DONE)
+        if (runCatching { compose.onNodeWithContentDescription("Attach, undo, and how much it may do").performClick() }.isSuccess) {
+            capture("5c-plus", CodeFixtures.DONE)
+            if (runCatching { compose.onNodeWithContentDescription("How much the helper may do: Ask first. Change it").performScrollTo().performClick() }.isSuccess) {
+                capture("5d-modes", CodeFixtures.MODES)
+            }
         }
         capture("6-projects", CodeFixtures.PROJECTS, Shot.Code(CodePane.Projects))
         capture("7-files", CodeFixtures.FILES, Shot.Code(CodePane.Files))

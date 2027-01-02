@@ -424,13 +424,11 @@ private suspend fun sendChatMessageLegacy(
     return ok(null) to false
 }
 
-/** Type into one particular field on the computer (a form box, a search box), without pressing Enter. */
+/** Type into one particular field on the computer (a form box, a search box) in the place of what is in it, without pressing Enter. */
 suspend fun typeInto(client: RemoteClient, field: UiElement, text: String): Outcome<Unit> {
     val message = text.replace("\u0000", "")
     if (message.isEmpty()) return fail(ErrorCode.InvalidRequest, "Write something first.")
-    client.act(Intent.Click(field.ref())).orReturn { return it }
-    for (step in planTyping(message)) client.act(step).orReturn { return it }
-    return ok(Unit)
+    return fill(client, field, message)
 }
 
 /**
@@ -504,8 +502,9 @@ suspend fun pressOnPage(client: RemoteClient, element: ElementRef): Outcome<Unit
 }
 
 /**
- * Choose in an open picker that does not name its choices: the words go in its search box
- * and Enter takes the first match. Nothing is typed if no picker is open.
+ * Choose in an open picker that does not name its choices, by typing the name ([takesTyped]).
+ * A list that does not have it stays open, as the page here still shows it. Nothing is typed if
+ * no picker is open.
  */
 suspend fun typeChoice(client: RemoteClient, choice: String): Outcome<Unit> {
     val text = choice.replace("\u0000", "").trim()
@@ -513,8 +512,7 @@ suspend fun typeChoice(client: RemoteClient, choice: String): Outcome<Unit> {
     val view = client.inspect().orReturn { return it }
     val search = openChooser(view)?.search
         ?: return fail(ErrorCode.InvalidRequest, "The list of choices is not open on your computer.")
-    for (step in listOf(Intent.Click(search.ref())) + planTyping(text) + Intent.Key("enter")) client.act(step).orReturn { return it }
-    return ok(Unit)
+    return if (takesTyped(client, search, text).orReturn { return it }) ok(Unit) else fail(ErrorCode.InvalidRequest, NO_SUCH_CHOICE)
 }
 
 /** Close a picker that is open on the computer without changing it. Does nothing if none is. */

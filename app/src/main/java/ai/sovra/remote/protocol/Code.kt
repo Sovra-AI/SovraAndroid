@@ -40,11 +40,14 @@ const val GIT_MAP_GROUP = "Git branches, worktrees and history"
 const val GIT_REVIEW_GROUP = "Review Git changes"
 const val GIT_SEARCH_LABEL = "Find a branch, folder, session or commit"
 const val GIT_FILTER_PREFIX = "Git filter: "
+private const val GIT_HEADING_PREFIX = "Git · "
 const val GIT_REFRESH_LABEL = "Refresh Git branches and worktrees"
 const val GIT_SHOW_FOR_PREFIX = "Show Git for "
 const val GIT_REVIEW_PULL = "Review pull"
 const val GIT_REVIEW_MERGE_PREFIX = "Review merge of "
 const val SERVICES_GROUP = "Services this project uses"
+const val SESSION_NAME = "Session name"
+const val SAVE_NAME = "Save name"
 const val WHERE_RUNS_COMBO = "Board or computer"
 const val WHERE_RUNS_ADDRESS = "Address, such as pi@raspberrypi.local"
 const val GOAL_DETAILS_SUFFIX = ". Show goal details"
@@ -59,8 +62,18 @@ private val LIVE_COMPUTER_ONLY_LABELS = setOf(
     "Open this page in your own browser",
     "Open in my browser",
     "Open in browser",
+    "Show the terminal",
 )
+/** The same with what they are about: `Start: npm run dev`, `Open this page: http://localhost:5173/menu`. */
+private val LIVE_COMPUTER_ONLY_PREFIXES = listOf("$SEE_IT_RUNNING: ", "Start: ", "Try again: ", "Open this page: ")
+/** The running page has the conversation's place, in a small window and when it was given all the room. */
+private val LIVE_BACK_LABELS = setOf("Show the chat", "Make the page smaller and show the chat beside it")
+private const val RUNS_AT = "Your project is running at "
+private const val CLOSE_PINS = "Close the pins"
+private const val BACK_TO_CONVERSATION = "Back to the conversation"
 private val PROJECT_SAVED_COUNT = Regex("""\b(\d+)\s+saved\b""")
+private val PROJECT_NEEDS_YOU = Regex("""\b\d+ needs? you\b""")
+private val PROJECT_SAYS = Regex("""\d+ (saved|sessions?|archived|needs? you|couldn['’]t finish|finished|working)""")
 private val SHOW_ALL_PROJECTS_COUNT = Regex("""^Show all projects \((\d+) more\)$""")
 private val TERMINAL_SHOW_LABEL = Regex("""^Show terminal (\d+)$""")
 private val TERMINAL_SHOWING_LABEL = Regex("""^Terminal (\d+), showing$""")
@@ -82,9 +95,17 @@ private const val CHANGE_CUT = "More lines changed than are shown here."
 private const val WAITING_SENDS = "The helper starts on this as soon as you choose: “"
 private const val SAVE_PLACE_PREFIX = "The new project will be saved in "
 private const val START_HERE = "Start here"
-private val START_TITLES = setOf("What do you want to build?", "Where should this be saved?")
+private const val ASKS_WHERE = "Where should this be saved?"
+private val START_TITLES = setOf("What do you want to build?", ASKS_WHERE)
 private const val WAITING_DRAFT = "Open a project to continue: “"
+private const val WAITING_TO_BEGIN = "Once it is saved, tell the helper what you want to make."
+/** `For your Raspberry Pi 5 at pi@kitchen.local. You can change this under More.` */
+private val WAITING_BOARD = Regex("^(For your .+)\\. You can change this under More\\.$")
 private const val ASKING = "Waiting for you"
+private const val HIDE_STEP = "Hide the exact step"
+
+/** The name of the button for more answers while they are open. */
+const val FEWER_CHOICES = "Fewer choices"
 private const val REWIND = "Go back to before this request"
 private const val INSTEAD = "Tell it what to do instead"
 private const val OWN_ANSWER = "Type your own answer"
@@ -245,13 +266,20 @@ sealed interface CodeEntry {
         /** Disclosure controls never approve a step. Older computers show all options at once. */
         val details: CodeAnswer? = null,
         val moreChoices: UiElement? = null,
+        /** All of what it asks to do, in the computer's words, while the details are open and there is no change to see. */
+        val exactStep: String? = null,
+        /** What the computer says about the changes that show, such as that some of them do not. */
+        val changeWarning: String? = null,
     ) : CodeEntry, CodeReview {
         // Several steps can reuse "Allow all edits". Recheck the card, including its
         // file changes, on the fresh inspection used for every click and stale retry.
+        override fun changed(snapshot: InspectResult) =
+            if (codeScreen(snapshot)?.conversation == null) PAGE_TURNED else "The step that waits changed. Read it again before you answer."
+
         override fun matches(snapshot: InspectResult, button: UiElement, label: String?): Boolean {
             val current = codeScreen(snapshot)?.conversation?.waiting ?: return false
-            if (button.label != label || current.id != id || current.element.label != element.label ||
-                current.note != note || current.changes != changes || current.output != output
+            if (button.label != label || !current.asksTheSame(this) || current.note != note || current.changes != changes || current.output != output ||
+                current.exactStep != exactStep || current.changeWarning != changeWarning
             ) return false
             val question = current.question
             return current.answers.any { it.element == button } || current.details?.element == button ||
@@ -259,6 +287,10 @@ sealed interface CodeEntry {
                 question?.options?.any { it.element == button } == true || question?.skip == button ||
                 question?.own == button || question?.sendAnswers == button
         }
+
+        /** The same step, still asking the same. One step can ask several questions in turn. */
+        fun asksTheSame(step: Step) = element.ref() == step.element.ref() && question?.heading == step.question?.heading &&
+            question?.text == step.question?.text && question?.options?.map { it.label } == step.question?.options?.map { it.label }
 
         override val id get() = element.target
         val change get() = changes.firstOrNull()
@@ -293,6 +325,12 @@ data class CodeConversation(
 ) {
     /** The step that is waiting for an answer, if any: it goes to the front of the screen. */
     val waiting get() = entries.filterIsInstance<CodeEntry.Step>().lastOrNull { it.waiting }
+
+    /** How many steps before the one that waits say the same as it does. Two that ask the same differ in this. */
+    val sameBefore: Int get() {
+        val step = waiting ?: return 0
+        return entries.takeWhile { it !== step }.count { it is CodeEntry.Step && it.what == step.what }
+    }
 }
 
 /** One of a few choices, with whether it is the chosen one. */
@@ -361,17 +399,26 @@ data class CodeSessionHeading(
     val rename: UiElement?,
 )
 
-/** Whether a live-output button only answers at the computer (`See it running`, `Start`, browser actions). */
+/** Whether a button of the running page answers only a person at the computer (`See it running`, `Start`, a browser, the terminal). A press from here is declined there. */
 fun isComputerOnlyLiveButton(label: String): Boolean =
-    label in LIVE_COMPUTER_ONLY_LABELS || label.startsWith("$SEE_IT_RUNNING: ")
+    label in LIVE_COMPUTER_ONLY_LABELS || LIVE_COMPUTER_ONLY_PREFIXES.any(label::startsWith) || (label.startsWith("Open ") && label.endsWith(" in my browser"))
 
-/** The `Your project, running` live output group (readout only; browser/preview controls stay computer-only). */
+/** The `Your project, running` live output group, with every button it has. */
 data class CodeLiveOutput(
     val frame: UiElement,
     val heading: String?,
     val status: String?,
     val buttons: List<CodeAnswer>,
     val computerOnlyButtons: List<CodeAnswer>,
+    /** Shows the conversation again, where the running page took its place. */
+    val back: UiElement? = null,
+)
+
+/** The drawing of a board's pins. */
+data class CodePins(
+    val close: UiElement?,
+    /** Back to the conversation, where the drawing took its place. */
+    val back: UiElement?,
 )
 
 /** One tab inside `Terminals in this folder`. */
@@ -380,6 +427,9 @@ data class CodeTerminalTab(
     val showing: Boolean,
     val element: UiElement,
 )
+
+/** The box for the open session's name, with the two buttons beside it. */
+data class CodeNaming(val box: UiElement, val save: UiElement, val cancel: UiElement?)
 
 /** Read-only `Terminal` panel beneath the conversation, with its multi-terminal switcher. */
 data class CodeTerminalPanel(
@@ -403,6 +453,8 @@ data class CodeGitMap(
     val reviewPull: UiElement?,
     val reviewMerges: List<CodeAnswer>,
     val status: String?,
+    /** `Git · <project>`: whose Git a computer shows that has a page of its own for it. */
+    val project: String? = null,
 )
 
 /** A service listed under `Services this project uses`. */
@@ -489,7 +541,7 @@ data class CodeBar(
     val review: UiElement? = null,
     /** `Git` button in the top bar. */
     val git: UiElement? = null,
-    /** `See it running` (or `See it running: <address>`), computer-only. */
+    /** `See it running` (or `See it running: <address>`), while the project starts or runs. Only a person at the computer can press it. */
     val seeRunning: CodeAnswer? = null,
     /** `Runs on <target>. Change where it runs`, for board projects. */
     val runsOn: CodeAnswer? = null,
@@ -502,11 +554,15 @@ data class CodeStart(
     val hint: String?,
     /** The request typed in chat that is waiting for a project. */
     val request: String?,
+    /** What waits there for a project, also when chat only asked for a new one and there are no words yet. A request for a board is a new project. */
+    val waits: CodeWaits?,
     /**
-     * Whether choosing a project sends it at once (otherwise it becomes a draft). Sovra
+     * Whether a folder chosen there sends it at once (otherwise it becomes a draft). Sovra
      * then asks where the new project should be saved, with a folder already suggested.
      */
     val sends: Boolean,
+    /** What the new project is for: `For your Raspberry Pi 5 at pi@kitchen.local`. */
+    val board: String?,
     /** `Keep working on <project>`: one press sends the request there. */
     val keepWorking: CodeAnswer?,
     /** The box a folder's path is typed into; Enter opens it. */
@@ -516,11 +572,30 @@ data class CodeStart(
     /** `Start here`: starts in the folder the box holds. */
     val startHere: CodeAnswer?,
     val review: CodeFolderReview? = null,
-)
+) {
+    /** The board's own name, without where it is: `Raspberry Pi 5`. An address has no space in it, and always something that a word has not. */
+    val boardName: String?
+        get() = board?.removePrefix("For your ")?.let { whole ->
+            val address = whole.substringAfterLast(" at ", "")
+            if (' ' in address || address.none { it in ".@:" }) whole else whole.substringBeforeLast(" at ")
+        }
+
+    /** What [keepWorking] does with what waits here: words start there, and the session takes the board that was asked for. */
+    val keepWorkingDoes: String?
+        get() = listOfNotNull(
+            "Your request starts there right away.".takeIf { request != null && sends },
+            boardName?.let { "That session then works for your $it." },
+        ).joinToString(" ").ifEmpty { null }
+}
 
 sealed interface CodeReview {
     fun matches(snapshot: InspectResult, button: UiElement, label: String?): Boolean
+
+    /** What is said when it does not match any more, and so nothing was pressed. */
+    fun changed(snapshot: InspectResult): String
 }
+
+internal const val PAGE_TURNED = "Your computer shows another page now. Look again before you go on."
 
 data class CodeFolderReview(val folder: String, val request: String?, val create: UiElement, val cancel: UiElement) : CodeReview {
     /** An identical button can belong to an entirely different folder after a refresh. */
@@ -529,6 +604,31 @@ data class CodeFolderReview(val folder: String, val request: String?, val create
         return current.folder == folder && current.request == request && button.label == label &&
             (button == current.create || button == current.cancel)
     }
+
+    override fun changed(snapshot: InspectResult) =
+        if (codeScreen(snapshot)?.start == null) PAGE_TURNED else "The folder or request changed. Check it again before continuing."
+}
+
+/**
+ * What opens over the conversation and closes from the phone. The button that closes it opens it too,
+ * so it is pressed only while this is open.
+ */
+enum class CodeOver : CodeReview {
+    More, Modes, Review, Connect;
+
+    /** What closes it, while it is open. */
+    fun button(screen: CodeScreen): UiElement? = when (this) {
+        More -> screen.bar.more.takeIf { screen.more != null }
+        Modes -> screen.composer?.run { modeButton.takeIf { modes.isNotEmpty() } }
+        Review -> screen.review?.close
+        // The button that opened it goes when `No board` was chosen. Then More takes its place.
+        Connect -> if (screen.whereRuns == null) null else screen.bar.runsOn?.element ?: screen.bar.more
+    }
+
+    override fun matches(snapshot: InspectResult, button: UiElement, label: String?) =
+        codeScreen(snapshot)?.let(::button) != null && button.label == label
+
+    override fun changed(snapshot: InspectResult) = PAGE_TURNED
 }
 
 data class CodeProject(val title: String, val element: UiElement, val working: Boolean, val archived: Boolean, val open: Boolean, val remove: UiElement?)
@@ -622,6 +722,10 @@ data class CodeScreen(
     val review: CodeReviewPanel? = null,
     /** `Your project, running` live output group, when open on the computer. */
     val liveOutput: CodeLiveOutput? = null,
+    /** Where the project runs, as the line under the conversation or the button that opens it says. */
+    val runsAt: String? = null,
+    /** The pins of the project's board, when they are open on the computer. */
+    val pins: CodePins? = null,
     /** Read-only `Terminal` panel beneath the conversation, when open. */
     val terminal: CodeTerminalPanel? = null,
     /** `Git branches, worktrees and history` (or `Review Git changes`) view, when open. */
@@ -630,6 +734,8 @@ data class CodeScreen(
     val services: CodeServices? = null,
     /** `Where this project runs` group, when present. */
     val whereRuns: CodeWhereRuns? = null,
+    /** The open session's name is being changed on the computer. Its heading is away for as long. */
+    val naming: CodeNaming? = null,
 )
 
 /** The goal's state, as its `Status` names it. */
@@ -712,11 +818,19 @@ fun parseProjectButtonLabel(label: String): CodeProjectLabel? {
     val suffix: String?
     when {
         label.startsWith("Show project ") -> {
-            val rest = label.removePrefix("Show project ")
-            val at = rest.indexOf(", ")
-            name = if (at >= 0) rest.substring(0, at) else rest
+            var rest = label.removePrefix("Show project ")
+            val says = mutableListOf<String>()
+            // From the end, and only what is known: a folder's own name can have a comma in it.
+            while (true) {
+                val at = rest.lastIndexOf(", ")
+                val tail = if (at < 0) break else rest.substring(at + 2)
+                if (tail != "No recent sessions" && !tail.split(" · ").all(PROJECT_SAYS::matches)) break
+                says.add(0, tail)
+                rest = rest.substring(0, at)
+            }
+            name = rest
             showing = false
-            suffix = if (at >= 0) rest.substring(at + 2).trim().takeIf(String::isNotEmpty) else null
+            suffix = says.joinToString(", ").ifEmpty { null }
         }
         label.startsWith("Project ") -> {
             val rest = label.removePrefix("Project ")
@@ -733,7 +847,7 @@ fun parseProjectButtonLabel(label: String): CodeProjectLabel? {
     }
     if (name.isBlank()) return null
     val saved = suffix?.let { PROJECT_SAVED_COUNT.find(it)?.groupValues?.get(1)?.toIntOrNull() } ?: 0
-    val needsYou = suffix?.contains("needs you", ignoreCase = true) == true
+    val needsYou = suffix?.let(PROJECT_NEEDS_YOU::containsMatchIn) == true
     return CodeProjectLabel(name, showing, suffix, saved, needsYou)
 }
 
@@ -812,8 +926,14 @@ private fun conversation(area: UiElement, all: List<UiElement>): CodeConversatio
             }
             "Legend" -> if (ofStep) asked = name
             "Note" -> if (ofStep && !name.startsWith("Visual preview · step ")) {
-                // An expanded step can have a reason, the exact request and extra warnings.
-                update { it.copy(note = listOfNotNull(it.note, name).joinToString("\n")) }
+                // The reason comes first. All of the request follows its button, and what is said after the changes is about them.
+                update {
+                    when {
+                        it.details?.element?.label != HIDE_STEP -> it.copy(note = listOfNotNull(it.note, name).joinToString("\n"))
+                        it.changes.isEmpty() -> it.copy(exactStep = listOfNotNull(it.exactStep, element.label?.trim()).joinToString("\n"))
+                        else -> it.copy(changeWarning = listOfNotNull(it.changeWarning, name).joinToString("\n"))
+                    }
+                }
             } else { close(); entries += CodeEntry.Note(element.target, name, false) }
             "Alert" -> { close(); entries += CodeEntry.Note(element.target, name, true) }
             "TextInput", "MultilineTextInput" -> if (ofStep) update { it.copy(reply = CodeReply(element, null, null)) }
@@ -827,11 +947,13 @@ private fun conversation(area: UiElement, all: List<UiElement>): CodeConversatio
                     name == INSTEAD -> update { it.copy(instead = element) }
                     name.startsWith(ALWAYS) -> update { it.copy(answers = it.answers + CodeAnswer("Always allow", element)) }
                     asked != null -> options += CodeAnswer(name, element)
-                    name == "More choices" || name == "Fewer choices" -> update { it.copy(moreChoices = element) }
+                    name == "More choices" || name == FEWER_CHOICES -> update { it.copy(moreChoices = element) }
                     name == "Show the exact step it asks to take" -> update { it.copy(details = CodeAnswer("Show details", element)) }
-                    name == "Hide the exact step" -> update { it.copy(details = CodeAnswer("Hide details", element)) }
+                    name == HIDE_STEP -> update { it.copy(details = CodeAnswer("Hide details", element)) }
                     name.startsWith("Allow: ") -> update { it.copy(answers = it.answers + CodeAnswer("Allow", element)) }
                     name == "Allow all edits" || name == "Decline" -> update { it.copy(answers = it.answers + CodeAnswer(name, element)) }
+                    // Whatever a newer computer offers beside or under those is an answer too, under its own name.
+                    step?.let { it.state == ASKING && isBesideAnswers(element, it) } == true -> update { it.copy(answers = it.answers + CodeAnswer(name, element)) }
                 }
             }
             null -> if (ofStep && step?.let { contains(it.element, element) } == true) update { it.copy(hint = name) }
@@ -851,6 +973,12 @@ private fun conversation(area: UiElement, all: List<UiElement>): CodeConversatio
         )
     }
     return CodeConversation(area, entries, plan, working)
+}
+
+/** In reading order after the first answer of the waiting step, and not left of it. */
+private fun isBesideAnswers(button: UiElement, step: CodeEntry.Step): Boolean {
+    val first = step.answers.firstOrNull()?.element?.bounds ?: return false
+    return button.bounds.x >= first.x - 0.5 && button.bounds.y >= first.y - 0.5
 }
 
 private fun queuedMessages(inside: List<UiElement>): List<CodeQueuedMessage> {
@@ -954,6 +1082,8 @@ private fun start(inside: List<UiElement>): CodeStart? {
     val title = members.firstOrNull { it.role == "Heading" && it.label in START_TITLES } ?: return null
     val waiting = members.firstOrNull { it.role == "Note" && (it.label?.startsWith(WAITING_SENDS) == true || it.label?.startsWith(WAITING_DRAFT) == true) }
     val request = waiting?.label?.let { it.substring(it.indexOf('“') + 1).removeSuffix("”").trim() }?.takeIf { it.isNotEmpty() }
+    val board = members.firstNotNullOfOrNull { note -> note.label?.takeIf { note.role == "Note" }?.let(WAITING_BOARD::matchEntire)?.groupValues?.get(1) }
+    val begins = board != null || members.any { it.role == "Note" && it.label == WAITING_TO_BEGIN }
     val keep = members.firstOrNull { it.role == "Button" && it.label?.startsWith("Keep working on ") == true && it.disabled != true }
     // The line under the title: the first plain text below it.
     val hint = members.filter { it.role == null && !it.label.isNullOrBlank() && it.bounds.y > title.bounds.y }.minByOrNull { it.bounds.y }
@@ -973,7 +1103,9 @@ private fun start(inside: List<UiElement>): CodeStart? {
         frame = frame,
         hint = hint?.named(),
         request = request,
-        sends = waiting?.label?.startsWith(WAITING_SENDS) == true,
+        waits = if (begins) CodeWaits.Project else if (request != null) CodeWaits.Request else null,
+        sends = if (request != null) waiting.label.startsWith(WAITING_SENDS) else begins && title.label == ASKS_WHERE,
+        board = board,
         keepWorking = keep?.let { CodeAnswer(it.named(), it) },
         folder = members.firstOrNull { (it.label == CODE_FOLDER_LABEL || it.label == CODE_SAVE_FOLDER_LABEL) && it.disabled != true },
         suggested = place?.label?.removePrefix(SAVE_PLACE_PREFIX)?.trim()?.takeIf { it.isNotEmpty() },
@@ -1073,7 +1205,7 @@ private fun viewer(frame: UiElement, all: List<UiElement>): CodeViewer {
         drawing = members.firstOrNull { it.role == "Image" && !it.label.isNullOrBlank() }?.named(),
         switchBody = body?.let { CodeAnswer(it.named(), it) },
         switchSource = source?.let { CodeAnswer(it.named(), it) },
-        back = buttons.firstOrNull { it.label == "Back to the conversation" },
+        back = buttons.firstOrNull { it.label == BACK_TO_CONVERSATION },
     )
 }
 
@@ -1117,8 +1249,20 @@ private fun liveOutputPanel(frame: UiElement, all: List<UiElement>): CodeLiveOut
         status = members.firstOrNull { it.role == "Status" && !it.label.isNullOrBlank() }?.named(),
         buttons = buttons,
         computerOnlyButtons = buttons.filter { isComputerOnlyLiveButton(it.label) },
+        back = buttons.firstOrNull { it.label in LIVE_BACK_LABELS }?.element,
     )
 }
+
+/** They have no group of their own there, only their buttons. */
+private fun pins(inside: List<UiElement>): CodePins? {
+    val buttons = inside.filter { it.visible && it.role == "Button" }
+    val close = buttons.firstOrNull { it.label == CLOSE_PINS } ?: return null
+    return CodePins(close, buttons.firstOrNull { it.label == BACK_TO_CONVERSATION })
+}
+
+private fun runsAt(inside: List<UiElement>, opener: CodeAnswer?): String? =
+    opener?.label?.takeIf { it.startsWith("$SEE_IT_RUNNING: ") }?.removePrefix("$SEE_IT_RUNNING: ")
+        ?: inside.firstNotNullOfOrNull { line -> line.label?.takeIf { line.role == "Status" && it.startsWith(RUNS_AT) }?.removePrefix(RUNS_AT)?.trim()?.removeSuffix(".") }
 
 private fun terminalPanel(frame: UiElement, all: List<UiElement>): CodeTerminalPanel {
     val members = all.filter { within(frame, it) }.sortedWith(readingOrder)
@@ -1162,6 +1306,8 @@ private fun gitMapPanel(frame: UiElement, all: List<UiElement>, reviewMode: Bool
         reviewMerges = buttons.filter { it.label!!.startsWith(GIT_REVIEW_MERGE_PREFIX) }
             .map { CodeAnswer(it.named(), it) },
         status = members.firstOrNull { it.role == "Status" && !it.label.isNullOrBlank() }?.named(),
+        project = members.firstOrNull { it.role == "Heading" && it.label?.startsWith(GIT_HEADING_PREFIX) == true }
+            ?.label?.removePrefix(GIT_HEADING_PREFIX)?.trim()?.ifEmpty { null },
     )
 }
 
@@ -1199,6 +1345,13 @@ private fun sessionHeading(inside: List<UiElement>, area: UiElement?): CodeSessi
     return null
 }
 
+private fun naming(inside: List<UiElement>): CodeNaming? {
+    val box = inside.firstOrNull { it.visible && it.label == SESSION_NAME && it.kind == ElementKind.Text } ?: return null
+    val save = button(inside, SAVE_NAME) ?: return null
+    // Another question can have a Cancel of its own. This one stands right after the other two.
+    return CodeNaming(box, save, button(inside.dropWhile { it !== save }, "Cancel"))
+}
+
 /**
  * The Code page as the computer shows it now, or null when another page is open. In a
  * narrow Sovra window only one of the projects, the files, the open file and the
@@ -1225,9 +1378,10 @@ fun codeScreen(snapshot: InspectResult): CodeScreen? {
     val problem = (above + if (starting != null) inside.filter { it.visible } else emptyList()).firstOrNull {
         it.role == "Alert" && (starting?.review == null || it.label != CREATE_PROMPT + starting.review.folder)
     }
+    val bar = bar(inside.filter { it.bounds.y < top || frames.isEmpty() })
     return CodeScreen(
         root = root,
-        bar = bar(inside.filter { it.bounds.y < top || frames.isEmpty() }),
+        bar = bar,
         busy = above.firstOrNull { it.role == "Status" && !isQueuedMessageLabel(it.named()) }?.named(),
         problem = problem?.named(),
         retry = if (problem != null) button(inside, "Retry") else null,
@@ -1249,11 +1403,14 @@ fun codeScreen(snapshot: InspectResult): CodeScreen? {
         sessionHeading = sessionHeading(inside, area),
         review = reviewFrame?.let { reviewPanel(it, inside) },
         liveOutput = liveFrame?.let { liveOutputPanel(it, inside) },
+        runsAt = runsAt(inside, bar.seeRunning),
+        pins = pins(inside),
         terminal = terminalFrame?.let { terminalPanel(it, inside) },
         gitMap = gitMapFrame?.let { gitMapPanel(it, inside, reviewMode = false) }
             ?: gitReviewFrame?.let { gitMapPanel(it, inside, reviewMode = true) },
         services = part(inside, "Group", SERVICES_GROUP)?.let { codeServices(it, inside) },
         whereRuns = part(inside, "Group", CONNECT)?.let { codeWhereRuns(it, inside) },
+        naming = naming(inside),
     )
 }
 

@@ -10,6 +10,7 @@
  */
 package ai.sovra.remote.ui
 
+import ai.sovra.remote.data.CodeVisits
 import ai.sovra.remote.data.ConnectionAction
 import ai.sovra.remote.data.ConnectionMood
 import ai.sovra.remote.data.Notice
@@ -284,6 +285,8 @@ fun RemoteScreen(
     val chatState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     var picturePickerShown by rememberSaveable { mutableStateOf(false) }
     var pageTitle by rememberSaveable { mutableStateOf<String?>(null) }
+    // What the person asked of Code. That the app opens on its tab again is nothing they asked for.
+    val codeVisits = rememberSaveable(store, saver = CodeVisits.saver(store.codeVisits)) { store.codeVisits }
     // Lifted above the `if (!pages)` branch so reconnects and resizes never wipe More navigation.
     val studioState = remember(store) { StudioState() }
     var stagedDraft by remember { mutableStateOf<String?>(null) }
@@ -391,7 +394,11 @@ fun RemoteScreen(
     var wasOnCode by remember { mutableStateOf(onCode) }
     val follow = onCode && !wasOnCode && tab == Tab.Chat
     LaunchedEffect(onCode) {
-        if (follow && over == null) tab = Tab.Code
+        // It came up there, and nothing was asked of it here.
+        if (follow && over == null) {
+            codeVisits.arrive()
+            tab = Tab.Code
+        }
         wasOnCode = onCode
     }
 
@@ -467,7 +474,10 @@ fun RemoteScreen(
                 moreBrowsingDirectory = true
                 moreActiveField = null
             }
-            else -> tab = destination
+            else -> {
+                if (destination == Tab.Code) codeVisits.came()
+                tab = destination
+            }
         }
     }
     val close: () -> Unit = { over = null; focus = null; forgetAgents() }
@@ -608,6 +618,9 @@ fun RemoteScreen(
         val chatShown = pages && !windowClosed && over == null && tab == Tab.Chat
         // On a phone the buttons are over the conversation. The list of models is a page of its own.
         val floats = !wide && chatShown && models?.open != true
+        val codeFloats = !wide && pages && !windowClosed && over == null && tab == Tab.Code
+        // Then what stands above the other pages stands with those buttons.
+        val onTop = floats || codeFloats
         val knows = offersBell(state, agents) || offersAgents(state, agents)
         val count = if (knows) thingsForYou(agents.inbox, agents.board) else 0
         // Most of what the number counts may be only news.
@@ -665,7 +678,7 @@ fun RemoteScreen(
         val tabRoom = remember { mutableIntStateOf(0) }
         // The conversation goes on behind the system's own bar. Everything else ends above it.
         val underBars = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-        val chatRunsOn = if (tabsShown && !floats) 0.dp else edge + if (keyboard) 0.dp else underBars
+        val runsOn = if (tabsShown && !onTop) 0.dp else edge + if (keyboard) 0.dp else underBars
         var resultAbove by remember(floats) { mutableStateOf(false) }
         var outputs by remember { mutableStateOf<LayoutCoordinates?>(null) }
         Row(Modifier.fillMaxSize()) {
@@ -675,7 +688,7 @@ fun RemoteScreen(
                 newChat = { NewChatButton(!busy && !startingChat) { close(); newChat() } },
             )
             WithTabs(
-                over = floats, room = tabRoom,
+                over = onTop, room = tabRoom,
                 Modifier
                     .weight(1f)
                     .fillMaxHeight()
@@ -684,12 +697,12 @@ fun RemoteScreen(
             ) {
                 Readable(maxWidth = readableMax) {
                     Column(
-                        Modifier.fillMaxSize().padding(start = outerPadding, end = outerPadding, top = if (floats) 0.dp else inset + edge, bottom = edge),
+                        Modifier.fillMaxSize().padding(start = outerPadding, end = outerPadding, top = if (onTop) 0.dp else inset + edge, bottom = edge),
                         verticalArrangement = Arrangement.spacedBy(if (tightKeyboard) Space.compact else 12.dp),
                     ) {
                         if (birdAbove && !noRoomForButtons) bird(Modifier, p.canvas, false)
                         val notice: @Composable () -> Unit = { state.notice?.let { NoticeBanner(it.tone, it.text) { store.setNotice(null) } } }
-                        if (!floats) notice()
+                        if (!onTop) notice()
 
                         val act: (ConnectionAction) -> Unit = { action ->
                             when (action) {
@@ -719,15 +732,22 @@ fun RemoteScreen(
                             val developer: @Composable () -> Unit = {
                                 if (state.preferences.developer) DeveloperPanel(state.phase.name.lowercase(), state.route?.name?.lowercase(), ::developerLog)
                             }
+                            val loss: (@Composable () -> Unit)? = gone?.let {
+                                {
+                                    // These two take turns with every try. `CallOutLoss` has said it once.
+                                    if (it.mood == ConnectionMood.Trying) TopPill("Reconnecting…", null, {}, busy = true, aloud = false)
+                                    else TopPill("Can’t reach $computer", it.primary?.let(::actionLabel), { it.primary?.let(act) }, aloud = false)
+                                }
+                            }
                             if (windowClosed) {
                                 needsYou()
                                 // Said once on every page: as the page itself, or above the agents and the bell.
                                 if (over != null && !tightKeyboard) NoticeBanner(Tone.Info, WINDOW_CLOSED)
                             } else {
-                                if (!floats) gone?.let { ConnectionBanner(it, computer, act) }
+                                if (!onTop) gone?.let { ConnectionBanner(it, computer, act) }
                                 // In a wide window's chat the bird says it while the chat is empty, until the person puts it off there.
-                                if (!floats && (!chatShown || (top.empty == false && asksNow != null))) needsYou()
-                                if (!floats) developer()
+                                if (!onTop && (!chatShown || (top.empty == false && asksNow != null))) needsYou()
+                                if (!onTop) developer()
                             }
                             // One place for the agents and one for the bell, whatever the computer's window does:
                             // the window closing or opening while one is in use must not start it afresh and lose
@@ -739,11 +759,12 @@ fun RemoteScreen(
                             val pageBird: @Composable () -> Unit = { bird(Modifier.onGloballyPositioned { birdAt = it }, p.canvas, false) }
                             Box(Modifier.weight(1f)) {
                                 var page by remember { mutableStateOf<LayoutCoordinates?>(null) }
-                                CompositionLocalProvider(LocalBird provides if (wide || floats || birdAbove) null else pageBird) {
+                                CompositionLocalProvider(LocalBird provides if (wide || onTop || birdAbove) null else pageBird) {
                                     Box(
                                         Modifier.fillMaxSize().onGloballyPositioned { page = it }.drawWithContent {
                                             drawContent()
-                                            if (dimmed) dimAround(p.canvas, birdAt.takeIf { !wide && !floats }?.within(page))
+                                            // Code dims itself, under its own row.
+                                            if (dimmed && !codeFloats) dimAround(p.canvas, birdAt.takeIf { !wide && !floats }?.within(page))
                                         },
                                     ) {
                                         when {
@@ -761,7 +782,7 @@ fun RemoteScreen(
                                                     // Back returns to the page the person came from.
                                                     onBack = close,
                                                     // With the window closed there is nothing to show an opened agent in: Open waits.
-                                                    onOpened = { if (!windowClosed) { close(); tab = Tab.Code } },
+                                                    onOpened = { session -> if (!windowClosed) { close(); codeVisits.opened(session); tab = Tab.Code } },
                                                     alerts = { notifications?.let { NotificationOffer(it) } },
                                                     windowClosed = windowClosed,
                                                     // The computer does not answer just now: said in words, not only with grey buttons.
@@ -881,7 +902,7 @@ fun RemoteScreen(
                                                                             top = top,
                                                                             topRoom = if (resultAbove) 0.dp else buttonsRoom,
                                                                             barRoom = { tabRoom.intValue },
-                                                                            runsOn = chatRunsOn,
+                                                                            runsOn = runsOn,
                                                                             low = !wide,
                                                                             forYou = asksNow,
                                                                             onAnswer = openWaiting,
@@ -893,7 +914,8 @@ fun RemoteScreen(
                                                         }
                                                     }
                                                 }
-                                                Tab.Code -> CodePanel(
+                                                // The part that is open stays, as the pages over the tabs and the other tabs take its place.
+                                                Tab.Code -> agentsPage.SaveableStateProvider("code ${state.desktop?.address?.device}") { CodePanel(
                                                     store = store, snapshot = snapshot, live = live, onScroll = scroll,
                                                     agent = openAgentLine(agents.board, snapshot.codeSession),
                                                     agentTitle = agents.board?.agents?.firstOrNull { it.id == snapshot.codeSession }?.title,
@@ -902,7 +924,16 @@ fun RemoteScreen(
                                                         focus = null
                                                         showAgents()
                                                     },
-                                                )
+                                                    over = if (codeFloats) OverCode(
+                                                        inset, stay = waits > 0 || gone != null || asks != null || state.notice != null || state.preferences.developer,
+                                                        dimmed = dimmed, runsOn = runsOn, barRoom = { tabRoom.intValue }, bird = { bird(Modifier, p.canvas, true) },
+                                                        pill = loss ?: asks?.let { { TopPill(it.short, it.action, openWaiting, onHide = hideWaiting) } },
+                                                    ) {
+                                                        notice()
+                                                        developer()
+                                                    } else null,
+                                                    visits = codeVisits,
+                                                ) }
                                                 Tab.Chats -> ChatsView(
                                                     snapshot = snapshot,
                                                     disabled = busy,
@@ -962,7 +993,7 @@ fun RemoteScreen(
                                                     onScroll = scroll,
                                                     title = pageTitle,
                                                     onOpened = { pageTitle = it },
-                                                    onCode = { tab = Tab.Code },
+                                                    onCode = { codeVisits.came(); codeVisits.arrive(); tab = Tab.Code },
                                                     onOpenWorkspace = { pluginId ->
                                                         workspaceSkill = state.skills?.firstOrNull { it.workspace == pluginId } ?: Skill(
                                                             name = pluginId.substringAfterLast('.'),
@@ -993,14 +1024,7 @@ fun RemoteScreen(
                                     buttons = !noRoomForButtons, inset = inset, onRoom = { chatRoom = it },
                                     bird = { bird(Modifier, p.canvas, true) },
                                     newChat = { there -> NewChatButton(there && !busy && !startingChat, floats = true, onClick = newChat) },
-                                    pill = when {
-                                        gone != null -> {
-                                            {
-                                                // These two take turns with every try. `CallOutLoss` has said it once.
-                                                if (gone.mood == ConnectionMood.Trying) TopPill("Reconnecting…", null, {}, busy = true, aloud = false)
-                                                else TopPill("Can’t reach $computer", gone.primary?.let(::actionLabel), { gone.primary?.let(act) }, aloud = false)
-                                            }
-                                        }
+                                    pill = loss ?: when {
                                         // The empty chat says it itself, in full.
                                         asksNow != null && top.empty == false -> {
                                             { TopPill(asksNow.short, asksNow.action, openWaiting, onHide = hideWaiting) }
@@ -1151,7 +1175,7 @@ private fun WithTabs(over: Boolean, room: MutableIntState, modifier: Modifier, t
         }
     }
 
-/** Phones: the tabs along the bottom, within thumb reach, on one rounded bar. In Chat the conversation runs on under it. */
+/** Phones: the tabs along the bottom, within thumb reach, on one rounded bar. In Chat and Code the page runs on under it. */
 @Composable
 private fun BottomBar(tab: Tab?, side: Dp, onSelect: (Tab) -> Unit) {
     BoxWithConstraints(

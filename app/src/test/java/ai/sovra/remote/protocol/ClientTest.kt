@@ -242,7 +242,11 @@ class ClientTest {
         val desktop = FakeDesktop()
         val field = desktop.element("task", "Task name", "TextInput", 372.0)
         assertTrue(typeInto(desktop.client(), field, "Morning briefing") is Outcome.Ok)
-        assertEquals(listOf(Input("click", "task"), Input("type", text = "Morning briefing")), desktop.delivered)
+        // What was typed there before goes: a second try does not stand behind the first.
+        assertEquals(
+            listOf(Input("click", "task"), Input("key", key = "secondary-a"), Input("key", key = "backspace"), Input("type", text = "Morning briefing")),
+            desktop.delivered,
+        )
     }
 
     @Test

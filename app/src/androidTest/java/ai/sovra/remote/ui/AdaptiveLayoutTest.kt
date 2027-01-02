@@ -36,26 +36,35 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -151,8 +160,78 @@ class AdaptiveLayoutTest {
             compose.onNodeWithContentDescription("Request for the coding helper").assertIsDisplayed()
             compose.onNodeWithContentDescription("Stop the helper")
                 .assertIsDisplayed().assertHeightIsAtLeast(Layout.control)
+            // There is no room for the card beside the box: it takes the place of the box, and gives it back.
+            compose.onNodeWithText("Review request").assertIsDisplayed().performClick()
             compose.onNodeWithText("Tell it what to do instead")
                 .performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(Layout.control)
+            // Whatever scrolls in the card, these two stay.
+            compose.onNodeWithContentDescription("Stop the helper").assertIsDisplayed()
+            compose.onNodeWithContentDescription("Answer later").assertIsDisplayed().performClick()
+            compose.onNodeWithContentDescription("Stop the helper").assertIsDisplayed()
+        } finally {
+            compose.runOnUiThread { store.stopLive() }
+            base.getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear().commit()
+        }
+    }
+
+    /** Opening a fold, and closing it: the part, the words, an unfolded line and the place stay, and nothing is pressed for it. */
+    @Test fun codeKeepsWhatIsOpenWhenTheWindowGrowsAndShrinks() {
+        val base = InstrumentationRegistry.getInstrumentation().targetContext
+        val name = "adaptive-fold-${UUID.randomUUID()}"
+        val context = object : ContextWrapper(base) {
+            override fun getSharedPreferences(ignored: String, mode: Int) = super.getSharedPreferences(name, mode)
+        }
+        val desktop = FakeDesktop().apply {
+            paired = true
+            // With its change closed again, so that two finished steps in a row make a line that unfolds.
+            val done = CodeFixtures.observed(CodeFixtures.DONE)
+            show(done.copy(elements = done.elements.filter { it.role != "Figure" }.map { if (it.expanded == true && it.role == "ListItem") it.copy(expanded = false) else it }))
+        }
+        val storage = Storage(context)
+        assertTrue(storage.saveDesktop(SavedDesktop(desktopAddress, "Layout test", 1)))
+        val store = runBlocking(Dispatchers.Main) { RemoteStore(storage) { desktop.transport() } }
+        var paneWidth by mutableStateOf(360)
+        fun does(label: String) = SemanticsMatcher("does $label") { it.config.getOrNull(SemanticsActions.OnClick)?.label == label }
+        fun there(matcher: SemanticsMatcher) = compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty()
+        try {
+            runBlocking(Dispatchers.Main) { store.pullConnection() }
+            val snapshot = checkNotNull(store.state.value.snapshot)
+            compose.setContent {
+                SovraTheme(Appearance.Light) {
+                    Box(Modifier.requiredWidth(paneWidth.dp).fillMaxHeight()) {
+                        CodePanel(store, snapshot, live = true, onScroll = { _, _ -> })
+                    }
+                }
+            }
+            // Without the keyboard, which would take the row on top away in a low window.
+            compose.onNodeWithContentDescription("Request for the coding helper").performSemanticsAction(SemanticsActions.SetText) { it(AnnotatedString("Keep this request")) }
+            val shut = does("Show these steps")
+            val open = does("Hide these steps")
+            // By hand first: the conversation follows its end until somebody reads further up.
+            compose.onNode(hasScrollToNodeAction()).performTouchInput { swipeDown() }
+            compose.onNode(hasScrollToNodeAction()).performScrollToNode(shut)
+            compose.onAllNodes(shut).onFirst().performClick()
+            compose.waitUntil(5_000) { there(open) }
+
+            // The row on top left while the page was read, and a little way back brings it.
+            compose.onNode(hasScrollToNodeAction()).performTouchInput { swipeDown(startY = centerY, endY = centerY + height / 8) }
+            compose.waitUntil(5_000) { there(hasContentDescription("Everything in this project")) }
+            compose.onNodeWithContentDescription("Everything in this project").performClick()
+            compose.waitUntil(5_000) { there(does("Open Terminal")) }
+            compose.onNode(does("Open Terminal")).performScrollTo().performClick()
+            val terminal = hasText("Terminal isn’t open on your computer")
+            compose.waitUntil(5_000) { there(terminal) }
+
+            compose.runOnUiThread { paneWidth = 800 }
+            compose.waitUntil(5_000) { there(terminal) && there(open) }
+            compose.onNodeWithContentDescription("Request for the coding helper").assertTextEquals("Keep this request")
+
+            compose.runOnUiThread { paneWidth = 360 }
+            compose.waitUntil(5_000) { there(terminal) && !there(open) }
+            compose.onNodeWithContentDescription("Terminal. Read-only output. Back to the conversation").performClick()
+            compose.waitUntil(5_000) { there(open) }
+            compose.onNodeWithContentDescription("Request for the coding helper").assertTextEquals("Keep this request")
+            assertTrue("Only the phone's own page changed", desktop.delivered.isEmpty())
         } finally {
             compose.runOnUiThread { store.stopLive() }
             base.getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear().commit()
@@ -197,7 +276,9 @@ class AdaptiveLayoutTest {
                         }
                     }
                 }
-                compose.onNodeWithContentDescription("Close More").assertIsDisplayed().assertHeightIsAtLeast(Layout.control)
+                // The pill on top is the way back: More has no second one on a phone.
+                compose.onNodeWithContentDescription("More. Garden site. Back to the conversation").assertIsDisplayed().assertHeightIsAtLeast(Layout.control)
+                assertTrue(compose.onAllNodesWithContentDescription("Close More").fetchSemanticsNodes().isEmpty())
                 compose.onNodeWithText("Project folder\n/Users/sam/Projects/garden-site").assertIsDisplayed()
                 compose.onNodeWithText("How it works").assertIsDisplayed()
                 for (row in listOf("Who does the coding", "Model", "How much it thinks", "How much it asks")) {

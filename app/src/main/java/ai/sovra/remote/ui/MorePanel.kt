@@ -71,6 +71,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -84,9 +85,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -1101,29 +1104,53 @@ private fun ChooserView(
 ) {
     val p = LocalPalette.current
     var words by remember { mutableStateOf("") }
-    // A long list (many AIs) gets a box that narrows it on the computer.
-    val searchable = chooser.search != null && (chooser.options.isEmpty() || chooser.options.size >= LONG_LIST)
+    // The most choices this list has named here. Narrowed to nothing it is still a list to look through: a name
+    // typed blindly there would take the first match, which nobody has seen.
+    var most by rememberSaveable { mutableStateOf(chooser.name to 0) }
+    if (most.first != chooser.name || chooser.options.size > most.second) most = chooser.name to chooser.options.size
+    val named = most.second > 0
+    // A long list (many AIs) gets a box that narrows it on the computer. It keeps the box when few are left.
+    val searchable = chooser.search != null && (chooser.options.isEmpty() || most.second >= LONG_LIST)
+    var submitting by remember(chooser.name) { mutableStateOf(false) }
     val submit = submit@{
         val text = words
-        if (text.isBlank()) return@submit
-        words = ""
+        // The Search key of the keyboard is never off as a button is. Two at once type over each other there.
+        if (text.isBlank() || disabled || submitting || store.state.value.working) return@submit
         val search = chooser.search
-        if (chooser.options.isEmpty()) store.launch { store.perform { typeChoice(it, text) } }
-        else if (search != null) store.launch { store.perform { typeInto(it, search, text) } }
+        if (named && search == null) return@submit
+        // Lock before launch. Opening the client can suspend before the store sets working.
+        submitting = true
+        store.launch {
+            try {
+                val accepted = store.perform {
+                    if (named && search != null) typeInto(it, search, text) else typeChoice(it, text)
+                }
+                if (accepted && words == text) words = ""
+            } finally {
+                submitting = false
+            }
+        }
     }
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
         SText(chooser.name, Modifier.semantics { heading() }, style = Type.label)
         chooser.value?.let { SText("Now: $it", style = Type.caption, tone = TextTone.Secondary) }
         if (searchable) {
             SText(
-                if (chooser.options.isEmpty()) "Type the choice you want, or the start of it. The list of choices is open on your computer."
+                if (!named) "Type the choice you want, or the start of it. The list of choices is open on your computer."
                 else "Too many to show at once? Type part of a name to narrow the list.",
                 style = Type.caption, tone = TextTone.Secondary,
             )
             SearchBox(
                 words, { words = it },
-                if (chooser.options.isEmpty()) "For example: ${chooser.value ?: "the name"}" else "Find a choice",
+                if (!named) "For example: ${chooser.value ?: "the name"}" else "Find a choice",
                 onSearch = submit,
+            )
+        }
+        if (named && chooser.options.isEmpty()) {
+            SText(
+                "No choice matches that. Try another part of the name.",
+                Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                tone = TextTone.Secondary,
             )
         }
         LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
@@ -1136,11 +1163,11 @@ private fun ChooserView(
                 ) { if (option.chosen) SIcon(SovraIcons.Check, null, tint = p.link, size = 20.dp) }
             }
         }
-        if (chooser.options.isEmpty()) {
+        if (!named) {
             AdaptiveButtons(
                 listOf(
                     Triple("Cancel", ButtonVariant.Ghost, !disabled to onCancel),
-                    Triple("Choose", ButtonVariant.Primary, (!disabled && words.isNotBlank()) to submit),
+                    Triple("Choose", ButtonVariant.Primary, (!disabled && !submitting && words.isNotBlank()) to submit),
                 ),
             )
         } else {

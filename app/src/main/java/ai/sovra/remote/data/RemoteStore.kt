@@ -42,6 +42,9 @@ import ai.sovra.remote.protocol.isSaidInTheChat
 import ai.sovra.remote.protocol.loadSkills
 import ai.sovra.remote.protocol.Priority
 import ai.sovra.remote.protocol.sendChatMessage
+import ai.sovra.remote.protocol.NO_SUCH_CHOICE
+import ai.sovra.remote.protocol.bringBackWords
+import ai.sovra.remote.protocol.savedWords
 import ai.sovra.remote.protocol.sendCodeRequest
 import ai.sovra.remote.protocol.stopWork
 import ai.sovra.remote.protocol.WaitingMessage
@@ -181,6 +184,19 @@ class RemoteStore internal constructor(
     internal val drafts = storage.loadDesktop()?.let {
         storage.drafts.getOrPut(it.address.device) { mutableMapOf() }
     } ?: mutableMapOf<String, String>()
+
+    /** What was typed in Chat and Code and not sent, for Android to save: the computer it is for, then the words. */
+    internal fun wordsToSave() = listOf(_state.value.desktop?.address?.device.orEmpty()) + savedWords(drafts)
+
+    /**
+     * The screens show, with what Android [saved] of these words before. It comes back only into an app that has
+     * just started. One that still ran meanwhile knows what was sent or taken out since.
+     */
+    internal fun shows(saved: List<String>? = null) {
+        if (!storage.hasShown && saved?.first() == _state.value.desktop?.address?.device) bringBackWords(drafts, saved.orEmpty().drop(1))
+        storage.hasShown = true
+    }
+
     internal val moreFields = storage.loadDesktop()?.let {
         storage.moreFields.getOrPut(it.address.device) { mutableMapOf() }
     } ?: mutableMapOf<String, String>()
@@ -188,6 +204,9 @@ class RemoteStore internal constructor(
 
     /** What **Later** put off. Kept here, so it is still put off on the way back from Settings. It does not outlive the app. */
     internal val putOff = MutableStateFlow(PutOff())
+
+    /** What the person asked of Code, and how far the way there is. A visit to Settings does not end that. */
+    internal val codeVisits = CodeVisits()
 
     /**
      * What an empty chat is called while the computer does not say which chat is open, as older
@@ -936,7 +955,10 @@ class RemoteStore internal constructor(
     suspend fun folders(path: String?): Outcome<FolderListing> =
         runCatching { ensureClient() }.getOrNull()?.folders(path) ?: fail(ErrorCode.Unreachable, "Your computer is not reachable right now.")
 
-    suspend fun perform(task: suspend (RemoteClient) -> Outcome<*>): Boolean = run { task(it) } is Outcome.Ok
+    suspend fun perform(task: suspend (RemoteClient) -> Outcome<*>): Boolean = (run { task(it) } is Outcome.Ok).also { taken ->
+        // A name that was not there has been put right, or the person went on without it.
+        if (taken) _state.update { if (it.notice?.text == NO_SUCH_CHOICE) it.copy(notice = null) else it }
+    }
 
     /** What was last said about a message. The next one that is sent ends it. */
     private var saidOfMessage: Notice? = null

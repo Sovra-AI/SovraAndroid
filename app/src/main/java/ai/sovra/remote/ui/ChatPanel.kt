@@ -181,19 +181,10 @@ fun ChatPanel(
     val state by store.state.collectAsState()
     val projectChat = snapshot.chatSession.takeIf { snapshot.chatProject != null }
     val draftKey = "chat:${snapshot.chatSession}"
-    // Reconcile against store.drafts on entry so a message cleared while another
-    // tab was open is not resurrected from rememberSaveable's saved bundle.
-    var draft by rememberSaveable(draftKey) { mutableStateOf(store.drafts[draftKey].orEmpty()) }
-    var draftSynced by remember(draftKey) { mutableStateOf(false) }
-    if (!draftSynced) {
-        draft = store.drafts[draftKey].orEmpty()
-        draftSynced = true
-    }
-    SideEffect {
-        if (draftSynced) {
-            if (draft.isEmpty()) store.drafts.remove(draftKey) else store.drafts[draftKey] = draft
-        }
-    }
+    // The screen saves store.drafts for when Android closes the app. A second copy saved here would bring back
+    // a message that was cleared while another tab was open.
+    var draft by remember(draftKey) { mutableStateOf(store.drafts[draftKey].orEmpty()) }
+    SideEffect { if (draft.isEmpty()) store.drafts.remove(draftKey) else store.drafts[draftKey] = draft }
     val skills = state.skills
     var skillName by rememberSaveable(draftKey) { mutableStateOf<String?>(null) }
     var helpName by rememberSaveable(draftKey) { mutableStateOf<String?>(null) }
@@ -1089,7 +1080,7 @@ private fun OverTheEnd(
 }
 
 /** Solid ground for what stands over the conversation beside the message box. Only the box itself is glass. */
-private fun Modifier.overThePage(p: Palette) = clip(RoundedCornerShape(Radius.field)).background(p.surface).pointerInput(Unit) {}
+internal fun Modifier.overThePage(p: Palette) = clip(RoundedCornerShape(Radius.field)).background(p.surface).pointerInput(Unit) {}
 
 /** A few words over the conversation, above the message box. */
 @Composable
@@ -1102,7 +1093,7 @@ private fun OverNote(text: String, tone: TextTone) =
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ClearOfWhatFloats(top: Dp, end: () -> Dp, list: @Composable () -> Unit) {
+internal fun ClearOfWhatFloats(top: Dp, end: () -> Dp, list: @Composable () -> Unit) {
     val density = LocalDensity.current
     val spec = remember(density, top, end) {
         object : BringIntoViewSpec {

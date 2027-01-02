@@ -9,6 +9,7 @@ import ai.sovra.remote.notify.NoticeLink
 import ai.sovra.remote.notify.PhoneNotifier
 import ai.sovra.remote.notify.takeNotice
 import ai.sovra.remote.protocol.isGroupInviteLink
+import ai.sovra.remote.ui.KeepUnsentWords
 import ai.sovra.remote.ui.OnboardingScreen
 import ai.sovra.remote.ui.PairScreen
 import ai.sovra.remote.ui.PairingLink
@@ -104,6 +105,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             val store = app.store
             androidx.compose.runtime.key(store.state.value.desktop?.address?.device) {
+                KeepUnsentWords(store)
                 BackHandler(enabled = screen == Screen.Pair && store.state.value.desktop != null) { screen = Screen.Remote }
                 val state by app.store.state.collectAsState()
                 SovraTheme(state.preferences.appearance) {

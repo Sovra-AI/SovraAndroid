@@ -104,6 +104,30 @@ class ProjectGitTest {
         assertEquals(2, sent.size)
     }
 
+    @Test fun theBranchesThatWereReadStayKnownWhileTheyAreReadAgain() = runTest {
+        val git = ProjectGit()
+        val list = snapshot("list")
+        val first = GitOperation(PROJECT, GitAction.List, request = list.request)
+        git.run(first) { git.observe(list); ok(AgentReply()) }
+        assertEquals(list, git.state.value.report)
+        assertNull(git.state.value.before)
+
+        val again = first.copy(request = "again")
+        val reading = async { git.run(again) { ok(AgentReply()) } }
+        yield()
+        assertTrue(git.state.value.waiting)
+        assertNull(git.state.value.report)
+        assertEquals(list, git.state.value.before)
+        // The computer never answers: that ends too, and they are known for the next time still.
+        reading.await()
+        assertFalse(git.state.value.waiting)
+        assertNotNull(git.state.value.problem)
+        assertEquals(list, git.state.value.branches)
+        val newer = list.copy(request = "newer", head = "e".repeat(40))
+        git.run(first.copy(request = "newer")) { git.observe(newer); ok(AgentReply()) }
+        assertEquals(newer, git.state.value.branches)
+    }
+
     @Test fun unknownOutcomeTimesOutWithoutResending() = runTest {
         val desktop = FakeDesktop().apply { paired = true }
         val client = desktop.client()
