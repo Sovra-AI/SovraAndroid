@@ -15,7 +15,9 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -238,5 +240,83 @@ class ConnectionsBookTest {
         book.reset()
         assertFalse(book.state.value.unsupported)
         assertNull(book.state.value.detail)
+    }
+
+    @Test
+    fun setNotebookLmPausedRespectsServerFlagRefreshesAndSurfacesErrors() = runTest {
+        val desktop = FakeDesktop().apply { paired = true }
+        val changes = mutableListOf<JsonObject>()
+        var detailReads = 0
+        var canTogglePause = false
+        var failChange = false
+        desktop.onRead = { query ->
+            when (query.textField("kind")) {
+                "connections" -> loadConnectionFixture("connections-home-response.json")
+                "connection_detail" -> {
+                    detailReads += 1
+                    val fixture = loadConnectionFixture("connections-detail-notebooklm-response.json")
+                    val detailObj = fixture["detail"]!!.jsonObject
+                    buildJsonObject {
+                        fixture.forEach { (k, v) -> if (k != "detail") put(k, v) }
+                        put("detail", buildJsonObject {
+                            detailObj.forEach { (k, v) -> if (k != "can_toggle_pause") put(k, v) }
+                            put("can_toggle_pause", canTogglePause)
+                        })
+                    }
+                }
+                "connection_change" -> {
+                    changes += query["change"]!!.jsonObject
+                    if (failChange) {
+                        buildJsonObject {
+                            put("ok", false)
+                            put("message", "Could not pause NotebookLM right now.")
+                        }
+                    } else {
+                        buildJsonObject {
+                            put("ok", true)
+                            put("message", "Paused NotebookLM.")
+                        }
+                    }
+                }
+                else -> null
+            }
+        }
+        val client = desktop.client()
+        val book = ConnectionsBook(this, searchDebounceMs = 0L) { client }
+
+        book.open()
+        book.state.first { !it.loading && it.home != null }
+        book.selectConnection("notebooklm")
+        book.state.first { !it.detailLoading && it.detail?.kind == "notebooklm" }
+
+        // can_toggle_pause = false must be refused locally without sending a mutation.
+        book.setNotebookLmPaused(true)
+        advanceUntilIdle()
+        assertTrue(changes.isEmpty())
+
+        // Reload with can_toggle_pause = true and verify pause sends exact wire payload and refreshes.
+        canTogglePause = true
+        book.selectConnection("notebooklm")
+        book.state.first {
+            !it.detailLoading &&
+                (it.detail?.detail as? ConnectionDetailPayload.NotebookLmDetail)?.canTogglePause == true
+        }
+        val readsBefore = detailReads
+        book.setNotebookLmPaused(true)
+        book.state.first { !it.isBusy && !it.loading && !it.detailLoading && it.notice != null }
+        assertEquals(1, changes.size)
+        assertEquals("set_notebook_lm_paused", changes.single().textField("do"))
+        assertEquals("true", changes.single()["paused"].toString())
+        assertEquals("Paused NotebookLM.", book.state.value.notice)
+        assertTrue("Detail should refresh after pause", detailReads > readsBefore)
+
+        // When the desktop replies ok = false, surface the plain error message.
+        failChange = true
+        book.setNotebookLmPaused(false)
+        book.state.first { !it.isBusy && !it.loading && !it.detailLoading && it.error != null }
+        assertEquals(2, changes.size)
+        assertEquals("false", changes.last()["paused"].toString())
+        assertEquals("Could not pause NotebookLM right now.", book.state.value.error)
+        assertNull(book.state.value.notice)
     }
 }

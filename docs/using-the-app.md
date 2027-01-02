@@ -284,10 +284,10 @@ detail view sit side by side with a hinge-safe gap.
 
 - Safe controls run only when your computer enables them: **Check links**, channel
   **Reconnect** and reply switches (WhatsApp and Telegram), switches for already-granted
-  Google and Microsoft services, local database pause/resume, online storage **Check**, and
+  Google and Microsoft services, **Pause NotebookLM**, local database pause/resume, online storage **Check**, and
   app/MCP pause/resume (asking first when active workflows rely on it), reconnect, and tool
   switches.
-- Keys, browser OAuth sign-in, ungranted permissions, WhatsApp QR linking, local program
+- Keys, browser OAuth sign-in, ungranted permissions, NotebookLM mode/project setup, deletes and sharing, WhatsApp QR linking, local program
   approvals, MySQL installs, and disconnecting stay in the **On your computer** section, with
   **Open on computer** (available while Sovra’s desktop window is open).
 - If a change loses confirmation, Sovra never sends it twice; it refreshes the current state

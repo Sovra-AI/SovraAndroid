@@ -1,6 +1,6 @@
 /*
- * Native detail views for all 10 Sovra connection types (`ai_providers`, `local_ai`, `whatsapp`,
- * `telegram`, `google`, `microsoft`, `github`, `storage`, `mcp`). Controls are rendered interactive
+ * Native detail views for all 11 Sovra connection types (`ai_providers`, `local_ai`, `whatsapp`,
+ * `telegram`, `google`, `microsoft`, `github`, `notebooklm`, `storage`, `mcp`). Controls are rendered interactive
  * only when server flags permit; computer-only tasks live calmly in "On your computer".
  */
 package ai.sovra.remote.ui
@@ -21,6 +21,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -63,6 +64,8 @@ internal fun ConnectionsDetailPane(
     val p = LocalPalette.current
 
     Column(modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
+        val (headerIcon, headerTone) = connectionIconAndTone(state.selectedKind.orEmpty())
+        val headerTile = p.tiles[headerTone]
         PageHeading(
             back = {
                 if (onBack != null) {
@@ -70,12 +73,23 @@ internal fun ConnectionsDetailPane(
                 }
             },
         ) {
-            SText(
-                detail?.title ?: connectionDisplayTitle(state.selectedKind),
-                Modifier.semantics { heading() },
-                style = Type.pageTitle,
-                maxLines = Int.MAX_VALUE,
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Space.small),
+            ) {
+                Box(
+                    Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(headerTile.fill),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    SIcon(headerIcon, null, tint = headerTile.ink, size = 18.dp)
+                }
+                SText(
+                    detail?.title ?: connectionDisplayTitle(state.selectedKind),
+                    Modifier.semantics { heading() },
+                    style = Type.pageTitle,
+                    maxLines = Int.MAX_VALUE,
+                )
+            }
         }
 
         when {
@@ -173,6 +187,8 @@ internal fun ConnectionsDetailPane(
                                     MicrosoftDetailSection(payload, interactive, book)
                                 is ConnectionDetailPayload.GitHub ->
                                     GitHubDetailSection(payload)
+                                is ConnectionDetailPayload.NotebookLmDetail ->
+                                    NotebookLmDetailSection(payload, interactive, book)
                                 is ConnectionDetailPayload.Storage ->
                                     StorageDetailSection(payload, interactive, book)
                                 is ConnectionDetailPayload.Mcp ->
@@ -426,6 +442,106 @@ private fun GitHubDetailSection(detail: ConnectionDetailPayload.GitHub) {
             subtitleMaxLines = Int.MAX_VALUE,
             trailing = { StatusPill(detail.status, detail.statusLabel) },
         )
+    }
+}
+
+@Composable
+private fun NotebookLmDetailSection(
+    detail: ConnectionDetailPayload.NotebookLmDetail,
+    interactive: Boolean,
+    book: ConnectionsBook,
+) {
+    val p = LocalPalette.current
+    val aiTile = p.tiles[0]
+    val greenTile = p.tiles[2]
+    Column(verticalArrangement = Arrangement.spacedBy(Space.large)) {
+        AccountSummarySection(
+            name = detail.accountName,
+            email = detail.accountEmail,
+            status = detail.status,
+            statusLabel = detail.statusLabel,
+        )
+        GroupedSection(header = "Setup") {
+            FlowRow(
+                Modifier.fillMaxWidth().padding(Space.medium),
+                horizontalArrangement = Arrangement.spacedBy(Space.small),
+                verticalArrangement = Arrangement.spacedBy(Space.small),
+            ) {
+                NotebookLmBadge(
+                    label = detail.modeLabel,
+                    description = "Mode: ${detail.modeLabel}",
+                    background = aiTile.fill,
+                    ink = aiTile.ink,
+                )
+                NotebookLmBadge(
+                    label = detail.locationLabel,
+                    description = "Location: ${detail.locationLabel}",
+                    background = p.surfaceContainerHigh,
+                    ink = p.text,
+                )
+                NotebookLmBadge(
+                    label = if (detail.readOnly) "Read-only" else "Read & write",
+                    description = if (detail.readOnly) "Access: Read-only" else "Access: Read and write",
+                    background = if (detail.readOnly) p.warningGround else p.surfaceContainerHigh,
+                    ink = if (detail.readOnly) p.warning else p.secondaryText,
+                )
+                NotebookLmBadge(
+                    label = if (detail.includeDrive) "Drive included" else "Drive off",
+                    description = if (detail.includeDrive) "Google Drive: Included" else "Google Drive: Off",
+                    background = if (detail.includeDrive) greenTile.fill else p.surfaceContainerHigh,
+                    ink = if (detail.includeDrive) greenTile.ink else p.secondaryText,
+                )
+            }
+        }
+        GroupedSection(
+            header = "Access",
+            footer = if (!detail.canTogglePause) "Connect NotebookLM on your computer to pause or resume it." else null,
+        ) {
+            ToggleRow(
+                title = "Pause NotebookLM",
+                subtitle = "Temporarily stop Sovra from accessing your notebooks without signing out.",
+                checked = detail.paused,
+                enabled = interactive && detail.canTogglePause,
+                onCheckedChange = { book.setNotebookLmPaused(it) },
+            )
+        }
+        if (detail.capabilities.isNotEmpty()) {
+            GroupedSection(header = "Capabilities") {
+                Column(
+                    Modifier.fillMaxWidth().padding(Space.medium),
+                    verticalArrangement = Arrangement.spacedBy(Space.small),
+                ) {
+                    detail.capabilities.forEach { capability ->
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(Space.small),
+                            verticalAlignment = Alignment.Top,
+                        ) {
+                            SText("•", style = Type.body.copy(fontWeight = FontWeight.SemiBold), tone = TextTone.Link)
+                            SText(capability, Modifier.weight(1f), style = Type.body, maxLines = Int.MAX_VALUE)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NotebookLmBadge(
+    label: String,
+    description: String,
+    background: androidx.compose.ui.graphics.Color,
+    ink: androidx.compose.ui.graphics.Color,
+) {
+    Box(
+        Modifier
+            .clip(RoundedCornerShape(Radius.pill))
+            .background(background)
+            .semantics(mergeDescendants = true) { contentDescription = description }
+            .padding(horizontal = 10.dp, vertical = 5.dp),
+    ) {
+        SText(label, style = Type.caption.copy(fontWeight = FontWeight.SemiBold, color = ink), maxLines = 2)
     }
 }
 

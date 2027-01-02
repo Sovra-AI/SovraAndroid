@@ -144,15 +144,25 @@ internal fun connectionsPaneLayout(
 
 internal fun connectionIconAndTone(kind: String): Pair<ImageVector, Int> = when (kind) {
     "online-ai" -> SovraIcons.Chip to 0 // violet
-    "local-ai" -> SovraIcons.Computer to 5 // teal
-    "compatible" -> SovraIcons.Chip to 1 // sky
+    "local-ai" -> SovraIcons.Computer to 0 // violet/indigo
+    "compatible" -> SovraIcons.Chip to 5 // teal
     "whatsapp" -> SovraIcons.Chat to 2 // green
     "telegram" -> SovraIcons.Chat to 1 // sky
-    "google" -> SovraIcons.Mail to 4 // pink
+    "google" -> SovraIcons.Mail to 4 // coral/pink
     "microsoft" -> SovraIcons.Mail to 1 // sky
-    "github" -> SovraIcons.Code to 6 // neutral
+    "github" -> SovraIcons.Code to 0 // violet
+    "notebooklm" -> SovraIcons.Book to 0 // violet/indigo
     "storage" -> SovraIcons.Stack to 3 // amber
-    "web-address" -> SovraIcons.Plugins to 0 // violet
+    "web-address" -> SovraIcons.Plugins to 4 // rose/pink
+    else -> SovraIcons.Link to 6
+}
+
+private fun groupIconAndTone(slug: String): Pair<ImageVector, Int> = when (slug) {
+    "ai" -> SovraIcons.Chip to 0 // violet
+    "chat" -> SovraIcons.Chat to 2 // green
+    "accounts" -> SovraIcons.Mail to 1 // sky
+    "storage" -> SovraIcons.Stack to 3 // amber
+    "tools" -> SovraIcons.Plugins to 4 // pink
     else -> SovraIcons.Link to 6
 }
 
@@ -165,6 +175,7 @@ internal fun connectionDisplayTitle(kind: String?): String = when (kind) {
     "google" -> "Google"
     "microsoft" -> "Microsoft 365"
     "github" -> "GitHub"
+    "notebooklm" -> "NotebookLM"
     "storage" -> "Storage"
     "web-address" -> "Apps and MCP servers"
     else -> "Connection"
@@ -679,16 +690,39 @@ private fun AddConnectionGroupSection(
     selectedKind: String?,
     onSelect: (String) -> Unit,
 ) {
-    GroupedSection(header = group.title, footer = group.sentence) {
-        group.items.forEach { card ->
-            ConnectionCardRow(
-                card = card,
-                selected = card.kind == selectedKind,
-                onClick = { onSelect(card.kind) },
-            )
+    val p = LocalPalette.current
+    val (icon, toneIndex) = groupIconAndTone(group.slug)
+    val tile = p.tiles[toneIndex]
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = Space.small),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Space.small),
+        ) {
+            Box(
+                Modifier.size(28.dp).clip(RoundedCornerShape(8.dp)).background(tile.fill),
+                contentAlignment = Alignment.Center,
+            ) {
+                SIcon(icon, null, tint = tile.ink, size = 15.dp)
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                SText(group.title, Modifier.semantics { heading() }, style = Type.sectionTitle)
+                if (group.sentence.isNotBlank()) {
+                    SText(group.sentence, style = Type.caption, tone = TextTone.Secondary, maxLines = Int.MAX_VALUE)
+                }
+            }
         }
-        group.upcoming.forEach { upcoming ->
-            UpcomingRow(upcoming)
+        GroupedSection {
+            group.items.forEach { card ->
+                ConnectionCardRow(
+                    card = card,
+                    selected = card.kind == selectedKind,
+                    onClick = { onSelect(card.kind) },
+                )
+            }
+            group.upcoming.forEach { upcoming ->
+                UpcomingRow(upcoming)
+            }
         }
     }
 }
@@ -716,7 +750,7 @@ private fun ConnectionCardRow(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Box(
-            Modifier.size(36.dp).clip(CircleShape).background(tile.fill),
+            Modifier.size(38.dp).clip(RoundedCornerShape(10.dp)).background(tile.fill),
             contentAlignment = Alignment.Center,
         ) {
             SIcon(icon, null, tint = tile.ink, size = 19.dp)
@@ -771,7 +805,7 @@ private fun SearchHitRow(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Box(
-            Modifier.size(36.dp).clip(CircleShape).background(tile.fill),
+            Modifier.size(38.dp).clip(RoundedCornerShape(10.dp)).background(tile.fill),
             contentAlignment = Alignment.Center,
         ) {
             SIcon(icon, null, tint = tile.ink, size = 19.dp)
@@ -800,10 +834,10 @@ private fun UpcomingRow(upcoming: ConnectionUpcoming) {
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Box(
-            Modifier.size(36.dp).clip(CircleShape).background(p.surfaceContainerHigh),
+            Modifier.size(38.dp).clip(RoundedCornerShape(10.dp)).background(p.tiles[6].fill),
             contentAlignment = Alignment.Center,
         ) {
-            SIcon(SovraIcons.Hourglass, null, tint = p.secondaryText, size = 18.dp)
+            SIcon(SovraIcons.Hourglass, null, tint = p.tiles[6].ink, size = 18.dp)
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.compact)) {
             SText(upcoming.title, style = Type.body.copy(fontWeight = FontWeight.Medium), tone = TextTone.Secondary, maxLines = Int.MAX_VALUE)

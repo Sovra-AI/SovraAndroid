@@ -285,6 +285,13 @@ internal class ConnectionsBook(
         applyChange(ConnectionChange.SetMicrosoftService(service, on), label = "Updating ${row.label}…")
     }
 
+    fun setNotebookLmPaused(paused: Boolean) {
+        val detail = current.value.detail?.detail as? ConnectionDetailPayload.NotebookLmDetail ?: return
+        if (!detail.canTogglePause) return
+        val label = if (paused) "Pausing NotebookLM…" else "Resuming NotebookLM…"
+        applyChange(ConnectionChange.SetNotebookLmPaused(paused), label = label)
+    }
+
     fun checkStoragePlace(id: String) {
         val detail = current.value.detail?.detail as? ConnectionDetailPayload.Storage ?: return
         val place = detail.places.firstOrNull { it.id == id } ?: return

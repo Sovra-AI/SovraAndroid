@@ -32,6 +32,7 @@ internal val CONNECTION_KINDS = setOf(
     "google",
     "github",
     "microsoft",
+    "notebooklm",
     "storage",
     "web-address",
 )
@@ -228,6 +229,22 @@ internal sealed interface ConnectionDetailPayload {
         val accountLogin: String?,
     ) : ConnectionDetailPayload
 
+    data class NotebookLmDetail(
+        val status: String,
+        val statusLabel: String,
+        val mode: String,
+        val modeLabel: String,
+        val location: String,
+        val locationLabel: String,
+        val readOnly: Boolean,
+        val includeDrive: Boolean,
+        val paused: Boolean,
+        val canTogglePause: Boolean,
+        val accountName: String?,
+        val accountEmail: String?,
+        val capabilities: List<String>,
+    ) : ConnectionDetailPayload
+
     data class Storage(
         val loaded: Boolean,
         val localDatabases: List<LocalDatabaseRow>,
@@ -264,6 +281,7 @@ internal sealed interface ConnectionChange {
     data class SetTelegramSetting(val setting: String, val on: Boolean) : ConnectionChange
     data class SetGoogleService(val service: String, val on: Boolean) : ConnectionChange
     data class SetMicrosoftService(val service: String, val on: Boolean) : ConnectionChange
+    data class SetNotebookLmPaused(val paused: Boolean) : ConnectionChange
     data class CheckStoragePlace(val id: String) : ConnectionChange
     data class SetMcpEnabled(val id: String, val enabled: Boolean) : ConnectionChange
     data class ReconnectMcp(val id: String) : ConnectionChange
@@ -276,6 +294,7 @@ internal sealed interface ConnectionChange {
         is SetTelegramSetting -> if (c.setting in TELEGRAM_SETTINGS) null else "That Telegram setting can’t be changed here."
         is SetGoogleService -> if (c.service in GOOGLE_SERVICES) null else "That Google service is not supported here."
         is SetMicrosoftService -> if (c.service in MICROSOFT_SERVICES) null else "That Microsoft service is not supported here."
+        is SetNotebookLmPaused -> null
         is CheckStoragePlace -> if (isConnectionId(c.id)) null else "Refresh storage and try again."
         is SetMcpEnabled -> if (isConnectionId(c.id)) null else "Refresh your apps and try again."
         is ReconnectMcp -> if (isConnectionId(c.id)) null else "Refresh your apps and try again."
@@ -309,6 +328,10 @@ internal sealed interface ConnectionChange {
                 put("do", "set_microsoft_service")
                 put("on", c.on)
                 put("service", c.service)
+            }
+            is SetNotebookLmPaused -> {
+                put("do", "set_notebook_lm_paused")
+                put("paused", c.paused)
             }
             is CheckStoragePlace -> {
                 put("do", "check_storage_place")
@@ -557,6 +580,28 @@ internal fun parseConnectionDetail(value: JsonElement): ConnectionDetail? {
             accountName = detailObj.optionalText("account_name"),
             accountLogin = detailObj.optionalText("account_login"),
         )
+        "notebooklm" -> {
+            val capabilitiesArr = detailObj["capabilities"] as? JsonArray ?: return null
+            if (capabilitiesArr.size > MAX_CONNECTION_ITEMS) return null
+            val capabilities = capabilitiesArr.map { cap ->
+                (cap as? JsonPrimitive)?.takeIf(JsonPrimitive::isString)?.content ?: return null
+            }
+            ConnectionDetailPayload.NotebookLmDetail(
+                status = detailObj.textField("status") ?: return null,
+                statusLabel = detailObj.textField("status_label") ?: return null,
+                mode = detailObj.textField("mode") ?: return null,
+                modeLabel = detailObj.textField("mode_label") ?: return null,
+                location = detailObj.textField("location") ?: return null,
+                locationLabel = detailObj.textField("location_label") ?: return null,
+                readOnly = detailObj.flag("read_only") ?: return null,
+                includeDrive = detailObj.flag("include_drive") ?: return null,
+                paused = detailObj.flag("paused") ?: return null,
+                canTogglePause = detailObj.flag("can_toggle_pause") ?: return null,
+                accountName = detailObj.optionalText("account_name"),
+                accountEmail = detailObj.optionalText("account_email"),
+                capabilities = capabilities,
+            )
+        }
         "storage" -> {
             val loaded = detailObj.flag("loaded") ?: return null
             val dbsArr = detailObj["local_databases"] as? JsonArray ?: return null

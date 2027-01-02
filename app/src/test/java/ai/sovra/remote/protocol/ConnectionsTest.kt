@@ -81,7 +81,7 @@ class ConnectionsTest {
     }
 
     @Test
-    fun allTenChangeVariantsEncodeExactSerdeSnakeCaseNames() {
+    fun allElevenChangeVariantsEncodeExactSerdeSnakeCaseNames() {
         assertEquals("""{"do":"check_links"}""", ConnectionChange.CheckLinks.toJson().toString())
         assertEquals(
             """{"channel":"whatsapp","do":"reconnect_channel"}""",
@@ -104,6 +104,14 @@ class ConnectionsTest {
             ConnectionChange.SetMicrosoftService("share_point", on = true).toJson().toString(),
         )
         assertEquals(
+            """{"do":"set_notebook_lm_paused","paused":true}""",
+            ConnectionChange.SetNotebookLmPaused(paused = true).toJson().toString(),
+        )
+        assertEquals(
+            """{"do":"set_notebook_lm_paused","paused":false}""",
+            ConnectionChange.SetNotebookLmPaused(paused = false).toJson().toString(),
+        )
+        assertEquals(
             """{"do":"check_storage_place","id":"place-1"}""",
             ConnectionChange.CheckStoragePlace("place-1").toJson().toString(),
         )
@@ -122,11 +130,11 @@ class ConnectionsTest {
     }
 
     @Test
-    fun parsesAllSevenResponseFixtures() {
+    fun parsesAllEightResponseFixtures() {
         val home = checkNotNull(parseConnectionsHome(connectionFixture("connections-home-response.json")))
-        assertEquals(ConnectionsSummary(linked = 5, needsYou = 1, working = 0, available = 4), home.summary)
+        assertEquals(ConnectionsSummary(linked = 6, needsYou = 1, working = 0, available = 4), home.summary)
         assertEquals(listOf("online-ai"), home.needsYou.map { it.kind })
-        assertEquals(listOf("whatsapp", "google", "microsoft", "storage", "web-address"), home.linked.map { it.kind })
+        assertEquals(listOf("whatsapp", "google", "microsoft", "notebooklm", "storage", "web-address"), home.linked.map { it.kind })
         assertEquals(listOf("ai", "chat", "accounts"), home.groups.map { it.slug })
         assertEquals("microsoft-foundry", home.groups.first().upcoming.single().slug)
         assertEquals("Coming soon", home.groups.first().upcoming.single().status)
@@ -145,7 +153,7 @@ class ConnectionsTest {
         assertEquals("sam@example.com", googlePayload.accountEmail)
         assertEquals("Sam Lee", googlePayload.accountName)
         assertFalse(googlePayload.identityOnly)
-        assertEquals(5, googlePayload.services.size)
+        assertEquals(6, googlePayload.services.size)
         assertTrue(googlePayload.services[0].canToggle)
         assertTrue(googlePayload.services[0].on)
         assertEquals("Gmail", googlePayload.services[0].product)
@@ -182,6 +190,27 @@ class ConnectionsTest {
         assertTrue(service.canToggle)
         assertEquals(listOf("Morning digest"), service.usedByActiveWorkflows)
         assertEquals("search_pages", service.tools.single().name)
+
+        val notebookLm = checkNotNull(parseConnectionDetail(connectionFixture("connections-detail-notebooklm-response.json")))
+        assertEquals("notebooklm", notebookLm.kind)
+        assertEquals("linked", notebookLm.phase)
+        assertEquals("NotebookLM", notebookLm.title)
+        assertTrue(notebookLm.computerOnlyNote.contains("Enterprise"))
+        val notebookPayload = notebookLm.detail as ConnectionDetailPayload.NotebookLmDetail
+        assertEquals("connected", notebookPayload.status)
+        assertEquals("Connected", notebookPayload.statusLabel)
+        assertEquals("enterprise", notebookPayload.mode)
+        assertEquals("Enterprise (Business)", notebookPayload.modeLabel)
+        assertEquals("global", notebookPayload.location)
+        assertEquals("Global", notebookPayload.locationLabel)
+        assertFalse(notebookPayload.readOnly)
+        assertFalse(notebookPayload.includeDrive)
+        assertFalse(notebookPayload.paused)
+        assertTrue(notebookPayload.canTogglePause)
+        assertEquals("Sam Lee", notebookPayload.accountName)
+        assertEquals("sam@example.com", notebookPayload.accountEmail)
+        assertEquals(5, notebookPayload.capabilities.size)
+        assertTrue(notebookPayload.capabilities.first().contains("notebooks"))
 
         val changed = checkNotNull(parseConnectionChangeResult(connectionFixture("connections-change-response.json")))
         assertTrue(changed.ok)
@@ -264,6 +293,7 @@ class ConnectionsTest {
     fun rejectsInvalidChangeInputsAndQueries() {
         assertNull(ConnectionChange.CheckLinks.validate())
         assertNull(ConnectionChange.SetMicrosoftService("share_point", true).validate())
+        assertNull(ConnectionChange.SetNotebookLmPaused(true).validate())
         assertNotNull(ConnectionChange.ReconnectChannel("slack").validate())
         assertNotNull(ConnectionChange.SetWhatsAppSetting("disconnect", true).validate())
         assertNotNull(ConnectionChange.SetTelegramSetting("only_self_chat", true).validate())
