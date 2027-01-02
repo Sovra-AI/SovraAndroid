@@ -8,6 +8,10 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ## [Unreleased]
 
+- Deep research keeps **Always pause** when the review opens. If the computer rejects a pause, the phone shows the running timer again.
+
+- Deep research runs in Chat now show an interactive Plan Review & Live Research card with a 4-step progress stepper (`Plan → Review → Research → Report`), live site/domain telemetry pills, helper badges, safe clickable source links, step toggling, countdown pause/start/cancel controls, and a collapsible Customize drawer (report length, team size, research angles & team helpers, optional focus note with **Update plan**, auto-start timer, and **Remember as my defaults**). Keeps **Read report**, **View research steps**, and **Sources** actions, works inline in Chat and in the pinned live card when scrolled, and stays backwards-compatible with older computers.
+
 - **Disconnect** says when words for Knowledge or meeting notes are not saved yet, as they are deleted from the phone.
 - **Knowledge has a page of its own.** Open **More → Knowledge** for what Sovra knows, on one calm page: what waits for you, what is saved about you, your folders, the people you know, and how things connect. **Find anything…** looks through all of it while you type, best match first, and the tabs under it show one kind. It works while Sovra’s window on your computer is closed, and **Open Knowledge** is on the page that says so.
 - **You can change what Sovra knows from your phone.** Tell it something new, correct a detail, or remove one; removing asks first. Sovra then stops using the detail, and its words and the chat it came from stay on your computer. **Open the chat** goes to that chat, in its project if it has one. Answer **Yes, save it** or **No** to what Sovra noticed, turn **Remember things from my chats** on or off, and read a folder again or stop that.

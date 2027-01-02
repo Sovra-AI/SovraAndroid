@@ -245,7 +245,7 @@ fun ChatPanel(
     val area = remember(snapshot) { conversationArea(snapshot) }
     val research = remember(chat.messages) {
         chat.messages.mapNotNull { entry ->
-            entry.activityCards.firstOrNull { it.phase != null }?.let { entry.id to it }
+            entry.activityCards.firstOrNull { it.isResearch }?.let { entry.id to it }
         }.toMap()
     }
     val reports = remember(chat.messages) {
@@ -718,9 +718,16 @@ fun ChatPanel(
                                     SText(label, style = Type.caption, tone = TextTone.Secondary)
                                 }
                                 entry.activityCards.forEach { activity ->
-                                    if (activity.phase == null) ChatActivityCard(activity)
-                                    else ResearchCard(activity, { showResearch(entry.id, it) },
-                                        reports[entry.id]?.let { index -> { readReport(index) } })
+                                    if (!activity.isResearch) ChatActivityCard(activity)
+                                    else ResearchCard(
+                                        activity = activity,
+                                        chatSession = snapshot.chatSession,
+                                        supportsResearch = state.supportsResearch,
+                                        interactive = live && !state.working,
+                                        store = store,
+                                        openDetails = { showResearch(entry.id, it) },
+                                        readReport = reports[entry.id]?.let { index -> { readReport(index) } },
+                                    )
                                 }
                                 if (entry.places.isNotEmpty()) {
                                     PlacesMapCard(

@@ -45,7 +45,6 @@ class FakeDesktop {
 
     /** Thrown by a scripted answer to refuse the request with an error code instead. */
     class Refusal(val code: String, val words: String = code, val windowClosed: Boolean = false) : Exception(words)
-
     /** A computer that names each view and answers "unchanged"; false is an older one. */
     var namesViews = false
     /** Supports atomic `send_chat` / `send_code`; false mimics older desktops (`invalid_request`, no sequence consumed). */
@@ -113,6 +112,10 @@ class FakeDesktop {
     var onAgent: ((JsonObject) -> String?)? = null
     /** The code an agent request is refused with, when `onAgent` gives a reason. */
     var agentRefusal = "stale_observation"
+    /** Answers one research request: null accepts it, words refuse it. Unset is an older computer. */
+    var onResearch: ((JsonObject) -> String?)? = null
+    /** The code a research request is refused with, when `onResearch` gives a reason. */
+    var researchRefusal = "invalid_request"
 
     fun element(target: String, label: String?, role: String?, y: Double = 0.0, visible: Boolean = true): UiElement {
         val element = UiElement(target, label, role, visible, false, null, null, null, Bounds(0.0, y, 100.0, 20.0))
@@ -283,6 +286,11 @@ class FakeDesktop {
             if (op["op"]!!.jsonPrimitive.content == "workflow") {
                 val answer = onWorkflow ?: return error("invalid_request")
                 return buildJsonObject { put("status", "result"); put("value", answer(op)) }
+            }
+            if (op["op"]!!.jsonPrimitive.content == "research") {
+                val answer = onResearch ?: return error("invalid_request")
+                answer(op["request"]!!.jsonObject)?.let { return error(researchRefusal, it) }
+                return buildJsonObject { put("status", "result"); put("value", buildJsonObject { put("accepted", true) }) }
             }
             // Everything from here on needs the window. The request was counted.
             if (refuseScreenOnce) {
