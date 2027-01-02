@@ -172,12 +172,17 @@ internal class ConnectionsBook(
         val problem = validateConnectionSearchQuery(newQuery)
         if (problem != null) {
             searchSeq++
-            current.value = before.copy(query = newQuery, searching = false, error = problem)
+            current.value = before.copy(query = newQuery, searchResults = null, searching = false, error = problem)
             return
         }
         val version = generation
         val seq = ++searchSeq
-        current.value = before.copy(query = newQuery, searching = true, error = null)
+        current.value = before.copy(
+            query = newQuery,
+            searchResults = before.searchResults?.takeIf { it.query == trimmed },
+            searching = true,
+            error = null,
+        )
         searchJob = scope.launch {
             if (searchDebounceMs > 0L) delay(searchDebounceMs)
             loadSearch(version, trimmed, seq)

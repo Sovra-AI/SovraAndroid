@@ -8,6 +8,8 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ## [Unreleased]
 
+- Connections clears old matches when you change the search, even if the new search cannot finish.
+
 - ✨ **Native Connections redesign (`More → Connections`):** added typed `Connections` wire models/parsers (`protocol/Connections.kt`), all 13 canonical desktop fixtures (`connections-*.json`), `ConnectionsBook` state holder (`data/ConnectionsBook.kt`) with debounced search, active-workflow MCP pause confirmation, non-replay on `OutcomeUnknown` with automatic read-only refresh, and older-desktop fallback (`Open desktop Connections`). Rebuilt `ConnectionsPage.kt` and `ConnectionsDetail.kt` with a floating frosted-glass search bar (`Modifier.glass` / `Modifier.underGlass`), **Needs you**, **Your connections**, grouped borderless **Add a connection** rows, **Coming soon** items, safe server-flagged controls across all 11 connection types, calm **On your computer** handoff, and hinge-safe foldable two-pane layout using `FoldingFeature` bounds. Works even while Sovra’s desktop window is closed.
 - ✨ **NotebookLM in Connections:** added `NotebookLmDetail` and `SetNotebookLmPaused` wire support, the synced `connections-detail-notebooklm-response.json` fixture, an indigo book tile in `ConnectionsPage.kt`, a detail view with status, account, mode/location pills, read-only and Drive badges, **Pause NotebookLM** switch (gated by `can_toggle_pause`), capabilities list, and the computer-only setup note.
 

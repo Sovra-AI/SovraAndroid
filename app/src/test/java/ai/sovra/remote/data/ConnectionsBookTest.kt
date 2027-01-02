@@ -63,6 +63,15 @@ class ConnectionsBookTest {
         assertEquals(listOf("gmail"), queries)
         assertEquals("google", book.state.value.searchResults!!.matches.single().card.kind)
 
+        // A failed or invalid replacement must not leave Gmail matches under the new query.
+        book.updateQuery("notebooklm")
+        assertNull(book.state.value.searchResults)
+        book.updateQuery("invalid\nquery")
+        assertNotNull(book.state.value.error)
+        assertNull(book.state.value.searchResults)
+        advanceUntilIdle()
+        assertEquals(listOf("gmail"), queries)
+
         book.clearSearch()
         book.state.first { !it.searching && it.searchResults == null }
         assertEquals("", book.state.value.query)
