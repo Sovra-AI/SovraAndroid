@@ -1,13 +1,20 @@
 package ai.sovra.remote.data
 
+import ai.sovra.remote.protocol.BoardSummary
 import ai.sovra.remote.protocol.FakeDesktop
 import ai.sovra.remote.protocol.MeetingCard
 import ai.sovra.remote.protocol.MeetingComputer
 import ai.sovra.remote.protocol.MeetingDraft
+import ai.sovra.remote.protocol.ACTION_EXAMPLE
 import ai.sovra.remote.protocol.meetingActions
+import ai.sovra.remote.protocol.textField
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.flow.first
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -46,6 +53,7 @@ class MeetingNotebookTest {
             Follow-up: Order tiles
             TO DO: Book room
         """.trimIndent()
+        assertEquals("the example does what it says", listOf("Call Malik tomorrow at 9am"), meetingActions(ACTION_EXAMPLE, emptyList()))
         assertEquals(listOf("Call Malik", "Arrange visit", "Alex will send quotes", "Visit at 2027-05-21 16:00", "Order tiles", "Book room"), meetingActions(notes, cards))
     }
 
@@ -152,50 +160,258 @@ class MeetingNotebookTest {
         assertTrue(computer.writes.isEmpty())
     }
 
-    @Test fun draftTracksSelectedBoardWhenMultipleBoardsExist() = runTest {
-        val multiBoardComputer = MeetingComputer()
-        val multiDesktop = FakeDesktop().apply {
-            onRead = { query ->
-                val base = multiBoardComputer.answer(query)
-                if (base != null && query["kind"]?.toString()?.trim('"') == "meetings") {
-                    kotlinx.serialization.json.buildJsonObject {
-                        for ((k, v) in base) put(k, v)
-                        put(
-                            "boards",
-                            kotlinx.serialization.json.buildJsonArray {
-                                add(kotlinx.serialization.json.buildJsonObject {
-                                    put("id", kotlinx.serialization.json.JsonPrimitive("main"))
-                                    put("name", kotlinx.serialization.json.JsonPrimitive("Main board"))
-                                    put("color_index", kotlinx.serialization.json.JsonPrimitive(0))
-                                })
-                                add(kotlinx.serialization.json.buildJsonObject {
-                                    put("id", kotlinx.serialization.json.JsonPrimitive("design"))
-                                    put("name", kotlinx.serialization.json.JsonPrimitive("Design"))
-                                    put("color_index", kotlinx.serialization.json.JsonPrimitive(1))
-                                })
-                            },
-                        )
-                    }
-                } else base
+    // ---- Put away, with words that are not saved ----
+
+    @Test fun puttingItAwayKeepsUnsavedWordsForTheNextTime() = runTest {
+        val page = setup()
+        val draft = page.state.value.draft
+        page.putAway()
+        assertFalse(page.state.value.open)
+        assertEquals(draft, page.state.value.draft)
+        assertTrue(page.state.value.unsaved)
+        val asked = desktop.requests.size
+        page.open()
+        assertTrue(page.state.value.open)
+        assertEquals(draft, page.state.value.draft)
+        page.edit(notes = "Measured again.")
+        assertEquals("Measured again.", page.state.value.draft!!.notes)
+        assertEquals(asked, desktop.requests.size)
+        assertTrue(computer.writes.isEmpty())
+    }
+
+    @Test fun nothingIsKeptOfAnEmptyOrASavedMeeting() = runTest {
+        val empty = setup()
+        empty.edit("", "")
+        empty.putAway()
+        assertEquals(NotebookState(), empty.state.value)
+        val saved = setup()
+        saved.save()
+        saved.state.first { !it.busy }
+        saved.putAway()
+        assertEquals(NotebookState(), saved.state.value)
+    }
+
+    @Test fun aSaveThatSucceedsAfterItWasPutAwayLeavesNothingUnsaved() = runTest {
+        val page = setup()
+        page.save()
+        page.putAway()
+        assertFalse(page.state.value.open)
+        assertEquals("Site visit", page.state.value.draft!!.title)
+        page.state.first { !it.busy }
+        assertEquals("Site visit", computer.title)
+        assertFalse(page.state.value.open)
+        assertFalse(page.state.value.unsaved)
+        // Nothing waits there any more, so Meetings starts at the projects.
+        page.open()
+        page.state.first { !it.busy }
+        assertTrue(page.state.value.open)
+        assertNull(page.state.value.draft)
+        assertEquals("Kitchen", page.state.value.projects.single().name)
+        assertEquals(1, computer.writes.size)
+    }
+
+    @Test fun aSaveThatFailsAfterItWasPutAwayKeepsTheWordsAndTheReason() = runTest {
+        for (answer in listOf("refused", "lost", "changed on the computer")) {
+            computer.revision = 0
+            computer.actions.clear()
+            desktop.onRead = computer::answer
+            val page = setup()
+            page.save()
+            page.state.first { !it.busy }
+            page.edit(notes = "My edits")
+            when (answer) {
+                "refused" -> desktop.onRead = null
+                "lost" -> desktop.dropReplyFor = "save_meeting"
+                else -> {
+                    computer.notes = "Edited elsewhere"
+                    computer.revision++
+                }
             }
+            page.save()
+            page.putAway()
+            page.state.first { !it.busy }
+            assertFalse(answer, page.state.value.open)
+            assertTrue(answer, page.state.value.unsaved)
+            assertEquals(answer, "My edits", page.state.value.draft!!.notes)
+            assertTrue(answer, page.state.value.error != null || page.state.value.newer != null)
+            val left = page.state.value
+            page.open()
+            assertEquals(answer, left.copy(open = true), page.state.value)
         }
-        val multiClient = multiDesktop.client()
-        val book = MeetingNotebook(this) { multiClient }
-        book.open()
-        book.state.first { !it.busy }
-        book.choose("kitchen")
-        book.state.first { !it.busy }
-        book.create()
-        assertEquals(2, book.state.value.boards.size)
-        assertEquals("main", book.state.value.draft!!.boardId)
+    }
+
+    @Test fun openedAgainBeforeTheAnswerItStaysOpen() = runTest {
+        val page = setup()
+        page.save()
+        page.putAway()
+        page.open()
+        assertTrue(page.state.value.open)
+        assertTrue(page.state.value.busy)
+        page.state.first { !it.busy }
+        assertTrue(page.state.value.open)
+        assertEquals("Saved and added 1 task to the board.", page.state.value.confirmation)
+    }
+
+    @Test fun tasksThatWereNotAddedAreNotForgotten() = runTest {
+        val page = setup()
+        page.edit(addActions = false)
+        page.save()
+        page.state.first { !it.busy }
+        page.edit(addActions = true)
+        // Every word is on the computer. The person asked for the tasks, and leaves before the answer.
+        assertFalse(page.state.value.unsaved)
+        desktop.onRead = null
+        page.save()
+        page.putAway()
+        page.state.first { !it.busy }
+        assertFalse(page.state.value.open)
+        assertTrue(page.state.value.unsaved)
+        page.open()
+        assertNotNull(page.state.value.error)
+        desktop.onRead = computer::answer
+        page.save()
+        page.state.first { !it.busy }
+        assertEquals(listOf("Call Malik"), computer.actions)
+        assertFalse(page.state.value.unsaved)
+    }
+
+    // ---- Open in More, or used by a project's own page ----
+
+    @Test fun aProjectsPageNeverOpensItInMore() = runTest {
+        val page = MeetingNotebook(this) { client }
+        page.openProject("kitchen", "Kitchen")
+        page.state.first { !it.busy }
+        assertFalse(page.state.value.open)
+        page.create()
+        page.edit("Site visit", "Measured.")
+        page.save()
+        page.state.first { !it.busy }
+        assertFalse(page.state.value.open)
+        page.back()
+        page.state.first { !it.busy }
+        assertFalse(page.state.value.open)
+        assertEquals("Site visit", page.state.value.list!!.meetings.single().title)
+    }
+
+    @Test fun aProjectsPageTakesItOverFromMore() = runTest {
+        val page = MeetingNotebook(this) { client }
+        page.open()
+        page.state.first { !it.busy }
+        page.choose("kitchen")
+        page.state.first { !it.busy }
+        assertTrue(page.state.value.open)
+        page.openProject("kitchen", "Kitchen")
+        assertFalse(page.state.value.open)
+        assertEquals("Kitchen", page.state.value.list!!.name)
+        // And More takes it back, also while that page still waits for an answer.
+        page.refresh()
+        page.open()
+        assertTrue(page.state.value.open)
+        page.state.first { !it.busy }
+        assertNull(page.state.value.list)
+        assertEquals("Kitchen", page.state.value.projects.single().name)
+    }
+
+    @Test fun backInMoreStaysInMore() = runTest {
+        val page = setup()
+        page.back()
+        page.state.first { !it.busy }
+        assertTrue(page.state.value.open)
+        assertNotNull(page.state.value.list)
+        page.back()
+        page.state.first { !it.busy }
+        assertTrue(page.state.value.open)
+        assertNull(page.state.value.list)
+        page.back()
+        assertEquals(NotebookState(), page.state.value)
+    }
+
+    // ---- Which board its tasks go to ----
+
+    /** The names of the boards, as a computer with several sends them with every meeting. */
+    private var boards = listOf("main" to "Main board", "design" to "Design")
+
+    private fun JsonObject.withBoards() = JsonObject(
+        this + ("boards" to buildJsonArray {
+            boards.forEachIndexed { index, (id, name) ->
+                add(buildJsonObject { put("id", id); put("name", name); put("color_index", index) })
+            }
+        }),
+    )
+
+    /** Refuses a board that is gone, as the computer does. */
+    private fun severalBoards(query: JsonObject): JsonObject? {
+        val board = query.textField("board_id")
+        if (board != null && boards.none { it.first == board }) throw FakeDesktop.Refusal("invalid_request", "That board is no longer here.")
+        return computer.answer(query)?.withBoards()
+    }
+
+    @Test fun theTasksOfAMeetingGoToTheChosenBoard() = runTest {
+        desktop.onRead = ::severalBoards
+        val book = setup()
+        assertEquals("Main board", book.state.value.targetBoard!!.name)
         book.chooseBoard("design")
-        assertEquals("design", book.state.value.draft!!.boardId)
+        assertEquals("Design", book.state.value.targetBoard!!.name)
         book.chooseBoard("nonexistent")
         assertEquals("design", book.state.value.draft!!.boardId)
-        book.edit(title = "Design review", notes = "Action: Call Malik")
         book.save()
         book.state.first { !it.busy }
-        val sent = multiBoardComputer.writes.single()
-        assertEquals("design", sent["board_id"]?.toString()?.trim('"'))
+        assertEquals("design", computer.writes.single().textField("board_id"))
+    }
+
+    @Test fun withOneBoardThereIsNothingToChoose() = runTest {
+        val book = setup()
+        assertNull(book.state.value.targetBoard)
+        book.save()
+        book.state.first { !it.busy }
+        assertNull(computer.writes.single().textField("board_id"))
+    }
+
+    @Test fun aChosenBoardThatIsGoneMakesWayForTheFirst() = runTest {
+        desktop.onRead = ::severalBoards
+        val book = setup()
+        book.chooseBoard("design")
+        // It was deleted on this phone: the notebook hears of it at once.
+        boards = listOf("main" to "Main board", "garden" to "Garden")
+        book.boardsAre("kitchen", listOf(BoardSummary("main", "Main board", 0), BoardSummary("garden", "Garden", 1)))
+        assertEquals("main", book.state.value.targetBoard!!.id)
+        book.save()
+        book.state.first { !it.busy }
+        assertEquals("main", computer.writes.single().textField("board_id"))
+        assertEquals("Saved and added 1 task to the board.", book.state.value.confirmation)
+    }
+
+    @Test fun aBoardDeletedOnTheComputerIsSaidAndNothingIsSentAgain() = runTest {
+        desktop.onRead = ::severalBoards
+        val book = setup()
+        book.chooseBoard("design")
+        boards = listOf("main" to "Main board", "garden" to "Garden")
+        val before = desktop.requests.count { it == "data:save_meeting" }
+        book.save()
+        val refused = book.state.first { !it.busy }
+        assertEquals("The board you chose is gone. The tasks now go to “Main board”. Save again.", refused.error)
+        assertEquals("Site visit", refused.draft!!.title)
+        assertEquals("main", refused.targetBoard!!.id)
+        assertEquals(before + 1, desktop.requests.count { it == "data:save_meeting" })
+        assertTrue(computer.writes.isEmpty())
+        book.save()
+        assertNull(book.state.first { !it.busy }.error)
+        assertEquals("main", computer.writes.single().textField("board_id"))
+    }
+
+    @Test fun theProjectsTasksAreReadAgainOnlyWhenAMeetingAddedSome() = runTest {
+        val told = mutableListOf<String>()
+        val book = MeetingNotebook(this, tasksAdded = { told += it }) { client }
+        book.openProject("kitchen", "Kitchen")
+        book.state.first { !it.busy }
+        book.create()
+        book.edit("Site visit", "Action: Call Malik", addActions = false)
+        book.save()
+        book.state.first { !it.busy }
+        assertTrue(told.isEmpty())
+        book.edit(addActions = true)
+        book.save()
+        book.state.first { !it.busy }
+        assertEquals(listOf("kitchen"), told)
     }
 }

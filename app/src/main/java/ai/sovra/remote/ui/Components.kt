@@ -141,10 +141,15 @@ fun SText(
     style: TextStyle = Type.body,
     tone: TextTone = TextTone.Primary,
     maxLines: Int = Int.MAX_VALUE,
+    /** For words that are cut, and can be shown in full. */
+    onCut: (() -> Unit)? = null,
 ) {
     // A colour set on the style (buttons) wins over the tone.
     val color = if (style.color != Color.Unspecified) style.color else toneColor(tone)
-    androidx.compose.material3.Text(text, modifier, color = color, style = style, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
+    androidx.compose.material3.Text(
+        text, modifier, color = color, style = style, maxLines = maxLines, overflow = TextOverflow.Ellipsis,
+        onTextLayout = onCut?.let { cut -> { if (it.hasVisualOverflow) cut() } },
+    )
 }
 
 enum class ButtonVariant { Primary, Secondary, Ghost, Danger }
@@ -284,16 +289,23 @@ fun GroupedSection(
 }
 
 /**
+ * How much is left to see of a row that cannot be pressed now, such as while the connection is
+ * lost. It is dimmed once and by itself, never by the page around it as well: its name still reads
+ * at 4.5:1 and its quiet line at 3:1, in both themes. The iPhone app has the same.
+ */
+internal const val WAITING = 0.8f
+
+/**
  * Seamless row for [GroupedSection] or (via [position]) a `LazyColumn` grouped card.
  * Enforces a 48 dp minimum touch target and ripple feedback. Its own space sets it apart from
- * the next: there is no line. [showDivider] does nothing: only `ProjectStudio` still passes it,
- * and it can go with the redesign of that page.
+ * the next: there is no line.
  */
 @Composable
 fun GroupedRow(
     title: String,
     modifier: Modifier = Modifier,
     subtitle: String? = null,
+    subtitleTone: TextTone = TextTone.Secondary,
     icon: ImageVector? = null,
     iconTint: Color? = null,
     iconBackground: Color? = null,
@@ -301,7 +313,6 @@ fun GroupedRow(
     chevron: Boolean = false,
     selected: Boolean = false,
     enabled: Boolean = true,
-    @Suppress("UNUSED_PARAMETER") showDivider: Boolean = true,
     hint: String? = null,
     titleMaxLines: Int = 2,
     subtitleMaxLines: Int = 2,
@@ -325,7 +336,7 @@ fun GroupedRow(
             Modifier
                 .fillMaxWidth()
                 .heightIn(min = Layout.control)
-                .alpha(if (enabled) 1f else 0.55f)
+                .alpha(if (enabled) 1f else WAITING)
                 .then(
                     if (onClick != null) {
                         Modifier.clickable(
@@ -357,7 +368,7 @@ fun GroupedRow(
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 SText(title, style = Type.body.copy(fontWeight = FontWeight.Medium), maxLines = titleMaxLines)
                 if (!subtitle.isNullOrBlank()) {
-                    SText(subtitle, style = Type.caption, tone = TextTone.Secondary, maxLines = subtitleMaxLines)
+                    SText(subtitle, style = Type.caption, tone = subtitleTone, maxLines = subtitleMaxLines)
                 }
             }
             if (!badge.isNullOrBlank()) {
@@ -447,6 +458,8 @@ fun SearchBox(
     icon: ImageVector = SovraIcons.Search,
     clearLabel: String = "Clear search",
     enabled: Boolean = true,
+    /** Read aloud instead of [placeholder], where a few more words help. */
+    says: String = placeholder,
 ) {
     val p = LocalPalette.current
     Row(
@@ -462,7 +475,7 @@ fun SearchBox(
             if (value.isEmpty()) SText(placeholder, tone = TextTone.Muted, maxLines = 1)
             BasicTextField(
                 value, onChange,
-                Modifier.fillMaxWidth().semantics { contentDescription = placeholder },
+                Modifier.fillMaxWidth().semantics { contentDescription = says },
                 enabled = enabled,
                 singleLine = true,
                 textStyle = Type.body.copy(color = p.text),
@@ -512,7 +525,7 @@ fun ListRow(
                 .fillMaxWidth()
                 .heightIn(min = Layout.control + 8.dp)
                 .semantics { this.selected = selected }
-                .alpha(if (enabled) 1f else 0.55f)
+                .alpha(if (enabled) 1f else WAITING)
                 .clickable(enabled = enabled, role = Role.Button, onClickLabel = hint, onClick = onClick)
                 .padding(horizontal = Space.medium, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -544,13 +557,14 @@ fun ListRow(
 
 /** Choices stack when their full labels no longer fit beside one another. */
 @Composable
-fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
+fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
     val p = LocalPalette.current
     val textMeasurer = rememberTextMeasurer()
     val density = LocalDensity.current
     BoxWithConstraints(
         modifier
             .fillMaxWidth()
+            .alpha(if (enabled) 1f else WAITING)
             .clip(RoundedCornerShape(Radius.field))
             .background(p.surfaceContainerHigh)
             .padding(3.dp),
@@ -566,7 +580,7 @@ fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit, mod
                     .clip(itemShape)
                     // The chosen one stands forward: lighter than its ground in both themes.
                     .background(if (!chosen) Color.Transparent else if (p.dark) p.surfaceContainerHighest else p.canvas)
-                    .clickable(role = Role.Tab, onClickLabel = label) { onSelect(index) }
+                    .clickable(enabled = enabled, role = Role.Tab, onClickLabel = label) { onSelect(index) }
                     .semantics { this.selected = chosen }
                     .padding(horizontal = Space.small, vertical = Space.small),
                 contentAlignment = Alignment.Center,
@@ -628,7 +642,7 @@ private fun richInline(
 }
 
 @Composable
-private fun CodeBlock(text: String, language: String?) {
+private fun CodeBlock(text: String, language: String?, selectable: Boolean) {
     val p = LocalPalette.current
     @Suppress("DEPRECATION")
     val clipboard = LocalClipboardManager.current
@@ -684,7 +698,7 @@ private fun CodeBlock(text: String, language: String?) {
                     }
                 }
             }
-            SelectionContainer {
+            Selectable(selectable) {
                 Box(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
                     androidx.compose.material3.Text(
                         text,
@@ -720,14 +734,23 @@ private fun TaskCheckGlyph(checked: Boolean) {
     }
 }
 
-/** Sovra's replies (a safe Markdown subset) in the app's type roles. */
+/** Its words can be selected, unless something around it [selects] already: the inner container would win. */
 @Composable
-fun Markdown(text: String) {
+private fun Selectable(selects: Boolean, content: @Composable () -> Unit) = if (selects) SelectionContainer(content = content) else content()
+
+/**
+ * Sovra's replies (a safe Markdown subset) in the app's type roles.
+ *
+ * @param selectable each block selects on its own. False inside a `SelectionContainer`, where a
+ *   selection runs from one block into the next.
+ */
+@Composable
+fun Markdown(text: String, selectable: Boolean = true) {
     val p = LocalPalette.current
     val blocks = remember(text) { parseRichBlocks(text) }
     Column(verticalArrangement = Arrangement.spacedBy(Space.small)) {
         for (block in blocks) when (block) {
-            is RichBlock.Heading -> SelectionContainer {
+            is RichBlock.Heading -> Selectable(selectable) {
                 androidx.compose.material3.Text(
                     richInline(block.text),
                     Modifier.semantics { heading() },
@@ -739,10 +762,10 @@ fun Markdown(text: String) {
                     },
                 )
             }
-            is RichBlock.Paragraph -> SelectionContainer {
+            is RichBlock.Paragraph -> Selectable(selectable) {
                 androidx.compose.material3.Text(richInline(block.text), color = p.text, style = Type.body)
             }
-            is RichBlock.ListBlock -> SelectionContainer {
+            is RichBlock.ListBlock -> Selectable(selectable) {
                 Column(verticalArrangement = Arrangement.spacedBy(Space.compact)) {
                     block.items.forEach { item ->
                         val indent = (item.depth * 18).dp.coerceAtMost(72.dp)
@@ -773,7 +796,7 @@ fun Markdown(text: String) {
                     }
                 }
             }
-            is RichBlock.Quote -> SelectionContainer {
+            is RichBlock.Quote -> Selectable(selectable) {
                 Row(
                     Modifier
                         .fillMaxWidth()
@@ -803,8 +826,8 @@ fun Markdown(text: String) {
                 thickness = 1.dp,
                 color = p.border,
             )
-            is RichBlock.Code -> CodeBlock(block.text, block.language)
-            is RichBlock.Table -> SelectionContainer {
+            is RichBlock.Code -> CodeBlock(block.text, block.language, selectable)
+            is RichBlock.Table -> Selectable(selectable) {
                 val columnCount = maxOf(block.header.size, block.rows.maxOfOrNull { it.size } ?: 0).coerceAtLeast(1)
                 BoxWithConstraints(Modifier.fillMaxWidth()) {
                     val evenWidth = maxWidth / columnCount

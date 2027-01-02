@@ -1,7 +1,9 @@
 package ai.sovra.remote.data
 
 import ai.sovra.remote.protocol.DesktopConnection
+import ai.sovra.remote.protocol.DetailChat
 import ai.sovra.remote.protocol.FakeDesktop
+import ai.sovra.remote.protocol.Input
 import ai.sovra.remote.protocol.PeerAddress
 import ai.sovra.remote.protocol.PhoneTransport
 import ai.sovra.remote.protocol.Route
@@ -137,6 +139,47 @@ class RemoteStoreTest {
         shown.shows()
         shown.shows(saved)
         assertEquals(emptyMap<String, String>(), shown.drafts.toMap())
+    }
+
+    private fun atAChat(body: suspend (FakeDesktop, RemoteStore) -> Unit) = onMain {
+        val storage = storage()
+        check(storage.saveDesktop(SavedDesktop(desktopAddress, "Work", 1)))
+        val desktop = FakeDesktop().apply { paired = true; chatSession = "home"; element("c1", "Open conversation New tiles", "Button", 593.0) }
+        val store = RemoteStore(storage, { desktop.transport() }, main.scope)
+        try {
+            store.startLive()
+            withTimeout(5_000) { while (store.state.value.snapshot == null) delay(10) }
+            body(desktop, store)
+        } finally {
+            store.stopLive()
+        }
+    }
+
+    @Test
+    fun theChatOfADetailOpensInItsProjectByBothIds() = atAChat { desktop, store ->
+        // The name is also that of an ordinary chat. That one is not touched.
+        assertTrue(store.openDetailChat(DetailChat("chat-7", "New tiles", "kitchen")))
+        assertEquals(listOf(Input("open_project_chat", "chat-7")), desktop.delivered)
+        assertEquals("kitchen" to "chat-7", store.state.value.snapshot?.let { it.chatProject to it.chatSession })
+        assertEquals(null, store.state.value.notice)
+    }
+
+    @Test
+    fun theChatOfADetailWithoutAProjectOpensByItsName() = atAChat { desktop, store ->
+        assertTrue(store.openDetailChat(DetailChat("chat-7", "New tiles")))
+        assertEquals(listOf(Input("click", "c1")), desktop.delivered)
+        assertTrue("control:open_project_chat" !in desktop.requests)
+    }
+
+    @Test
+    fun aProjectChatThatIsRefusedIsSaidInTheComputersWordsAndNothingMoves() = atAChat { desktop, store ->
+        desktop.refusesProjectChat = "Finish the meeting first."
+        assertEquals(false, store.openDetailChat(DetailChat("chat-7", "New tiles", "kitchen")))
+        assertEquals("Finish the meeting first.", store.state.value.notice?.text)
+        assertEquals(1, desktop.requests.count { it == "control:open_project_chat" })
+        // Nor is the chat looked for by its name instead.
+        assertEquals(emptyList<Input>(), desktop.delivered)
+        assertEquals(null to "home", store.state.value.snapshot?.let { it.chatProject to it.chatSession })
     }
 
     @Test

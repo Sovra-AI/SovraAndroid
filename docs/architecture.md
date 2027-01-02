@@ -153,6 +153,7 @@ the new client. When the connection preference stays the same, the new client
 reuses the phone's transport endpoint while the old session closes.
 Chat and Code text drafts stay in memory by device and session. Those for the selected
 computer also outlive Android closing the app ([Code](#code)).
+An unsaved meeting is kept per device in the app’s private storage (see **Meeting notes** below).
 Switching keeps unsent session messages and new task text in memory for that
 computer. Project choices, pending requests and confirmations stay behind.
 Disconnect removes only the selected record and leaves the choice of another
@@ -210,9 +211,11 @@ picture of the moment, one sentence ("Connecting to Studio Mac…", then "Can’
 Mac. Trying again in 8 s."), what to check on the computer once a try has failed, and one
 button, **Try now**. How long it has been trying, which try it is and the last answer are
 under **Details**, with the transport's log. With the computer's last view still on screen
-(coming back to the app, or a dropped connection), that view stays, dimmed, under a one-line
+(coming back to the app, or a dropped connection), that view stays under a one-line
 banner; a reconnect that finishes within 1.5 s shows nothing but "Connecting…" in the status
-line.
+line. The conversation, Code and the notifications are dimmed as a whole. In **Chats**,
+**Skills**, **More** and beside a conversation only what cannot be pressed is dimmed, once and
+by itself (rows to `WAITING`), so what was loaded can still be read.
 
 The connection page explains how to recover when phone control is off, the
 computer is busy or an update is needed. After a confirmed disconnect, the
@@ -474,7 +477,56 @@ Project messages use `send_chat` with that chat ID. They cannot fall back
 to typing into a different chat. Older computers retain their mirrored pages
 through the computer icon.
 
+**Knowledge.** `protocol/Knowledge.kt` has the five questions (`knowledge`, `knowledge_list`,
+`knowledge_item`, `knowledge_search`, `knowledge_change`) and reads the answers strictly; a part of
+the home page that cannot be read never takes the others with it. They go over `data`, so they
+work while the computer's window is closed. `RemoteClient.changeKnowledge` sends a change once.
+`KnowledgeBook`, one for each `RemoteStore`, holds what was read, what is being written and what is
+on its way:
+
+- A search is asked 300 ms after the last letter, one question at a time (`AskingTurn`). An answer to
+  older words is dropped. What was found stays in sight until the next answer.
+- `UnsavedWords` holds one piece of writing and how far it has come (`Sent`, `Standing`). After a lost
+  answer to `remember` the book looks for the words among the newest details. After one to `correct` it
+  asks what stands in place of the corrected detail, as another detail may say the same. It never sends
+  them again: `NotThere` leaves them to be sent or changed by the person, `Unsure` holds them and offers
+  another look. `stale_observation` keeps the words and asks for a new reading (`readBefore`).
+- An old version answers as itself and names the one that stands now (`OpenDetail.now`). A correction
+  moves there with its words, and both wordings are shown (`compared`). Without `now` the detail is
+  gone, and its words can be saved as something new: `KnowledgeState.asNew` then leads to that detail,
+  or to the list where the computer names none. Who only looks is led nowhere: `KnowledgeOpen.Item.old`
+  keeps the version that was chosen.
+- What is shown is read again without a word about it (`quietly`) when the person comes to the page,
+  back to the app or the connection is back (`arrive`), and when something turns out to be gone or
+  corrected on the computer (`noLongerStands`). `reading` and `looking` mean that somebody waits. Only
+  then is a failure said.
+- At most eight questions are handed out at a time. After each answer the list is read again, and
+  nothing is said to be empty before that.
+- A list whose next page answers `stale_observation` is read from its start, as far as it was read
+  and a page more (`fromStart`), and takes the place of the old rows in one step.
+- Every other change may be done twice without harm. After a lost answer the person is told and what
+  is shown is read again. For a yes or no the list is read first (`waitsNoLonger`): a line that is
+  gone from it needs no second answer, and the page says that instead.
+- The chat of a detail names its project (`DetailChat.project`). `RemoteStore.openDetailChat` then uses
+  `open_project_chat` with both ids. Any other chat is opened by its name, like one from the chat list.
+- Unsaved words are written through `KnowledgeShelf` to `Storage` like a meeting draft: sealed, one
+  record for each computer, a second after typing stops and before they are sent. A piece with a
+  pairing link stays in memory. Words that were on their way when the app ended, or when another
+  computer was chosen, come back as `Unsure` (`UnsavedWords.atRest`) and are looked up.
+
+Adding a folder, search helpers, training marks, joining people and writing to somebody have no
+message. The page says so and opens the computer's own page with `openSidebarPage`. A computer that
+answers `invalid_request` to `knowledge` is too old (`KnowledgeState.tooOld`).
+
 **Meeting notes.** `MeetingNotebook` holds one draft for the current paired computer.
+While it is unsaved, or a save has no answer yet, `KeptMeeting` (draft, project name, saved
+version, whether a save is unconfirmed) is written through `MeetingShelf` to `Storage`, one
+per device key: a second after typing stops, before a save is sent, when the live view stops
+and when the computer is switched. It is sealed with the same Keystore key as the pairing
+records, and backup is off. It is removed on save, on discard and by `deleteDesktop`. A record
+that cannot be read is dropped. Text with a pairing link stays in memory only, and the
+version written before it is removed. Without the Keystore the draft also stays in memory only.
+A restored draft with an unconfirmed save opens at **Check save**; nothing is sent by itself.
 The native Meetings page reads `meeting_projects`, `meetings` and `meeting` only as
 needed. Typing a leading `@` in ordinary Chat also reads the project list. Selecting
 a unique name inserts an explicit project reference into the draft.
@@ -485,8 +537,41 @@ only the sent text, preserving any edits made while waiting.
 `RemoteClient.saveMeeting` reads the project’s current meeting revisions under
 the connection lock before sending a single `save_meeting` operation. A mismatch
 opens the comparison. An uncertain save keeps the same ID for **Check save**.
-The desktop owns the board, timestamps and reminders. The phone previews
-actions by line and shows saved cards using their current titles and status.
+The desktop owns the boards, timestamps and reminders. The phone previews
+actions by line and shows saved tasks using their current titles, status and board. With
+several boards the draft carries the chosen one; one that is gone gives way to the first
+(`MeetingDraft.onOneOf`).
+
+**Boards.** *Boards* is the one name of the place, and a *task* is a thing on a board. It is a
+*card* only on the wire (`protocol/ProjectBoards.kt`, mirrored from the
+desktop). `project_boards` reads all boards of a project, and every `project_board_mutate`
+answers with all of them again. `RemoteStore.tasks(project)` gives each project one `TaskBook`
+that outlives its screens, so a late answer can only reach the project it was asked for;
+switching computers closes the books. The rules of `TaskBook`:
+
+- Changes go one after the other, each with the newest revision and each at most once.
+  `readRecord` neither reconnects for a change nor repeats it. A stale answer or none asks for a
+  reading, and until that has come nothing else is changed. What was being saved is then looked
+  up in the boards: a new task by its words (`TaskDraft.twins`), never by its number, because the
+  computer may give the number of a deleted task to another one.
+- The computer looks for the board, and for the task whose words are changed, before it compares
+  the revision. A change to something that is gone is therefore refused and not stale. After a
+  refusal the boards are read once, and the draft then says what became of its task or board.
+  Nothing is sent again by itself.
+- From the press on Save until the answer, `savingTask` and `savingName` lock what is being saved,
+  also while a reading that was already under way is waited for. If that reading brings news about
+  the task, the save stops and the person decides.
+- The computer has no revision for the name and colour of a board. They are read right before they
+  are sent, and what the person did not touch is sent as it is there now (`BoardNameDraft.follow`).
+- `beginName` refuses while the name of another board is not saved, and the page asks first.
+- `aloud` tells TalkBack that a task moved. A note above the list would push it away.
+- `newBoardId` makes a random ID for every try, so the ID of a deleted board never comes back.
+  `made` is the board that was just created, which the page then opens.
+- `TaskDraft` holds the words nobody has saved. `follow` puts them together with what the
+  computer sends: what the person did not touch follows the computer, and where both changed the
+  same words the person chooses. If the board is gone they move to the first one.
+- Drafts lie in `Storage.unsavedTasks`, in memory only, per computer and project.
+- A computer that cannot decode `project_boards` is asked once per start (`readsBoards`).
 
 The phone rebuilds mirrored controls from the desktop's Inspect snapshot,
 including each element's label, role, state and bounds.
@@ -511,13 +596,15 @@ including each element's label, role, state and bounds.
   floating row and the same rules (`ui/CodeTop.kt`, handed over as `OverCode`): the bird, the project,
   and the button to everything in it.
   Other pages take the bird from `LocalBird` into their own heading row (`PageHeading`,
-  `HeadingRow`, `PageBird`), so it takes no row of its own. A page without a heading row that can
-  carry it gets the bird above it (`birdAbove` in `RemoteScreen`: the connection page, the
-  closed-window page, Projects and Artifacts, and Meetings on a narrow window). On wide windows
-  `NavRail` holds both buttons and `LocalBird` is null.
+  `HeadingRow`, `PageBird`), so it takes no row of its own. A title that does not fit beside the
+  buttons goes under them (`goesUnder`). Where a list and what is open stand side by side, the list
+  carries the bird and the other pane gets a null `LocalBird` (`ProjectPanes`, `MorePanel`,
+  `WorkflowsScreen`). A page without a heading row gets the bird above it (`birdAbove` in
+  `RemoteScreen`: the connection page and, on a narrow window, the closed-window page). On wide
+  windows `NavRail` holds both buttons and `LocalBird` is null.
 - **Glass** (`ui/Glass.kt`) is the ground of what floats over a page: the round buttons, the
   pill, the project bar and the message box in Chat, the project's name, its button and the message
-  box in Code, and the tab bar. A page puts
+  box in Code, the tab bar, and the bars over the Artifacts pages. A page puts
   `Modifier.underGlass()` on what scrolls and `Modifier.glass(shape)` on what stands over it, and
   never asks which version it gets. `underGlass` draws the page through a `GraphicsLayer`; `glass`
   draws that layer again, moved into place, blurred and under the tint `Palette.glass`. It records
@@ -559,25 +646,106 @@ including each element's label, role, state and bounds.
 - **Chats** and **Skills** list Sovra's sidebar chats and its `/` skills.
 - **More** opens a directory of every non-Chat desktop page (`nav_tabs` from `Inspect`,
   including badges and active state, falling back to `pages` for older desktops) plus native
-  **Meetings**, **Projects** and **Artifacts**. Its title and the bird stand above the list and
+  **Meetings**, **Projects**, **Artifacts** and **Knowledge**. Its title and the bird stand above the list and
   move with it only in a low window. Beside an open page the names lose their pictures where the
   longest word would not be whole at this text size.
-  - **Projects and Artifacts (`ProjectStudio`):** unified `StudioState` hoisted above layout
-    branches in `RemoteScreen` so resizing and reconnects preserve navigation, searches,
-    filters, selected work and reader part offsets. On wide panes (`innerWidth >= 528 dp`
-    after the side rail and padding), Projects splits into a searchable project list and a
-    5-tab workspace (**Chats**, **Boards**, **Artifacts**, **Meetings**, **Tools**) using a
-    wrapping `FlowRow` `ProjectToolBar`; Artifacts splits into the paginated browser and an
-    inline `WorkReader`. Compact panes use single-pane navigation with Back handling.
-    **Boards** (`protocol/ProjectBoards.kt`, `ui/ProjectBoards.kt`) drives `project_boards`
-    and `project_board_mutate` for multi-board kanban state with optimistic revision checks.
-    `WorkReader` shows a `Part N` indicator and a **Copy text** action (hidden for
-    recordings, empty text, and any text containing `sovra://remote-control`).
+  - **Projects and Artifacts (`ProjectStudio.kt`):** `studioState(store)` gives each store one
+    `StudioState`, in memory, so resizing, reconnects, a change of theme and a visit to Settings
+    keep where the person is. It also remembers one way back: `chatFrom` is the project whose
+    page opened the chat, `fromChat` says that the bar over a chat opened the page. Changing
+    tabs, opening another chat or starting the app forgets it (`forgetWay`). Artifacts
+    is `LibraryBrowser` in full width until an item is open, then with `WorkReader` over it, or
+    beside it from 560 dp. `WorkReader` shows
+    a `Part N` indicator and a **Copy** action (hidden for recordings, empty text, and any
+    text containing `sovra://remote-control`). Its actions sit in a bottom bar on a full page
+    and in a bar with **Close** at the top beside the list. All of a laid-out text is one selection
+    (`Markdown(selectable = false)` in one `SelectionContainer`).
+  - **Knowledge (`KnowledgePage.kt`, `KnowledgeDetail.kt`):** `knowledgePlaces(store)` keeps where
+    the person is, as `studioState` does for Projects. The page is chosen before the one that says
+    that the computer's window is closed. `KnowledgeWords.kt` decides without drawing: the lines of the
+    home page and of the results, what Back leads to, and every sentence that the iPhone app shares.
+    Every page is a `KnowledgeFrame`: a heading, a `LazyColumn`, and over it the search and what was
+    just done (`PageUnderBar`). The home page and the results share one search box, so the keyboard
+    stays. What needs Sovra's window on the computer rests while that is closed (`whyNotThere`). What is open stands over the list, or beside it from 560 dp (`ProjectPanes`).
+  - **One project (`ProjectPage.kt`):** a single `LazyColumn` of fixed sections, with full
+    lists, the reader and a meeting over it, or beside it from 560 dp. The gap between the
+    panes is empty and falls on the middle of a foldable's window (`projectListWidth`).
+    `ProjectTab` remains for callers and names the section the page opens at.
+  - **Boards (`ProjectBoards.kt`, `TaskEditor.kt`):** one open board under the names of all of
+    them, with **New board** as the last chip, and the editor of a task or of a board's name. Both
+    draw what `TaskBook` holds. `TaskLines.kt` decides without drawing: `boardPart` says whether
+    the project's page shows boards or, for an older computer, the two questions. `boardsOnPage`
+    picks the boards the page lists: all in the order they were made or, of more than five, only
+    five, those with something left before the others. `columnsFit` puts the columns side by side from 744 dp,
+    unless the text is very large. `ProjectPageState.overBoard` remembers whether the form for a
+    board was opened over a board or from the page, so that Back leads there.
+  - **`ProjectItems.kt` holds the decisions, without drawing:** `projectLines` splits what was
+    read into sections. One `library` request without a filter serves files, notes, saved work
+    and recordings. `kindsToAsk` adds one request per kind only for a section that is still
+    empty while the computer has more. A section is called empty only after that, and a count
+    is shown only when it is complete. After a failed refresh the old rows stay. A saved meeting
+    that is being changed is one row, **Not saved yet**.
+  - **One line each:** everything on the page is a `PageRow` (`ProjectParts.kt`), 48 dp high: a
+    sign, the name on one line and one short word at the end (`LineWords`). What the word leaves out,
+    such as pinned or the kind of a file, is said by TalkBack. From text size 150% the word goes under
+    the name, which may take two lines. Files have no word, because the computer does not say how far
+    it has read one.
+  - **Notices of a project** stand under the way back and the title of what is open. In a low
+    window or at large text (`newsStays`) they scroll with the page, which goes to them when they
+    say something new; elsewhere they stand still, long words scroll and the button stays in sight.
+  - **`ProjectPageState`** keeps one project's lists, open item, searches, type and scroll
+    places. `StudioState` holds one for the project opened from More and one for the project of
+    the open chat, so nothing of one project shows in another.
+  - **Artifacts gallery (`LibraryBrowser`):** measures its own pane. `ArtifactWords.kt` holds
+    the pure decisions: `galleryColumns` from width and text size, an even number so a fold falls
+    between two, `showsRows` when a reader is beside the list or the pane is under 270 dp,
+    captions and preview lines. A tile is a frame (`Palette.artifactGround`) with the item's first
+    page in it, on `Palette.paper`, or on `Palette.darkPage` for code, data and what has only a
+    sign. The page runs off the lower edge. `tileCaption` is the line that is seen;
+    `artifactCaption`, with the kind, is what a screen reader says and what rows show.
+  - **Make something new (`MakeRow`):** over **All** and **Saved** only, with no search or project chosen (`showsMakes`). A
+    press goes to Chat and gives `ChatPanel` the words of `Make` through `beginWith`, the same way
+    **Try it** begins a message. It stays in the open chat. The
+    computer names a project only while its message box is in view, so without a box
+    `goToOrdinaryChat` first brings up the Chat page and looks again. A project's chat is left with
+    **New chat** (`startFreshChat`). The words are offered only once a message box without a project
+    shows, and are dropped if the person leaves Chat first. `beginning` never replaces typed words without asking, and nothing is sent.
+  - **Bars over the Artifacts pages (`ArtifactBars.kt`):** `PageUnderBar` lays one glass bar over
+    the gallery (search, project, tabs) or an open item (its actions). The bar is measured first and
+    its height is the page's padding at that end, so the last lines scroll clear. A bar taller than
+    a third of its page (`barFloats`), for example in a low window, at large text or over a
+    keyboard, moves out of sight with the reader's own scrolling and returns the same way
+    (`BarOverPage`). It is never built anew, so the search box keeps the keyboard. Tiles, rows and
+    text are never glass; notices beside a bar are solid.
+  - **Tile previews (`PreviewLoader`):** read the first part of visible saved text, notes and
+    meetings with the ordinary `library_item` request, at most two at a time, after the list has
+    loaded. Only up to five short lines are kept, in memory, per item and `updated_at_ms`. A tile
+    that leaves the screen drops a read still waiting its turn; one already sent finishes. They
+    wait behind everything the person does (`Priority.Background`). A failed
+    read shows the icon until the person refreshes the list. One that found the computer out of
+    reach stops the others, and they go on when the phone is connected again. Text containing
+    `sovra://remote-control` is never shown. `ArtifactMemory` also hands the loaded list, scroll
+    place and open text from one layout to the next when the phone folds. The place leaves out the
+    lines over the items (`listPlace`), so a list at its top shows **Make something new** again when
+    the item beside it is closed. `ArtifactStudio` makes the browser anew for that whenever a reader
+    comes or goes.
   - **Side-by-side Project Chat:** while viewing a project chat on a wide window that fits
-    `historyWidth + conversationMinimum`, `RemoteScreen` shows `ProjectChatSidePane` with
-    the same project tabs and an **All chats** toggle to inspect regular history. Compact
-    screens show a project bar (`ProjectChatBar`) over the conversation with direct actions
-    for **Artifacts**, **Meetings**, and **Tools**.
+    `historyWidth + conversationMinimum`, `RemoteScreen` shows `ProjectChatSidePane`, the same
+    page as one stack, with **All chats** to see regular history. Compact screens show a project
+    bar (`ProjectChatBar`) over the conversation that opens the page at a section.
+  - **Meetings in a project** use the one `MeetingNotebook`. `openProject(id, name)` loads a
+    project's meetings without the projects directory. A draft that is not saved is never
+    replaced: its own project lists it, another project names the one it belongs to and leads
+    there, and `rememberDraftGate` asks before another meeting takes its place.
+    `NotebookState.open` only says that More shows the notebook; a project's page never sets it.
+    `putAway` closes the notebook and keeps what is `unsaved` or still waits for the computer, and
+    an answer that comes later does not open it again. `StudioState.reset` puts it away, so More
+    shows its list, or the page a `/` command opened. **Meetings** in More then says **Not saved
+    yet** and opens the draft again. In More, leaving an open draft asks, with **Keep for later**.
+  - **Questions and drafts:** **Ask about this project** sends a built-in command
+    through `store.send` once without retries. **Add** opens the task editor for a task and stages
+    a note into `ChatPanel` (asking before replacing a non-empty draft). On a computer without
+    boards a task is staged the same way.
   - **Groups, Media, and Places Maps:** `data/GroupBook.kt` / `protocol/Groups.kt` /
     `ui/GroupsScreen.kt` back native **Groups** (`More → Groups`, invites, circles, and
     **Share with Group…**). `protocol/ChatMedia.kt` / `data/MediaCache.kt` (`cacheDir/chat-media/`)
@@ -585,11 +753,6 @@ including each element's label, role, state and bounds.
     on the phone. `protocol/ChatPlaces.kt` / `protocol/MapViewport.kt` /
     `data/MapTileCache.kt` (`cacheDir/map-tiles`) / `ui/PlacesMapCard.kt` render OpenStreetMap
     places cards with a 7-day disk tile cache.
-  - **Embedded Meetings & Tools:** `MeetingNotebook.openProject(id, name)` loads a project's
-    meetings directly without requiring the projects directory to be preloaded and preserves
-    unsaved drafts across project switches. **Tools** runs quick lookups via `store.send`
-    once without retries and stages quick drafts into `ChatPanel` (asking before replacing
-    a non-empty draft).
   For other pages, from 560 dp of usable window width, the directory stays beside the open page.
   After navigation and padding, More reserves 320 dp for the page and fits the directory
   into the remaining space. A narrow directory keeps names and badges, with badges below

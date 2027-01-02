@@ -29,6 +29,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -108,6 +109,8 @@ class MainActivity : ComponentActivity() {
                 KeepUnsentWords(store)
                 BackHandler(enabled = screen == Screen.Pair && store.state.value.desktop != null) { screen = Screen.Remote }
                 val state by app.store.state.collectAsState()
+                // Settings and the like take the place of the remote screen, which is as it was when they are left.
+                val places = rememberSaveableStateHolder()
                 SovraTheme(state.preferences.appearance) {
                     val home: () -> Unit = { screen = if (app.store.state.value.desktop != null) Screen.Remote else Screen.Pair }
                     val addComputer: () -> Unit = { screen = Screen.Pair }
@@ -147,13 +150,15 @@ class MainActivity : ComponentActivity() {
                             if (!paired) home()
                             else screen = if (!app.store.tourSeen) Screen.Tour(Screen.Remote) else Screen.Remote
                         }
-                        Screen.Remote -> RemoteScreen(
-                            app.store, onSettings = { screen = Screen.Settings }, onUnpaired = { screen = Screen.Pair }, onAdd = addComputer,
-                            notifier = app.notifier, notice = notice.takeIf { noticeStore === store }, onNoticeUsed = { notice = null },
-                            onScanInvite = { screen = Screen.ScanGroupInvite },
-                            pendingGroupInvite = pendingGroupInvite,
-                            onGroupInviteUsed = { pendingGroupInvite = null },
-                        )
+                        Screen.Remote -> places.SaveableStateProvider("remote") {
+                            RemoteScreen(
+                                app.store, onSettings = { screen = Screen.Settings }, onUnpaired = { screen = Screen.Pair }, onAdd = addComputer,
+                                notifier = app.notifier, notice = notice.takeIf { noticeStore === store }, onNoticeUsed = { notice = null },
+                                onScanInvite = { screen = Screen.ScanGroupInvite },
+                                pendingGroupInvite = pendingGroupInvite,
+                                onGroupInviteUsed = { pendingGroupInvite = null },
+                            )
+                        }
                         Screen.Settings -> {
                             BackHandler(onBack = home)
                             SettingsScreen(
