@@ -137,11 +137,11 @@ unit gate or broader device, text-size, theme and real-computer checks.
 
 | Concern | Choice |
 | --- | --- |
-| App | Kotlin 2.4, Jetpack Compose, AGP 9.5, minSdk 26, targetSdk 36 |
+| App | Kotlin 2.5, Jetpack Compose (BOM 2026.12.00), AGP 9.5, compileSdk 37 (minor 1), minSdk 26, targetSdk 36 |
 | QR scanning | CameraX and ZXing |
 | Secure storage | Android Keystore AES key encrypting the phone key in private preferences |
-| Transport | SovraiOS's Rust crate `modules/sovra-remote/rust` (Iroh 1.4.1 QUIC, same version as the desktop), bound with uniffi's Kotlin generator |
-| Tests | JUnit for the protocol and screen readers ([parity with SovraiOS](test-parity.md)); Compose UI tests on a device: the first-run tour, and a screen gallery on request |
+| Transport | Shared Rust crate `modules/sovra-remote/rust` from [SovraiOS](https://github.com/Sovra-AI/SovraiOS) (Iroh 1.4.1 QUIC, same version as the desktop), bound with uniffi's Kotlin generator |
+| Tests | JUnit for the protocol and screen readers ([test parity](test-parity.md)); Compose UI tests on a device: the first-run tour, and a screen gallery on request |
 
 Dependency versions live in [gradle/libs.versions.toml](../gradle/libs.versions.toml).
 
@@ -152,8 +152,9 @@ Dependency versions live in [gradle/libs.versions.toml](../gradle/libs.versions.
 | `uniffi.toml` | Kotlin-only renames for the shared transport's bindings (`close` and `message` clashes). |
 | `tools/uniffi-bindgen/` | Host-only generator for the Kotlin bindings. |
 | `app/src/main/java/ai/sovra/remote/protocol/` | Pure Kotlin protocol: wire contract, pairing ticket, client, and the readers for Sovra's screens. |
-| `app/src/main/java/ai/sovra/remote/data/` | Storage, the native transport, and app state. |
-| `app/src/main/java/ai/sovra/remote/ui/` | Compose screens and the Sovra theme (`Theme.kt`, ported from the desktop). |
+| `app/src/main/java/ai/sovra/remote/notify/` | Notification planning (`Plan.kt`), Android notification posting, and the opt-in `KeepConnectedService`. |
+| `app/src/main/java/ai/sovra/remote/data/` | Storage, the native transport, caches (`MapTileCache`, `MediaCache`), audio player, and app state. |
+| `app/src/main/java/ai/sovra/remote/ui/` | Compose screens and the Material 3 Expressive Sovra theme (`Theme.kt`, `Layout.touch = 48.dp`). |
 | `app/src/test/` | JUnit tests and the desktop fixtures. |
 | `app/src/androidTest/` | Compose UI tests that need a device or emulator. |
 | `scripts/build-rust.sh` | Builds the transport and generates bindings. |

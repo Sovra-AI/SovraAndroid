@@ -7,7 +7,7 @@ for the protocol.
 
 The app controls the Sovra window only, not your operating system, files, or shell: on the
 Code tab it reads and presses what Sovra's own Code page shows. It matches the native iPhone
-and iPad app (SovraiOSNative, not yet public) screen for screen.
+and iPad app ([SovraiOSNative](https://github.com/Sovra-AI/SovraiOSNative)) screen for screen.
 
 ## Pair your phone
 
@@ -38,10 +38,11 @@ while. Computers with the same name get a number, like **Work (2)**.
 
 ### Phone settings
 
-Tap the bird, then **Settings**. Scroll through the page or
-type a word like **dark**, **Wi-Fi**, or a computer name in **Find a setting**.
-Search shows matching sections, including advanced options. Clear the search to
-see the full page again. The tour is under **Help & About**.
+Tap the bird, then **Settings**, to open the app's settings. Scroll through the sections
+(**Computers**, **Appearance**, **Notifications**, **Help & About**, and **Advanced settings**
+for **Connection** and **This phone** keys), or type a word like **dark**, **Wi-Fi**, or a
+computer name in **Find a setting**. Search reveals matching advanced options and clearing
+it restores your previous view. The tour is under **Help & About → Show the tour again**.
 
 ### Disconnect
 
@@ -82,7 +83,10 @@ rail. Tap it for **Notifications**, **Sessions**, **AI model**, **Add a computer
   you use a screen reader or a keyboard. In a very low window they make room for the keyboard;
   what needs you and a lost connection are still shown. On wide windows they are always in the side rail.
 - Tap the **Chat** tab or **New chat** to start a fresh conversation. Read the conversation as bubbles with Sovra's formatting, write a message that
-  is typed through Sovra's real chat box, pick `/` skills, and tap **Stop**. Tap **+** to take a photo, choose from your photo library, or open the computer’s files, helpers and thinking controls. Tap the microphone to dictate into your draft, then review it and tap **Send**.
+  is typed through Sovra's real chat box, pick `/` skills, and tap **Stop**.
+- **Photos and voice:** tap **+** to choose **Take photo** or **Photo library**, or open **Files, helpers and thinking** offered by the computer. Choosing a photo adds a resized copy to the open chat. If it needs a picture-reading model, Sovra opens the model picker (**Choose a picture model** reopens it from the draft). Tap the microphone to dictate into your draft, review the words, and tap **Send**. Cancelling dictation keeps the original draft.
+- **Inline media and audio playback:** messages on both sides show rich cards for audio, video, images, PDFs, documents, tables, code, webpages, diagrams, screen summaries and files, with a full-screen viewer. Tap a picture or filename under a sent message to open it on your phone or save a copy. Recordings play directly on your phone with scrubbing, ±15 s skip, and speed controls (`0.75x`–`2x`), pausing automatically if headphones unplug.
+- **Places maps:** replies that include `places` show an interactive OpenStreetMap card with drag panning, pinch-to-zoom, `+`/`−`/`Fit` controls, numbered pins, dark/light styling, **Ask** buttons, and **Open in Maps** links (`geo:` with OpenStreetMap web fallback). Unlocated places appear in the list without an empty map box.
 - Tap the bird, then **AI model**, to scroll through your choices. On wide windows the model
   in use also shows quietly in the message box. Type a model
   or provider name and tap **Search** to search all connected models.
@@ -91,7 +95,9 @@ rail. Tap it for **Notifications**, **Sessions**, **AI model**, **Add a computer
   versions, search filters the names already loaded. Tap **Show more models** to load more.
 - Type `/` in Chat to browse all enabled skills on your connected computer. Type `/find` to look for **Find and open a file**. The skill must be installed and enabled on that computer.
 - **Find and open a file** with `/find-and-open ticket.pdf`. Connect the folder on your computer first. Tap the filename in Artifacts to open it in an installed app or save a copy.
-- In Chat, use `/deep-research` followed by a question to read the report. Review WhatsApp and Telegram drafts with **Send** or **Cancel**. Open **Expired drafts** and choose **Review again** for a fresh review. Terminal requests show their own permission choices.
+- **Deep research:** choose it in Skills or send `/deep-research` followed by a question. Tap **View research steps** to expand any step, or **Sources** to browse web pages across all steps (**Read** means Sovra opened the page; **Search result** means it appeared in search results). Tap a page to open it on your phone. **Partial report** means some steps could not finish. Use **Read report** or **Start of report** to jump to the beginning of a long report.
+- **Waiting and unsent messages:** when a message has to wait or cannot be sent, Chat shows what your computer says about it. Your words stay in the message box only when they were not sent. If a waiting message is dropped (for example, because an answer was stopped), tap **Put them back in the message box** to restore the text without sending anything.
+- Review WhatsApp and Telegram drafts with **Send** or **Cancel**. Open **Expired drafts** and choose **Review again** for a fresh review. Terminal requests show their own permission choices.
 - In Chat, type **group** and press **Send** or Enter. You can also ask “Can you see the group I created?” The guide lists your Sovra groups on the paired computer. Tap **Open Groups** to go there directly. Older computers may offer editable examples such as **Invite someone**. Review the message and tap **Send** when ready. To ask about a WhatsApp or Telegram group, name the app.
 - **Chats:** browse and search the computer's saved chat list even when its sidebar
   is closed. On wide screens, history sits beside the conversation; it yields as
@@ -216,7 +222,7 @@ you’ve followed the checklist before **Merge now**. Only committed changes cou
 **Pull updates** asks separately before downloading from the tracked branch and
 updating the project if it can move forward without a merge. Neither action pushes.
 
-## Projects, artifacts and meetings
+## Projects, boards, artifacts and meetings
 
 - **Run a project from Chat.** With [project chat on your computer](https://github.com/Sovra-AI/SovraHarness/pull/148),
   try `@Kitchen project help`. Save a note with `@Kitchen add note Budget: Allow 500`
@@ -228,18 +234,23 @@ updating the project if it can move forward without a merge. Neither action push
   Send `@Kitchen add note to meeting Weekly: Action: Call Malik`, then
   `@Kitchen add actions from meeting Weekly` to put the task on the board.
   Get everyone's permission and start any recording on the computer.
-- Open **More → Projects**, select a project and switch between its **Chats**,
-  **Artifacts**, **Meetings**, and **Tools** tabs. Wide screens (`>= 560 dp`)
-  show the projects list beside the workspace, and wide project chats keep the
-  same 4-tab project pane beside your conversation (with **All chats** to switch
-  back to regular history). On compact screens, the project bar at the top of Chat
-  opens **Chats**, **Artifacts**, **Meetings**, or **Tools** directly.
+- Open **More → Projects**, select a project and switch between its **Chats**, **Boards**,
+  **Artifacts**, **Meetings**, and **Tools** tabs. Wide screens (`>= 560 dp`, inner width
+  `>= 528 dp`) show the projects list beside the workspace, and wide project chats keep the
+  same project pane beside your conversation (with **All chats** to switch back to regular
+  history). On compact screens, the project bar at the top of Chat opens **Chats**,
+  **Artifacts**, **Meetings**, or **Tools** directly.
   - **Chats:** search project chats or tap **New project chat**.
+  - **Boards:** manage multiple colour-coded kanban boards per project. Tap **New board**,
+    **Rename**, or two-step **Delete**; track completion progress; add, edit, move across
+    columns or to another board, set reminders, and **Archive card** / **Restore card**. A
+    banner prompts you to **Refresh** if the board changed elsewhere.
   - **Artifacts:** filter by type, read inline with **Part N** indicators,
     **Next part** / **Previous part**, and **Copy text** (hidden when content
     is empty or holds a pairing link).
   - **Meetings:** view, create, edit, resolve conflicts, and add board cards
-    directly inside the project without losing an unsaved draft.
+    directly inside the project without losing an unsaved draft. Choose which board receives
+    extracted actions under **Add cards to:**, and see board labels on linked cards.
   - **Tools:** run quick lookups (**Project board**, **Project status**,
     **Files & sources**, **Project notes**, **Reminders**, **Recordings**),
     stage quick drafts (**Add a to-do**, **Write a quick note**) without
@@ -248,7 +259,7 @@ updating the project if it can move forward without a merge. Neither action push
   by project and type. On wide screens, select an artifact on the left to read
   it inline on the right. Tap a result to read saved text, a note, a meeting,
   extracted file text or a folder listing. Use **Next part** for longer text.
-  Recording details are visible here. Play recordings on the computer.
+  Recording details are visible here; compatible recordings can also play on the phone.
 - To reuse saved work, tap **Add to project** or **Manage projects**. Choose
   a project and confirm the change. **Remove link** keeps the saved work.
   A project always includes work from its own chats. If the connection drops,
@@ -256,10 +267,10 @@ updating the project if it can move forward without a merge. Neither action push
   reach the existing computer controls.
 - Open **More → Meetings**, choose a project and tap **New meeting**. Type a title
   and notes. Tap **Add action**, or write “Alex will send the quote” on a line of
-  its own. Review the suggested cards, then tap **Save and add cards**. Turn off
-  the board switch to save just the notes. Previously skipped actions stay off
-  when you reopen the meeting. Open a saved meeting to edit it or
-  check the status of its cards.
+  its own. Pick the target board under **Add cards to:**, review the suggested cards,
+  then tap **Save and add cards**. Turn off the board switch to save just the notes.
+  Previously skipped actions stay off when you reopen the meeting. Open a saved meeting
+  to edit it or check the status and board label of its cards.
 - For a reminder, write “Todo: Call Malik tomorrow at 9am” in the notes. Times
   follow your computer. Turn on notifications on your phone to receive alerts.
   From Chat you can also type `@`, choose a project and finish the message with
@@ -271,6 +282,37 @@ updating the project if it can move forward without a merge. Neither action push
 - A lost save reply offers **Check save**. If someone changed the notes, compare
   their version with your draft before choosing which to keep. Save your draft
   before closing the app or switching computers.
+
+## Workflows
+
+Open **More → Workflows** for pages built for your phone (also reachable when you run a
+workflow from Chat with `/` and its name). Workflows that need you appear first, followed
+by active, running, not-ready, and past runs. On wide windows the list stays beside the
+open page.
+
+- Tap a workflow to read its steps, see what it can do and why a button waits. **Try it**,
+  **Run**, **Turn on**, **Turn off** and **Stop** work directly from the phone; **Stop**
+  acts at once. Scheduled workflows show when they start next and offer **Run now**.
+  Manual workflows hide the **Turn on** switch.
+- A finished try says whether it worked, did not work, or ended early, and why. While a
+  changed workflow still runs an older active version, **What runs now** shows it beside
+  the new steps.
+- Approval questions list everything a yes would do above the buttons; yes unlocks once
+  you have scrolled from its start to its end, while **No** never waits. Tapping a
+  notification about a workflow opens that question directly.
+- Workflow plans Sovra creates in Chat show **Build it**, **Change the plan** and
+  **Not now**. Each press is sent once: if no reply arrives, the phone refreshes the
+  state and leaves **Try again** to you. Older computers without workflows are asked to
+  update.
+
+## Groups
+
+Open **More → Groups** (or ask about groups in Chat and tap **Open Groups**) to start a
+group for family or team, or join one by invite link, QR code, or **6-digit code** with
+4-emoji verification. Share notes, photos, files and chat messages (**Share with Group…**)
+to everyone, a circle, or a person; manage invites with native QR codes, private clipboard
+copy, and Android's Share Sheet; edit member roles and circles; ask group memories; and
+toggle AI sharing settings.
 
 ## Skills and plugin workspaces
 
@@ -300,20 +342,25 @@ Sovra on your computer to use it.
 
 ## More, layout and refreshing
 
-- **More:** every other part of Sovra (Projects, Schedules, Models, Settings…) and the pages a
-  `/` command opens, such as `/help`, rebuilt as phone screens: text, buttons as rows,
-  switches as switches, and a typing bar for text boxes. No pictures of the computer.
-  From 560 dp wide, the list stays beside mirrored pages. Projects and Artifacts use the full pane. On smaller screens, tap
-  **Options** to return to the list.
+- **More:** every other part of Sovra (Groups, Meetings, Projects, Artifacts, Workflows,
+  Schedules, Models, Settings…) and the pages a `/` command opens, such as `/help`, rebuilt
+  as phone screens: text, buttons as rows, switches as switches, and a typing bar for text
+  boxes. No pictures of the computer. From 560 dp wide (inner width `>= 528 dp` after the
+  side rail and padding), the list stays beside mirrored pages, while Projects and Artifacts
+  use the full pane (`1280 dp` max). On smaller screens, tap **Options** to return to the
+  list. **Code** and **Sessions** also expand up to `1280 dp`, splitting **Code** at
+  `>= 660 dp` and showing **Sessions** in two columns at `>= 620 dp`.
 - Pull down on Chat, Code, Chats, Skills, More, or the connection page to ask the computer
   for a new view. Settings, the tour, pairing, and an open workspace do not, because a pull
   would not load a new list and reloading a workspace would drop unsaved writing.
-- A short tour runs the first time the app opens; Settings → **Show the tour again** replays it.
-  Phones get a bottom tab bar; tablets and wide windows get a side rail and a readable column.
-  In Chat and Code the conversation runs on under the buttons, the message box and the tabs, and
-  fades out beside them. From Android 12 on these are of frosted glass. With battery saver, with
-  blur switched off, on a phone with little memory, or with high-contrast text (Android 16 and
-  later) they are solid.
+- A short tour runs the first time the app opens; **Settings → Show the tour again** replays
+  it. Phones get a bottom tab bar; tablets, foldables and wide windows (`>= 600 dp`) get a
+  side rail with the bird and **New chat** above the tabs, using Material 3 Expressive tonal
+  surfaces and hinge-safe split gutters up to `840 dp`+.
+  In Chat and Code the conversation runs on under the buttons, the message box and the tabs, and fades
+  out beside them. From Android 12 on these are of frosted glass. With battery saver, with blur
+  switched off, on a phone with little memory, or with high-contrast text (Android 16 and later)
+  they are solid.
 
 ## Notifications and what needs you
 

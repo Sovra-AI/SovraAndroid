@@ -24,6 +24,6 @@ changes, say which device or emulator you used. Mark inapplicable items N/A. -->
 - [ ] Expected and observed outcomes recorded for all three sizes and original size restored
 - [ ] `CHANGELOG.md` updated under **Unreleased**
 - [ ] `README.md` updated if a user-visible feature, tab, or command changed
-- [ ] Protocol changes match the desktop contract and are mirrored in SovraiOS
+- [ ] Protocol changes match the desktop contract and are mirrored in SovraiOSNative (and shared transport in SovraiOS when touched)
 - [ ] Tests cover the change (bug fix ⇒ regression test first)
 - [ ] No secrets, keys, pairing links, or machine-specific paths

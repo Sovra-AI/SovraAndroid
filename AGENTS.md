@@ -1,9 +1,11 @@
 # SovraAndroid — agent rules
 
-Native Kotlin/Compose twin of [SovraiOS](https://github.com/Sovra-AI/SovraiOS), whose Rust transport it
-builds (see [Development](docs/development.md)). The desktop contract is canonical:
-[SovraHarness `docs/remote-control.md`](https://github.com/Sovra-AI/SovraHarness/blob/main/docs/remote-control.md). Keep behaviour identical to the
-SovraiOS app: a change to its `src/remote/` belongs here too, and the other way round.
+Native Kotlin/Compose twin of [SovraiOSNative](https://github.com/Sovra-AI/SovraiOSNative)
+(iPhone and iPad). Its shared Rust transport crate (`modules/sovra-remote/rust`) lives in
+[SovraiOS](https://github.com/Sovra-AI/SovraiOS) (see [Development](docs/development.md)).
+The desktop contract is canonical:
+[SovraHarness `docs/remote-control.md`](https://github.com/Sovra-AI/SovraHarness/blob/main/docs/remote-control.md).
+Keep behaviour aligned with `SovraiOSNative` across both mobile apps.
 
 ## Creating a PR
 
@@ -93,7 +95,7 @@ scripts/build-rust.sh                 # Rust transport + Kotlin bindings (needs 
   `ProtocolTest` byte-equal. Keep `iroh` pinned to the desktop's version.
 - The Rust transport lives only in SovraiOS's `modules/sovra-remote/rust`; change it
   there. `app/src/main/java/uniffi/` and `app/src/main/jniLibs/` are generated; never commit them.
-- Colours only from `ui/Theme.kt` (ported from the desktop). 44 dp touch targets and a
+- Colours only from `ui/Theme.kt` (Material 3 Expressive tokens). 48 dp touch targets (`Layout.touch`) and a
   label on every control.
 - **Test new behaviour in the running app** through the development MCP
   ([docs/development-mcp.md](docs/development-mcp.md)): launch, inspect, act on a target from

@@ -1,8 +1,11 @@
 # Test parity with SovraiOS
 
-Every Jest test in SovraiOS's `src/**/__tests__` and the JUnit test that covers the same
-case here (`app/src/test/java/ai/sovra/remote/`). Some Kotlin tests cover two SovraiOS
-cases; none of the SovraiOS cases is left out. Keep this table current when either side changes.
+Every Jest test in [SovraiOS](https://github.com/Sovra-AI/SovraiOS)'s `src/**/__tests__`
+(the earlier React Native/Expo app whose Rust transport crate Android also builds) and the
+JUnit test that covers the same case here (`app/src/test/java/ai/sovra/remote/`). The
+native Swift iPhone and iPad app is [SovraiOSNative](https://github.com/Sovra-AI/SovraiOSNative).
+Some Kotlin tests cover two SovraiOS cases; none of the SovraiOS cases is left out. Keep
+this table current when either side changes.
 
 | SovraiOS test (file › name) | Kotlin test |
 | --- | --- |

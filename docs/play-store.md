@@ -107,17 +107,26 @@ The connection is end-to-end encrypted.
 
 CHAT
 Read the conversation with Sovra's formatting, write messages that go into Sovra's own chat
-box, pick / skills, and tap Stop.
+box, pick / skills, attach photos, view inline media and maps, follow deep research, and
+tap Stop.
 
 CHATS
 Browse every chat in Sovra's sidebar, search them, open older ones, or start a new one.
+
+SESSIONS & CODE
+Tap the bird, then Sessions, to follow coding helpers, approve or decline steps, answer
+questions and review Git changes.
+
+PROJECTS, BOARDS & WORKFLOWS
+Open More → Projects for chats, kanban boards, artifacts, meetings and tools. Run and
+monitor workflows under More → Workflows, and share notes in More → Groups.
 
 SKILLS
 Find a skill, see an example and follow setup right in Chat. Ask about your Sovra groups or open a group page.
 
 MORE
-Every other part of Sovra, like Team, Schedules and Models, and pages such as /help, made
-for your phone: tap buttons, flip switches and type into boxes.
+Every other part of Sovra, like Team, Schedules, Models and Settings, rebuilt for Android
+with a Material 3 Expressive layout and frosted-glass chat controls.
 
 The app controls the Sovra window only, not your operating system, files or shell. To
 remove a pairing, choose Disconnect on your phone or computer.
@@ -131,7 +140,7 @@ Requires Sovra on a Mac or PC.
 | --- | --- |
 | App icon | [assets/store/play-icon-512.png](../assets/store/play-icon-512.png), 512×512, no alpha |
 | Feature graphic | [assets/store/play-feature-1024x500.png](../assets/store/play-feature-1024x500.png), 1024×500 |
-| Phone screenshots | 2–8, 16:9 or 9:16, 320–3840 px per side. Suggested: Pair, Chat, Chats, Skills, More. Done: [play-phone-pair.png](../assets/store/play-phone-pair.png) (1200×2400, padded to 2:1 because Play rejects anything longer); the rest need a phone paired with a running desktop Sovra |
+| Phone screenshots | 2–8, 16:9 or 9:16, 320–3840 px per side. Suggested: Pair, Chat, Sessions, Projects/Boards, More. Fresh phone screenshots need to be captured on an Android emulator or device host after the Material 3 Expressive and frosted-glass redesign (the previous `play-phone-pair.png` showed an older UI and outdated pairing step and was removed) |
 
 ## Review notes
 
@@ -142,12 +151,12 @@ Sovra on Android is a remote control for Sovra, a desktop app that runs on the u
 Mac or PC. The app does nothing until it has been paired with that desktop app.
 
 1. Install Sovra on a Mac or PC: TODO <desktop download link>.
-2. In Sovra on the computer, open Settings, enter a computer name and choose "Save name".
-   Choose "Use Sovra from your phone". If you don’t see a code, choose "Start phone control"
-   or "Pair another phone". The code works once and expires after five minutes.
+2. In Sovra on the computer, open Settings → This computer, enter a computer name and choose
+   "Save name". Choose "Use Sovra from your phone". If you don’t see a code, choose
+   "Start phone control" or "Pair another phone". The code works once and expires after five minutes.
 3. In the app, tap "Scan the code" and scan it. Allow camera access when asked.
-4. A short tour explains the app, then the Chat screen opens. Send a message, then open
-   Chats, Skills and More.
+4. A short tour explains the app, then the Chat screen opens. Send a message, tap the bird
+   for Sessions, Notifications, AI model and Settings, then open Code, Chats, Skills and More.
 
 Video of pairing and use: TODO <video link>.
 Camera: scan the pairing code or take a photo for chat. People can choose an existing photo with the system picker or dictate text with Android’s speech recognition service. No account, no analytics, no data collected.
