@@ -177,6 +177,7 @@ class RemoteStore internal constructor(
         }
     }, tasksAdded = { project -> taskBooks[project]?.refresh() }) { if (retired) null else client }
     internal val groups = GroupBook(scope) { if (retired) null else client }
+    internal val connections = ConnectionsBook(scope) { if (retired) null else client }
 
     /** What Sovra knows. It is read and changed without Sovra's window, so it finds its own way to the computer. */
     internal val knowledge = KnowledgeBook(scope, object : KnowledgeShelf {
@@ -232,6 +233,7 @@ class RemoteStore internal constructor(
         knowledge.leave()
         closeTasks()
         groups.reset()
+        connections.reset()
         onComputerGone?.invoke()
         onComputerGone = null
         val replace = replaceSession ?: return
@@ -1226,6 +1228,7 @@ class RemoteStore internal constructor(
         knowledge.reset()
         closeTasks()
         groups.reset()
+        connections.reset()
         onComputerGone?.invoke()
         _state.update {
             RemoteState(

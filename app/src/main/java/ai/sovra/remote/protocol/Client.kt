@@ -436,8 +436,54 @@ class RemoteClient(
         key: String? = null,
     ): Outcome<JsonElement> = withClientLock(priority, key) {
         val kind = query.textField("kind")
-        sendLocked(kind != "approval" && kind != "install_connector" && kind != "group_mutate" && kind != "project_board_mutate" && kind != "knowledge_change") {
+        sendLocked(
+            kind != "approval" &&
+                kind != "install_connector" &&
+                kind != "group_mutate" &&
+                kind != "project_board_mutate" &&
+                kind != "knowledge_change" &&
+                kind != "connection_change",
+        ) {
             RemoteOperation.Data(it.generation, it.nonce, it.next, query)
+        }
+    }
+
+    internal suspend fun connections(): Outcome<ConnectionsHome> =
+        when (val result = readRecord(connectionsHomeQuery())) {
+            is Outcome.Failed -> if (isUnsupportedConnectionsError(result, isHomeRead = true)) {
+                fail(result.code, "Update Sovra on your computer to manage connections here.")
+            } else result
+            is Outcome.Ok -> parseConnectionsHome(result.value)?.let(::ok)
+                ?: fail(ErrorCode.InvalidRequest, "Couldn’t read your connections. Update Sovra on both devices and try again.")
+        }
+
+    internal suspend fun connectionsSearch(query: String): Outcome<ConnectionsSearchResult> {
+        validateConnectionSearchQuery(query)?.let { return fail(ErrorCode.InvalidRequest, it) }
+        return when (val result = readRecord(connectionsSearchQuery(query))) {
+            is Outcome.Failed -> result
+            is Outcome.Ok -> parseConnectionsSearch(result.value)?.let(::ok)
+                ?: fail(ErrorCode.InvalidRequest, "Couldn’t read connection search results. Update Sovra on both devices and try again.")
+        }
+    }
+
+    internal suspend fun connectionDetail(connection: String): Outcome<ConnectionDetail> {
+        if (connection !in CONNECTION_KINDS) {
+            return fail(ErrorCode.InvalidRequest, "That connection is not available on this phone.")
+        }
+        return when (val result = readRecord(connectionDetailQuery(connection))) {
+            is Outcome.Failed -> result
+            is Outcome.Ok -> parseConnectionDetail(result.value)?.let(::ok)
+                ?: fail(ErrorCode.InvalidRequest, "Couldn’t read this connection. Update Sovra on both devices and try again.")
+        }
+    }
+
+    /** Connection mutations never auto-reconnect and are never replayed. */
+    internal suspend fun connectionChange(change: ConnectionChange): Outcome<ConnectionChangeResult> {
+        change.validate()?.let { return fail(ErrorCode.InvalidRequest, it) }
+        return when (val result = readRecord(connectionChangeQuery(change))) {
+            is Outcome.Failed -> result
+            is Outcome.Ok -> parseConnectionChangeResult(result.value)?.let(::ok)
+                ?: fail(ErrorCode.OutcomeUnknown, "Couldn’t confirm this change. Refresh to check before trying again.")
         }
     }
 

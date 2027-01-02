@@ -127,7 +127,7 @@ The pairing code works once. The app never logs or stores it.
     <td width="33%" valign="top"><b>Many computers</b><br><a href="docs/using-the-app.md#more-than-one-computer">Add a computer</a> and switch between Work and Personal.</td>
   </tr>
   <tr>
-    <td width="33%" valign="top"><b>Workflows & Groups</b><br>Run <a href="docs/using-the-app.md#workflows">workflows</a>, review questions and share notes in <a href="docs/using-the-app.md#groups">Sovra groups</a>.</td>
+    <td width="33%" valign="top"><b>Connections, Workflows & Groups</b><br>Check <a href="docs/using-the-app.md#connections">connections</a>, run <a href="docs/using-the-app.md#workflows">workflows</a>, and share notes in <a href="docs/using-the-app.md#groups">Sovra groups</a>.</td>
     <td width="33%" valign="top"><b>Documents</b><br><a href="docs/using-the-app.md#check-a-project-document">Ask about linked files</a> and see the references.</td>
     <td width="33%" valign="top"><b>Phones, foldables and tablets</b><br>A Material 3 Expressive layout with a tab bar on phones and a side rail on wider windows.</td>
   </tr>

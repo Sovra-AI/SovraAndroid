@@ -439,6 +439,15 @@ The wording lives in one pure file (`data/ConnectionStatus.kt`), with the same t
 
 ## Showing Sovra's pages on a phone
 
+**Connections** (`protocol/Connections.kt`, `data/ConnectionsBook.kt`, `ui/ConnectionsPage.kt`,
+`ui/ConnectionsDetail.kt`) uses the desktop `DataQuery` records `connections`,
+`connections_search`, `connection_detail` (field `"connection"`), and the non-retryable
+mutation `connection_change` (non-idempotent in `RemoteClient.readRecord`, passing `false` to `sendLocked`). It works even while
+Sovra’s desktop window is closed; computer-only actions remain disabled on the phone and link
+to the desktop window via **Open on computer** (or **Open desktop Connections** on older
+desktops that return `invalid_request`). Two-pane layout is derived purely from measured
+available width, vertical `FoldingFeature` bounds, and `fontScale` (`connectionsPaneLayout`).
+
 Chat reads the catalogue when it has no cached skills. Skills and the open slash menu refresh every ten seconds on computers that support skill records. The phone displays matching commands and accepts aliases. Resetting the client discards the cache and late results. On older computers, opening Skills or the slash menu can use the desktop’s visible menu. Entering Chat alone only requests records.
 
 `protocol/SkillHelp.kt` recognizes whole skill names, bare slash commands and help requests before sending. The guide uses the catalogue’s help, highlights and capabilities. Opening Groups help on a supporting computer requests `{"kind":"groups"}` and displays its `summary`. The **Open Groups** button works even when the summary is unavailable. An explicit page action can open a destination immediately. Pending attachments block page shortcuts because they share the desktop chat box. Each chat input, including Enter, checks the current desktop view again. If a file appears during a shortcut, the phone stops before submitting it. Older Groups examples fill the draft for review and require **Send**. Examples targeting unavailable commands stay hidden. For a skill that needs text, **Use skill** selects the skill and renders the placeholder only while the draft is empty.
