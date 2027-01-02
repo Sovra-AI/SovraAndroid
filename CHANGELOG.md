@@ -8,6 +8,8 @@ Add entries under **Unreleased** as part of the change that introduces them.
 
 ## [Unreleased]
 
+- Deep research keeps **Always pause** when the review opens. If the computer rejects a pause, the phone shows the running timer again.
+
 - Deep research runs in Chat now show an interactive Plan Review & Live Research card with a 4-step progress stepper (`Plan → Review → Research → Report`), live site/domain telemetry pills, helper badges, safe clickable source links, step toggling, countdown pause/start/cancel controls, and a collapsible Customize drawer (report length, team size, research angles & team helpers, optional focus note with **Update plan**, auto-start timer, and **Remember as my defaults**). Keeps **Read report**, **View research steps**, and **Sources** actions, works inline in Chat and in the pinned live card when scrolled, and stays backwards-compatible with older computers.
 
 - Refreshed `README.md`, `docs/`, `CONTRIBUTING.md`, `SECURITY.md`, `AGENTS.md`, and `.github/pull_request_template.md` to match SovraAndroid `0.23.0` (Material 3 Expressive and frosted-glass UI, floating bird button, searchable Settings, 5-tab Projects including **Boards**, Workflows, Groups, inline media and audio playback, OpenStreetMap places cards, deep research, and updated Kotlin 2.5 / `compileSdk 37` / `48 dp` touch target details). Distinguished [SovraiOSNative](https://github.com/Sovra-AI/SovraiOSNative) (native iPhone/iPad app) from [SovraiOS](https://github.com/Sovra-AI/SovraiOS) (shared Rust transport). Removed obsolete `docs/adaptive-layout-audit.md` and outdated screenshot `assets/store/play-phone-pair.png` (fresh store screenshots should be captured on an Android emulator or device host).

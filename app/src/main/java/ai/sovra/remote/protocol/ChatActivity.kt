@@ -26,6 +26,10 @@ data class ResearchCountdown(
     val paused: Boolean,
 )
 
+/** Desktop sends zero for Always pause. Only a missing countdown uses the default. */
+internal fun ResearchCountdown?.reviewSeconds(): Int? =
+    if (this == null) 10 else totalSecs.takeIf { it > 0 }
+
 data class ResearchDomain(val domain: String, val read: Boolean)
 
 data class ResearchTelemetry(

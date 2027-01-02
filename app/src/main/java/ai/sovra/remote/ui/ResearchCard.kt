@@ -16,6 +16,7 @@ import ai.sovra.remote.protocol.ResearchHelperMode
 import ai.sovra.remote.protocol.ResearchLaunchConfig
 import ai.sovra.remote.protocol.ResearchRequest
 import ai.sovra.remote.protocol.ResearchTeamSize
+import ai.sovra.remote.protocol.reviewSeconds
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
@@ -107,8 +108,9 @@ fun ResearchCard(
     var helperMode by remember(stateKey) { mutableStateOf(ResearchHelperMode.fromWire(activity.helperMode)) }
     var selectedHelpers by remember(stateKey) { mutableStateOf(activity.selectedHelpers.toSet()) }
     var focusNote by rememberSaveable(stateKey) { mutableStateOf(activity.focusNote) }
-    var countdownSecs by remember(stateKey) {
-        mutableStateOf<Int?>(activity.countdown?.totalSecs?.takeIf { it > 0 } ?: 10)
+    // Planning and review share a run ID. Read the timer when the plan first arrives.
+    var countdownSecs by remember(stateKey, isReviewing) {
+        mutableStateOf(activity.countdown.reviewSeconds())
     }
     var saveAsDefault by remember(stateKey) { mutableStateOf(false) }
     var customizeOpen by rememberSaveable(stateKey) { mutableStateOf(false) }
@@ -145,7 +147,10 @@ fun ResearchCard(
         val id = runId ?: return
         store.launch {
             val result = store.research(ResearchRequest.Pause(session, id))
-            if (result is Outcome.Failed) pauseSent = false
+            if (result is Outcome.Failed) {
+                locallyPaused = false
+                pauseSent = false
+            }
         }
     }
 

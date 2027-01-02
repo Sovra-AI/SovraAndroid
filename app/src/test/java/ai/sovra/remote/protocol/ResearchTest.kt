@@ -22,6 +22,13 @@ private fun researchFixture(name: String): String =
 
 class ResearchTest {
     @Test
+    fun reviewTimerPreservesAlwaysPauseAndDistinguishesMissingCountdown() {
+        assertEquals(10, null.reviewSeconds())
+        assertNull(ResearchCountdown(0, 0, paused = true).reviewSeconds())
+        assertEquals(20, ResearchCountdown(6, 20, paused = true).reviewSeconds())
+    }
+
+    @Test
     fun parsesEnrichedReviewFixtureAndPreservesLiveTeamDock() {
         val snapshot = checkNotNull(parseInspect(Json.parseToJsonElement(researchFixture("research-review-inspect.json"))))
         assertEquals("research-chat", snapshot.chatSession)
