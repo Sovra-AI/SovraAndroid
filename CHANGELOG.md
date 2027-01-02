@@ -76,6 +76,7 @@ Add entries under **Unreleased** as part of the change that introduces them.
 ### Fixed
 
 - A message you typed in Chat and have not sent is still there after Android has closed the app for a while. Before, it was lost. That now also holds while **Settings** or adding a computer is open, for Chat and for what you typed in Code.
+- Pressing **Search** twice in **More** sends a single choice while the phone is reconnecting.
 - Choosing by name from a list in **More** says when your computer has no choice with that name, and keeps what you typed. Before, nothing happened, and the next try was typed behind the first. The red line goes when a later try is taken, also in Code.
 - When you narrow a long list in **More** and nothing matches, the app says so and you can look again. Before, the next name you typed chose the first match without showing it.
 - Choosing a board, a language or how much the helper thinks in Code now says so when your computer has no choice with that name, and keeps what you typed. Before, nothing happened, and the next try was typed behind the first. The page about the board names a few examples.

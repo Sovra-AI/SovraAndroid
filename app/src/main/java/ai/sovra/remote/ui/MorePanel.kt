@@ -1111,16 +1111,24 @@ private fun ChooserView(
     val named = most.second > 0
     // A long list (many AIs) gets a box that narrows it on the computer. It keeps the box when few are left.
     val searchable = chooser.search != null && (chooser.options.isEmpty() || most.second >= LONG_LIST)
+    var submitting by remember(chooser.name) { mutableStateOf(false) }
     val submit = submit@{
         val text = words
         // The Search key of the keyboard is never off as a button is. Two at once type over each other there.
-        if (text.isBlank() || disabled || store.state.value.working) return@submit
+        if (text.isBlank() || disabled || submitting || store.state.value.working) return@submit
         val search = chooser.search
-        // A name the computer does not have stays here to be put right.
-        if (!named) store.launch { if (store.perform { typeChoice(it, text) } && words == text) words = "" }
-        else if (search != null) {
-            words = ""
-            store.launch { store.perform { typeInto(it, search, text) } }
+        if (named && search == null) return@submit
+        // Lock before launch. Opening the client can suspend before the store sets working.
+        submitting = true
+        store.launch {
+            try {
+                val accepted = store.perform {
+                    if (named && search != null) typeInto(it, search, text) else typeChoice(it, text)
+                }
+                if (accepted && words == text) words = ""
+            } finally {
+                submitting = false
+            }
         }
     }
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.small)) {
@@ -1159,7 +1167,7 @@ private fun ChooserView(
             AdaptiveButtons(
                 listOf(
                     Triple("Cancel", ButtonVariant.Ghost, !disabled to onCancel),
-                    Triple("Choose", ButtonVariant.Primary, (!disabled && words.isNotBlank()) to submit),
+                    Triple("Choose", ButtonVariant.Primary, (!disabled && !submitting && words.isNotBlank()) to submit),
                 ),
             )
         } else {
